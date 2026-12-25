@@ -76,7 +76,7 @@ import {
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
-import { withMessageReferences } from "./NotificationMailbox.ts";
+import { isBufferedProviderNotification, withMessageReferences } from "./NotificationMailbox.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -150,7 +150,9 @@ import {
   restartCancelledBackgroundWorkNote,
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
+  WAKE_CUT_SHORT_NOTE,
 } from "./RestartBackgroundNote.ts";
+import { followsWakeCutShort } from "./RestartContinuation.ts";
 import { runningWork } from "./RunningWork.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
@@ -2406,6 +2408,15 @@ export const layer: Layer.Layer<
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE
           : "",
+        !compactionMessageIds().has(run.userMessageId) &&
+        (yield* followsWakeCutShort(
+          projectionStore.getThreadRecords,
+          projection.thread,
+          run,
+          projection.runs,
+        ))
+          ? WAKE_CUT_SHORT_NOTE
+          : "",
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
@@ -4092,7 +4103,11 @@ export const layer: Layer.Layer<
               run?.status === "starting" &&
               run.activeAttemptId !== null &&
               messages.some(
-                (message) => message.id === run.userMessageId && message.createdBy === "agent",
+                (message) =>
+                  message.id === run.userMessageId &&
+                  message.createdBy === "agent" &&
+                  // The provider is already doing this turn: a hold would only hide it.
+                  !isBufferedProviderNotification(message),
               )
             ) {
               const { activeAttemptId } = run;

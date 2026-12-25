@@ -3,6 +3,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  ProviderTurnId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -10,6 +11,9 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -36,6 +40,8 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import { WAKE_CUT_SHORT_NOTE } from "./RestartBackgroundNote.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
   makeRun,
@@ -194,6 +200,188 @@ const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
   return candidate;
 };
 
+const driver = ProviderDriverKind.make("claudeAgent");
+const instanceId = ProviderInstanceId.make("claudeAgent");
+const modelSelection = { instanceId, model: "claude-test" };
+
+const makeDelegationLayer = Effect.fnUntraced(function* (options: {
+  readonly name: string;
+  readonly settings: { readonly autoResumeLimitedThreads: boolean };
+  readonly runEffectWorker?: boolean;
+  readonly onInterrupt?: (
+    input: ProviderAdapter.ProviderAdapterInterruptInput,
+  ) => Effect.Effect<void>;
+}) {
+  const cwd = yield* checkpointWorkspace(options.name);
+  const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+  const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+    instanceId,
+    driver,
+    model: modelSelection.model,
+    cwd,
+    capabilities: ClaudeProviderCapabilities,
+    turns,
+    ...(options.onInterrupt && { onInterrupt: options.onInterrupt }),
+  });
+  const layer = OrchestratorMcpService.layer.pipe(
+    Layer.provideMerge(
+      McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix: `t3-${options.name}-`,
+        name: options.name,
+        adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+        settings: options.settings,
+        runEffectWorker: options.runEffectWorker ?? false,
+        environmentDescriptor: descriptorOf(
+          EnvironmentId.make(`environment:${options.name}`),
+          options.name,
+        ),
+      }),
+    ),
+  );
+  return { cwd, turns, layer };
+});
+
+const delegationSteps = Effect.fnUntraced(function* (cwd: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  // Read the cursor before forking: `streamDomainEvents` reads it only once the fiber
+  // runs, so an event committed in between would be missed and the join would hang.
+  const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+    eventSink
+      .latestSequence()
+      .pipe(
+        Effect.flatMap((afterSequence) =>
+          orchestrator
+            .streamDomainEventsFrom(afterSequence)
+            .pipe(Stream.filter(predicate), Stream.take(1), Stream.runDrain, Effect.forkScoped),
+        ),
+      );
+  const turnRunning = () =>
+    watch((event) => event.type === "provider-turn.updated" && event.payload.status === "running");
+  const startParent = Effect.gen(function* () {
+    const parentThreadId = ThreadId.make("thread:delegation-parent");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-parent"),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("project:delegation"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: cwd,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start-parent"),
+      threadId: parentThreadId,
+      messageId: MessageId.make("message:start-parent"),
+      text: "Delegate a review",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+    return {
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate"),
+      parentThreadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Review the change",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      completionWake: "always",
+      createdBy: "agent",
+      creationSource: "mcp",
+    } as const;
+  });
+  return { orchestrator, watch, turnRunning, startParent };
+});
+
+/** The turn's end as the adapter reports it. */
+const endTurn = (
+  { turn, events }: McpToolkitSupport.ScriptedStartedTurn,
+  end:
+    | { readonly status: "completed" | "interrupted" }
+    | {
+        readonly status: "failed";
+        readonly failureItemOrdinal: number;
+        readonly failure: Extract<
+          ProviderAdapter.ProviderAdapterEvent,
+          { type: "turn.terminal"; status: "failed" }
+        >["failure"];
+      },
+  row?: Partial<OrchestrationV2ProviderTurn>,
+) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+    yield* Queue.offerAll(events, [
+      {
+        type: "provider_turn.updated",
+        driver,
+        providerTurn: {
+          id: providerTurnId,
+          providerThreadId: turn.providerThread.id,
+          nodeId: turn.rootNodeId,
+          runAttemptId: turn.attemptId,
+          nativeTurnRef: null,
+          ordinal: turn.providerTurnOrdinal,
+          status: end.status,
+          startedAt: now,
+          completedAt: now,
+          ...row,
+        },
+      },
+      {
+        type: "turn.terminal",
+        driver,
+        providerThreadId: turn.providerThread.id,
+        providerTurnId,
+        runOrdinal: turn.runOrdinal,
+        threadDisposition: "reusable",
+        ...(end.status === "failed" ? end : { ...end, failure: null }),
+      },
+    ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>);
+  });
+
+const usageLimit = (resetAt: DateTime.Utc) =>
+  ({
+    status: "failed",
+    failureItemOrdinal: 1,
+    failure: {
+      class: "usage_limit",
+      message: "Claude usage limit reached.",
+      code: null,
+      retryable: null,
+      resetAt: DateTime.formatIso(resetAt),
+    },
+  }) as const;
+
+const wakeCommand = (threadId: ThreadId, id: string) =>
+  ({
+    type: "message.dispatch",
+    commandId: CommandId.make(id),
+    threadId,
+    messageId: MessageId.make(`message:${id}`),
+    text: id,
+    notification: {
+      source: { kind: "background_task" },
+      outcome: "completed",
+      summary: id,
+    },
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: "agent",
+    creationSource: "provider",
+  }) as const;
+
 describe("limitRecoveryCommand arming", () => {
   it("does not freshly arm a failure whose reset passed days ago", () => {
     const thread = failedThread(5 * 24 * HOUR_MS, 4 * 24 * HOUR_MS);
@@ -215,133 +403,48 @@ describe("limitRecoveryCommand arming", () => {
     "a delegated child whose task is cancelled $cancel resumes at the reset: $resumed",
     ({ cancel, cancelStatus, resumed }) =>
       Effect.gen(function* () {
-        const driver = ProviderDriverKind.make("claudeAgent");
-        const instanceId = ProviderInstanceId.make("claudeAgent");
-        const modelSelection = { instanceId, model: "claude-test" };
-        const cwd = yield* checkpointWorkspace("task-cancel-usage-limit");
         let limitInFlight: Effect.Effect<void> = Effect.void;
-        const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-        const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
-          instanceId,
-          driver,
-          model: modelSelection.model,
-          cwd,
-          capabilities: ClaudeProviderCapabilities,
-          turns,
+        const sweeps = new Map<string, Effect.Effect<void>>();
+        const { turns, cwd, layer } = yield* makeDelegationLayer({
+          name: "task-cancel-usage-limit",
+          settings: { autoResumeLimitedThreads: true },
           onInterrupt: () => Effect.suspend(() => limitInFlight),
         });
-        const sweeps = new Map<string, Effect.Effect<void>>();
-        const base = McpToolkitSupport.makeMcpTestBaseLayer({
-          prefix: "t3-task-cancel-usage-limit-",
-          name: "task-cancel-usage-limit",
-          adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-          settings: { autoResumeLimitedThreads: true },
-          environmentDescriptor: descriptorOf(
-            EnvironmentId.make("environment:task-cancel-limit"),
-            "Task Cancel Limit",
+        const layerTest = UsageLimitRecoveryWorker.layer.pipe(
+          Layer.provide(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  const context = yield* Effect.context<R>();
+                  sweeps.set(name, work.pipe(Effect.provideContext(context), Effect.orDie));
+                }),
+            }),
           ),
-        });
-        const layerTest = Layer.merge(
-          OrchestratorMcpService.layer,
-          UsageLimitRecoveryWorker.layer.pipe(
-            Layer.provide(
-              Layer.succeed(Scheduler.Scheduler, {
-                register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
-                  Effect.gen(function* () {
-                    const context = yield* Effect.context<R>();
-                    sweeps.set(name, work.pipe(Effect.provideContext(context), Effect.orDie));
-                  }),
-              }),
-            ),
-          ),
-        ).pipe(Layer.provideMerge(base));
+          Layer.provideMerge(layer),
+        );
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          const eventSink = yield* EventSink.EventSinkV2;
-          const parentThreadId = ThreadId.make("thread:task-cancel-limit-parent");
-          // Read the cursor before forking: `streamDomainEvents` reads it only once the fiber
-          // runs, so an event committed in between would be missed and the join would hang.
-          const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-            eventSink
-              .latestSequence()
-              .pipe(
-                Effect.flatMap((afterSequence) =>
-                  orchestrator
-                    .streamDomainEventsFrom(afterSequence)
-                    .pipe(
-                      Stream.filter(predicate),
-                      Stream.take(1),
-                      Stream.runDrain,
-                      Effect.forkScoped,
-                    ),
-                ),
-              );
-          const turnRunning = () =>
-            watch(
-              (event) =>
-                event.type === "provider-turn.updated" && event.payload.status === "running",
-            );
-          yield* orchestrator.dispatch({
-            type: "thread.create",
-            commandId: CommandId.make("create-parent"),
-            threadId: parentThreadId,
-            projectId: ProjectId.make("project:task-cancel-limit"),
-            title: "Parent",
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: cwd,
-            createdBy: "user",
-            creationSource: "web",
-          });
+          const { orchestrator, watch, turnRunning, startParent } = yield* delegationSteps(cwd);
           const parentRunning = yield* turnRunning();
-          yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make("start-parent"),
-            threadId: parentThreadId,
-            messageId: MessageId.make("message:start-parent"),
-            text: "Delegate a review",
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          });
+          const delegation = yield* startParent;
+          const { parentThreadId } = delegation;
           yield* worker.drain();
           yield* Fiber.join(parentRunning);
-          const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
           const childRunning = yield* turnRunning();
-          const delegation = {
-            type: "delegated_task.request",
-            commandId: CommandId.make("delegate"),
-            parentThreadId,
-            parentRunId: parentRun.id,
-            parentNodeId: parentRun.rootNodeId!,
-            task: "Review the change",
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            completionWake: "always",
-            createdBy: "agent",
-            creationSource: "mcp",
-          } as const;
           yield* orchestrator.dispatch(delegation);
           yield* worker.drain();
           yield* Fiber.join(childRunning);
           const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
           const childThreadId = task.childThreadId!;
           const child = turns.find((entry) => entry.turn.threadId === childThreadId)!;
-          const childTurn = (yield* orchestrator.getThreadProjection(childThreadId))
-            .providerTurns[0]!;
           const sweep = Effect.andThen(
             Effect.suspend(() => sweeps.get("usage-limit-recovery")!),
             worker.drain(),
           );
           const scope: McpInvocationScope = {
-            environmentId: EnvironmentId.make("environment:task-cancel-limit"),
+            environmentId: EnvironmentId.make("environment:task-cancel-usage-limit"),
             requestNamespace: "provider-session:task-cancel-limit",
             thread: {
               threadId: parentThreadId,
@@ -367,34 +470,7 @@ describe("limitRecoveryCommand arming", () => {
               event.payload.id === child.turn.runId &&
               event.payload.status === "failed",
           );
-          const hitLimit = Effect.forEach(
-            [
-              {
-                type: "provider_turn.updated",
-                driver,
-                providerTurn: { ...childTurn, status: "failed", completedAt: now },
-              },
-              {
-                type: "turn.terminal",
-                driver,
-                providerThreadId: childTurn.providerThreadId,
-                providerTurnId: childTurn.id,
-                runOrdinal: child.turn.runOrdinal,
-                failureItemOrdinal: 1,
-                status: "failed",
-                failure: {
-                  class: "usage_limit",
-                  message: "Claude usage limit reached.",
-                  code: null,
-                  retryable: null,
-                  resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),
-                },
-                threadDisposition: "reusable",
-              },
-            ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
-            (event) => Queue.offer(child.events, event),
-            { discard: true },
-          );
+          const hitLimit = endTurn(child, usageLimit(DateTime.add(now, { minutes: 60 })));
           let cancelled: string | null = null;
           if (cancel === "as its limit lands") {
             limitInFlight = hitLimit;
@@ -417,7 +493,7 @@ describe("limitRecoveryCommand arming", () => {
               })
               .pipe(Effect.forkScoped);
             yield* Deferred.await(parked);
-            yield* TestClock.adjust("59 seconds");
+            yield* TestClock.adjust("50 minutes");
             yield* orchestrator.dispatch(sibling);
             assert.deepEqual(
               (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.map(
@@ -431,11 +507,72 @@ describe("limitRecoveryCommand arming", () => {
               clientRequestId: "cancel-waiting",
             });
             yield* Fiber.join(start);
+            yield* worker.drain();
+            // The limit still holds starts, but the provider already does a wake's turn by itself.
+            const wokenThreadId = siblings.find((item) => item.id !== task.id)!.childThreadId!;
+            yield* orchestrator.dispatch(wakeCommand(wokenThreadId, "wake"));
+            const held = yield* Deferred.make<void>();
+            assert.isFalse(
+              yield* worker.runOnce({ lane: "turns", delegateFilter: "foreground" }),
+              "The last place is the user's.",
+            );
+            const wakeRunning = yield* turnRunning();
+            assert.equal(
+              yield* worker
+                .runOnce({
+                  lane: "turns",
+                  // The claim of a lane whose last places are kept for other starts.
+                  delegateFilter: [[instanceId, null]],
+                  launchSlot: { capacity: 1, release: Deferred.succeed(held, undefined) },
+                })
+                .pipe(
+                  Effect.map((claimed) => (claimed ? "started" : "not claimed")),
+                  Effect.raceFirst(Deferred.await(held).pipe(Effect.as("held"))),
+                ),
+              "started",
+            );
+            yield* Fiber.join(wakeRunning);
             yield* TestClock.adjust("1 second");
-            assert.lengthOf(turns, 2);
+            assert.deepEqual(
+              turns.slice(2).map((entry) => entry.turn.threadId),
+              [wokenThreadId],
+            );
+            // Its answer comes now, but the provider took the work before it refused the other.
+            const wakeEnded = yield* watch(
+              (event) => event.type === "run.updated" && event.payload.status === "completed",
+            );
+            const answeredAt = yield* DateTime.now;
+            yield* endTurn(
+              turns[2]!,
+              { status: "completed" },
+              {
+                startedAt: DateTime.subtract(now, { minutes: 10 }),
+                tokenUsage: {
+                  usedTokens: 10,
+                  outputTokens: 5,
+                  updatedAt: DateTime.formatIso(answeredAt),
+                },
+              },
+            );
+            yield* Fiber.join(wakeEnded);
+            yield* worker.drain();
+            yield* orchestrator.dispatch({
+              ...delegation,
+              commandId: CommandId.make("still-limited"),
+            });
+            const stillHeld = yield* Deferred.make<void>();
+            yield* worker
+              .runOnce({
+                lane: "turns",
+                launchSlot: { capacity: 1, release: Deferred.succeed(stillHeld, undefined) },
+              })
+              .pipe(Effect.forkScoped);
+            yield* Deferred.await(stillHeld);
+            yield* TestClock.adjust("5 minutes");
+            assert.lengthOf(turns, 3);
           }
           assert.equal(cancelled, cancelStatus);
-          if (cancel !== "never") yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust("1 hour");
           yield* sweep;
           const childAfter = yield* orchestrator.getThreadProjection(childThreadId);
           assert.deepEqual(
@@ -446,5 +583,286 @@ describe("limitRecoveryCommand arming", () => {
           );
         }).pipe(Effect.provide(layerTest));
       }),
+  );
+});
+
+describe("a wake behind a prompt that a limit holds", () => {
+  const setup = Effect.fnUntraced(function* ({
+    cwd,
+    turns,
+  }: Effect.Success<ReturnType<typeof makeDelegationLayer>>) {
+    const { orchestrator, startParent } = yield* delegationSteps(cwd);
+    const seen = (predicate: (event: OrchestrationV2DomainEvent) => boolean, times = 1) =>
+      orchestrator
+        .streamDomainEventsFrom(0)
+        .pipe(Stream.filter(predicate), Stream.take(times), Stream.runDrain);
+    const runSeen = (id: string, matches: (run: OrchestrationV2Run) => boolean, times?: number) =>
+      seen(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.userMessageId === `message:${id}` &&
+          matches(event.payload),
+        times,
+      );
+    const started = Effect.fnUntraced(function* (
+      matches: (turn: ProviderAdapter.ProviderAdapterTurnInput) => boolean,
+    ) {
+      const find = () => turns.find((entry) => matches(entry.turn));
+      yield* seen(
+        (event) =>
+          event.type === "provider-turn.updated" &&
+          event.payload.status === "running" &&
+          event.payload.runAttemptId === find()?.turn.attemptId,
+      );
+      return find()!;
+    });
+    const messageStarted = (id: string) =>
+      started((turn) => turn.message.messageId === `message:${id}`);
+    const delegation = yield* startParent;
+    const { parentThreadId } = delegation;
+    yield* started((turn) => turn.threadId === parentThreadId);
+    const delegate = Effect.fnUntraced(function* (id: string) {
+      yield* orchestrator.dispatch({
+        ...delegation,
+        commandId: CommandId.make(id),
+        task: id,
+        completionWake: "settled_only",
+      });
+      const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+      const threadId = subagents.find((task) => task.prompt === id)!.childThreadId!;
+      return yield* started((turn) => turn.threadId === threadId);
+    });
+    const ended = ({ turn }: McpToolkitSupport.ScriptedStartedTurn, status: string) =>
+      seen(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === turn.runId &&
+          event.payload.status === status,
+      );
+    const child = yield* delegate("Review the change");
+    const { threadId } = child.turn;
+    // The parent's task stays open for the background work whose wakes follow.
+    const awaited = (
+      pendingBackgroundTasks: OrchestrationV2ProviderThread["pendingBackgroundTasks"],
+    ) =>
+      Queue.offer(child.events, {
+        type: "provider_thread.updated",
+        driver,
+        providerThread: { ...child.turn.providerThread, pendingBackgroundTasks },
+      });
+    yield* awaited([{ taskId: "build", kind: "background_task", awaited: true }]);
+    yield* endTurn(child, { status: "completed" });
+    yield* ended(child, "completed");
+    const sibling = yield* delegate("Hit the limit");
+    const resetAt = DateTime.add(yield* DateTime.now, { hours: 1 });
+    yield* endTurn(sibling, usageLimit(resetAt));
+    yield* ended(sibling, "failed");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("prompt"),
+      threadId,
+      messageId: MessageId.make("message:prompt"),
+      text: "prompt",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const promptHeld = (times: number) =>
+      runSeen(
+        "prompt",
+        (run) => run.status === "starting" && run.limitedUntil !== undefined,
+        times,
+      );
+    yield* promptHeld(1);
+    yield* TestClock.adjust("1 minute");
+    return {
+      orchestrator,
+      resetAt,
+      threadId,
+      runSeen,
+      seen,
+      messageStarted,
+      promptHeld,
+      backgroundWorkEnded: awaited([]),
+      wake: Effect.fnUntraced(function* (id: string) {
+        yield* orchestrator.dispatch(wakeCommand(threadId, id));
+      }),
+      prompt: orchestrator
+        .getThreadProjection(threadId)
+        .pipe(
+          Effect.map(({ runs }) => runs.find((run) => run.userMessageId === "message:prompt")!),
+        ),
+      taskStatus: orchestrator
+        .getThreadProjection(parentThreadId)
+        .pipe(
+          Effect.map(
+            ({ subagents }) => subagents.find((task) => task.childThreadId === threadId)!.status,
+          ),
+        ),
+      sent: () =>
+        turns.flatMap(({ turn }) =>
+          turn.threadId === threadId ? [turn.message.text.split("\n").at(-1)] : [],
+        ),
+    };
+  });
+
+  it.effect.each(["completed", "failed", "limited"] as const)(
+    "runs at once, and the prompt is sent once after it %s",
+    (end) =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "wake-before-held-prompt",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+        });
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness);
+          yield* steps.wake("first");
+          const first = yield* steps.messageStarted("first");
+          assert.deepInclude(yield* steps.prompt, { status: "queued", yieldedToWake: true });
+          assert.isUndefined((yield* steps.prompt).limitedUntil);
+          // Queued behind the running one, it meets the prompt back in its hold.
+          yield* steps.wake("second");
+          yield* steps.backgroundWorkEnded;
+          yield* endTurn(first, { status: "completed" });
+          const second = yield* steps.messageStarted("second");
+          yield* endTurn(
+            second,
+            end === "completed"
+              ? { status: "completed" }
+              : end === "limited"
+                ? usageLimit(steps.resetAt)
+                : {
+                    status: "failed",
+                    failureItemOrdinal: 1,
+                    failure: {
+                      class: "provider_error",
+                      message: "The provider broke.",
+                      code: null,
+                      retryable: null,
+                    },
+                  },
+          );
+          yield* steps.runSeen("second", (run) => run.completedAt !== null);
+          yield* steps.promptHeld(3);
+          assert.equal(yield* steps.taskStatus, "running");
+          assert.deepEqual(steps.sent(), ["Review the change", "first", "second"]);
+
+          yield* TestClock.adjust("61 minutes");
+          const prompt = yield* steps.messageStarted("prompt");
+          assert.equal(prompt.turn.message.text.includes(WAKE_CUT_SHORT_NOTE), end === "limited");
+          yield* endTurn(prompt, { status: "completed" });
+          yield* steps.seen(
+            (event) =>
+              event.type === "subagent.updated" &&
+              event.payload.childThreadId === steps.threadId &&
+              event.payload.status === "completed",
+          );
+          yield* TestClock.adjust("1 minute");
+          assert.deepEqual(steps.sent(), ["Review the change", "first", "second", "prompt"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("a message the user moves above the prompt goes first after it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "wake-before-held-prompt-moved",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        const wake = yield* steps.messageStarted("wake");
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("user"),
+          threadId: steps.threadId,
+          messageId: MessageId.make("message:user"),
+          text: "user",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { runs } = yield* steps.orchestrator.getThreadProjection(steps.threadId);
+        yield* steps.orchestrator.dispatch({
+          type: "queued-run.reorder",
+          commandId: CommandId.make("reorder"),
+          threadId: steps.threadId,
+          runId: runs.find((run) => run.userMessageId === "message:user")!.id,
+          beforeRunId: (yield* steps.prompt).id,
+        });
+        yield* endTurn(wake, { status: "completed" });
+        const user = yield* steps.messageStarted("user");
+        yield* endTurn(user, { status: "completed" });
+        yield* steps.promptHeld(2);
+        yield* TestClock.adjust("61 minutes");
+        yield* steps.messageStarted("prompt");
+        assert.deepEqual(steps.sent(), ["Review the change", "wake", "user", "prompt"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a restart during it sends the prompt next", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "wake-before-held-prompt-restart",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        yield* steps.messageStarted("wake");
+        yield* recovery.reconcile("startup");
+        yield* steps.orchestrator.recoverDelegatedTasks;
+        yield* steps.promptHeld(2);
+        assert.equal(yield* steps.taskStatus, "running");
+        yield* TestClock.adjust("61 minutes");
+        const prompt = yield* steps.messageStarted("prompt");
+        assert.include(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
+        assert.deepEqual(steps.sent(), ["Review the change", "wake", "prompt"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a stop during it holds the prompt", () =>
+    Effect.gen(function* () {
+      const harness: Effect.Success<ReturnType<typeof makeDelegationLayer>> =
+        yield* makeDelegationLayer({
+          name: "wake-before-held-prompt-stop",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+          onInterrupt: () =>
+            Effect.suspend(() => endTurn(harness.turns.at(-1)!, { status: "interrupted" })),
+        });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        const wake = yield* steps.messageStarted("wake");
+        yield* steps.orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId: steps.threadId,
+          runId: wake.turn.runId,
+          holdQueue: true,
+        });
+        yield* steps.runSeen("wake", (run) => run.status === "interrupted");
+        yield* TestClock.adjust("2 hours");
+        assert.deepInclude(yield* steps.prompt, { status: "queued", queueHeld: true });
+        assert.deepEqual(steps.sent(), ["Review the change", "wake"]);
+        yield* steps.orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("resume"),
+          threadId: steps.threadId,
+        });
+        const prompt = yield* steps.messageStarted("prompt");
+        assert.notInclude(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 });

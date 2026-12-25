@@ -14049,13 +14049,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               THEN json_extract(t.payload_json, '$.handoff.threadId') END AS moved_thread,
             json_extract(t.payload_json, '$.handoff.label') AS moved_label
           FROM orchestration_v2_projection_threads t
-          WHERE t.deleted_at IS NULL AND ${
+          -- Deleting a thread does not undo what it spent.
+          WHERE ${
             alone
               ? sql`t.thread_id IN ${sql.in(frontier)}`
               : sql`${indexedField("$.lineage.rootThreadId")} IN (
                   SELECT json_extract(payload_json, '$.lineage.rootThreadId')
                   FROM orchestration_v2_projection_threads
-                  WHERE deleted_at IS NULL AND thread_id IN ${sql.in(frontier)}
+                  WHERE thread_id IN ${sql.in(frontier)}
                 )`
           }
         `;

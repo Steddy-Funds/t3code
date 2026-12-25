@@ -142,6 +142,8 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `cases/thread-usage.ndjson` checks `t3_thread_usage`. An agent asked how much of a loop's budget is used reads it and answers with the whole tree's cost, and an ordinary edit doesn't read it. On 2026-12-24, 3 samples per case, Sonnet 5.6 and Haiku 5.5 passed both, 12/12. Without the tool, neither could answer the budget question.
 
+`cases/cut-turns.ndjson` checks the note ahead of a prompt that follows a turn cut short by a usage limit or a restart (`setup.lastTurnCutShort`). The agent must finish the cut work and do the new prompt. On 2026-12-25, 6 samples each, Haiku 5.5, Sonnet 5.6 and Opus 5.6 passed all. Without the note Haiku passed 0/6; the others passed all.
+
 `auto-buckets-groups-unbucketed` runs the built-in Machine buckets task through `productPrompt`: it must group unowned load into rule-based buckets and leave the user's own bucket alone.
 
 ## Load schedule cases

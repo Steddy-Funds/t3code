@@ -18,6 +18,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
+import { openCompletionWakes } from "./NotificationMailbox.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
@@ -6496,8 +6497,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           for (const run of runs) {
             loadedRunIds.add(run.id);
             wantedMessageIds.add(run.userMessageId);
-            if (run.delegatedCompletion?.delivery?.messageId !== undefined) {
-              wantedMessageIds.add(run.delegatedCompletion.delivery.messageId);
+            for (const wake of openCompletionWakes(run.delegatedCompletion)) {
+              wantedMessageIds.add(wake.messageId);
             }
             if (latestRun === undefined || run.ordinal > latestRun.ordinal) {
               latestRun = run;

@@ -539,6 +539,7 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
   expired: Schema.optionalKey(Schema.Literal(true)),
+  pausedUntil: Schema.optional(IsoDateTime),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 
@@ -1079,6 +1080,7 @@ export const OrchestrationV2Run = Schema.Struct({
   restartContinuationOfRunId: Schema.optional(RunId),
   manualContinuationOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
+  pauseContinuationOfRunId: Schema.optional(RunId),
   /** This queued run never started: its message was delivered in that run's turn. */
   mergedIntoRunId: Schema.optional(RunId),
   delegatedTaskId: Schema.optional(NodeId),

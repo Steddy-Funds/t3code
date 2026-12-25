@@ -13,6 +13,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isSentByPerson } from "./NotificationMailbox.ts";
+import { cancelledTurnItemWork } from "./RestartBackgroundNote.ts";
 
 type Pause = OrchestrationV2ThreadPause;
 type Cause = OrchestrationV2ThreadPauseCause;
@@ -59,13 +60,54 @@ export const mayStartQueued = (
   return (
     pause === null ||
     (message !== undefined && mayStart(thread, message)) ||
-    (run.restartContinuationOfRunId !== undefined && letsUserStart(pause))
+    (run.restartContinuationOfRunId !== undefined &&
+      run.restartContinuationOfRunId !== pause.cutRunId &&
+      letsUserStart(pause))
   );
 };
 
 export const isPauseInterrupt = (item: OrchestrationV2TurnItem): boolean =>
   item.type === "run_interrupt_request" &&
   (item.pause === true || item.message === LOAD_PAUSE_INTERRUPT_REASON);
+
+/** The agent's own work that the pause ended with the turn. Delegated tasks run on. */
+export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
+  const cutAt = items.findLast(isPauseInterrupt)?.startedAt;
+  return cutAt == null
+    ? []
+    : items.flatMap((item) =>
+        (item.status === "interrupted" || item.status === "cancelled") &&
+        item.completedAt !== null &&
+        DateTime.isGreaterThanOrEqualTo(item.completedAt, cutAt) &&
+        !(item.type === "subagent" && item.origin === "app_owned")
+          ? (cancelledTurnItemWork(item) ?? [])
+          : [],
+      );
+};
+
+const causeInWords = ({ causes }: Pause) => {
+  const isLoad = causes.some(({ type }) => type === "load");
+  const isBudget = causes.some(({ type }) => type === "budget");
+  return {
+    why: [
+      ...(isBudget ? ["a budget is used up"] : []),
+      ...(isLoad ? ["this machine is under load"] : []),
+    ].join(" and "),
+    goesOn: isBudget
+      ? "It goes on when the budget is raised"
+      : "It goes on by itself when the load is gone",
+  };
+};
+
+export const startRefusal = (pause: Pause): string => {
+  const { why, goesOn } = causeInWords(pause);
+  return `This thread is paused because ${why}, so it can't start other agents. Nothing was started, and trying again gives the same answer. ${goesOn}. Finish this turn with what you have and say what is left to start.`;
+};
+
+export const pausedTaskNext = (pause: Pause, cancelIfPausedCall: string): string => {
+  const { why, goesOn } = causeInWords(pause);
+  return `It is paused because ${why}. It hasn't failed and keeps its work. ${goesOn}, and its completion wakes this thread. Do not wait on it or poll it. Before you give the piece to another agent, call ${cancelIfPausedCall}.`;
+};
 
 export const pauseInterruptReason = (cause: Cause): string =>
   cause.type === "load" ? LOAD_PAUSE_INTERRUPT_REASON : "Paused: a budget is used up";
@@ -141,12 +183,11 @@ const isEnding = (run: Pick<OrchestrationV2Run, "status">) =>
   run.status === "waiting" ||
   run.status === "interrupted";
 
-/** Whether the cut work goes on after the thread's latest run. A cut turn that finished owes none. */
+/** Whether the cut work goes on once the pause ends. A cut turn that finished owes none. */
 export const owesContinuation = (
-  owed: Pick<OrchestrationV2PauseContinuation, "cutRunId" | "cutOnlyBackgroundWork">,
-  latest: Pick<OrchestrationV2Run, "id" | "status">,
-): boolean =>
-  latest.id !== owed.cutRunId || owed.cutOnlyBackgroundWork === true || isEnding(latest);
+  owed: Pick<OrchestrationV2PauseContinuation, "cutOnlyBackgroundWork">,
+  cut: Pick<OrchestrationV2Run, "status">,
+): boolean => owed.cutOnlyBackgroundWork === true || isEnding(cut);
 
 /** The thread was paused again before it went on, so the new pause owes what the old one did. */
 export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): Pause =>

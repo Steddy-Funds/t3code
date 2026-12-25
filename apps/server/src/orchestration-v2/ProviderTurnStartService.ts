@@ -146,6 +146,7 @@ import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { sandboxAttachmentPath } from "../compute/workspace/Attach.ts";
 import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
+import * as ThreadPause from "./ThreadPause.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -2455,6 +2456,20 @@ export const layer: Layer.Layer<
         if (isNews(takenBack)) return takenBackText(takenBack);
         return problem && isNews(problem) ? returnProblemText(problem) : "";
       });
+      const cutByPause =
+        run.pauseContinuationOfRunId === undefined
+          ? []
+          : ThreadPause.workCutByPause(
+              (yield* projectionStore.getThreadRecords(projection.thread.id, ["turnItems"], {
+                turnItemRunIds: [run.pauseContinuationOfRunId],
+                turnItemTypes: [
+                  "run_interrupt_request",
+                  "subagent",
+                  "command_execution",
+                  "dynamic_tool",
+                ],
+              })).turnItems,
+            );
       const turnContext = [
         yield* leftSandboxNote,
         yield* stayedOnMachineNote,
@@ -2478,6 +2493,7 @@ export const layer: Layer.Layer<
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
+        cutByPause.length === 0 ? "" : restartCancelledBackgroundWorkNote(cutByPause, "pause"),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
         stoppedPullRequestWatches.length === 0
           ? ""

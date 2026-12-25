@@ -906,37 +906,46 @@ const waysIn = {
   },
 } as const;
 
-it.effect.each(Object.keys(waysIn) as ReadonlyArray<keyof typeof waysIn>)(
-  "%s waits, held, while the thread is paused and follows the continuation",
-  (way) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = ThreadId.make(`thread:load-pause-way:${way}`);
-      yield* createThread(threadId);
-      yield* userSend(threadId, "active", "start_immediately");
-      const runId = yield* makeRunLive(threadId);
-      yield* pause(threadId, runId);
-      yield* settleRun(threadId, runId, "interrupted");
-
+it.effect.each(
+  (["load", "budget"] as const).flatMap((type) =>
+    (Object.keys(waysIn) as ReadonlyArray<keyof typeof waysIn>).map((way) => [way, type] as const),
+  ),
+)("%s waits, held, while the thread is paused by %s and follows the continuation", ([way, type]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make(`thread:pause-way:${type}:${way}`);
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    const runId = yield* makeRunLive(threadId);
+    if (type === "load") yield* pause(threadId, runId);
+    else
       yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`way:${threadId}`),
+        type: "thread.pause.add",
+        commandId: CommandId.make(`pause:${threadId}`),
         threadId,
-        messageId: MessageId.make(`message:${threadId}:way`),
-        text: "way in",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        ...waysIn[way],
+        cause: { type, id: "episode:1", at: PAUSED_AT },
       });
-      yield* orchestrator.resumeQueuedRuns;
-      assert.deepEqual(yield* runState(threadId), ["active:interrupted", "way in:queued:held"]);
+    yield* settleRun(threadId, runId, "interrupted");
 
-      yield* resume(threadId, "thread.pause.drop");
-      assert.equal(yield* drainCleanup, 1);
-      const state = yield* runState(threadId);
-      assert.equal(state[1], "way in:queued");
-      assert.match(state[2]!, /^Continue where you left off\.:(preparing|starting|running)$/);
-    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`way:${threadId}`),
+      threadId,
+      messageId: MessageId.make(`message:${threadId}:way`),
+      text: "way in",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      ...waysIn[way],
+    });
+    yield* orchestrator.resumeQueuedRuns;
+    assert.deepEqual(yield* runState(threadId), ["active:interrupted", "way in:queued:held"]);
+
+    yield* resume(threadId, "thread.pause.drop");
+    assert.equal(yield* drainCleanup, 1);
+    const state = yield* runState(threadId);
+    assert.equal(state[1], "way in:queued");
+    assert.match(state[2]!, /^Continue where you left off\.:(preparing|starting|running)$/);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("deleting a paused thread unpauses its containers and continues nothing", () =>

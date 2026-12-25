@@ -9089,6 +9089,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.manualContinuationOfRunId,
       command.restartContinuationOfRunId,
       command.usageLimitContinuationOfRunId,
+      command.pauseContinuation?.cutRunId,
+      command.pauseContinuation?.afterRunId,
       command.steerFollowUpOfRunId,
       command.delegatedCompletion?.parentRunId,
       ...(command.dispatchMode.type === "steer_active" ||
@@ -9191,7 +9193,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failure?.outage === "key_budget" &&
         (budgetStopOf(projection.thread, run, failure)?.state !== "paused" ||
           isBudgetPauseOverdue(
-            { isOurBudget: true, usageLimitResetAt: failure.resetAt ?? null },
+            {
+              isOurBudget: true,
+              usageLimitResetAt: failure.resetAt ?? null,
+              limitRecovery: recovery ?? null,
+              pause: projection.thread.pause ?? null,
+            },
             DateTime.toEpochMillis(now),
           ));
       if (
@@ -9210,6 +9217,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.providerInstanceId !== run.providerInstanceId ||
         (failure?.outage !== "key_budget" &&
           projection.runtimeRequests.some((request) => request.status === "pending")) ||
+        ThreadPause.isPaused(projection.thread) ||
         (projection.thread.snoozedUntil != null &&
           DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now))
       ) {
@@ -9226,6 +9234,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             recovery.requestId === command.usageLimitRecoveryRequestId &&
             recovery.runId === command.usageLimitContinuationOfRunId &&
             (projection.thread.providerInstanceId !== run?.providerInstanceId ||
+              ThreadPause.isPaused(projection.thread) ||
               (failure?.outage !== "key_budget" &&
                 projection.runtimeRequests.some((request) => request.status === "pending")) ||
               (projection.thread.snoozedUntil != null &&
@@ -9244,6 +9253,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const owed = command.pauseContinuation;
     if (owed !== undefined) {
       const source = projection.runs.find((run) => run.id === owed.afterRunId);
+      const cut = projection.runs.find((run) => run.id === owed.cutRunId);
       const stopped =
         source !== undefined &&
         ((yield* runWasStopped(command.threadId, source.id).pipe(mapDispatchError(command))) ||
@@ -9255,17 +9265,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.creationSource !== "server" ||
         pause != null ||
         source === undefined ||
+        cut === undefined ||
         stopped ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         // A resume can land before the pause interrupt settles; the continuation then
         // queues first behind that run, so it is still owed when the run ends.
         !(isActiveRun(source)
           ? projection.runs.filter(isActiveRun).length === 1
-          : ThreadPause.owesContinuation(owed, source) && !projection.runs.some(isActiveRun)) ||
+          : ThreadPause.owesContinuation(owed, cut) && !projection.runs.some(isActiveRun)) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
-        projection.runtimeRequests.some((request) => request.status === "pending")
+        projection.runtimeRequests.some(
+          (request) =>
+            request.status === "pending" && request.responseCapability.type !== "message",
+        )
       ) {
         const now = yield* DateTime.now;
         // The run moved on without its continuation; the queue it held still follows, unless Stop holds it.
@@ -9317,8 +9331,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     if (command.restartContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
+      const pause = projection.thread.pause;
       if (
         !source ||
+        (pause?.cutRunId === source.id && ThreadPause.owesContinuation(pause, source)) ||
         !(
           isRestartContinuationSource(source, projection.providerTurns) ||
           continuationFailedBeforePrompt(source, projection.providerTurns)
@@ -9416,16 +9432,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskSourceRunId =
       command.restartContinuationOfRunId ??
       (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined);
+    const limitedOrCutRunId =
+      command.usageLimitContinuationOfRunId ?? command.pauseContinuation?.cutRunId;
     const continuedTaskId =
-      command.usageLimitContinuationOfRunId === undefined
+      limitedOrCutRunId === undefined
         ? projection.runs.find((run) =>
             taskSourceRunId === undefined
               ? command.senderThreadId === command.threadId && isActiveRun(run)
               : run.id === taskSourceRunId,
           )?.delegatedTaskId
-        : yield* openTaskOf(command.threadId, command.usageLimitContinuationOfRunId).pipe(
-            mapDispatchError(command),
-          );
+        : yield* openTaskOf(command.threadId, limitedOrCutRunId).pipe(mapDispatchError(command));
 
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
@@ -9661,7 +9677,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const continuedRunId =
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
+      command.manualContinuationOfRunId ??
+      command.pauseContinuation?.cutRunId;
     const outputSchema =
       command.outputSchema ??
       (continuedRunId === undefined
@@ -10347,6 +10364,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.pauseContinuation === undefined
+          ? {}
+          : { pauseContinuationOfRunId: command.pauseContinuation.cutRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
@@ -10790,6 +10810,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.pauseContinuation === undefined
+          ? {}
+          : { pauseContinuationOfRunId: command.pauseContinuation.cutRunId }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? {
               workspacePreparation: dispatchMode.workspaceStrategy,
@@ -11668,6 +11691,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+      ...(command.pauseContinuation === undefined
+        ? {}
+        : { pauseContinuationOfRunId: command.pauseContinuation.cutRunId }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
@@ -17311,7 +17337,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...Struct.pick(pause, ["cutOnlyBackgroundWork", "staysHeldRunIds"]),
     };
     if (
-      !ThreadPause.owesContinuation(owed, latest) ||
+      !ThreadPause.owesContinuation(owed, cut) ||
       (yield* runWasStopped(thread.id, cut.id).pipe(mapDispatchError(command)))
     ) {
       return undefined;
@@ -17375,7 +17401,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "thread.metadata-updated",
       threadId: thread.id,
       occurredAt: now,
-      payload: { ...thread, pause },
+      payload:
+        pause === null && thread.limitRecovery?.autoResume
+          ? {
+              ...thread,
+              pause,
+              limitRecovery: { ...thread.limitRecovery, pausedUntil: DateTime.formatIso(now) },
+            }
+          : { ...thread, pause },
     });
     const owed =
       pause === null ? yield* pauseContinuationOf(command, thread.pause, projection) : undefined;
@@ -18158,7 +18191,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  /** The live turn, or the latest run while its background work goes on. */
+  /** The live turn, or the latest run while its background work goes on. A pause leaves delegated tasks running in their own threads. */
   const readStopTarget = Effect.fn("Orchestrator.readStopTarget")(function* (
     command: Extract<
       OrchestrationV2ServerCommand,
@@ -18176,7 +18209,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         stopRunIds: turnItems.flatMap((item) => (item.runId === null ? [] : [item.runId])),
       },
     );
-    const projection = { ...records, turnItems };
+    const isDelegated = (item: OrchestrationV2TurnItem) =>
+      item.type === "subagent" && item.origin === "app_owned";
+    const projection = {
+      ...records,
+      turnItems:
+        command.type === "thread.pause.add"
+          ? turnItems.filter((item) => !isDelegated(item))
+          : turnItems,
+    };
     const latestRun = projection.runs.findLast((run) => run.status !== "queued");
     const target =
       projection.runs.findLast(isLiveRun) ??
@@ -18654,6 +18695,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return goesOnByItself(budgetStopOf(thread, run, failure));
   });
 
+  /** The run a pause cut and that goes on when the pause ends, one that ends just now included. */
+  const awaitsPauseEnd = Effect.fn("Orchestrator.awaitsPauseEnd")(function* (
+    thread: Pick<OrchestrationV2AppThread, "id" | "pause">,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    settledContinuationOf?: RunId,
+  ) {
+    const { pause } = thread;
+    const owed =
+      pause != null
+        ? pause.cutRunId === null
+          ? []
+          : [{ ...pause, cutRunId: pause.cutRunId }]
+        : (yield* effectOutbox.listOwedPauseContinuations(thread.id)).filter(
+            ({ cutRunId }) => cutRunId !== settledContinuationOf,
+          );
+    const cut = runs.find((run) =>
+      owed.some((one) => one.cutRunId === run.id && ThreadPause.owesContinuation(one, run)),
+    );
+    return cut !== undefined && !(yield* runWasStopped(thread.id, cut.id));
+  });
+
   const restartBlocksAutoSettlement = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const continuation = yield* getRestartContinuation(run);
     if (Option.isSome(continuation)) return isPendingRestartContinuation(continuation.value);
@@ -18672,7 +18734,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const childAwaitsFollowUp = (
-    child: Pick<DelegatedChildControls, "turnItems">,
+    child: Pick<DelegatedChildControls, "thread" | "turnItems">,
     runs: ReadonlyArray<OrchestrationV2Run>,
     resultRun: OrchestrationV2Run,
     settledContinuationOf?: RunId,
@@ -18691,8 +18753,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       awaitsRestartContinuation,
     ).pipe(
       Effect.flatMap((pending) =>
-        pending.includes(true) ? Effect.succeed(true) : goesOnAfterBudget(resultRun),
+        pending.includes(true)
+          ? Effect.succeed(true)
+          : awaitsPauseEnd(child.thread, runs, settledContinuationOf),
       ),
+      Effect.flatMap((pending) => (pending ? Effect.succeed(true) : goesOnAfterBudget(resultRun))),
     );
   };
 
@@ -21848,7 +21913,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Stream.filter(
       ({ event }) =>
         "lineage" in event.payload &&
-        (event.type !== "thread.metadata-updated" || event.payload.limitRecovery != null) &&
+        (event.type !== "thread.metadata-updated" ||
+          event.payload.limitRecovery != null ||
+          event.payload.pause !== undefined) &&
         event.payload.lineage.relationshipToParent === "subagent",
     ),
     Stream.runForEach(({ event: { threadId } }) =>
@@ -22124,7 +22191,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .filter((run) => run.delegatedTaskId === input.taskId)
           .toSorted((a, b) => b.ordinal - a.ordinal)[0];
         const isPaused = projectionStore.getThreadShell(command.threadId).pipe(
-          Effect.map((shell) => goesOnByItself(shell?.budgetStop)),
+          Effect.flatMap((shell) =>
+            goesOnByItself(shell?.budgetStop)
+              ? Effect.succeed(true)
+              : awaitsPauseEnd({ id: command.threadId, pause: shell?.pause ?? null }, child.runs),
+          ),
           mapDispatchError(command),
         );
         const unsettled =
@@ -22195,6 +22266,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {
         return awaitsRestartContinuation(run).pipe(
+          Effect.flatMap((awaits) =>
+            awaits
+              ? Effect.succeed(true)
+              : projectionStore
+                  .getThread(run.threadId)
+                  .pipe(Effect.flatMap((thread) => awaitsPauseEnd(thread, [run]))),
+          ),
           Effect.flatMap((awaits) => (awaits ? Effect.succeed(true) : goesOnAfterBudget(run))),
           Effect.orElseSucceed(() => false),
         );

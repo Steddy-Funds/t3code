@@ -8601,6 +8601,12 @@
     ]
   ],
   "30a8a159c8742c4d": "Arrêté par un budget sur une autre machine",
+  "d997fe276e7293c7": [
+    ["thread"],
+    " a pour échéance ",
+    ["time"],
+    ". Ceci ne peut pas être plus tard."
+  ],
   "e8295413471c68ed": ["Arrêté par un budget sur ", ["machine"]],
   "559611604b2ed4d5": ["Arrêté avec ", ["thread"], ", dont le délai est dépassé"],
   "5f4dc8c011839e40": ["Arrêté avec ", ["thread"], ", dont le budget est épuisé"],

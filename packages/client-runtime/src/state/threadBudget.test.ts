@@ -25,13 +25,19 @@ import {
   threadBudgetStops,
   threadBudgetView,
   timeLeftWords,
+  usedWords,
   whereItStopsWords,
   type BudgetedThread,
 } from "./threadBudget.ts";
 import { stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
-import { threadBudgetNoticeLine, threadBudgetNoticeText } from "./threadBudgetNotice.ts";
+import {
+  dueAfterAboveLine,
+  stoppedWithLine,
+  threadBudgetNoticeLine,
+  threadBudgetNoticeText,
+} from "./threadBudgetNotice.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const NOW = DateTime.toEpochMillis(at("2027-01-05T18:00:00Z"));
@@ -90,6 +96,15 @@ describe("the amount", () => {
     expect(words(600)).toBe("$0 left");
     expect(words(684.9)).toBe("$84 over");
     expect(words(684, true)).toBe("$84+ over");
+  });
+
+  it("shows cents spent where it shows cents left, so the two add up", () => {
+    const words = (usedUsd: number) => {
+      const { money } = threadBudgetView(budget({ usd: 40 }), amounts({ usedUsd }), NOW);
+      return `${usedWords(money!)}, ${moneyLeftWords(money!)}`;
+    };
+    expect(words(39.2)).toBe("$39.20, $0.80 left");
+    expect(words(28.7)).toBe("$28, $12 left");
   });
 
   it.each([
@@ -421,6 +436,25 @@ describe("a line in the chat", () => {
     expect(threadBudgetNoticeText(stopped)).toBe(
       "Stopped with Checkout, $1 loop, which is out of budget",
     );
+  });
+
+  it("links the thread above in the details, once it is known and can be opened", () => {
+    const thread = { environmentId: ELSEWHERE, threadId: MANAGER };
+    expect(stoppedWithLine("Checkout", thread)).toEqual({
+      before: "Stopped with ",
+      link: { title: "Checkout", thread },
+      after: ".",
+    });
+    expect(stoppedWithLine(null, thread).link).toBeNull();
+    expect(dueAfterAboveLine("Checkout", thread, "18:30").link).toEqual({
+      title: "Checkout",
+      thread,
+    });
+    expect(dueAfterAboveLine("Checkout", null, "18:30")).toEqual({
+      before: "Checkout is due 18:30. This can't be later.",
+      link: null,
+      after: "",
+    });
   });
 
   it("says whose budget stopped it when the figures are on another machine", () => {

@@ -26,7 +26,7 @@ To hide the budget, turn off **Due date and budget** in **Settings → Appearanc
 
 ## In the thread list
 
-From 90% on, a thread shows what is left, such as `$48 left` or `18m left`, then how far over or late it is. Click the same mark at the top of the chat to open the thread details.
+From 90% on, a thread shows what is left, such as `$48 left` or `18m left`, then how far over or late it is. While the thread runs, the same mark is at the top of the chat. Click it to open the thread details.
 
 ## When a thread stops
 

@@ -2,12 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   nearWords,
   notCountedWords,
-  stopReason,
-  stopReasonWords,
-  stoppedWithWords,
   threadBudgetStopped,
   whereItStopsWords,
 } from "@t3tools/client-runtime/state/threadBudget";
+import {
+  stoppedWithLine,
+  threadBudgetNoticeText,
+} from "@t3tools/client-runtime/state/threadBudgetNotice";
 import {
   type BudgetedThread,
   budgetStopCause,
@@ -59,42 +60,29 @@ export function ThreadBudgetTitleBadge({
   readonly threadRef: ScopedThreadRef;
   readonly onOpenDetails: () => void;
 }) {
-  const m = useMessages();
   const budget = useQuietThreadShellSelector(threadRef, (shell) =>
-    shell === null || shell.settledOverride === "settled" ? null : (shell.source.budget ?? null),
+    shell === null || shell.settledOverride === "settled" || budgetStopCause(shell.source) !== null
+      ? null
+      : (shell.source.budget ?? null),
   );
-  const stoppedBy = useQuietThreadShellSelector(
-    threadRef,
-    (shell) => (shell === null ? null : budgetStopCause(shell.source))?.by ?? null,
-  );
-  if (budget === null || stoppedBy === "above") return null;
-  if (stoppedBy === null) {
-    return (
-      <LiveBudgetMark
-        threadRef={threadRef}
-        budget={budget}
-        isStopped={false}
-        onOpenDetails={onOpenDetails}
-      />
-    );
-  }
+  if (budget === null) return null;
   return (
-    <Badge variant="warning" render={<button type="button" onClick={onOpenDetails} />}>
-      <PauseIcon aria-hidden />
-      {stopReasonWords(stopReason(budget), m)}
-    </Badge>
+    <LiveBudgetMark
+      threadRef={threadRef}
+      budget={budget}
+      isStopped={false}
+      onOpenDetails={onOpenDetails}
+    />
   );
 }
 
-export function useStoppedAboveWords(threadRef: ScopedThreadRef, thread: BudgetedThread) {
+export function useStoppedAboveLine(threadRef: ScopedThreadRef, thread: BudgetedThread) {
   const m = useMessages();
   const owners = useAtomValue(threadBudgets.ownersAtom(threadRef.environmentId));
   const stopped = threadBudgetStopped(threadRef.environmentId, thread, owners);
-  const title = useQuietThreadShellSelector(
-    stopped?.by === "above" ? stopped.thread : null,
-    (shell) => shell?.title ?? null,
-  );
-  return stoppedWithWords(title, m);
+  const above = stopped?.by === "above" ? stopped.thread : null;
+  const title = useQuietThreadShellSelector(above, (shell) => shell?.title ?? null);
+  return stoppedWithLine(title, above, m);
 }
 
 function StoppedAboveMark({
@@ -104,7 +92,7 @@ function StoppedAboveMark({
   readonly threadRef: ScopedThreadRef;
   readonly thread: BudgetedThread;
 }) {
-  const words = useStoppedAboveWords(threadRef, thread);
+  const words = threadBudgetNoticeText(useStoppedAboveLine(threadRef, thread));
   return (
     <SharedTooltipTrigger
       render={

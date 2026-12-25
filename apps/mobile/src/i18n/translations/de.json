@@ -8558,6 +8558,7 @@
     ]
   ],
   "30a8a159c8742c4d": "Durch ein Budget auf einem anderen Rechner gestoppt",
+  "d997fe276e7293c7": [["thread"], " ist fällig: ", ["time"], ". Später geht es hier nicht."],
   "e8295413471c68ed": ["Durch ein Budget auf ", ["machine"], " gestoppt"],
   "559611604b2ed4d5": ["Gestoppt mit ", ["thread"], ", dessen Frist vorbei ist"],
   "5f4dc8c011839e40": ["Gestoppt mit ", ["thread"], ", dessen Budget aufgebraucht ist"],

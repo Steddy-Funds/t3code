@@ -248,8 +248,14 @@ export function formatBudgetUsd(usd: number, round: "down" | "up" | "exact" = "e
   return `$${shown.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
-export const usedWords = (used: { readonly usedUsd: number; readonly isPartial: boolean }) =>
-  `${formatBudgetUsd(used.usedUsd, "down")}${used.isPartial ? "+" : ""}`;
+export const usedWords = (used: {
+  readonly usedUsd: number;
+  readonly isPartial: boolean;
+  readonly leftUsd?: number;
+}) => {
+  const isLeftInCents = used.leftUsd !== undefined && Math.abs(cents(used.leftUsd)) < 10;
+  return `${formatBudgetUsd(used.usedUsd, isLeftInCents ? "exact" : "down")}${used.isPartial ? "+" : ""}`;
+};
 
 const isOver = (money: ThreadBudgetMoney) => cents(money.leftUsd) < 0;
 
@@ -473,7 +479,7 @@ export function threadBudgetBreakdown(
   };
 }
 
-const isThreadBudgetError = Schema.is(ThreadBudgetError);
+export const isThreadBudgetError = Schema.is(ThreadBudgetError);
 
 export function threadBudgetErrorWords(error: unknown, resolve: M = mSource): string | null {
   if (!isThreadBudgetError(error)) return null;

@@ -72,6 +72,7 @@ export function useBudgetedThread(
   readonly thread: ScopedThreadRef;
   readonly budget: ThreadBudget;
   readonly isSettled: boolean;
+  readonly isStoppedAbove: boolean;
 } | null {
   const thread =
     environmentId === null || threadId === null ? null : scopeThreadRef(environmentId, threadId);
@@ -83,10 +84,16 @@ export function useBudgetedThread(
     thread === null ? NO_SHELL : environmentThreadShells.threadShellAtom(thread),
     (shell) => shell?.settledOverride === "settled",
   );
+  const isStoppedAbove = useAtomValue(
+    thread === null ? NO_SHELL : environmentThreadShells.threadShellAtom(thread),
+    (shell) => shell != null && budgetStopCause(shell.source)?.by === "above",
+  );
   const shown = useAtomValue(
     environmentId === null ? NOT_SHOWN : threadBudgets.shownAtom(environmentId),
   );
-  return thread !== null && budget !== null && shown ? { thread, budget, isSettled } : null;
+  return thread !== null && budget !== null && shown
+    ? { thread, budget, isSettled, isStoppedAbove }
+    : null;
 }
 
 export type ThreadBudgetMark =

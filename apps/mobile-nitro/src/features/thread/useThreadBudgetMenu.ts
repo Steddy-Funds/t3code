@@ -11,9 +11,11 @@ import {
   moneyLeftWords,
   readTypedUsd,
   spentAlreadyWords,
+  stoppedWithWords,
   threadBudgetChange,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
+  threadBudgetStopped,
   threadBudgetView,
   timeLeftWords,
   usedWords,
@@ -23,9 +25,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import type { DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { commandError } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -33,8 +38,10 @@ import { threadBudgets, useThreadBudgetView } from "../../state/threadBudgets.ts
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { alert, chooseOption, confirm, pickDate, prompt } from "../../ui/uikit.ts";
+import { openThreadLink } from "./MessageMarkdown.tsx";
 
 const HOUR_MS = 3_600_000;
+const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 
 export function useThreadBudgetMenu(
   environmentId: EnvironmentId,
@@ -49,6 +56,14 @@ export function useThreadBudgetMenu(
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
+  const owners = useAtomValue(threadBudgets.ownersAtom(environmentId));
+  const stopped = shell === null ? null : threadBudgetStopped(environmentId, shell.source, owners);
+  const above = stopped?.by === "above" ? stopped.thread : null;
+  const titleAbove = useAtomValue(
+    above === null ? NO_SHELL : environmentThreadShells.threadShellAtom(above),
+    (owner) => owner?.title ?? null,
+  );
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   if (view === null || thread === null) return null;
   const { due, money } = view;
   const dueLeft =
@@ -66,6 +81,9 @@ export function useThreadBudgetMenu(
       : m(msg("You can't change this budget."));
   return {
     items: [
+      ...(stopped?.by === "above"
+        ? [line("budget-stopped", [stoppedWithWords(titleAbove, m)])]
+        : []),
       ...(due === null
         ? []
         : [
@@ -88,6 +106,10 @@ export function useThreadBudgetMenu(
           ]),
     ],
     onSelect: (id: string): boolean => {
+      if (id === "budget-stopped") {
+        if (above !== null) openThreadLink(navigation, thread, above);
+        return true;
+      }
       const change = id === "budget-due" ? changeDue : id === "budget-usd" ? changeUsd : null;
       if (change === null) return false;
       if (refusal === null) void change(thread, m);

@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -13,15 +14,18 @@ import {
   notCountedWords,
   readTypedUsd,
   spentAlreadyWords,
+  stoppedWithWords,
   threadBudgetBreakdown,
   threadBudgetChange,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
+  threadBudgetStopped,
   type ThreadBudgetView,
   threadBudgetView,
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import {
   type ScopedThreadRef,
@@ -29,6 +33,7 @@ import {
   type ThreadBudgetAgent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, use, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -44,10 +49,14 @@ import { threadBudgets, useServerNowMs, useThreadBudgetView } from "../../state/
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { ThreadBudgetPauseIcon } from "./ThreadBudgetMark";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
+import { useThreadAbove } from "./useThreadAbove";
 
 const VALUE_PLACE = "\uFFFC";
 const HOUR_MS = 3_600_000;
+const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 
 export type ThreadBudgetFold = "folded" | "open" | "all";
 
@@ -55,6 +64,7 @@ export function ThreadBudgetLines(props: {
   readonly thread: ScopedThreadRef;
   readonly budget: ThreadBudget;
   readonly isSettled: boolean;
+  readonly isStoppedAbove: boolean;
   readonly fold: ThreadBudgetFold;
   readonly onFold: (fold: ThreadBudgetFold) => void;
   readonly agentsMaxHeight: number;
@@ -84,6 +94,7 @@ export function ThreadBudgetLines(props: {
   const limit = money === null ? "" : formatBudgetUsd(money.limitUsd);
   return (
     <View className="px-1.5 pt-3">
+      {props.isStoppedAbove ? <StoppedAboveLine thread={thread} /> : null}
       {due === null ? null : (
         <BudgetLine
           left={isSettled && due.leftMs <= 0 ? null : timeLeftWords(due.leftMs, m)}
@@ -133,6 +144,54 @@ export function ThreadBudgetLines(props: {
       />
       {dueEdit}
     </View>
+  );
+}
+
+function StoppedAboveLine({ thread }: { readonly thread: ScopedThreadRef }) {
+  const m = useMessages();
+  const navigation = useNavigation();
+  const openRead = useOpenLinkedThreadRead();
+  const { environmentId } = thread;
+  const source = useAtomValue(
+    environmentThreadShells.threadShellAtom(thread),
+    (shell) => shell?.source ?? null,
+  );
+  const owners = useAtomValue(threadBudgets.ownersAtom(environmentId));
+  const stopped = source === null ? null : threadBudgetStopped(environmentId, source, owners);
+  const above = stopped?.by === "above" ? stopped.thread : null;
+  const title = useAtomValue(
+    above === null ? NO_SHELL : environmentThreadShells.threadShellAtom(above),
+    (shell) => shell?.title ?? null,
+  );
+  const { machine, linked } = useThreadAbove(environmentId, above);
+  const words = stoppedWithWords(title, m);
+  const [before = "", after = ""] =
+    title === null ? [] : stoppedWithWords(VALUE_PLACE, m).split(VALUE_PLACE);
+  const open =
+    above === null || machine === null
+      ? null
+      : () => {
+          if (linked === null) navigation.dispatch(StackActions.replace("Thread", { ...above }));
+          else openRead(above, linked, title, { replace: true });
+        };
+  return (
+    <Pressable
+      accessibilityRole={open === null ? "text" : "link"}
+      accessibilityLabel={words}
+      className="min-h-7 flex-row items-center gap-1.5 active:opacity-70"
+      disabled={open === null}
+      hitSlop={{ top: 8, bottom: 4 }}
+      onPress={open ?? undefined}
+    >
+      <ThreadBudgetPauseIcon selected={false} />
+      <Text className="shrink text-sm text-warning-foreground">
+        {before}
+        <Text className={cn("text-sm text-warning-foreground", open !== null && "underline")}>
+          {title ?? words}
+        </Text>
+        {after}
+      </Text>
+    </Pressable>
   );
 }
 

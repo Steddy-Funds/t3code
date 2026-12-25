@@ -1119,6 +1119,7 @@ const PickerFade = withUniwind(
 );
 
 const BUDGET_LINES_HEIGHT = 150;
+const STOPPED_ABOVE_LINE_HEIGHT = 28;
 
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
@@ -1180,7 +1181,10 @@ function ThreadSettingsMainContent(props: {
   const [budgetFold, setBudgetFold] = useState<ThreadBudgetFold>("folded");
   const budgeted = useBudgetedThread(session.environmentId, session.threadId);
   const optionsHeight =
-    200 + session.displayedDescriptors.length * 50 + (budgeted === null ? 0 : BUDGET_LINES_HEIGHT);
+    200 +
+    session.displayedDescriptors.length * 50 +
+    (budgeted === null ? 0 : BUDGET_LINES_HEIGHT) +
+    (budgeted?.isStoppedAbove ? STOPPED_ABOVE_LINE_HEIGHT : 0);
   const pinsOptions = !searching && height >= Math.max(400, optionsHeight);
   const showModel = !catalogItems.some(
     (item) => item.kind === "model" && session.isApplied(item.option),
@@ -1200,6 +1204,7 @@ function ThreadSettingsMainContent(props: {
             thread={budgeted.thread}
             budget={budgeted.budget}
             isSettled={budgeted.isSettled}
+            isStoppedAbove={budgeted.isStoppedAbove}
             fold={budgetFold}
             onFold={setBudgetFold}
             agentsMaxHeight={Math.min(280, Math.max(132, height - optionsHeight))}

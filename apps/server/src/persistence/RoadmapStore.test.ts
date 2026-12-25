@@ -48,6 +48,7 @@ describe("RoadmapStore", () => {
         ],
         startDate: "2026-12-18",
         targetDate: "2026-12-30",
+        dependsOnThreadIds: [threadB],
         updatedAt: "2026-12-25T10:00:00.000Z",
       });
 
@@ -60,7 +61,23 @@ describe("RoadmapStore", () => {
         expect(fetchedProgress.value.scoreLabel).toBe("story pts");
         expect(fetchedProgress.value.checkpoints).toHaveLength(2);
         expect(fetchedProgress.value.checkpoints[0]?.done).toBe(true);
+        expect(fetchedProgress.value.dependsOnThreadIds).toEqual([threadB]);
       }
+
+      const prereqInitId = RoadmapInitiativeId.make("init-q0");
+      yield* store.upsertInitiative({
+        id: prereqInitId,
+        title: "Foundation API",
+        description: null,
+        startDate: "2026-12-01",
+        targetDate: "2026-12-14",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [threadB],
+        dependsOnInitiativeIds: [],
+        createdAt: "2026-12-01T09:00:00.000Z",
+        updatedAt: "2026-12-14T10:00:00.000Z",
+      });
 
       yield* store.upsertInitiative({
         id: initiativeId,
@@ -71,17 +88,30 @@ describe("RoadmapStore", () => {
         status: "active",
         scoreLabel: "pts",
         registeredThreadIds: [threadA, threadB, threadA],
+        dependsOnInitiativeIds: [prereqInitId, prereqInitId],
         createdAt: "2026-12-15T09:00:00.000Z",
         updatedAt: "2026-12-25T10:00:00.000Z",
       });
 
       const initiatives = yield* store.listInitiatives;
-      expect(initiatives).toHaveLength(1);
-      expect(initiatives[0]?.registeredThreadIds).toEqual([threadA, threadB]);
+      expect(initiatives).toHaveLength(2);
+      const q1 = initiatives.find((item) => item.id === initiativeId);
+      expect(q1?.registeredThreadIds).toEqual([threadA, threadB]);
+      expect(q1?.dependsOnInitiativeIds).toEqual([prereqInitId]);
 
       yield* store.setInitiativeThreads(initiativeId, [threadB], "2026-12-25T11:00:00.000Z");
       const updated = yield* store.getInitiative(initiativeId);
       expect(Option.getOrNull(updated)?.registeredThreadIds).toEqual([threadB]);
+      expect(Option.getOrNull(updated)?.dependsOnInitiativeIds).toEqual([prereqInitId]);
+
+      const deletedPrereq = yield* store.deleteInitiative(prereqInitId);
+      expect(deletedPrereq).toBe(true);
+      const afterPrereqDelete = yield* store.getInitiative(initiativeId);
+      expect(Option.getOrNull(afterPrereqDelete)?.dependsOnInitiativeIds).toEqual([]);
+
+      yield* store.pruneDeletedThread(threadB);
+      const afterPrune = yield* store.getThreadProgress(threadA);
+      expect(Option.getOrNull(afterPrune)?.dependsOnThreadIds).toEqual([]);
 
       const deleted = yield* store.deleteInitiative(initiativeId);
       expect(deleted).toBe(true);
@@ -138,5 +168,88 @@ describe("RoadmapStore", () => {
           { id: ThreadId.make("side-1"), parent: null },
         ]);
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("upgrades an existing PR 349 schema database additively without losing rows", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE thread_progress (
+          thread_id TEXT PRIMARY KEY,
+          managed INTEGER NOT NULL DEFAULT 1,
+          points_total REAL NOT NULL DEFAULT 0,
+          points_completed REAL NOT NULL DEFAULT 0,
+          score_label TEXT,
+          status TEXT NOT NULL,
+          checkpoints_json TEXT NOT NULL DEFAULT '[]',
+          start_date TEXT,
+          target_date TEXT,
+          updated_at TEXT NOT NULL
+        )
+      `;
+      yield* sql`
+        CREATE TABLE roadmap_initiatives (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT,
+          start_date TEXT NOT NULL,
+          target_date TEXT NOT NULL,
+          status TEXT NOT NULL,
+          score_label TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `;
+      yield* sql`
+        CREATE TABLE roadmap_initiative_threads (
+          initiative_id TEXT NOT NULL REFERENCES roadmap_initiatives(id) ON DELETE CASCADE,
+          thread_id TEXT NOT NULL,
+          added_at TEXT NOT NULL,
+          PRIMARY KEY (initiative_id, thread_id)
+        )
+      `;
+      yield* sql`
+        INSERT INTO thread_progress (
+          thread_id, managed, points_total, points_completed, score_label,
+          status, checkpoints_json, start_date, target_date, updated_at
+        )
+        VALUES (
+          'legacy-thread', 1, 8, 5, 'pts', 'in_progress', '[]',
+          '2026-12-18', '2026-12-28', '2026-12-24T00:00:00.000Z'
+        )
+      `;
+      yield* sql`
+        INSERT INTO roadmap_initiatives (
+          id, title, description, start_date, target_date, status, score_label, created_at, updated_at
+        )
+        VALUES (
+          'legacy-init', 'Legacy Initiative', NULL, '2026-12-15', '2027-01-10',
+          'active', 'pts', '2026-12-15T00:00:00.000Z', '2026-12-24T00:00:00.000Z'
+        )
+      `;
+      yield* sql`
+        INSERT INTO roadmap_initiative_threads (initiative_id, thread_id, added_at)
+        VALUES ('legacy-init', 'legacy-thread', '2026-12-24T00:00:00.000Z')
+      `;
+
+      const store = yield* Effect.provide(
+        RoadmapStore.RoadmapStore,
+        RoadmapStore.layer.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql))),
+      );
+
+      const legacyThread = yield* store.getThreadProgress(ThreadId.make("legacy-thread"));
+      expect(Option.getOrNull(legacyThread)).toMatchObject({
+        pointsTotal: 8,
+        pointsCompleted: 5,
+        dependsOnThreadIds: [],
+      });
+
+      const legacyInit = yield* store.getInitiative(RoadmapInitiativeId.make("legacy-init"));
+      expect(Option.getOrNull(legacyInit)).toMatchObject({
+        title: "Legacy Initiative",
+        registeredThreadIds: [ThreadId.make("legacy-thread")],
+        dependsOnInitiativeIds: [],
+      });
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });

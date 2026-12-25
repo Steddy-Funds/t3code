@@ -1,4 +1,5 @@
 import {
+  computeRoadmapSlipStatus,
   formatScoreUnit,
   isValidIsoCalendarDate,
   type IsoCalendarDate,
@@ -9,6 +10,7 @@ import {
   type RoadmapInitiativeSummary,
   type RoadmapInitiativeThreadBar,
   type RoadmapScoreUnitTotal,
+  type RoadmapSlipPredecessorInfo,
   type RoadmapSnapshot,
   type ThreadId,
   type ThreadProgressChildContribution,
@@ -23,6 +25,7 @@ export interface AggregationInput {
   readonly initiatives: ReadonlyArray<RoadmapInitiativeRecord>;
   readonly threadNodes: ReadonlyArray<ThreadLineageNode>;
   readonly nowIso: IsoDateTime;
+  readonly todayIso?: IsoCalendarDate | undefined;
 }
 
 const roundScore = (value: number): number => Math.round(value * 100) / 100;
@@ -110,6 +113,7 @@ function collectSubtreeIds(
 }
 
 export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot {
+  const todayIso = input.todayIso ?? isoDatePrefix(input.nowIso) ?? "1970-01-01";
   const nodeById = new Map<ThreadId, ThreadLineageNode>();
   for (const node of input.threadNodes) {
     nodeById.set(node.threadId, node);
@@ -154,8 +158,15 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
   }
 
   const candidateThreadIds = new Set<ThreadId>();
+  const dependedOnThreadIds = new Set<ThreadId>();
   for (const record of progressById.values()) {
     candidateThreadIds.add(record.threadId);
+    for (const depId of record.dependsOnThreadIds) {
+      if (nodeById.has(depId)) {
+        candidateThreadIds.add(depId);
+        dependedOnThreadIds.add(depId);
+      }
+    }
     let cursor = nodeById.get(record.threadId)?.parentThreadId ?? null;
     const seenAncestors = new Set<ThreadId>([record.threadId]);
     while (cursor !== null && nodeById.has(cursor) && !seenAncestors.has(cursor)) {
@@ -296,6 +307,10 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
     const updatedAt =
       totals.latestUpdatedAt || record?.updatedAt || node?.updatedAt || input.nowIso;
 
+    const dependsOnThreadIds = (record?.dependsOnThreadIds ?? []).filter(
+      (depId) => depId !== threadId && nodeById.has(depId),
+    );
+
     const rollup: ThreadProgressRollup = {
       threadId,
       title: node?.title ?? threadId,
@@ -315,6 +330,8 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
       checkpointsCompleted: totals.checkpointsCompleted,
       startDate,
       targetDate,
+      dependsOnThreadIds,
+      slip: null,
       updatedAt,
       childContributions,
       initiativeIds: initiativesByThreadId.get(threadId) ?? [],
@@ -327,14 +344,49 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
     buildRollup(threadId);
   }
 
+  for (const [threadId, rollup] of rollupById.entries()) {
+    if (rollup.dependsOnThreadIds.length === 0) continue;
+    const predecessors: Array<RoadmapSlipPredecessorInfo> = [];
+    for (const depId of rollup.dependsOnThreadIds) {
+      const predRollup = rollupById.get(depId) ?? buildRollup(depId);
+      predecessors.push({
+        id: depId,
+        kind: "thread",
+        title: predRollup.title,
+        targetDate: predRollup.targetDate,
+        completed: predRollup.status === "completed",
+      });
+    }
+    const slip = computeRoadmapSlipStatus({
+      dependentCompleted: rollup.status === "completed",
+      dependentStartDate: rollup.startDate,
+      predecessors,
+      todayIso,
+    });
+    if (slip !== null) {
+      rollupById.set(threadId, { ...rollup, slip });
+    }
+  }
+
   const threadProgress = [...rollupById.values()]
-    .filter((rollup) => rollup.hasScore || rollup.initiativeIds.length > 0)
+    .filter(
+      (rollup) =>
+        rollup.hasScore ||
+        rollup.initiativeIds.length > 0 ||
+        rollup.dependsOnThreadIds.length > 0 ||
+        dependedOnThreadIds.has(rollup.threadId) ||
+        rollup.startDate !== null ||
+        rollup.targetDate !== null,
+    )
     .toSorted((a, b) => a.threadId.localeCompare(b.threadId));
 
   const allInitiativeUnionThreads = new Set<ThreadId>();
   const initiativeFallbackLabelsByThread = new Map<ThreadId, Set<string>>();
+  const liveInitiativeIdSet = new Set<RoadmapInitiativeId>(
+    input.initiatives.map((item) => item.id),
+  );
 
-  const initiatives: Array<RoadmapInitiativeSummary> = input.initiatives.map((initiative) => {
+  const draftInitiatives: Array<RoadmapInitiativeSummary> = input.initiatives.map((initiative) => {
     const registeredSet = new Set<ThreadId>(
       initiative.registeredThreadIds.filter((id) => nodeById.has(id)),
     );
@@ -398,7 +450,7 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
       const rawTarget = rollup.targetDate ?? initiative.targetDate;
       const { startDate, targetDate } = clampDateRange(rawStart, rawTarget);
 
-      bars.push({
+      const bar: RoadmapInitiativeThreadBar = {
         threadId,
         title: rollup.title,
         projectId: rollup.projectId,
@@ -412,10 +464,15 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
         percent: rollup.percent,
         startDate,
         targetDate,
+        scheduledStartDate: rollup.startDate,
+        scheduledTargetDate: rollup.targetDate,
         checkpoints: rollup.checkpoints,
         checkpointsTotal: rollup.checkpointsTotal,
         checkpointsCompleted: rollup.checkpointsCompleted,
-      });
+        dependsOnThreadIds: rollup.dependsOnThreadIds,
+        slip: rollup.slip,
+      };
+      bars.push(bar);
 
       const directChildren = childrenByParent.get(threadId) ?? [];
       for (const childId of directChildren) {
@@ -427,6 +484,10 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
       appendThreadBarTree(rootId, 0);
     }
 
+    const dependsOnInitiativeIds = initiative.dependsOnInitiativeIds.filter(
+      (depId) => depId !== initiative.id && liveInitiativeIdSet.has(depId),
+    );
+
     return {
       id: initiative.id,
       title: initiative.title,
@@ -436,6 +497,8 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
       status: initiative.status,
       scoreLabel: initiative.scoreLabel ?? totals.scoreLabel,
       registeredThreadIds: [...registeredSet],
+      dependsOnInitiativeIds,
+      slip: null,
       pointsTotal: totals.pointsTotal,
       pointsCompleted: totals.pointsCompleted,
       percent: derivedPercent,
@@ -445,6 +508,34 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
       threads: bars,
       createdAt: initiative.createdAt,
       updatedAt: initiative.updatedAt,
+    };
+  });
+
+  const draftInitiativeById = new Map(draftInitiatives.map((item) => [item.id, item]));
+
+  const initiatives: Array<RoadmapInitiativeSummary> = draftInitiatives.map((initiative) => {
+    const initiativePredecessors: Array<RoadmapSlipPredecessorInfo> = [];
+    for (const depId of initiative.dependsOnInitiativeIds) {
+      const predInit = draftInitiativeById.get(depId);
+      if (predInit === undefined) continue;
+      initiativePredecessors.push({
+        id: predInit.id,
+        kind: "initiative",
+        title: predInit.title,
+        targetDate: predInit.targetDate,
+        completed: predInit.status === "completed",
+      });
+    }
+    const initiativeSlip = computeRoadmapSlipStatus({
+      dependentCompleted: initiative.status === "completed",
+      dependentStartDate: initiative.startDate,
+      predecessors: initiativePredecessors,
+      todayIso,
+    });
+
+    return {
+      ...initiative,
+      slip: initiativeSlip,
     };
   });
 

@@ -38,34 +38,18 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { getLocalTodayIsoDate, msUntilNextLocalMidnight, type GanttZoomLevel } from "./ganttMath";
+import {
+  getLocalTodayIsoDate,
+  recomputeInitiativesSlipForToday,
+  subscribeLocalToday,
+  type GanttZoomLevel,
+} from "./ganttMath";
 import { RoadmapGantt } from "./RoadmapGantt";
 import {
   RoadmapInitiativeDialog,
   type RoadmapInitiativeFormValue,
   type RoadmapSelectableThread,
 } from "./RoadmapInitiativeDialog";
-
-function subscribeLocalToday(onStoreChange: () => void): () => void {
-  let timerId: number | undefined;
-  const scheduleNextMidnight = () => {
-    timerId = window.setTimeout(() => {
-      onStoreChange();
-      scheduleNextMidnight();
-    }, msUntilNextLocalMidnight());
-  };
-  const onFocusOrVisible = () => {
-    onStoreChange();
-  };
-  scheduleNextMidnight();
-  window.addEventListener("focus", onFocusOrVisible);
-  document.addEventListener("visibilitychange", onFocusOrVisible);
-  return () => {
-    if (timerId !== undefined) window.clearTimeout(timerId);
-    window.removeEventListener("focus", onFocusOrVisible);
-    document.removeEventListener("visibilitychange", onFocusOrVisible);
-  };
-}
 
 export function RoadmapPage() {
   const gt = useGT();
@@ -90,6 +74,9 @@ export function RoadmapPage() {
   const deleteInitiative = useOrchestrationCommand(roadmapEnvironment.deleteInitiative, {
     reportFailure: false,
   });
+  const updateThreadProgress = useOrchestrationCommand(roadmapEnvironment.updateThreadProgress, {
+    reportFailure: false,
+  });
 
   const allThreads = useVisibleThreadShells(true);
   const allProjects = useProjects();
@@ -108,12 +95,17 @@ export function RoadmapPage() {
   );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const initiatives = snapshot?.initiatives ?? [];
+  const rawInitiatives = snapshot?.initiatives ?? [];
   const summaryTotals = snapshot?.summaryTotals ?? [];
   const progressByThreadId = new Map<ThreadId, ThreadProgressRollup>();
   for (const rollup of snapshot?.threadProgress ?? []) {
     progressByThreadId.set(rollup.threadId, rollup);
   }
+  const initiatives = recomputeInitiativesSlipForToday({
+    initiatives: rawInitiatives,
+    threadProgressById: progressByThreadId,
+    todayIso,
+  });
 
   const projectNameById = new Map(
     allProjects
@@ -183,6 +175,7 @@ export function RoadmapPage() {
         status: value.status,
         scoreLabel: value.scoreLabel,
         registeredThreadIds: [...value.registeredThreadIds],
+        dependsOnInitiativeIds: [...value.dependsOnInitiativeIds],
       },
     });
     setSaving(false);
@@ -195,6 +188,55 @@ export function RoadmapPage() {
     }
     setDialogOpen(false);
     setEditingInitiative(null);
+  };
+
+  const handleRescheduleInitiative = async (
+    initiative: RoadmapInitiativeSummary,
+    startDate: IsoCalendarDate,
+    targetDate: IsoCalendarDate,
+  ): Promise<boolean> => {
+    if (activeEnvironmentId === null) return false;
+    const result = await upsertInitiative({
+      environmentId: activeEnvironmentId,
+      input: {
+        id: initiative.id,
+        title: initiative.title,
+        startDate,
+        targetDate,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not reschedule initiative`,
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const handleRescheduleThread = async (
+    threadId: ThreadId,
+    startDate: IsoCalendarDate,
+    targetDate: IsoCalendarDate,
+  ): Promise<boolean> => {
+    if (activeEnvironmentId === null) return false;
+    const result = await updateThreadProgress({
+      environmentId: activeEnvironmentId,
+      input: {
+        threadId,
+        startDate,
+        targetDate,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not reschedule thread`,
+      });
+      return false;
+    }
+    return true;
   };
 
   const handleDeleteInitiative = async (initiative: RoadmapInitiativeSummary) => {
@@ -345,6 +387,8 @@ export function RoadmapPage() {
             onOpenThread={handleOpenThread}
             onEditInitiative={handleOpenEdit}
             onDeleteInitiative={(initiative) => void handleDeleteInitiative(initiative)}
+            onRescheduleInitiative={handleRescheduleInitiative}
+            onRescheduleThread={handleRescheduleThread}
           />
         )}
 
@@ -355,6 +399,7 @@ export function RoadmapPage() {
             if (!open) setEditingInitiative(null);
           }}
           initialInitiative={editingInitiative}
+          allInitiatives={initiatives}
           todayIso={todayIso}
           threads={selectableThreads}
           progressByThreadId={progressByThreadId}

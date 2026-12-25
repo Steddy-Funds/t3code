@@ -372,6 +372,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.roadmapUpdateThreadProgress]: "roadmap",
   [WS_METHODS.roadmapAddCheckpoint]: "roadmap",
   [WS_METHODS.roadmapToggleCheckpoint]: "roadmap",
+  [WS_METHODS.roadmapDeleteCheckpoint]: "roadmap",
   [WS_METHODS.roadmapUpsertInitiative]: "roadmap",
   [WS_METHODS.roadmapDeleteInitiative]: "roadmap",
   [WS_METHODS.roadmapSetInitiativeThreads]: "roadmap",

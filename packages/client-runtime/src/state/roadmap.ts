@@ -52,6 +52,10 @@ export function createRoadmapEnvironmentAtoms<R, E>(
       label: "environment-data:roadmap:toggle-checkpoint",
       tag: WS_METHODS.roadmapToggleCheckpoint,
     }),
+    deleteCheckpoint: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:roadmap:delete-checkpoint",
+      tag: WS_METHODS.roadmapDeleteCheckpoint,
+    }),
     upsertInitiative: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:roadmap:upsert-initiative",
       tag: WS_METHODS.roadmapUpsertInitiative,

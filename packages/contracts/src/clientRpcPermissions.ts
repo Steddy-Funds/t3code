@@ -135,6 +135,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.roadmapUpdateThreadProgress]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapAddCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapToggleCheckpoint]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapDeleteCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapUpsertInitiative]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapDeleteInitiative]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapSetInitiativeThreads]: AuthOrchestrationOperateScope,

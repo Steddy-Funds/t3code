@@ -6214,6 +6214,7 @@
   "c239ef746faef305": "在其他应用中使用 T3 Code（MCP）",
   "c4a57796810f295b": "打开工作流",
   "fd3e3d58b41e19d0": "Open roadmap",
+  "27bfb7494dfa1741": "跟踪线程进度",
   "cb786d50180baabf": "打开用量",
   "43bf8f748f083289": "聚焦下一个工作区区域",
   "b67bb846c01caafa": "聚焦上一个工作区区域",
@@ -14653,6 +14654,7 @@
   "f52752fa2ecef485": "当前",
   "1def7da6605df6de": "最近会话",
   "8e36744e6d4d7f62": "松开以打开",
+  "4d4429715a885dc1": ["存在风险：延期 ", ["days"], " 天"],
   "75d04b62348c9c64": ["Expand ", ["title"]],
   "e889ecd4b86eec0d": ["Collapse ", ["title"]],
   "e2a9cd3d5a5b3363": ["Confirm delete ", ["title"]],
@@ -14944,7 +14946,34 @@
   "ac6cda4a07280973": "取消归档会话失败",
   "d63271c7d563fbea": "删除",
   "a71dbfe78544267d": ["删除 ", ["title"]],
+  "2f4450d6d077026d": ["路线图项目 ", ["title"]],
+  "82886c4639ae1859": ["调整开始日期：", ["title"]],
+  "3a8c6fb420c061fd": ["调整目标日期：", ["title"]],
   "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "79589a98f808b2c2": "排期冲突",
+  "ce0cb69e31c41bb4": [
+    "与 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 重叠"
+  ],
+  "19a61cd4a14844c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 已逾期"
+  ],
+  "bd2148de17b330db": [
+    "向后顺延 +",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "天"
+  ],
   "b5b0d0ef71a12e7b": "Initiatives & Threads",
   "ffb37ba7ae41476e": "Score",
   "db046871e24073f1": "Today",
@@ -15007,8 +15036,12 @@
     " selected"
   ],
   "82d19e72f239570e": "No matching threads",
+  "706a834f87133410": "依赖的项目",
+  "b7d250aab46087a3": "会导致循环依赖",
   "07c796228103b692": "Create initiative",
   "f1c4eb22b8102be5": "Could not save initiative",
+  "0d8bf5a3bbd13acf": "无法重新排期项目",
+  "d6e113317bf4bae7": "无法重新排期线程",
   "1cdb97665728ecbe": "Could not delete initiative",
   "682208fa285104d5": "Roadmap breadcrumb",
   "89604efdead4f095": "Timeline zoom",
@@ -15020,8 +15053,14 @@
   "775eb51513ef11b9": "Loading roadmap…",
   "76f44665f3af8be7": "No roadmap initiatives yet",
   "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "3d97913173decff1": "无法启用进度跟踪",
+  "344a809e157bacd7": "已启用进度跟踪，但无法关联项目",
+  "666097dddf680971": "路线图项目",
+  "b89d4a856ae6901b": ["移除检查点 ", ["label"]],
   "d04c54f5755d4beb": "Could not update checkpoint",
+  "1c633fecdad77ae5": "无法删除检查点",
   "a20b5f9fbe176d81": "Could not add checkpoint",
+  "09209e525cf406da": "无法更新依赖关系",
   "cfa7080071fece15": [
     "Thread progress: ",
     ["completed"],
@@ -15033,12 +15072,27 @@
     ["percent"],
     "%"
   ],
+  "e2ff99e4fbc72846": "编辑进度",
+  "1800271c8f28c37a": "进度状态",
+  "19053d9cd60acf87": ["删除检查点 ", ["label"]],
+  "3723fe0e1cdae80c": ["移除依赖 ", ["title"]],
   "61619078622b91cc": "Checkpoint label",
   "b32cafbfe4d10514": "Points",
+  "76d11fc7a0fc5699": "添加初始检查点",
+  "cb40574f65000869": "无法更新进度",
+  "3d474f4b9b7d7029": "无法停止进度跟踪",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
   "dd8e6c48f1e6b655": "Not started",
+  "79cdf70a293cbf04": "跟踪进度",
+  "89a390b24fcc51dc": "总点数",
+  "0114d25e16e5cfad": "路线图项目",
+  "a87212dee280b4c9": "无",
+  "4861020eee24e0ab": "初始检查点",
+  "c56933c2ae96043c": "开始跟踪",
+  "3768d0f3d7498f99": "编辑进度",
+  "496f4b9a48eba645": "已完成",
   "3b26f5bed6c5db6b": "Direct thread score",
   "aa0346eeaf56b293": [
     "Checkpoints (",
@@ -17128,8 +17182,10 @@
   "111a44209dc6e701": "移除",
   "daafb41c2b3c066f": "在工作区文件中",
   "2c5c798252f91fdc": "添加",
+  "5c5be8f4aae9b1cb": "依赖于",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
+  "5d9b67f37fd89154": "停止跟踪",
   "652567f74af69a8b": [
     {
       "i": 1,
@@ -21356,6 +21412,8 @@
   "49c4cd88ca4d260a": "此时间范围内没有活动。",
   "0a492183a4c7bb3d": "未定价",
   "7853bd9e23f25bb6": "总计",
+  "88aafb793b67fa90": "单位",
+  "326b7d8b64e173fe": "已完成点数不能超过总点数。",
   "873ae13250e5bc5c": "所有环境",
   "e051bdc6c63a0b4b": "未连接任何环境。",
   "b11af3f3da3d494e": "选中的环境仍在扫描，总计暂不完整。",

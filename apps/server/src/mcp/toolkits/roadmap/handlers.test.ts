@@ -208,6 +208,93 @@ describe("Roadmap MCP toolkit", () => {
             }),
           ],
         });
+
+        const depUpdated = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            dependsOnThreadIds: [peerThreadId],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(depUpdated.at(-1)?.isFailure).toBe(false);
+        expect(depUpdated.at(-1)?.result).toMatchObject({
+          dependsOnThreadIds: [peerThreadId],
+        });
+
+        const threadCycleRefused = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            threadId: peerThreadId,
+            dependsOnThreadIds: [callerThreadId],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(threadCycleRefused.at(-1)?.isFailure).toBe(true);
+
+        const missingDepRefused = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            dependsOnThreadIds: [missingThreadId],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(missingDepRefused.at(-1)?.isFailure).toBe(true);
+
+        const phaseTwo = yield* toolkit
+          .handle("t3_roadmap_manage", {
+            action: "create",
+            initiativeId: RoadmapInitiativeId.make("init-q2-followup"),
+            title: "Q2 Follow-up",
+            startDate: "2027-01-10",
+            targetDate: "2027-02-01",
+            dependsOnInitiativeIds: [RoadmapInitiativeId.make("init-q1-launch")],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(phaseTwo.at(-1)?.isFailure).toBe(false);
+        expect(phaseTwo.at(-1)?.result).toMatchObject({
+          initiative: {
+            dependsOnInitiativeIds: [RoadmapInitiativeId.make("init-q1-launch")],
+            slip: {
+              atRisk: true,
+              maxSlipDays: 10,
+              blockingPredecessorIds: ["init-q1-launch"],
+            },
+          },
+        });
+
+        const initCycleRefused = yield* toolkit
+          .handle("t3_roadmap_manage", {
+            action: "update",
+            initiativeId: RoadmapInitiativeId.make("init-q1-launch"),
+            dependsOnInitiativeIds: [RoadmapInitiativeId.make("init-q2-followup")],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(initCycleRefused.at(-1)?.isFailure).toBe(true);
+
+        const combinedToggle = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            toggleCheckpointId: ProgressCheckpointId.make("cp-ui"),
+            toggleCheckpointDone: false,
+            dependsOnThreadIds: [],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(combinedToggle.at(-1)?.isFailure).toBe(false);
+        expect(combinedToggle.at(-1)?.result).toMatchObject({
+          pointsCompleted: 5,
+          dependsOnThreadIds: [],
+        });
+
+        const combinedToggleCycle = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            toggleCheckpointId: ProgressCheckpointId.make("cp-ui"),
+            toggleCheckpointDone: true,
+            dependsOnThreadIds: [callerThreadId],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(combinedToggleCycle.at(-1)?.isFailure).toBe(true);
+        const afterFailedCombined = yield* toolkit
+          .handle("t3_thread_progress_get", {})
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(afterFailedCombined.at(-1)?.result).toMatchObject({
+          progress: {
+            pointsCompleted: 5,
+            dependsOnThreadIds: [],
+          },
+        });
       }).pipe(Effect.provide(makeLayer())),
   );
 

@@ -26,6 +26,11 @@ export const roadmapHandlers = Effect.gen(function* () {
         "thread.id": input.threadId,
         "checkpoint.id": input.checkpointId,
       }).pipe(Effect.andThen(roadmap.toggleCheckpoint(input))),
+    [WS_METHODS.roadmapDeleteCheckpoint]: (input) =>
+      Effect.annotateCurrentSpan({
+        "thread.id": input.threadId,
+        "checkpoint.id": input.checkpointId,
+      }).pipe(Effect.andThen(roadmap.deleteCheckpoint(input))),
     [WS_METHODS.roadmapUpsertInitiative]: (input) =>
       Effect.annotateCurrentSpan({ "roadmap.initiative_id": input.id ?? "new" }).pipe(
         Effect.andThen(roadmap.upsertInitiative(input)),

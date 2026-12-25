@@ -18,8 +18,15 @@ import { budgetNews, whatIsOpen, type BudgetNews } from "./gatewayBudgetNews.ts"
 
 const READ_EVERY_MS = 60_000;
 const ASK_A_READER_KEY_AGAIN_AFTER_MS = 60 * 60 * 1000;
+const LONGEST_WAIT_TO_RETRY_MS = 60 * 60 * 1000;
 
-const commandIdOf = (newsId: string) => CommandId.make(`server:gateway-budget:${newsId}`);
+const commandIdOf = (newsId: string, rejections: number) =>
+  CommandId.make(
+    `server:gateway-budget:${newsId}${rejections === 0 ? "" : `:retry-${rejections}`}`,
+  );
+
+const waitToRetryMs = (rejections: number) =>
+  Math.min(READ_EVERY_MS * 2 ** (rejections - 1), LONGEST_WAIT_TO_RETRY_MS);
 
 export const make = Effect.gen(function* () {
   const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
@@ -65,10 +72,10 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const send = (threadId: ThreadId, news: BudgetNews) =>
+  const send = (threadId: ThreadId, commandId: CommandId, news: BudgetNews) =>
     threads.dispatch({
       type: "message.dispatch",
-      commandId: commandIdOf(news.id),
+      commandId,
       messageId: MessageId.make(`message:gateway-budget:${news.id}`),
       threadId,
       createdBy: "agent",
@@ -79,24 +86,40 @@ export const make = Effect.gen(function* () {
       dispatchMode: { type: "queue_after_active" },
     });
 
-  const isNews = Effect.fnUntraced(function* (news: BudgetNews) {
-    if (Option.isSome(yield* receipts.getByCommandId(commandIdOf(news.id)))) return false;
-    if (news.onlyAfter === undefined) return true;
-    const earlier = yield* receipts.getByCommandId(commandIdOf(news.onlyAfter));
-    return Option.isSome(earlier) && earlier.value.status === "accepted";
+  const deliveryOf = Effect.fnUntraced(function* (newsId: string) {
+    let retryAtMs = 0;
+    for (let rejections = 0; ; rejections++) {
+      const commandId = commandIdOf(newsId, rejections);
+      const receipt = yield* receipts.getByCommandId(commandId);
+      if (Option.isNone(receipt)) return { isTold: false, commandId, retryAtMs };
+      if (receipt.value.status === "accepted") return { isTold: true, commandId, retryAtMs };
+      retryAtMs = receipt.value.acceptedAt.epochMilliseconds + waitToRetryMs(rejections + 1);
+    }
   });
 
   const tell = Effect.fn("GatewayBudgetMessenger.tell")(function* (
     threadId: ThreadId,
     all: ReadonlyArray<BudgetNews>,
+    nowMs: number,
   ) {
     const done = new Set(all.flatMap(({ id }) => (settled.has(id) ? [id] : [])));
     settled = done;
+    let isAllTold = true;
     for (const news of all) {
       if (done.has(news.id)) continue;
-      if (yield* isNews(news)) yield* send(threadId, news);
+      const delivery = yield* deliveryOf(news.id);
+      if (!delivery.isTold) {
+        if (delivery.retryAtMs > nowMs) {
+          isAllTold = false;
+          continue;
+        }
+        if (news.onlyAfter === undefined || (yield* deliveryOf(news.onlyAfter)).isTold) {
+          yield* send(threadId, delivery.commandId, news);
+        }
+      }
       done.add(news.id);
     }
+    return isAllTold;
   });
 
   const look = Effect.fn("GatewayBudgetMessenger.look")(function* (nowMs: number) {
@@ -128,8 +151,9 @@ export const make = Effect.gen(function* () {
     const firstReadAt = yield* firstRead.of(url, budgets.now);
     const waitsForTheUser =
       thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing";
-    if (!waitsForTheUser) yield* tell(threadId, budgetNews(budgets, firstReadAt));
-    yield* outOfTrouble;
+    if (waitsForTheUser || (yield* tell(threadId, budgetNews(budgets, firstReadAt), nowMs))) {
+      yield* outOfTrouble;
+    }
   });
 
   const poll = Effect.gen(function* () {

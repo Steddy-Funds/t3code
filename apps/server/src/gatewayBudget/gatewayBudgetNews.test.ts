@@ -139,7 +139,7 @@ describe("budgetNews", () => {
     assert.include(ended[0]?.text, "on claude for a…@example.com (login 1) worked");
   });
 
-  it("counts a refused key's refusals in its latest hour, for each key", () => {
+  it("tells a refused key's refusals once for each key and hour, with their count", () => {
     const refused = (id: string, at: string, key: string, count?: number) => ({
       id,
       at,
@@ -158,11 +158,13 @@ describe("budgetNews", () => {
     assert.deepEqual(
       news.map(({ id }) => id),
       [
+        "guaranteed_refused:builders:2030-01-01T13:00:00.000Z",
         "guaranteed_refused:builders:2030-01-01T14:00:00.000Z",
         "guaranteed_refused:desk:2030-01-01T14:00:00.000Z",
       ],
     );
-    assert.include(news[0]?.text, "refused 4 times since 2030-01-01T14:05Z on claude (pace).");
+    assert.include(news[0]?.text, "refused 40 times since 2030-01-01T13:50Z on claude (pace).");
+    assert.include(news[1]?.text, "refused 4 times since 2030-01-01T14:05Z on claude (pace).");
   });
 
   it("passes on what a refused change said, without an address, a key or a line break", () => {
@@ -228,7 +230,10 @@ describe("whatIsOpen", () => {
     );
   });
 
-  it("takes a pot nobody knows for what it was before", () => {
+  it("takes a pot or spare tokens nobody knows for what they were before", () => {
+    const unknownSpare = spare({ open: true, usd_now: null });
+    assert.deepEqual(openOf({}, unknownSpare), []);
+    assert.deepEqual(openOf({}, unknownSpare, ["spare"]), ["spare"]);
     assert.deepEqual(openOf({}, { pot: null }), []);
     assert.deepEqual(openOf({}, { pot: null }, ["pot"]), ["pot"]);
   });

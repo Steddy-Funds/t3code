@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -29,10 +31,12 @@ import {
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
@@ -311,16 +315,101 @@ describe("GatewayBudgetMessenger", () => {
     ),
   );
 
-  it.effect("doesn't read without a managing thread that lives here", () =>
-    withServer("no-thread", ({ gateway, orchestrator, startPolling, nextRead }) =>
+  it.effect("gives up on a gateway that never answers", () =>
+    withServer("hangs", ({ gateway, startPolling, show, told, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        yield* show(spareOpen(after(0)));
+        gateway.fault = { _tag: "Hangs" };
+        const polling = yield* Effect.forkChild(poll);
+        while (polling.pollUnsafe() === undefined) yield* TestClock.adjust("1 second");
+        assert.lengthOf(gateway.requests, 1);
+        assert.deepEqual(yield* told, []);
+        gateway.fault = null;
+        startsWith(yield* nextRead(poll, spareOpen(after(0))), ["SPARE OPEN"]);
+      }),
+    ),
+  );
+
+  it.effect("sends a message again that the thread couldn't take, once it can", () =>
+    withServer("refused", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+        const poll = yield* startPolling;
+        const open = spareOpen(after(1));
+        const release = yield* tracker.holdWorkspace(managingThreadId);
+        for (let minute = 0; minute < 60; minute++) {
+          assert.deepEqual(yield* nextRead(poll, open), []);
+        }
+        const tries = yield* Effect.forEach(
+          ["", ...Array.from({ length: 12 }, (_, index) => `:retry-${index + 1}`)],
+          (suffix) =>
+            receipts.getByCommandId(
+              CommandId.make(`server:gateway-budget:spare-open:claude:${after(1)}${suffix}`),
+            ),
+        );
+        assert.lengthOf(tries.filter(Option.isSome), 6);
+
+        yield* release;
+        yield* TestClock.adjust("1 hour");
+        const restarted = yield* startPolling;
+        startsWith(yield* nextRead(restarted, open), ["SPARE OPEN"]);
+        yield* TestClock.adjust("1 hour");
+        startsWith(yield* nextRead(yield* startPolling, open), ["SPARE OPEN"]);
+        const closed = spareClosed(after(1), after(200));
+        startsWith(yield* nextRead(restarted, closed), ["SPARE OPEN", "SPARE CLOSED"]);
+      }),
+    ),
+  );
+
+  it.effect("logs one line when messages stop, and one when they come again", () =>
+    withServer("spells", ({ gateway, startPolling, nextRead }) => {
+      const lines: Array<unknown> = [];
+      const logger = Logger.make(({ message }) => {
+        const [line] = Array.isArray(message) ? message : [message];
+        if (String(line).startsWith("gateway-budget.")) lines.push(line);
+      });
+      return Effect.gen(function* () {
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const poll = yield* startPolling;
+        yield* nextRead(poll, {});
+        gateway.fault = { _tag: "Down" };
+        for (let minute = 0; minute < 5; minute++) yield* nextRead(poll, {});
+        assert.deepEqual(lines, ["gateway-budget.no-messages"]);
+        gateway.fault = null;
+        yield* nextRead(poll, {});
+        yield* nextRead(poll, {});
+        assert.deepEqual(lines, ["gateway-budget.no-messages", "gateway-budget.messages-again"]);
+
+        lines.length = 0;
+        const release = yield* tracker.holdWorkspace(managingThreadId);
+        const open = spareOpen(after(1));
+        for (let minute = 0; minute < 5; minute++) yield* nextRead(poll, open);
+        assert.deepEqual(lines, ["gateway-budget.no-messages"]);
+        yield* release;
+        yield* TestClock.adjust("1 hour");
+        startsWith(yield* nextRead(poll, open), ["SPARE OPEN"]);
+        assert.deepEqual(lines, ["gateway-budget.no-messages", "gateway-budget.messages-again"]);
+      }).pipe(Effect.provide(Logger.layer([logger])));
+    }),
+  );
+
+  it.effect.each([
+    { gone: "archived", type: "thread.archive" as const },
+    { gone: "deleted", type: "thread.delete" as const },
+  ])("doesn't read for a managing thread that is $gone", ({ type }) =>
+    withServer("no-thread", ({ gateway, orchestrator, startPolling, show }) =>
       Effect.gen(function* () {
         const poll = yield* startPolling;
         yield* orchestrator.dispatch({
-          type: "thread.archive",
-          commandId: CommandId.make("archive-managing-thread"),
+          type,
+          commandId: CommandId.make("put-managing-thread-away"),
           threadId: managingThreadId,
         });
-        assert.deepEqual(yield* nextRead(poll, spareOpen(after(1))), []);
+        yield* TestClock.adjust("1 minute");
+        yield* show(spareOpen(after(1)));
+        yield* poll;
         assert.lengthOf(gateway.requests, 0);
       }),
     ),

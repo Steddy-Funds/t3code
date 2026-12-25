@@ -170,17 +170,17 @@ const redemptionNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArra
 
 const hourOf = (event: GatewayBudgetEvent) => Math.floor(event.at.epochMilliseconds / HOUR_MS);
 
-const latestHourByKey = (events: ReadonlyArray<GatewayBudgetEvent>, kind: string) => {
-  const byKey = new Map<string, Array<GatewayBudgetEvent>>();
+const byKeyAndHour = (events: ReadonlyArray<GatewayBudgetEvent>, kind: string) => {
+  const groups = new Map<string, Array<GatewayBudgetEvent>>();
   for (const event of events) {
     if (event.kind !== kind) continue;
-    const key = event.key ?? "";
-    const group = byKey.get(key);
-    const groupHour = group?.[0] === undefined ? -Infinity : hourOf(group[0]);
-    if (hourOf(event) > groupHour) byKey.set(key, [event]);
-    else if (hourOf(event) === groupHour) group?.push(event);
+    const hour = DateTime.formatIso(DateTime.makeUnsafe(hourOf(event) * HOUR_MS));
+    const id = `${kind}:${event.key ?? ""}:${hour}`;
+    const group = groups.get(id);
+    if (group === undefined) groups.set(id, [event]);
+    else group.push(event);
   }
-  return [...byKey].flatMap(([key, group]) => {
+  return [...groups].flatMap(([id, group]) => {
     const [first] = group;
     const last = group.at(-1);
     if (first === undefined || last === undefined) return [];
@@ -188,16 +188,15 @@ const latestHourByKey = (events: ReadonlyArray<GatewayBudgetEvent>, kind: string
       const merged = detailOf(event, "count");
       return sum + (typeof merged === "number" && merged >= 1 ? merged : 1);
     }, 0);
-    const hour = DateTime.formatIso(DateTime.makeUnsafe(hourOf(first) * HOUR_MS));
     const reasons = [...new Set(group.flatMap(({ reason }) => (reason ? [quoted(reason)] : [])))];
-    return [{ id: `${kind}:${key}:${hour}`, key: quoted(key), group, first, last, count, reasons }];
+    return [{ id, key: quoted(first.key ?? ""), group, first, last, count, reasons }];
   });
 };
 
 const times = (count: number) => (count === 1 ? "once" : `${count} times`);
 
 const refusedKeyNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArray<BudgetNews> =>
-  latestHourByKey(events, "guaranteed_refused").map(({ id, key, group, first, count, reasons }) => {
+  byKeyAndHour(events, "guaranteed_refused").map(({ id, key, group, first, count, reasons }) => {
     const providers = [
       ...new Set(group.flatMap(({ provider }) => (provider ? [quoted(provider)] : []))),
     ];
@@ -207,13 +206,13 @@ const refusedKeyNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArra
       summary: `Needs you: guaranteed key ${key} was refused`,
       text: inWords([
         `NEEDS YOU: the key ${key} has a guarantee and was refused ${times(count)} since ${shownTime(first.at)}${providers.length === 0 ? "" : ` on ${providers.join(", ")}`}${reasons.length === 0 ? "" : ` (${reasons.join(", ")})`}.`,
-        "The next message about it comes in another hour at the earliest.",
+        "Each clock hour sends one message about it at most.",
       ]),
     };
   });
 
 const refusedChangeNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArray<BudgetNews> =>
-  latestHourByKey(events, "change_refused").map(({ id, key, first, last, count, reasons }) => {
+  byKeyAndHour(events, "change_refused").map(({ id, key, first, last, count, reasons }) => {
     const thread = detailOf(last, "thread");
     const explanation = detailOf(last, "message");
     return {
@@ -224,7 +223,7 @@ const refusedChangeNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyA
         `NEEDS YOU: the gateway refused a budget change${key === "" ? "" : ` for ${key}`} ${times(count)} since ${shownTime(first.at)}${reasons.length === 0 ? "" : ` (${reasons.join(", ")})`}.`,
         thread !== null && `Last asked by "${quoted(String(thread))}".`,
         explanation !== null && `The gateway said: "${quoted(String(explanation))}"`,
-        "The next message about it comes in another hour at the earliest.",
+        "Each clock hour sends one message about it at most.",
       ]),
     };
   });
@@ -249,6 +248,9 @@ export const budgetNews = (
   ].toSorted((left, right) => left.atMs - right.atMs);
 };
 
+const spareIsOpen = ({ spare }: GatewayBudgetProvider, wasOpen: boolean) =>
+  spare?.open === true && (spare.usd_now !== null || wasOpen);
+
 const potIsOpen = ({ enforcing, pot }: GatewayBudgetProvider, wasOpen: boolean) => {
   if (enforcing === false) return true;
   return pot === null ? wasOpen : pot.opens_at === null;
@@ -261,7 +263,7 @@ export const whatIsOpen = (
 ): ReadonlySet<string> =>
   new Set([
     ...(potIsOpen(provider, before.has("pot")) ? ["pot"] : []),
-    ...(provider.spare?.open && provider.spare.usd_now !== null ? ["spare"] : []),
+    ...(spareIsOpen(provider, before.has("spare")) ? ["spare"] : []),
     ...(budgets.limits?.on === false ? ["limits"] : []),
     ...budgets.changes.flatMap(({ id, op, value }) =>
       op === "extra" || (op === "mode" && value === "nitro") ? [`change:${id}`] : [],

@@ -5,14 +5,14 @@ import { useState } from "react";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 
 import { toastManager } from "../ui/toast";
-import { type HeldMail, undoMail } from "./mailSend";
+import { type UndoableMail, undoMail } from "./mailSend";
 
 export function useUndoMail() {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
   const [undoing, setUndoing] = useState(false);
-  const undo = async (held: Omit<HeldMail, "undoUntil">) => {
+  const undo = async (held: UndoableMail) => {
     setUndoing(true);
     const problem = await undoMail(held);
     setUndoing(false);

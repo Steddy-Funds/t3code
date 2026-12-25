@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
-import { finishCustomSnooze } from "./customSnoozeDialogStore";
+import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import {
   localSnoozeDate,
   localSnoozeTime,
@@ -47,6 +47,7 @@ export function CustomSnoozeDialog() {
   const locale = useFormattingLocale();
   const id = useId();
   const navigate = useNavigate();
+  const isMail = useCustomSnoozeRequest((state) => state.request?.subject === "mail");
   const [initial] = useState(() => new Date(Date.now() + 3_600_000));
   const nowMinute = useNowMinute();
   // Follows the clock so a dialog left open past midnight stops offering yesterday.
@@ -91,12 +92,12 @@ export function CustomSnoozeDialog() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>
-              <T>Custom snooze</T>
-            </DialogTitle>
-            <DialogDescription>
-              <T>Choose when snoozed threads return to your inbox.</T>
-            </DialogDescription>
+            <DialogTitle>{isMail ? <T>Put off until</T> : <T>Custom snooze</T>}</DialogTitle>
+            {isMail ? null : (
+              <DialogDescription>
+                <T>Choose when snoozed threads return to your inbox.</T>
+              </DialogDescription>
+            )}
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
@@ -190,7 +191,7 @@ export function CustomSnoozeDialog() {
                       }}
                     >
                       <Label htmlFor={`${id}-amount`}>
-                        <T>Snooze for</T>
+                        {isMail ? <T>Put off for</T> : <T>Snooze for</T>}
                       </Label>
                       <NumberFieldGroup>
                         <NumberFieldDecrement aria-label={gt`Decrease duration`} />
@@ -261,9 +262,7 @@ export function CustomSnoozeDialog() {
             <Button type="button" variant="outline" onClick={() => finishCustomSnooze(null)}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit">
-              <T context="verb">Snooze</T>
-            </Button>
+            <Button type="submit">{isMail ? <T>Put off</T> : <T context="verb">Snooze</T>}</Button>
           </DialogFooter>
         </form>
       </DialogPopup>

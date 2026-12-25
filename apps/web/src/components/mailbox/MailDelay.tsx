@@ -1,0 +1,169 @@
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { T, useGT, useMessages } from "gt-react";
+import { ClockIcon } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
+
+import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { pickSnoozeChoice, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
+import { delayMail, useIsMailSending } from "./mailSend";
+import type { MailRef } from "./mailStorage";
+
+export function MailDelayButton({
+  mailRef,
+  mailTitle,
+  disabled = false,
+  onDelayed,
+}: {
+  mailRef: MailRef;
+  mailTitle: string;
+  disabled?: boolean;
+  onDelayed: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const sending = useIsMailSending(mailRef);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [presets, setPresets] = useState<ReadonlyArray<SnoozePreset>>([]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setPresets(
+        resolveSnoozePresets(new Date(), timestampFormat, mailRef.environmentId, m).filter(
+          (preset) => !isIndefiniteSnooze(preset.snoozedUntil),
+        ),
+      );
+    }
+    setOpen(nextOpen);
+  };
+
+  const applyDelay = async (until: string) => {
+    const result = await delayMail(mailRef, until);
+    if (result.state === "delayed") {
+      onDelayed();
+      return;
+    }
+    if (result.state === "refused") {
+      toastManager.add({
+        type: "error",
+        title: gt`"${{ mail: mailTitle }}": not put off`,
+        description: m(result.why),
+      });
+    }
+  };
+
+  const choosePreset = async (id: string) => {
+    const picked = pickSnoozeChoice(presets, id, timestampFormat, mailRef.environmentId, m);
+    if (!picked) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Could not put mail off`,
+        description: gt`That time has passed. Choose another time.`,
+      });
+      return;
+    }
+    await applyDelay(picked.snoozedUntil);
+  };
+
+  const chooseCustom = async () => {
+    const choice = await requestCustomSnooze({
+      anchor: triggerRef.current,
+      m,
+      chain: false,
+      subject: "mail",
+    });
+    if (choice) await applyDelay(choice.snoozedUntil);
+  };
+
+  return (
+    <Menu open={open} onOpenChange={handleOpenChange}>
+      <SharedTooltipTrigger
+        label={<T>Put off</T>}
+        render={
+          <MenuTrigger
+            render={
+              <Button
+                ref={triggerRef}
+                size="icon-sm"
+                variant="ghost"
+                className="[-webkit-app-region:no-drag]"
+                disabled={disabled || sending}
+                aria-label={gt`Put off`}
+              />
+            }
+          />
+        }
+      >
+        <ClockIcon />
+      </SharedTooltipTrigger>
+      <MenuPopup side="bottom" align="end">
+        {presets.map((preset) => (
+          <MenuItem key={preset.id} onClick={() => void choosePreset(preset.id)}>
+            {preset.label}
+            <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
+          </MenuItem>
+        ))}
+        {presets.length > 0 ? <MenuSeparator /> : null}
+        <MenuItem onClick={() => void chooseCustom()}>
+          <T>Custom…</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export function MailDelayedNotice({
+  mailRef,
+  mailTitle,
+  until,
+  canDelay,
+}: {
+  mailRef: MailRef;
+  mailTitle: string;
+  until: string;
+  canDelay: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const now = useNowMinuteMs();
+  const sending = useIsMailSending(mailRef);
+  const when = formatUpcomingTimestamp(until, timestampFormat, now, undefined, m);
+
+  const bringBack = async () => {
+    const result = await delayMail(mailRef, null);
+    if (result.state === "refused") {
+      toastManager.add({
+        type: "error",
+        title: gt`"${{ mail: mailTitle }}": not brought back`,
+        description: m(result.why),
+      });
+    }
+  };
+
+  return (
+    <div className="mb-4">
+      <Alert variant="info" size="compact" role="status">
+        <ClockIcon />
+        <AlertDescription>{gt`Put off until ${{ when }}`}</AlertDescription>
+        {canDelay ? (
+          <AlertAction>
+            <Button size="xs" variant="outline" disabled={sending} onClick={() => void bringBack()}>
+              <T>Bring back now</T>
+            </Button>
+          </AlertAction>
+        ) : null}
+      </Alert>
+    </div>
+  );
+}

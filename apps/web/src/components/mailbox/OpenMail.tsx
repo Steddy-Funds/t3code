@@ -1,9 +1,6 @@
-import {
-  isMailWaiting,
-  mailAgentName,
-  mailMachine,
-  mailToOpenNext,
-} from "@t3tools/client-runtime/state/mailbox";
+import { useAtomValue } from "@effect/atom-react";
+import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
+import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -33,6 +30,7 @@ import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
+import { MailDelayButton, MailDelayedNotice } from "./MailDelay";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
@@ -168,6 +166,7 @@ function MailPage({
     refresh,
     onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
   });
+  const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
@@ -180,7 +179,19 @@ function MailPage({
         <MailHeader
           title={mail.title}
           icon={<MailIcon icon={mail.icon} origin={mail.origin} />}
-          actions={<MailDetailsButton mail={mail} />}
+          actions={
+            <div className="flex items-center gap-1">
+              {control.usersTurn && canDelay ? (
+                <MailDelayButton
+                  mailRef={mailRef}
+                  mailTitle={mail.title}
+                  disabled={control.sending}
+                  onDelayed={goOn}
+                />
+              ) : null}
+              <MailDetailsButton mail={mail} />
+            </div>
+          }
         />
       }
     >
@@ -230,6 +241,14 @@ function MailPage({
             >
               <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
                 {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
+                {mail.status.state === "delayed" ? (
+                  <MailDelayedNotice
+                    mailRef={mailRef}
+                    mailTitle={mail.title}
+                    until={mail.status.until}
+                    canDelay={canDelay}
+                  />
+                ) : null}
                 <div
                   className={cn(
                     "transition-opacity duration-150 motion-reduce:transition-none",
@@ -317,7 +336,7 @@ function SenderAway({ mail, machine }: { mail: MailDetail; machine: string }) {
   const sender = useEnvironment(arrivedOver.via === "link" ? claimed.environmentId : null);
   const phase = sender?.connection.phase;
   const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
-  if (!isAway || !isMailWaiting(mail)) return null;
+  if (!isAway || !isUsersTurn(mail)) return null;
   return (
     <div className="mt-4">
       <QuietLine icon={<WifiOffIcon aria-hidden className="size-3.5 shrink-0" />}>

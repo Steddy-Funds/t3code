@@ -30038,5 +30038,16 @@
   "a77a0bb59800869a": "Pojedynczo",
   "f69f2ecee1f8801b": "Obok siebie",
   "3b5027192f9a223a": "Komputer",
-  "8d9ff8d11ae284b7": "Telefon"
+  "8d9ff8d11ae284b7": "Telefon",
+  "a32eae7d0c61c82d": "Odłóż do",
+  "7fa8f0b7ebc57296": "Odłóż do",
+  "7a1b563637e91f13": "Odłóż na",
+  "0199b556ba125874": "Odłóż",
+  "1656d4d1c5ec967b": "Odłóż",
+  "841005f07ce84d4d": ["„", ["mail"], "”: nie odłożono"],
+  "9af34eeec7d2d597": "Nie udało się odłożyć wiadomości",
+  "6899b043726cca2a": "Ten czas już minął. Wybierz inny.",
+  "2fb0add55a14ceb7": ["„", ["mail"], "”: nie przywrócono"],
+  "2f88b1fcd84a0c17": ["Odłożono do ", ["when"]],
+  "83f9e0d063c6d52d": "Przywróć teraz"
 }

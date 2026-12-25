@@ -27842,5 +27842,16 @@
   "a77a0bb59800869a": "En i taget",
   "f69f2ecee1f8801b": "Sida vid sida",
   "3b5027192f9a223a": "Dator",
-  "8d9ff8d11ae284b7": "Mobil"
+  "8d9ff8d11ae284b7": "Mobil",
+  "a32eae7d0c61c82d": "Skjut upp till",
+  "7fa8f0b7ebc57296": "Skjut upp till",
+  "7a1b563637e91f13": "Skjut upp i",
+  "0199b556ba125874": "Skjut upp",
+  "1656d4d1c5ec967b": "Skjut upp",
+  "841005f07ce84d4d": ["”", ["mail"], "”: inte uppskjutet"],
+  "9af34eeec7d2d597": "Kunde inte skjuta upp brevet",
+  "6899b043726cca2a": "Den tiden har passerat. Välj en annan tid.",
+  "2fb0add55a14ceb7": ["”", ["mail"], "”: inte tillbakahämtat"],
+  "2f88b1fcd84a0c17": ["Uppskjutet till ", ["when"]],
+  "83f9e0d063c6d52d": "Hämta tillbaka nu"
 }

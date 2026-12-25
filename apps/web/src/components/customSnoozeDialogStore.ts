@@ -5,28 +5,29 @@ import { getClientSettings } from "../hooks/useSettings";
 import { endGlintChain, isGlintAvailable, presentGlint } from "../lib/glint";
 
 export type SnoozeChoice = { readonly snoozedUntil: string };
-type Request = { readonly resolve: (choice: SnoozeChoice | null) => void };
+export type CustomSnoozeSubject = "thread" | "mail";
+type Request = {
+  readonly subject: CustomSnoozeSubject;
+  readonly resolve: (choice: SnoozeChoice | null) => void;
+};
 
 export const useCustomSnoozeRequest = create<{ request: Request | null }>(() => ({
   request: null,
 }));
 
-/**
- * Asks for a custom snooze time. With `native` and Glint's native dialogs on, its "Time from now"
- * dial opens at the anchor; otherwise, or when the helper fails, the web dialog does. The caller
- * passes the resolver because the dial must open in the same press, before any await.
- */
 export async function requestCustomSnooze(native?: {
   readonly anchor: Element | { readonly x: number; readonly y: number } | null;
   readonly m: M;
+  readonly chain?: boolean;
+  readonly subject?: CustomSnoozeSubject;
 }): Promise<SnoozeChoice | null> {
+  const subject = native?.subject ?? "thread";
   if (native?.anchor && isGlintAvailable()) {
     const outcome = await presentGlint(
       "timeFromNow",
       native.anchor,
-      { title: native.m(msg("Snooze until")) },
-      // Held after its result so the Why-snooze prompt opens in the same panel.
-      { chain: getClientSettings().snoozeReasonPromptEnabled },
+      { title: native.m(subject === "mail" ? msg("Put off until") : msg("Snooze until")) },
+      { chain: native.chain ?? getClientSettings().snoozeReasonPromptEnabled },
     );
     if (outcome.type === "cancelled") return null;
     const until = outcome.type === "result" ? Date.parse(outcome.value.date) : Number.NaN;
@@ -34,7 +35,9 @@ export async function requestCustomSnooze(native?: {
     endGlintChain();
   }
   useCustomSnoozeRequest.getState().request?.resolve(null);
-  return new Promise((resolve) => useCustomSnoozeRequest.setState({ request: { resolve } }));
+  return new Promise((resolve) =>
+    useCustomSnoozeRequest.setState({ request: { subject, resolve } }),
+  );
 }
 
 export function finishCustomSnooze(choice: SnoozeChoice | null) {

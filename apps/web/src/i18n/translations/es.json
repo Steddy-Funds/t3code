@@ -28100,5 +28100,16 @@
   "a77a0bb59800869a": "Individual",
   "f69f2ecee1f8801b": "En paralelo",
   "3b5027192f9a223a": "Escritorio",
-  "8d9ff8d11ae284b7": "Móvil"
+  "8d9ff8d11ae284b7": "Móvil",
+  "a32eae7d0c61c82d": "Posponer hasta",
+  "7fa8f0b7ebc57296": "Posponer hasta",
+  "7a1b563637e91f13": "Posponer durante",
+  "0199b556ba125874": "Posponer",
+  "1656d4d1c5ec967b": "Posponer",
+  "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
+  "9af34eeec7d2d597": "No se pudo posponer el mensaje",
+  "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
+  "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
+  "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
+  "83f9e0d063c6d52d": "Traer ahora"
 }

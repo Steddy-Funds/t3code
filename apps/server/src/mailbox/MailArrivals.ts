@@ -35,6 +35,7 @@ import type * as Stream from "effect/Stream";
 
 import type { StoredMailFile } from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
+import { withoutFalseIcon } from "./mailIcon.ts";
 import { mailKeyHashOf, sameMailKey } from "./mailKey.ts";
 import {
   agentMessagesOf,
@@ -110,10 +111,11 @@ const make = Effect.gen(function* () {
   });
 
   const deliver: MailArrivals["Service"]["deliver"] = Effect.fn("MailArrivals.deliver")(function* ({
-    envelope,
+    envelope: sent,
     key,
     arrivedOver,
   }) {
+    const envelope = { ...sent, from: withoutFalseIcon(sent.from) };
     const { id: mailId, from } = envelope;
     const keyHash = yield* hashOf(key);
     const { project, ...sender } = from;

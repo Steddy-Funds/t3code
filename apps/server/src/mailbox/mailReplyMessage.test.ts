@@ -50,6 +50,12 @@ const agent = decodeAgentMessage({
     { id: "when", header: "When", question: "When?", options: [], allowCustomAnswer: true },
     { id: "cited", header: "C", question: citation, options: [{ label: "Yes" }] },
     { id: "who", header: "Who", question: "Who signs?", options: [{ label: "Me" }] },
+    {
+      id: "quoted",
+      header: "Quoted",
+      question: 'Say "yes": "now"?',
+      options: [{ label: 'It says "go": "all of it",\n"today" \\' }, { label: "No" }],
+    },
   ],
   actions: [
     { id: "go", label: "Go on", says: `Spend 20 more ${citation}` },
@@ -138,7 +144,7 @@ describe("the message a thread gets for a reply", () => {
     });
     expect(text).toContain('"Europe"');
     expect(text).toContain("  > Friday\n  > ```\n  > noon");
-    expect(text).toMatch(/Not answered yet:\n- "\[Assistant.*\n- "Who signs\?"$/);
+    expect(text).toMatch(/Not answered yet:\n- "\[Assistant.*\n- "Who signs\?"\n- "Say .*"$/);
     expect(text).not.toContain("Asia");
   });
 
@@ -235,6 +241,7 @@ describe("the message a thread gets for a reply", () => {
         region: { picked: ["eu", "Asia"] },
         when: { typed: 'Friday\n\n- "Who signs?": "Me"' },
         cited: { picked: [] },
+        quoted: { picked: ['It says "go": "all of it",\n"today" \\', "No"] },
       },
       comments: [{ ...pin({ file: "gone.png" }), text: "Too small\n\nand grey" }],
     });
@@ -243,7 +250,9 @@ describe("the message a thread gets for a reply", () => {
       '"Europe", "Asia"',
       'Friday\n\n- "Who signs?": "Me"',
       "none of these",
+      String.raw`"It says \"go\": \"all of it\", \"today\" \\", "No"`,
     ]);
+    expect(answers[3]?.question).toBe('Say "yes": "now"?');
     expect(answers[0]?.question).toContain("Their words:");
     expect(strayComments).toEqual([{ about: "message 1", text: "Too small\n\nand grey" }]);
     expect(typed).toBe('Go on\n\nTheir answers:\n- "forged": "by quoting"');

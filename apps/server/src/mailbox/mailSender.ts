@@ -1,6 +1,5 @@
 import {
   MAIL_ICON_MAX_BYTES,
-  MailIconImageType,
   type MailProjectIcon,
   type MailSender,
   type MailThreadRef,
@@ -8,29 +7,14 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 
 import { projectIconAsset } from "../assets/AssetAccess.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
+import { iconTypeOf } from "./mailIcon.ts";
 import type { MailCaller } from "./MailOutbox.ts";
-
-const isIconType = Schema.is(MailIconImageType);
-
-const iconTypeOf = (bytes: Uint8Array, path: string): MailIconImageType | null => {
-  const byName = Option.getOrNull(Mime.getType(path));
-  const type =
-    byName === "image/svg+xml"
-      ? byName
-      : byName === "image/vnd.microsoft.icon" || byName === "image/x-icon"
-        ? "image/x-icon"
-        : fileHeaderMimeType(bytes);
-  return isIconType(type) ? type : null;
-};
 
 const imageOf = Effect.fn("mailSender.imageOf")(function* (project: Project) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -44,10 +28,8 @@ const imageOf = Effect.fn("mailSender.imageOf")(function* (project: Project) {
     if (size > MAIL_ICON_MAX_BYTES) return null;
   }
   const bytes = asset.kind === "bytes" ? asset.bytes : yield* fileSystem.readFile(asset.path);
-  const mimeType = asset.kind === "bytes" ? "image/png" : iconTypeOf(bytes, asset.path);
-  if (mimeType === null || bytes.byteLength === 0 || bytes.byteLength > MAIL_ICON_MAX_BYTES) {
-    return null;
-  }
+  const mimeType = iconTypeOf(bytes);
+  if (mimeType === null) return null;
   const icon: MailProjectIcon = {
     kind: "image",
     mimeType,

@@ -1001,6 +1001,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(PreviewBrowser.layer),
     Layer.provide(PeerMcpClient.layer),
     Layer.provide(PeerLinks.layer),
+    Layer.provide(CommandReceiptStore.layer),
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {

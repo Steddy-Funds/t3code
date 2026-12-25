@@ -71,7 +71,10 @@ describe("mail that arrives", () => {
   it.effect("is there once, under its own key and the link's name", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* started;
-      const envelope = envelopeOf(mailId, { questions: [{ ...colour, predicted: "Blue" }] });
+      const sent = envelopeOf(mailId, { questions: [{ ...colour, predicted: "Blue" }] });
+      const base64 = Buffer.from("<script>alert(1)</script>").toString("base64");
+      const icon = { kind: "image", mimeType: "image/png", base64 } as const;
+      const envelope = { ...sent, from: { ...sent.from, project: { title: "House", icon } } };
       yield* arrivals.deliver({ envelope, key, arrivedOver: overLink });
       yield* arrivals.deliver({ envelope, key, arrivedOver: overLink });
       const stranger = yield* arrivals
@@ -85,6 +88,7 @@ describe("mail that arrives", () => {
       const detail = yield* mailbox.get({ mailId });
       assert.notInclude(encodeJson([snapshot, detail]), "predicted");
       assert.deepStrictEqual(detail.predictions, {});
+      assert.deepStrictEqual([snapshot.newIcons, detail.icon], [{}, undefined]);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -139,10 +143,18 @@ describe("what the user sends", () => {
 
       yield* TestClock.adjust("10 seconds");
       const { mails } = yield* Fiber.join(waiting);
-      assert.deepStrictEqual(
-        mails.map(({ messages, closing }) => [messages.map((said) => said.reply), closing]),
-        [[[reply], null]],
-      );
+      const isTheReply = (all: typeof mails) =>
+        assert.deepStrictEqual(
+          all.map(({ messages, closing }) => [messages.map((said) => said.reply), closing]),
+          [[[reply], null]],
+        );
+      isTheReply(mails);
+      const [ask] = asked().asks;
+      const twice = yield* arrivals.answers({
+        ...asked(),
+        asks: [ask!, ask!, { ...ask!, key: keyOf("x") }],
+      });
+      isTheReply(twice.mails);
       const stranger = yield* arrivals.answers({
         ...asked(),
         asks: [{ mailId, key: keyOf("x"), after: 0, closedAt: null }],
@@ -181,6 +193,35 @@ describe("what the user sends", () => {
       assert.deepStrictEqual([twice.status.state, twice.draft?.reply], ["open", answer]);
       yield* TestClock.adjust("1 minute");
       assert.deepStrictEqual((yield* arrivals.answers(asked())).mails, []);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("keeps its words when it is undone or drafted, never its click", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* started;
+      const action = { id: "ship", label: "Ship it" };
+      yield* arrivals.deliver({
+        envelope: envelopeOf(mailId, { actions: [action] }),
+        key,
+        arrivedOver: overLink,
+      });
+      yield* untilMailIs(mailbox, "open");
+      const draft = Effect.map(mailbox.get({ mailId }), (detail) => detail.draft?.reply);
+      yield* mailbox.reply(says("clicked", words("but only the first", { action })));
+      yield* mailbox.undo(undone("clicked"));
+      const back = yield* draft;
+      assert.deepStrictEqual(back, words("but only the first"));
+      yield* mailbox.reply(says("words", back!));
+      yield* TestClock.adjust("10 seconds");
+      const { mails } = yield* arrivals.answers(asked());
+      assert.deepStrictEqual(
+        mails.flatMap(({ messages }) => messages.map(({ reply }) => reply)),
+        [words("but only the first")],
+      );
+      yield* mailbox.saveDraft({ mailId, newest: 3, reply: words("later", { action }) });
+      assert.deepStrictEqual(yield* draft, words("later"));
+      yield* mailbox.saveDraft({ mailId, newest: 3, reply: words("", { action }) });
+      assert.isUndefined(yield* draft);
     }).pipe(Effect.provide(layerMachine)),
   );
 

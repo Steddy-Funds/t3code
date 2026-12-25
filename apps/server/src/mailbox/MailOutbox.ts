@@ -241,13 +241,18 @@ const make = Effect.gen(function* () {
     const known = yield* answeredBefore(caller, request).pipe(store.read("outbox.request"));
     if (known !== null) return known;
     const messageId = MailMessageId.make(yield* random.uuidV4());
-    return yield* write(messageId, request).pipe(
-      Effect.flatMap((insert) =>
-        Effect.gen(function* () {
-          return (yield* answeredBefore(caller, request)) ?? (yield* insert);
-        }).pipe(store.change("outbox.write")),
-      ),
-      Effect.onError(() => files.drop(messageId)),
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const insert = yield* restore(write(messageId, request));
+        const { mailId, isWritten } = yield* Effect.gen(function* () {
+          const before = yield* answeredBefore(caller, request);
+          return before === null
+            ? { mailId: yield* insert, isWritten: true }
+            : { mailId: before, isWritten: false };
+        }).pipe(store.change("outbox.write"));
+        if (!isWritten) yield* files.drop(messageId);
+        return mailId;
+      }).pipe(Effect.onError(() => files.drop(messageId))),
     );
   });
 

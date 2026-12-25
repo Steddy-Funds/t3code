@@ -220,7 +220,15 @@ describe("mail over a link", () => {
         yield* laptop.fileSystem.writeFile(`${attachmentsDir}/${attachmentId}.bin`, content);
         const name = MailFileName.make("plan.bin");
         const file = yield* desk.mailbox.addFile({ mailId: id, attachmentId, name });
-        yield* desk.mailbox.reply(says("answer", words("See this.", { files: [file] }), 1, id));
+        const emptyId = createPendingAttachmentId("png");
+        yield* laptop.fileSystem.writeFile(`${attachmentsDir}/${emptyId}.png`, new Uint8Array());
+        const empty = yield* desk.mailbox.addFile({
+          mailId: id,
+          attachmentId: emptyId,
+          name: MailFileName.make("empty.png"),
+        });
+        const files = [empty, file];
+        yield* desk.mailbox.reply(says("answer", words("See this.", { files }), 1, id));
         yield* TestClock.adjust("10 seconds");
         yield* until(outbox.read({ caller: agent, mailId: id }), ({ messages }) =>
           messages.some((said) => said.by === "user" && said.delivery.reached === "thread"),
@@ -228,7 +236,9 @@ describe("mail over a link", () => {
 
         const [command] = laptop.received;
         const attachment =
-          command?.type === "message.dispatch" ? command.attachments[0] : undefined;
+          command?.type === "message.dispatch"
+            ? command.attachments.find((each) => each.name === name)
+            : undefined;
         const path = resolveAttachmentPath({
           attachmentsDir: laptop.attachmentsDir,
           attachment: attachment!,
@@ -381,13 +391,19 @@ describe("what an agent sends", () => {
         };
         const request = {
           caller: agent,
-          draft: { ...picksAColour, about: [thread] },
+          draft: {
+            ...picksAColour,
+            about: [thread],
+            files: [{ path: yield* laptop.file("notes.txt", "notes") }],
+          },
           clientRequestId: "one",
         };
         const [first, again] = yield* Effect.all([outbox.send(request), outbox.send(request)], {
           concurrency: 2,
         });
         assert.strictEqual(first.id, again.id);
+        const copies = `${laptop.stateDir}/mailbox/outbox-files`;
+        assert.deepStrictEqual(yield* laptop.fileSystem.readDirectory(copies), [first.id]);
         laptop.thread.title = "Paint the gate";
         assert.strictEqual((yield* outbox.send(request)).id, first.id);
         const sent = yield* store.mail(first.id);

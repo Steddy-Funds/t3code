@@ -5,8 +5,9 @@ import {
   type MailId,
   type MailUserMessage,
   MessageId,
-  OrchestratorMcpThreadSendResult,
+  OrchestrationV2DispatchCommandResult,
   type OrchestrationV2ThreadShell,
+  OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
@@ -17,11 +18,13 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 
 import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -52,6 +55,9 @@ const receptionOf = (thread: OrchestrationV2ThreadShell | null): Reception => {
   if (thread.handoff?.state === "departing" || thread.pendingRuntimeRequest !== null) return "hold";
   return { here: thread };
 };
+
+const commandIdOf = ({ id, refusals }: OutboxStore.ReceivedSaid) =>
+  CommandId.make(`server:${MAIL_REPLY_ID}${id}:${refusals}`);
 
 const answersUnknownMessage = (
   said: ReadonlyArray<OutboxStore.OutboxSaid>,
@@ -106,6 +112,7 @@ const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
   const attachments = yield* ReplyAttachments.ReplyAttachments;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const peers = yield* PeerMcpClient.PeerMcpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
@@ -121,10 +128,11 @@ const make = Effect.gen(function* () {
 
   const intoThread = Effect.fn("MailToThread.intoThread")(function* (
     thread: OrchestrationV2ThreadShell,
-    { message, refusals }: OutboxStore.ReceivedSaid,
+    next: OutboxStore.ReceivedSaid,
     { text, typedLength, records }: ReturnType<typeof mailReplyMessage>,
     attached: Effect.Success<ReturnType<ReplyAttachments.ReplyAttachments["Service"]["fetch"]>>,
   ) {
+    const { message } = next;
     if (thread.archivedAt !== null) {
       yield* threads.dispatch({
         type: "thread.unarchive",
@@ -135,7 +143,7 @@ const make = Effect.gen(function* () {
     yield* ThreadMessageIntake.dispatchCommand(
       {
         type: "message.dispatch",
-        commandId: CommandId.make(`server:${MAIL_REPLY_ID}${message.id}:${refusals}`),
+        commandId: commandIdOf(next),
         messageId: MessageId.make(`${MAIL_REPLY_ID}${message.id}`),
         threadId: thread.id,
         createdBy: "user",
@@ -161,27 +169,44 @@ const make = Effect.gen(function* () {
     { id }: MailUserMessage,
     message: string,
   ) {
-    return yield* peers
-      .call({
-        environmentId,
-        tool: "t3_thread_send",
-        arguments: {
-          threadId,
-          message,
-          mode: "auto",
-          clientRequestId: `${MAIL_REPLY_ID}${id}`,
-        },
-        limits: { runtimeMode: "full-access", interactionMode: "default" },
-        sender: { environmentId: here, threadId: thread.id, title: thread.title },
-        success: OrchestratorMcpThreadSendResult,
-      })
-      .pipe(
-        Effect.as(true),
-        Effect.catchTags({
-          OrchestratorMcpFailure: (failure) =>
-            failure.code === "thread_not_found" ? Effect.succeed(false) : Effect.fail(failure),
-        }),
-      );
+    const there = {
+      environmentId,
+      limits: { runtimeMode: "full-access", interactionMode: "default" },
+      sender: { environmentId: here, threadId: thread.id, title: thread.title },
+    } as const;
+    const send = peers.call({
+      ...there,
+      tool: "t3_thread_send",
+      arguments: {
+        threadId,
+        message,
+        mode: "auto",
+        clientRequestId: `${MAIL_REPLY_ID}${id}`,
+      },
+      success: OrchestratorMcpThreadSendResult,
+    });
+    const unarchive = peers.call({
+      ...there,
+      tool: "t3_thread_organize",
+      arguments: { threadId, action: "unarchive" },
+      success: OrchestrationV2DispatchCommandResult,
+    });
+    return yield* send.pipe(
+      Effect.catchTags({
+        OrchestratorMcpFailure: (failure) =>
+          failure.code === "thread_not_sendable"
+            ? unarchive.pipe(
+                Effect.mapError(() => failure),
+                Effect.andThen(send),
+              )
+            : Effect.fail(failure),
+      }),
+      Effect.as(true),
+      Effect.catchTags({
+        OrchestratorMcpFailure: (failure) =>
+          failure.code === "thread_not_found" ? Effect.succeed(false) : Effect.fail(failure),
+      }),
+    );
   });
 
   const deliver = Effect.fn("MailToThread.deliver")(function* (
@@ -193,6 +218,14 @@ const make = Effect.gen(function* () {
     const nobody = (reason: "thread_deleted" | "outside_client") =>
       Effect.map(nowIso, (at): MailArrival => ({ reached: "nobody", at, reason }));
     if (mail.threadId === null) return yield* nobody("outside_client");
+    const receipt = Option.getOrNull(yield* receipts.getByCommandId(commandIdOf(next)));
+    if (receipt?.status === "accepted") {
+      const arrival: MailArrival = {
+        reached: "thread",
+        at: DateTime.formatIso(receipt.acceptedAt),
+      };
+      return arrival;
+    }
     const thread = yield* threads.getThreadShell(mail.threadId);
     const reception = receptionOf(thread);
     if (thread === null || reception === "nobody") return yield* nobody("thread_deleted");

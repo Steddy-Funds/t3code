@@ -214,6 +214,7 @@ export const linkCarriers = Effect.gen(function* () {
           yield* fileSystem.remove(path).pipe(onDisk);
           have = 0;
         }
+        if (bytes === 0) yield* fileSystem.writeFile(path, new Uint8Array()).pipe(onDisk);
         while (have < bytes) {
           const last = Math.min(have + FILE_CHUNK_BYTES, bytes) - 1;
           const piece = yield* send(

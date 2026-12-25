@@ -19,7 +19,11 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { createDeterministicAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import {
+  attachmentFileExtension,
+  createDeterministicAttachmentId,
+  resolveAttachmentPath,
+} from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import type { MailCarrierError, MailFileToFetch } from "./mailCarrier.ts";
@@ -44,24 +48,30 @@ export class ReplyAttachments extends Context.Service<
   }
 >()("t3/mailbox/ReplyAttachments") {}
 
-const attachmentOf = (threadId: ThreadId, { id }: MailUserMessage, file: MailFile) =>
-  Option.flatMap(
+const attachmentOf = (threadId: ThreadId, { id }: MailUserMessage, file: MailFile) => {
+  const type =
+    isProviderSendTurnSupportedImageMimeType(file.mimeType) &&
+    file.bytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
+      ? "image"
+      : "file";
+  return Option.flatMap(
     Option.fromNullishOr(
-      createDeterministicAttachmentId(threadId, `mail-reply:${id}:${file.name}`),
+      createDeterministicAttachmentId(
+        threadId,
+        `mail-reply:${id}:${file.name}`,
+        type === "file" ? attachmentFileExtension(file.name) : undefined,
+      ),
     ),
     (attachmentId) =>
       decodeAttachment({
-        type:
-          isProviderSendTurnSupportedImageMimeType(file.mimeType) &&
-          file.bytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-            ? "image"
-            : "file",
+        type,
         id: attachmentId,
         name: file.name,
         mimeType: file.mimeType,
         sizeBytes: file.bytes,
       }),
   );
+};
 
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
@@ -70,12 +80,11 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const bring = Effect.fn("ReplyAttachments.bring")(function* (
+  const download = Effect.fn("ReplyAttachments.download")(function* (
     mailbox: EnvironmentId,
     target: string,
     file: Omit<MailFileToFetch, "path">,
   ) {
-    if (yield* fileSystem.exists(target)) return;
     const part = `${target}.part`;
     yield* fileSystem.makeDirectory(path.dirname(target), { recursive: true });
     yield* carriers.to(mailbox).fetchFile({ ...file, path: part });
@@ -87,6 +96,12 @@ const make = Effect.gen(function* () {
       return yield* new MailFileSpoiltError({ sha256: file.sha256 });
     }
     yield* fileSystem.rename(part, target);
+  });
+
+  const bring = Effect.fn("ReplyAttachments.bring")(function* (
+    ...[mailbox, target, file]: Parameters<typeof download>
+  ) {
+    if (!(yield* fileSystem.exists(target))) yield* download(mailbox, target, file);
     yield* documents.ensure(target);
   });
 

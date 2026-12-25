@@ -23,6 +23,7 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -32,8 +33,13 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { makeProviderSession, makeProviderThread } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import {
+  createPendingAttachmentId,
+  resolveAttachmentPath,
+  resolveAttachmentPathById,
+} from "../attachmentStore.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -158,10 +164,14 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
   const looks = yield* Queue.unbounded<void>();
   const calls: Array<PeerCall> = [];
   const sent: Array<string> = [];
-  const next: { is: (command: MessageCommand) => MessageCommand; movedIsGone: boolean } = {
-    is: (command) => command,
-    movedIsGone: false,
-  };
+  const next: {
+    is: (command: MessageCommand) => MessageCommand;
+    movedIs: "open" | "archived" | "gone";
+  } = { is: (command) => command, movedIs: "open" };
+  const receipts = Context.get(
+    yield* Layer.build(CommandReceiptStore.layer),
+    CommandReceiptStore.CommandReceiptStoreV2,
+  );
   const laptop = yield* senderMachine({
     threads: {
       getThreadShell: (id) =>
@@ -175,13 +185,19 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
       },
     },
     peers: {
-      call: (input: PeerCall) => {
-        calls.push(input);
-        return next.movedIsGone
-          ? Effect.fail(new OrchestratorMcpFailure({ code: "thread_not_found", message: "Gone." }))
-          : Effect.succeed({});
-      },
+      call: (input: PeerCall) =>
+        Effect.suspend(() => {
+          calls.push(input);
+          if (input.arguments.action === "unarchive") {
+            next.movedIs = "open";
+            return Effect.succeed({ sequence: 1 });
+          }
+          if (next.movedIs === "open") return Effect.succeed({});
+          const code = next.movedIs === "gone" ? "thread_not_found" : "thread_not_sendable";
+          return Effect.fail(new OrchestratorMcpFailure({ code, message: "No." }));
+        }),
     } as unknown as PeerMcpClient.PeerMcpClient["Service"],
+    receipts,
   });
 
   let ids = 0;
@@ -213,6 +229,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
       expected,
       handoff,
     });
+  const moveAway = Effect.gen(function* () {
+    yield* move(null, { ...elsewhere, state: "pending" });
+    yield* move("pending", { ...elsewhere, state: "departing" });
+    yield* move("departing", { ...elsewhere, state: "departed", threadId: there });
+  });
 
   const startTurn = Effect.fnUntraced(function* (
     turns: Partial<OrchestrationV2ProviderCapabilities["turns"]> = {},
@@ -341,6 +362,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     start,
     command,
     move,
+    moveAway,
     startTurn,
     openRequest,
     inThread,
@@ -523,13 +545,26 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("brings a thread back that is archived where it moved to", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.moveAway;
+        world.next.movedIs = "archived";
+        assert.strictEqual((yield* sayingBlue(world))[0]?.reached, "moved_thread");
+        const [first, unarchive, again, ...more] = world.calls;
+        assert.deepStrictEqual(more, []);
+        assert.strictEqual(unarchive?.tool, "t3_thread_organize");
+        assert.deepStrictEqual(unarchive?.arguments, { threadId: there, action: "unarchive" });
+        assert.deepStrictEqual(again?.arguments, first?.arguments);
+      }),
+    ),
+  );
+
   it.effect("reaches nobody when the thread is deleted where it moved to", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        yield* world.move(null, { ...elsewhere, state: "pending" });
-        yield* world.move("pending", { ...elsewhere, state: "departing" });
-        yield* world.move("departing", { ...elsewhere, state: "departed", threadId: there });
-        world.next.movedIsGone = true;
+        yield* world.moveAway;
+        world.next.movedIs = "gone";
         assert.deepInclude((yield* sayingBlue(world))[0], {
           reached: "nobody",
           reason: "thread_deleted",
@@ -540,6 +575,25 @@ describe("the user's message in the thread that sent the mail", () => {
 });
 
 describe("each message once and in order", () => {
+  it.effect("over a stop before its record, though the thread is deleted by then", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const id = yield* first.send();
+        yield* first.reply(id, "answer", blue());
+        yield* first.arrived(id);
+        yield* first.stop;
+        const { sql } = world.laptop;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
+        yield* world.command("thread.delete");
+
+        const second = yield* world.start;
+        assert.strictEqual((yield* second.arrived(id))[0]?.reached, "thread");
+        assert.strictEqual(world.sent.length, 1);
+      }),
+    ),
+  );
+
   it.effect("over a stop before the send and one between the send and its record", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -560,11 +614,10 @@ describe("each message once and in order", () => {
         assert.deepStrictEqual(inOrder, ["one", "two"]);
 
         const { sql } = world.laptop;
-        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL`;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
         const third = yield* world.start;
         yield* third.arrived(id, 2);
-        assert.strictEqual(world.sent.length, 4);
-        assert.strictEqual(new Set(world.sent).size, 2);
+        assert.strictEqual(world.sent.length, 2);
         assert.strictEqual((yield* world.inThread).length, 2);
       }),
     ),
@@ -606,6 +659,8 @@ describe("each message once and in order", () => {
         assert.deepInclude(attachment, { type: "file", name: "notes.txt", sizeBytes: 6 });
         const path = resolveAttachmentPath({ attachmentsDir, attachment: attachment! });
         assert.strictEqual(yield* fileSystem.readFileString(path!), "a note");
+        const opened = resolveAttachmentPathById({ attachmentsDir, attachmentId: attachment!.id });
+        assert.strictEqual(opened, path);
       }),
     ),
   );

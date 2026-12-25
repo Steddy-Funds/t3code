@@ -1,13 +1,21 @@
+import * as Schema from "effect/Schema";
+
 export interface MailReplyWords {
   readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string }>;
   readonly strayComments: ReadonlyArray<{ readonly about: string; readonly text: string }>;
   readonly typed: string;
 }
 
-const PICKED = /^- "(?<question>.*)": (?<answer>none of these|".*")$/u;
-const TYPED = /^- "(?<question>.*)", in their own words:$/u;
+const NAMED = /"(?:[^"\\]|\\.)*"/u.source;
+const PICKED = new RegExp(
+  `^- (?<question>${NAMED}): (?<answer>none of these|${NAMED}(?:, ${NAMED})*)$`,
+  "u",
+);
+const TYPED = new RegExp(`^- (?<question>${NAMED}), in their own words:$`, "u");
 const STRAY_COMMENT = /^- On something in (?<about>message \d+) that isn't there any more:$/u;
 const QUOTED = /^ {2}> ?/u;
+
+const unquoted = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.String));
 
 const sectionOf = (fromT3: string, title: string) =>
   fromT3
@@ -33,7 +41,7 @@ export const mailReplyWords = (text: string, typedLength: number): MailReplyWord
     answers: answers.flatMap((line, index) => {
       const { question, answer = quotedAfter(answers, index) } =
         (PICKED.exec(line) ?? TYPED.exec(line))?.groups ?? {};
-      return question === undefined ? [] : [{ question, answer }];
+      return question === undefined ? [] : [{ question: unquoted(question), answer }];
     }),
     strayComments: comments.flatMap((line, index) => {
       const about = STRAY_COMMENT.exec(line)?.groups?.about;

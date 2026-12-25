@@ -57,7 +57,7 @@ const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060")
 const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
 
 const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
-  `"${truncate(onOneLine(text), maxChars)}"`;
+  JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 

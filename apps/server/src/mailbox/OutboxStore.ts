@@ -471,7 +471,12 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.flatMap(decodeFiles));
     }),
     messagesWithWaitingFiles: sql<{ readonly messageId: string }>`
-      SELECT DISTINCT message_id AS "messageId" FROM mailbox_outbox_file WHERE sent_at IS NULL
+      SELECT DISTINCT file.message_id AS "messageId"
+      FROM mailbox_outbox_file file
+      JOIN mailbox_outbox_message said ON said.message_id = file.message_id
+      JOIN mailbox_outbox mail ON mail.mail_id = file.mail_id
+      WHERE file.sent_at IS NULL AND said.refused_at IS NULL AND mail.lost_at IS NULL
+        AND (mail.delivered_at IS NOT NULL OR mail.closing_json IS NULL)
     `.pipe(
       Effect.map((rows) => new Set(rows.map(({ messageId }) => MailMessageId.make(messageId)))),
     ),

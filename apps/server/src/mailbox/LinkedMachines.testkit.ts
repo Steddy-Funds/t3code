@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   descriptorOf,
@@ -113,6 +114,7 @@ interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
   readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
+  readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
 }
 
 const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
@@ -127,7 +129,7 @@ const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
     } as unknown as HtmlRender.HtmlRender["Service"]),
   );
 
-export const senderMachine = ({ mailboxIs, threads, peers }: SenderMachine = {}) =>
+export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
     const thread = { title: "Paint the door" };
@@ -142,6 +144,9 @@ export const senderMachine = ({ mailboxIs, threads, peers }: SenderMachine = {})
         WorkspacePaths.layer,
         layerWire(wire),
         layerWorkspace(threads ?? threadsTitled(thread, received)),
+        receipts === undefined
+          ? CommandReceiptStore.layer
+          : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),
         peers === undefined ? Layer.empty : Layer.succeed(PeerMcpClient.PeerMcpClient, peers),
       ).pipe(
         Layer.provideMerge(

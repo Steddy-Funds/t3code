@@ -656,11 +656,18 @@ const make = Effect.gen(function* () {
         FROM json_each(${asked}) ask
         JOIN mailbox_mail mail ON mail.mail_id = json_extract(ask.value, '$.mailId')
       `.pipe(Effect.flatMap(decodeAskedMailRows));
-      const known = mails.filter(({ keyHash, askedHash }) => sameMailKey(keyHash, askedHash));
+      const known = [
+        ...new Map(
+          mails.flatMap((mail) =>
+            sameMailKey(mail.keyHash, mail.askedHash) ? [[mail.id, mail] as const] : [],
+          ),
+        ).values(),
+      ];
+      const heard = known.map(({ id: mailId, after }) => ({ mailId, after }));
       const messages = yield* sql`
         SELECT said.mail_id AS "mailId", said.message_json AS "message",
           said.deliver_after AS "deliverAfter"
-        FROM json_each(${asked}) ask
+        FROM json_each(${yield* jsonOf.asks(heard)}) ask
         JOIN mailbox_message said ON said.mail_id = json_extract(ask.value, '$.mailId')
           AND said.seq > json_extract(ask.value, '$.after')
         WHERE said.author = 'user' AND said.undone_at IS NULL

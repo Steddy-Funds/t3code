@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   dismissOutages,
-  type OutageClock,
+  type OutageFormat,
+  type OutageLanguage,
   OutageDismissals,
   outageChecks,
   outageNotices,
@@ -9,6 +10,7 @@ import {
   type StandingOutage,
 } from "@t3tools/client-runtime/provider-outages";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useLocale, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -27,11 +29,21 @@ const JUST_CHECKED_MS = 60_000;
 
 const useOutageDismissals = () => useLocalStorage(DISMISSALS_KEY, NO_DISMISSALS, OutageDismissals);
 
-export function useOutageClock(): OutageClock {
+export function useOutageLanguage(): OutageLanguage {
+  return { language: useLocale(), resolve: useMessages() };
+}
+
+export function useOutageFormat(): OutageFormat {
+  const language = useOutageLanguage();
   const now = useNowMinuteMs();
   const locale = useFormattingLocale();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  return { now, locale, formatTime: (iso) => formatShortTimestamp(iso, timestampFormat, locale) };
+  return {
+    ...language,
+    now,
+    locale,
+    formatTime: (iso) => formatShortTimestamp(iso, timestampFormat, locale),
+  };
 }
 
 export function useOutageNotices() {

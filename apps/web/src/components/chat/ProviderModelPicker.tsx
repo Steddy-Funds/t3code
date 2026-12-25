@@ -42,7 +42,7 @@ import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { environmentPresentations } from "../../state/presentation";
-import { useOutageClock } from "../../state/providerOutages";
+import { useOutageFormat } from "../../state/providerOutages";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { OutageDot } from "../outages/OutageDot";
@@ -319,7 +319,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .join(" · ");
 
   const m = useMessages();
-  const outageClock = useOutageClock();
+  const outageFormat = useOutageFormat();
   const machine = useAtomValue(environmentPresentations.outageMachinesAtom).find(
     ({ environmentId }) => environmentId === props.environmentId,
   );
@@ -336,7 +336,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ? [
           {
             tone: outageTone(outage),
-            text: m(threadOutageText({ provider, machine: machine.label, outage }, outageClock)),
+            text: m(threadOutageText({ provider, machine: machine.label, outage }, outageFormat)),
           },
         ]
       : [];

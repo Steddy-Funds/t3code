@@ -56,7 +56,7 @@ import { ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
-import { useOutageClock } from "../../state/providerOutages";
+import { useOutageFormat } from "../../state/providerOutages";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import {
   modelPickerJumpCommandForIndex,
@@ -911,7 +911,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           [entry.instanceId, resolveProviderInstanceInitials(entry, instanceEntries)] as const,
       ),
   );
-  const outageClock = useOutageClock();
+  const outageFormat = useOutageFormat();
   const modelListExtraData = {
     badgedInstanceIds,
     badgeTextByInstanceId,
@@ -920,7 +920,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     activeModelKey,
     selectedModelKeySet,
     entryByInstanceId,
-    outageClock,
+    outageFormat,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1267,7 +1267,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     outageTone={outage && outageTone(outage)}
                     outageLabel={
                       provider && outage
-                        ? messages(modelOutageLabel(provider, outage, outageClock))
+                        ? messages(modelOutageLabel(provider, outage, outageFormat))
                         : null
                     }
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}

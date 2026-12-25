@@ -2,6 +2,7 @@ import {
   canSignInHere,
   outageAction,
   type OutageCause,
+  outageExplanation,
   outageStatus,
 } from "@t3tools/client-runtime/provider-outages";
 import { msg, T, useMessages } from "gt-react";
@@ -9,7 +10,7 @@ import { ArrowUpRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 
-import { type OutageCheck, useOutageCheck, useOutageClock } from "../../state/providerOutages";
+import { type OutageCheck, useOutageCheck, useOutageFormat } from "../../state/providerOutages";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { OutageCheckButton } from "../outages/OutageCheckButton";
@@ -76,16 +77,20 @@ function OutageLine({
   readonly check: OutageCheck;
 }) {
   const m = useMessages();
-  const clock = useOutageClock();
+  const format = useOutageFormat();
   const words = cause.standing[0].outage.message;
+  const explanation = outageExplanation(cause.kind);
   const status = (
     <>
       <span className="flex h-[1.45em] shrink-0 items-center">
         <OutageDot tone={cause.tone} />
       </span>
       <span aria-live="polite" className="min-w-0 wrap-anywhere">
-        {m(outageStatus(cause, clock))}
+        {m(outageStatus(cause, format))}
         {check.checkedJustNow ? ` · ${m(msg("Checked just now"))}` : null}
+        {explanation === null ? null : (
+          <span className="block text-2xs text-muted-foreground">{m(explanation)}</span>
+        )}
       </span>
     </>
   );

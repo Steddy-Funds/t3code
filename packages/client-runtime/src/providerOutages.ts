@@ -8,8 +8,9 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg, part, plural } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
+import { formatConjunctionList, formatDisjunctionList } from "./listFormat.ts";
 import { resolveProviderInstanceDisplayName } from "./state/providerInstanceDisplay.ts";
 
 export type OutageTone = "act" | "wait";
@@ -61,14 +62,19 @@ export interface OutageCause<Kind extends ProviderOutageKind = ProviderOutageKin
   readonly kind: Kind;
   readonly tone: OutageTone;
   readonly host: string | null;
-  readonly name: string | null;
+  readonly names: ReadonlyArray<string>;
   readonly driver: ProviderDriverKind | null;
   readonly standing: readonly [StandingOutage, ...StandingOutage[]];
 }
 
 export type OutageNotice = OutageCause<NoticeKind>;
 
-export interface OutageClock {
+export interface OutageLanguage {
+  readonly language: string;
+  readonly resolve: M;
+}
+
+export interface OutageFormat extends OutageLanguage {
   readonly now: number;
   readonly locale: string | undefined;
   readonly formatTime: (iso: string) => string;
@@ -108,18 +114,19 @@ function causeOf({ outage, provider }: ProviderAndOutage): Omit<OutageCause, "st
       kind,
       tone: TONES[kind],
       host,
-      name: instance,
+      names: [instance],
       driver: provider.driver,
     };
   }
-  const vendor = outage.vendor === undefined ? null : vendorNamed(outage.vendor);
+  const vendors = (outage.vendors ?? []).map(vendorNamed);
+  const names = [...new Set(vendors.map(({ name }) => name))];
   return {
-    key: JSON.stringify([kind, host, vendor?.name ?? null]),
+    key: JSON.stringify([kind, host, names]),
     kind,
     tone: TONES[kind],
     host,
-    name: vendor?.name ?? null,
-    driver: vendor?.driver ?? null,
+    names,
+    driver: names.length === 1 ? (vendors[0]?.driver ?? null) : null,
   };
 }
 
@@ -341,14 +348,14 @@ const machineNames = (cause: OutageCause) => [
   ).values(),
 ];
 
-export function outageMoment(iso: string, clock: OutageClock): string {
+export function outageMoment(iso: string, format: OutageFormat): string {
   const date = new Date(iso);
-  const now = new Date(clock.now);
-  const time = clock.formatTime(iso);
+  const now = new Date(format.now);
+  const time = format.formatTime(iso);
   if (date.toDateString() === now.toDateString()) return time;
-  const nearby = Math.abs(date.getTime() - clock.now) < 6 * 24 * 60 * 60 * 1000;
+  const nearby = Math.abs(date.getTime() - format.now) < 6 * 24 * 60 * 60 * 1000;
   const day = date.toLocaleDateString(
-    clock.locale,
+    format.locale,
     nearby
       ? { weekday: "short" }
       : {
@@ -369,22 +376,22 @@ const minuteOf = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
 function timeOf(
   host: string | null,
   standing: ReadonlyArray<ProviderAndOutage>,
-  clock: OutageClock,
+  format: OutageFormat,
 ): OutageTime {
   const ends = standing.map(({ outage }) =>
     (outage.kind === "usage_limit" || outage.kind === "key_budget") &&
     outage.resetsAt !== undefined &&
-    Date.parse(outage.resetsAt) > clock.now
+    Date.parse(outage.resetsAt) > format.now
       ? outage.resetsAt
       : null,
   );
   const [end] = ends;
   if (end && ends.every((other) => other !== null && minuteOf(other) === minuteOf(end)))
-    return { type: host === null ? "until" : "around", time: outageMoment(end, clock) };
+    return { type: host === null ? "until" : "around", time: outageMoment(end, format) };
   const earliest = standing.reduce((first, next) =>
     startedAt(next) < startedAt(first) ? next : first,
   );
-  return { type: "since", time: outageMoment(earliest.outage.since, clock) };
+  return { type: "since", time: outageMoment(earliest.outage.since, format) };
 }
 
 function timeText({ type, time }: OutageTime) {
@@ -398,36 +405,63 @@ function timeText({ type, time }: OutageTime) {
   }
 }
 
-export const outageTimeText = (cause: OutageCause, clock: OutageClock) =>
-  timeText(timeOf(cause.host, cause.standing, clock));
+export const outageTimeText = (cause: OutageCause, format: OutageFormat) =>
+  timeText(timeOf(cause.host, cause.standing, format));
 
-export const outageEndKnown = (cause: OutageCause, clock: OutageClock) =>
-  timeOf(cause.host, cause.standing, clock).type !== "since";
+export const outageEndKnown = (cause: OutageCause, format: OutageFormat) =>
+  timeOf(cause.host, cause.standing, format).type !== "since";
 
-export function outageTitle({ kind, host, name }: OutageNotice) {
+const everyName = (names: ReadonlyArray<string>, { language, resolve }: OutageLanguage) =>
+  formatConjunctionList(names, language, resolve);
+const anyName = (names: ReadonlyArray<string>, { language, resolve }: OutageLanguage) =>
+  formatDisjunctionList(names, language, resolve);
+
+export function outageTitle({ kind, host, names }: OutageNotice, language: OutageLanguage) {
+  const provider = everyName(names, language);
+  const count = names.length;
   switch (kind) {
     case "sign_in":
-      if (host === null) return msg`${{ provider: name }} is signed out`;
-      return name === null
+      if (host === null) return msg`${{ provider }} is signed out`;
+      return count === 0
         ? msg`Sign in at ${{ host }}`
-        : msg`${{ provider: name }} needs a sign-in at ${{ host }}`;
+        : msg`${plural(
+            { count },
+            {
+              one: part`${{ provider }} needs a sign-in at ${{ host }}`,
+              other: part`${{ provider }} need a sign-in at ${{ host }}`,
+            },
+          )}`;
     case "billing":
-      if (host === null) return msg`${{ provider: name }} needs a payment`;
-      return name === null
+      if (host === null) return msg`${{ provider }} needs a payment`;
+      return count === 0
         ? msg`Payment needed at ${{ host }}`
-        : msg`${{ provider: name }} needs a payment at ${{ host }}`;
+        : msg`${plural(
+            { count },
+            {
+              one: part`${{ provider }} needs a payment at ${{ host }}`,
+              other: part`${{ provider }} need a payment at ${{ host }}`,
+            },
+          )}`;
     case "usage_limit":
-      if (host === null) return msg`${{ provider: name }} is out of usage`;
-      return name === null
+      if (host === null) return msg`${{ provider }} is out of usage`;
+      return count === 0
         ? msg`Out of usage at ${{ host }}`
-        : msg`${{ provider: name }} is out of usage at ${{ host }}`;
+        : msg`${plural(
+            { count },
+            {
+              one: part`${{ provider }} is out of usage at ${{ host }}`,
+              other: part`${{ provider }} are out of usage at ${{ host }}`,
+            },
+          )}`;
     case "not_starting":
-      return msg`${{ provider: name }} doesn't start`;
-    case "no_usable_login":
-      if (host === null) return msg`No ${{ provider: name }} login works`;
-      return name === null
+      return msg`${{ provider }} doesn't start`;
+    case "no_usable_login": {
+      const either = anyName(names, language);
+      if (host === null) return msg`No ${{ provider: either }} login works`;
+      return count === 0
         ? msg`No login works at ${{ host }}`
-        : msg`No ${{ provider: name }} login works at ${{ host }}`;
+        : msg`No ${{ provider: either }} login works at ${{ host }}`;
+    }
   }
 }
 
@@ -440,11 +474,12 @@ export const outageExplanation = (kind: ProviderOutageKind) =>
 
 export const outageCountTitle = (count: number) => msg`${{ count }} can't run`;
 
-export function outageTitleWithMachines(notice: OutageNotice) {
+export function outageTitleWithMachines(notice: OutageNotice, language: OutageLanguage) {
   const machines = machineNames(notice);
-  const { kind, name: provider } = notice;
+  const { kind } = notice;
+  const provider = everyName(notice.names, language);
   if (kind === "no_usable_login" || (notice.host !== null && kind !== "not_starting"))
-    return outageTitle(notice);
+    return outageTitle(notice, language);
   const [machine] = machines;
   const count = machines.length;
   if (count === 1) {
@@ -486,7 +521,7 @@ export function outagePlace(cause: OutageCause, options?: { readonly brief?: boo
   )}`;
 }
 
-export function outageDetails(cause: OutageCause, clock: OutageClock) {
+export function outageDetails(cause: OutageCause, format: OutageFormat) {
   const byMachine = new Map<EnvironmentId, StandingOutage[]>();
   for (const standing of cause.standing) {
     const known = byMachine.get(standing.environmentId);
@@ -499,7 +534,7 @@ export function outageDetails(cause: OutageCause, clock: OutageClock) {
       environmentId,
       machine: standing[0]!.machine,
       models: some ? models.join(", ") : null,
-      time: timeText(timeOf(cause.host, standing, clock)),
+      time: timeText(timeOf(cause.host, standing, format)),
     };
   });
 }
@@ -568,7 +603,7 @@ function outageLabel(kind: ProviderOutageKind, host: string | null) {
     case "not_starting":
       return msg("Doesn't start");
     case "no_usable_login":
-      return msg("No login works");
+      return msg("No working login");
     case "key_budget":
       return msg("Key budget used up");
     case "switched_off":
@@ -579,10 +614,10 @@ function outageLabel(kind: ProviderOutageKind, host: string | null) {
 export function modelOutageLabel(
   provider: ServerProvider,
   outage: ProviderOutage,
-  clock: OutageClock,
+  format: OutageFormat,
 ) {
   const host = endpointHost(provider);
-  const time = timeOf(host, [{ provider, outage }], clock);
+  const time = timeOf(host, [{ provider, outage }], format);
   return time.type === "since" ? outageLabel(outage.kind, host) : timeText(time);
 }
 
@@ -603,12 +638,15 @@ export function outageStatus(
   {
     kind,
     host,
+    names,
     standing,
-  }: Pick<OutageCause, "kind" | "host"> & { readonly standing: ReadonlyArray<ProviderAndOutage> },
-  clock: OutageClock,
+  }: Pick<OutageCause, "kind" | "host" | "names"> & {
+    readonly standing: ReadonlyArray<ProviderAndOutage>;
+  },
+  format: OutageFormat,
 ) {
   const { models, some } = outModels(standing);
-  const { type, time } = timeOf(host, standing, clock);
+  const { type, time } = timeOf(host, standing, format);
   const count = models.length;
   const model = models[0];
   switch (kind) {
@@ -677,18 +715,29 @@ export function outageStatus(
       }
     case "not_starting":
       return msg`Doesn't start since ${{ time }}. The last 2 starts failed.`;
-    case "no_usable_login":
+    case "no_usable_login": {
+      const provider = anyName(names, format);
+      if (host === null) return msg`No ${{ provider }} login works, since ${{ time }}`;
+      if (names.length === 0)
+        return some
+          ? msg`${plural(
+              { count },
+              {
+                one: part`No login works at ${{ host }} for ${{ model }}, since ${{ time }}`,
+                other: part`No login works at ${{ host }} for ${{ count }} models, since ${{ time }}`,
+              },
+            )}`
+          : msg`No login works at ${{ host }}, since ${{ time }}`;
       return some
         ? msg`${plural(
             { count },
             {
-              one: part`No login works for ${{ model }}. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.`,
-              other: part`No login works for ${{ count }} models. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.`,
+              one: part`No ${{ provider }} login works at ${{ host }} for ${{ model }}, since ${{ time }}`,
+              other: part`No ${{ provider }} login works at ${{ host }} for ${{ count }} models, since ${{ time }}`,
             },
           )}`
-        : msg(
-            "No login works. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
-          );
+        : msg`No ${{ provider }} login works at ${{ host }}, since ${{ time }}`;
+    }
     case "key_budget":
       switch (type) {
         case "since":
@@ -709,15 +758,15 @@ export function threadOutageText(
     readonly machine: string;
     readonly outage: ProviderOutage;
   },
-  clock: OutageClock,
+  format: OutageFormat,
 ) {
   const { provider, machine, outage } = target;
   if (outage.kind === "sign_in" && outage.model === undefined && endpointHost(provider) === null) {
-    return msg`${{ provider: resolveProviderInstanceDisplayName(provider) }} is signed out on ${{ machine }} since ${{ time: outageMoment(outage.since, clock) }}`;
+    return msg`${{ provider: resolveProviderInstanceDisplayName(provider) }} is signed out on ${{ machine }} since ${{ time: outageMoment(outage.since, format) }}`;
   }
   return outageStatus(
     { ...causeOf({ provider, outage }), standing: [{ provider, outage }] },
-    clock,
+    format,
   );
 }
 

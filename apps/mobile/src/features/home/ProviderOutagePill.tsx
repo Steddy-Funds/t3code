@@ -24,7 +24,8 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   type OutageCheck,
   useOutageCheck,
-  useOutageClock,
+  useOutageFormat,
+  useOutageLanguage,
   useOutageNotices,
 } from "../../state/providerOutages";
 import { openSettings } from "../settings/settings-navigation";
@@ -37,6 +38,7 @@ export function ProviderOutagePill(props: {
   const gt = useGT();
   const m = useMessages();
   const { height } = useWindowDimensions();
+  const language = useOutageLanguage();
   const { notices, dismiss } = useOutageNotices();
   const [first, second] = notices;
   if (first === undefined) return null;
@@ -44,8 +46,8 @@ export function ProviderOutagePill(props: {
   const title = several
     ? outageCountTitle(notices.length)
     : props.expanded
-      ? outageTitle(first)
-      : outageTitleWithMachines(first);
+      ? outageTitle(first, language)
+      : outageTitleWithMachines(first, language);
   const close = () => {
     props.onExpandedChange(false);
     dismiss();
@@ -101,15 +103,15 @@ function OutageRow(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const clock = useOutageClock();
+  const format = useOutageFormat();
   const { notice, titled } = props;
   const check = useOutageCheck(notice.standing);
   const place = outagePlace(notice, { brief: titled });
-  const explanation = outageExplanation(notice.kind);
+  const explanation = titled ? null : outageExplanation(notice.kind);
   const time = check.checkedJustNow
     ? gt`Checked just now`
-    : !titled || outageEndKnown(notice, clock)
-      ? m(outageTimeText(notice, clock))
+    : !titled || outageEndKnown(notice, format)
+      ? m(outageTimeText(notice, format))
       : null;
   return (
     <View
@@ -123,7 +125,7 @@ function OutageRow(props: {
       <View className="min-w-0 flex-1">
         {titled ? (
           <AppText textRole="footnote" className="font-t3-medium text-foreground">
-            {m(outageTitle(notice))}
+            {m(outageTitle(notice, format))}
           </AppText>
         ) : null}
         <AppText textRole="label" className="text-foreground-muted">

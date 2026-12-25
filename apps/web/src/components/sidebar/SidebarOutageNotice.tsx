@@ -13,7 +13,12 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, XIcon } from "lucide-react";
 import { memo, type ReactElement, useState } from "react";
 
-import { useOutageCheck, useOutageClock, useOutageNotices } from "../../state/providerOutages";
+import {
+  useOutageCheck,
+  useOutageFormat,
+  useOutageLanguage,
+  useOutageNotices,
+} from "../../state/providerOutages";
 import { OutageCheckButton } from "../outages/OutageCheckButton";
 import { OutageLogo } from "../outages/OutageLogo";
 import { useOutageFixes } from "../outages/useOutageFixes";
@@ -26,6 +31,7 @@ const ROWS_BEFORE_FOLD = 3;
 export const SidebarOutageNotice = memo(function SidebarOutageNotice() {
   const gt = useGT();
   const m = useMessages();
+  const language = useOutageLanguage();
   const { notices, dismiss } = useOutageNotices();
   const [unfolded, setUnfolded] = useState(false);
   const [first, second] = notices;
@@ -50,7 +56,7 @@ export const SidebarOutageNotice = memo(function SidebarOutageNotice() {
   );
   return (
     <section
-      aria-label={several ? m(outageCountTitle(notices.length)) : m(outageTitle(first))}
+      aria-label={several ? m(outageCountTitle(notices.length)) : m(outageTitle(first, language))}
       data-outage-notice
       className="mx-(--sidebar-row-content-inset) flex max-h-[50svh] flex-col rounded-lg border bg-card text-card-foreground text-xs shadow-xs/5"
     >
@@ -91,37 +97,41 @@ function OutageRow({
   readonly dismissButton: ReactElement | null;
 }) {
   const m = useMessages();
-  const clock = useOutageClock();
+  const format = useOutageFormat();
   const check = useOutageCheck(notice.standing);
   const place = outagePlace(notice, { brief });
   const placeText = typeof place === "string" ? place : m(place);
-  const time = check.checkedJustNow ? m(msg("Checked just now")) : m(outageTimeText(notice, clock));
-  const timeInPlace = brief && !check.checkedJustNow && outageEndKnown(notice, clock);
-  const details = outageDetails(notice, clock);
+  const time = check.checkedJustNow
+    ? m(msg("Checked just now"))
+    : m(outageTimeText(notice, format));
+  const timeInPlace = brief && !check.checkedJustNow && outageEndKnown(notice, format);
+  const details = outageDetails(notice, format);
   const explained =
     outageExplanation(notice.kind) !== null ||
     details.length > 1 ||
     (details[0]?.models?.includes(", ") ?? false);
   const button = <OutageButton notice={notice} check={check} brief={brief} />;
+  const title = <span>{m(outageTitle(notice, format))}</span>;
   const where = <p className="wrap-anywhere">{placeText}</p>;
+  const tooltip = <OutageDetails notice={notice} />;
   return (
     <div className="flex gap-2 py-2">
       <OutageLogo cause={notice} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-1">
           <p className="min-w-0 flex-1 text-pretty font-medium leading-5 wrap-anywhere">
-            {m(outageTitle(notice))}
+            {explained ? (
+              <SharedTooltipTrigger render={title} label={tooltip} side="right" />
+            ) : (
+              title
+            )}
           </p>
           {dismissButton}
         </div>
         <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 text-2xs text-muted-foreground">
           <div className="min-w-0 flex-1">
             {explained ? (
-              <SharedTooltipTrigger
-                render={<div tabIndex={0} />}
-                label={<OutageDetails notice={notice} />}
-                side="right"
-              >
+              <SharedTooltipTrigger render={<div tabIndex={0} />} label={tooltip} side="right">
                 {where}
               </SharedTooltipTrigger>
             ) : (
@@ -138,12 +148,12 @@ function OutageRow({
 
 function OutageDetails({ notice }: { readonly notice: OutageNotice }) {
   const m = useMessages();
-  const clock = useOutageClock();
+  const format = useOutageFormat();
   const explanation = outageExplanation(notice.kind);
   return (
     <ul className="grid gap-1">
       {explanation === null ? null : <li>{m(explanation)}</li>}
-      {outageDetails(notice, clock).map(({ environmentId, machine, models, time }) => (
+      {outageDetails(notice, format).map(({ environmentId, machine, models, time }) => (
         <li key={environmentId}>
           <span className="font-medium">{machine}</span>
           {models === null ? null : `: ${models}`}

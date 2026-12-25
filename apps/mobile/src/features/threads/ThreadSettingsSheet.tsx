@@ -110,7 +110,7 @@ import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { mobilePreferencesAtom } from "../../state/preferences";
-import { useOutageClock } from "../../state/providerOutages";
+import { useOutageFormat } from "../../state/providerOutages";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -702,7 +702,7 @@ function ThreadSettingsModelListRow(props: {
 }) {
   const session = useThreadSettingsSession();
   const messages = useMessages();
-  const clock = useOutageClock();
+  const format = useOutageFormat();
   const onPress = () => session.pressModel(props.option);
   const { instanceId, model } = props.option.selection;
   const provider = session.providers.find((entry) => entry.instanceId === instanceId);
@@ -719,7 +719,10 @@ function ThreadSettingsModelListRow(props: {
       selected={session.isApplied(props.option)}
       outage={
         provider && outage
-          ? { tone: outageTone(outage), label: messages(modelOutageLabel(provider, outage, clock)) }
+          ? {
+              tone: outageTone(outage),
+              label: messages(modelOutageLabel(provider, outage, format)),
+            }
           : null
       }
     />

@@ -33,7 +33,11 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
-import { useOutageNotices, useSettledOutageDismissals } from "../state/providerOutages";
+import {
+  useOutageLanguage,
+  useOutageNotices,
+  useSettledOutageDismissals,
+} from "../state/providerOutages";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
@@ -334,7 +338,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { notices } = useOutageNotices();
   const hiddenNotices = isSidebarVisible ? [] : notices;
   const m = useMessages();
-  const outageText = hiddenNotices.map((notice) => m(outageTitleWithMachines(notice))).join("\n");
+  const outageLanguage = useOutageLanguage();
+  const outageText = hiddenNotices
+    .map((notice) => m(outageTitleWithMachines(notice, outageLanguage)))
+    .join("\n");
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {

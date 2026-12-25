@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   dismissOutages,
-  type OutageClock,
+  type OutageFormat,
+  type OutageLanguage,
   type OutageDismissals,
   outageChecks,
   outageNotices,
@@ -11,7 +12,7 @@ import {
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useLocale } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { useNowMinuteMs } from "../lib/clock";
@@ -25,10 +26,16 @@ import { useAtomCommand } from "./use-atom-command";
 const NO_DISMISSALS: OutageDismissals = [];
 const JUST_CHECKED_MS = 60_000;
 
-export function useOutageClock(): OutageClock {
+export function useOutageLanguage(): OutageLanguage {
+  return { language: useLocale(), resolve: useMessages() };
+}
+
+export function useOutageFormat(): OutageFormat {
+  const language = useOutageLanguage();
   const now = useNowMinuteMs();
-  const locale = useLocale();
+  const locale = language.language;
   return {
+    ...language,
     now,
     locale,
     formatTime: (iso) =>

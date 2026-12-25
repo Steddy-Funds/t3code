@@ -12,7 +12,7 @@ export function OutageLogo({ cause }: { readonly cause: OutageCause }) {
       ) : (
         <ProviderInstanceIcon
           driverKind={cause.driver}
-          displayName={cause.name ?? cause.driver}
+          displayName={cause.names[0] ?? cause.driver}
           acpRegistryIconUrl={cause.standing[0].provider.iconUrl}
           iconClassName="size-4"
         />

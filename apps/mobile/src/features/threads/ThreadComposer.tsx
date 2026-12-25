@@ -83,7 +83,7 @@ import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { useOutageClock } from "../../state/providerOutages";
+import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import {
   modelOutage,
@@ -397,7 +397,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const selectedProviderStatus =
     workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId) ??
     null;
-  const outageClock = useOutageClock();
+  const outageFormat = useOutageFormat();
   const outage = modelOutage(selectedProviderStatus, currentModelSelection.model);
   const modelOutageMark =
     workspaceConfig && selectedProviderStatus && outage
@@ -410,7 +410,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 machine: workspaceConfig.environment.label,
                 outage,
               },
-              outageClock,
+              outageFormat,
             ),
           ),
         }

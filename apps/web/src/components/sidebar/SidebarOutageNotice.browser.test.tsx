@@ -187,7 +187,7 @@ describe("SidebarOutageNotice", () => {
         kind: "no_usable_login",
         message: "503 auth_unavailable",
         model: "gpt-6.1",
-        vendor: "codex",
+        vendors: ["codex"],
       },
     ],
     { endpoint: "https://gateway.example" },

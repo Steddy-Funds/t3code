@@ -36,9 +36,11 @@ import {
 
 const at = (hour: number, minute = 0, day = 24) =>
   new Date(2026, 11, day, hour, minute).toISOString();
-const clock = {
+const format = {
   now: Date.parse(at(15)),
   locale: "en-US",
+  language: "en",
+  resolve: mSource,
   formatTime: (iso: string) =>
     new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
 };
@@ -84,35 +86,35 @@ const machine = (label: string, ...providers: ServerProvider[]): OutageMachine =
 
 const words = (machines: ReadonlyArray<OutageMachine>, dismissals: OutageDismissals = []) =>
   outageNotices(outageCauses(machines), dismissals).map((notice) => [
-    mSource(outageTitle(notice)),
+    mSource(outageTitle(notice, format)),
     mSource(outagePlace(notice)),
-    mSource(outageTimeText(notice, clock)),
+    mSource(outageTimeText(notice, format)),
   ]);
 
 const statusWords = (...args: Parameters<typeof provider>) =>
   outagesOfProvider(
     { environmentId: EnvironmentId.make("studio"), label: "studio" },
     provider(...args),
-  ).map((cause) => mSource(outageStatus(cause, clock)));
+  ).map((cause) => mSource(outageStatus(cause, format)));
 
 describe("what the notice says", () => {
   it("counts the models of one dead login as one notice, over every machine", () => {
-    const vendor = "codex";
+    const vendors = ["codex"];
     expect(
       words([
         machine(
           "studio",
           provider(
             [
-              { ...signIn, model: "gpt-6.1", vendor },
-              { ...signIn, model: "gpt-6.1-mini", vendor },
+              { ...signIn, model: "gpt-6.1", vendors },
+              { ...signIn, model: "gpt-6.1-mini", vendors },
             ],
             atEndpoint,
           ),
         ),
         machine(
           "laptop",
-          provider([{ ...signIn, model: "gpt-6.1", since: at(13, 52), vendor }], {
+          provider([{ ...signIn, model: "gpt-6.1", since: at(13, 52), vendors }], {
             ...atEndpoint,
             instanceId: ProviderInstanceId.make("codex_work"),
             displayName: "Codex (work)",
@@ -132,7 +134,7 @@ describe("what the notice says", () => {
           provider([limit]),
           provider(
             [
-              { ...signIn, model: "gpt-6.1", vendor: "codex" },
+              { ...signIn, model: "gpt-6.1", vendors: ["codex"] },
               { ...signIn, model: "opus-5" },
             ],
             { ...atEndpoint, instanceId: ProviderInstanceId.make("gateway") },
@@ -160,7 +162,7 @@ describe("what the notice says", () => {
     const apart = [machine("studio", until(monday)), machine("laptop", until(at(18)))];
     expect(words(apart)[0]?.[2]).toBe("Since 1:10 PM");
     expect(
-      outageDetails(outageCauses(apart)[0]!, clock).map(({ machine: name, time }) => [
+      outageDetails(outageCauses(apart)[0]!, format).map(({ machine: name, time }) => [
         name,
         mSource(time),
       ]),
@@ -188,19 +190,43 @@ describe("what the notice says", () => {
         "studio",
         provider(
           [
-            { ...none, model: "gpt-6.1", vendor: "codex" },
+            { ...none, model: "gpt-6.1", vendors: ["codex"] },
             { ...none, model: "opus-5" },
-            { ...signIn, model: "gpt-6.1-mini", vendor: "codex" },
+            { ...signIn, model: "gpt-6.1-mini", vendors: ["codex"] },
           ],
           atEndpoint,
         ),
       ),
-      machine("laptop", provider([{ ...none, model: "gpt-6.1", vendor: "codex" }], atEndpoint)),
+      machine("laptop", provider([{ ...none, model: "gpt-6.1", vendors: ["codex"] }], atEndpoint)),
     ];
     expect(words(machines).map(([title, place]) => [title, place])).toEqual([
       ["No Codex login works at gateway.example", "GPT-6.1 on studio, laptop"],
       ["No login works at gateway.example", "Opus 5 on studio"],
       ["Codex needs a sign-in at gateway.example", "GPT-6.1 mini on studio"],
+    ]);
+  });
+
+  it("keeps two vendors out at one endpoint apart, and joins the names of one that is out for both", () => {
+    const none = { ...signIn, kind: "no_usable_login", message: "503 auth_unavailable" } as const;
+    const titles = (...outages: ProviderOutage[]) =>
+      words([machine("studio", provider(outages, atEndpoint))]).map(([title]) => title);
+    expect(
+      titles(
+        { ...none, model: "gpt-6.1", vendors: ["codex"] },
+        { ...none, model: "opus-5", vendors: ["claude"] },
+      ),
+    ).toEqual([
+      "No Codex login works at gateway.example",
+      "No Claude login works at gateway.example",
+    ]);
+    expect(
+      titles(
+        { ...none, vendors: ["claude", "codex"] },
+        { ...signIn, vendors: ["claude", "codex"] },
+      ),
+    ).toEqual([
+      "No Claude or Codex login works at gateway.example",
+      "Claude and Codex need a sign-in at gateway.example",
     ]);
   });
 
@@ -227,7 +253,7 @@ describe("what the notice says", () => {
 
   it("fits one line that names the machine, or counts them", () => {
     const line = (...machines: OutageMachine[]) =>
-      mSource(outageTitleWithMachines(outageNotices(outageCauses(machines), [])[0]!));
+      mSource(outageTitleWithMachines(outageNotices(outageCauses(machines), [])[0]!, format));
     const [studio, laptop, attic] = ["studio", "laptop", "attic"].map((label) =>
       machine(label, provider([signIn])),
     ) as [OutageMachine, OutageMachine, OutageMachine];
@@ -353,10 +379,11 @@ describe("Settings", () => {
       "Doesn't start since 2:20 PM. The last 2 starts failed.",
     ]);
     expect(
-      statusWords([{ ...signIn, kind: "no_usable_login", model: "gpt-6.1" }], atEndpoint),
-    ).toEqual([
-      "No login works for GPT-6.1. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
-    ]);
+      statusWords(
+        [{ ...signIn, kind: "no_usable_login", model: "gpt-6.1", vendors: ["codex"] }],
+        atEndpoint,
+      ),
+    ).toEqual(["No Codex login works at gateway.example for GPT-6.1, since 2:20 PM"]);
     expect(statusWords([limit])).toEqual(["Out of usage since 1:10 PM"]);
     expect(statusWords([{ ...limit, resetsAt: at(9, 0, 28) }])).toEqual([
       "Out of usage until Mon 9:00 AM",
@@ -399,7 +426,7 @@ describe("the picker and the thread", () => {
   const label = (slug: string, ...args: Parameters<typeof provider>) => {
     const entry = provider(...args);
     const outage = modelOutage(entry, slug);
-    return outage === null ? null : mSource(modelOutageLabel(entry, outage, clock));
+    return outage === null ? null : mSource(modelOutageLabel(entry, outage, format));
   };
 
   it("labels the model that is out and no other", () => {
@@ -410,7 +437,7 @@ describe("the picker and the thread", () => {
     expect(label("opus-5", [{ ...limit, resetsAt: at(9, 0, 28) }])).toBe("Until Mon 9:00 AM");
     expect(label("opus-5", [{ ...signIn, kind: "switched_off" }], atEndpoint)).toBe("Switched off");
     expect(label("opus-5", [{ ...signIn, kind: "no_usable_login" }], atEndpoint)).toBe(
-      "No login works",
+      "No working login",
     );
     expect(label("opus-5", undefined)).toBeNull();
   });
@@ -439,7 +466,7 @@ describe("the picker and the thread", () => {
       mSource(
         threadOutageText(
           { provider: provider([outage], overrides), machine: "studio", outage },
-          clock,
+          format,
         ),
       );
     expect(why(signIn)).toBe("Codex is signed out on studio since 2:20 PM");

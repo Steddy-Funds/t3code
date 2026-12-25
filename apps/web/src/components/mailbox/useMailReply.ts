@@ -68,6 +68,13 @@ export function useMailReply(
   const settle = (result: MailSendResult) => {
     if (result.state === "sent") onSent();
     if (result.state === "moved_on") tellMovedOn(result.newest);
+    if (result.state === "unclear") {
+      toastManager.add({
+        type: "warning",
+        title: gt`Lost the connection while sending`,
+        description: gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+      });
+    }
     if (result.state === "refused") {
       toastManager.add({
         type: "error",

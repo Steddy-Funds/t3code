@@ -13,6 +13,7 @@ import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
+import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useEnvironment } from "~/state/environments";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
@@ -58,7 +59,10 @@ export function OpenMail({
   }
   const title = queue.find(({ id }) => id === mailId)?.title;
   return (
-    <MailboxShell header={title === undefined ? undefined : <MailHeader title={title} />}>
+    <MailboxShell
+      header={title === undefined ? undefined : <MailHeader title={title} />}
+      isLoading={failure === null}
+    >
       {failure === null ? (
         <LoadingMail />
       ) : isGone(failure) ? (
@@ -135,6 +139,7 @@ function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
     const here = router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: mail.id } });
     if (router.state.location.pathname !== here.pathname) return;
     const next = isMobile ? null : mailToOpenNext(queue, mail);
+    if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })
       : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next.id } }));

@@ -2,6 +2,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+
 import { toastManager } from "../ui/toast";
 import { type HeldMail, undoMail } from "./mailSend";
 
@@ -15,6 +17,7 @@ export function useUndoMail() {
     const problem = await undoMail(held);
     setUndoing(false);
     if (problem === null) {
+      requestWorkspaceFocus({ area: "mailbox" });
       void navigate({ to: "/mailbox/$mailId", params: { mailId: held.mailId } });
       return;
     }

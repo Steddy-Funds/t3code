@@ -72,8 +72,8 @@ describe("the draft", () => {
   it("keeps the newest words while an older save of this device comes back", () => {
     const before = mail([agent(1)]);
     const first = typed(undefined, before, "one");
-    const second = typed(savedMailDraft(first, first.reply), before, "one two");
-    const saved = savedMailDraft(second, second.reply);
+    const second = typed(savedMailDraft(first, first), before, "one two");
+    const saved = savedMailDraft(second, second);
     expect(mailDraftReply(saved, mail([agent(1)], "one")).text).toBe("one two");
     expect(mailDraftReply(saved, mail([agent(1)], "from the phone")).text).toBe("from the phone");
   });
@@ -98,9 +98,12 @@ describe("the draft", () => {
     const before = mail([agent(1)]);
     const local = typed(undefined, before, "Ship it");
     const after = mail([agent(1), user(2, "Ship it")]);
-    expect(mailDraftReply(savedMailDraft(local, local.reply), after).text).toBe("");
+    expect(mailDraftReply(savedMailDraft(local, local), after).text).toBe("");
     expect(mailDraftReply(local, after).text).toBe("");
-    expect(mailDraftReply(typed(local, before, "Ship it today"), after).text).toBe("Ship it today");
+    const more = typed(local, before, "Ship it today");
+    expect(mailDraftReply(more, after).text).toBe("Ship it today");
+    const saved = savedMailDraft(more, { reply: more.reply, newest: 2 });
+    expect(mailDraftReply(saved, after).text).toBe("Ship it today");
   });
 
   it("gets an undone message back in front of newer words, without its action", () => {

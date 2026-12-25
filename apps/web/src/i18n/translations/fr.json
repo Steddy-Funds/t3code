@@ -3574,6 +3574,14 @@
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
   "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "6ab220a47fc9da98": "Les shells et d’autres programmes utilisent eux-mêmes ce nom. Choisissez-en un autre.",
+  "7ca8872969111be0": "T3 Code ou un agent utilise lui-même ce nom. Choisissez-en un autre.",
+  "abbcb5a546445722": "Saisissez un chemin qui commence par / et ne contient que des lettres, des chiffres et . _ ~ / -",
+  "d9cd1defd2829680": "La clé propre au fil",
+  "05f2a29daf51d07e": "L’adresse de la passerelle",
+  "d8ba83559e598953": "Une valeur vide",
+  "2ba71d4b421cd138": "T3 Code ne définit pas cette valeur. Utilisez la clé, l’adresse ou rien.",
+  "ce0698ebfef7e6fb": ["L’adresse de la passerelle, puis ", ["path"]],
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "919ef6f81dd41eb6": "En veille",
@@ -3693,6 +3701,102 @@
   "f5655e9e3559a718": "En cours",
   "8f87dd57633cf866": "Approbation requise",
   "775c4a4f12684201": "Attend votre réponse",
+  "8cd4abe646d0d310": [["amount"], " en trop"],
+  "9d077fd976b240fa": ["reste ", ["amount"]],
+  "330774e4bcfd5576": ["reste ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retard"],
+  "503fa95dd2751f9f": "Délai dépassé",
+  "ed3604c14baa5c2c": "Budget épuisé",
+  "d9484c96fea5e647": "Budget dépassé",
+  "e953303d60bd8ffe": "Échéance dépassée",
+  "1f952b11dc5bab25": "Arrêté par son budget",
+  "b1214a64d0cb4cde": ["Arrêté à l’échéance : ", ["time"]],
+  "48e23fa68262519e": "Arrêté avec le fil au-dessus.",
+  "477f02c1490be56c": ["Arrêté avec ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Arrêté : ", ["used"], " dépensés sur un budget de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Arrêté : ",
+    ["used"],
+    " dépensés, ",
+    ["percent"],
+    " % de plus que le budget de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Échéance : ", ["time"], ". S’arrête à ce moment-là."],
+  "3db58b59e46d5db8": ["Échéance : ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Échéance passée : ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Échéance passée : ", ["time"], ". Continue jusqu’à ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " de plus que le budget de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " de plus que le budget de ",
+    ["limit"],
+    ". S’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Reste ", ["amount"], " sur un budget de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Reste ",
+    ["amount"],
+    " sur un budget de ",
+    ["limit"],
+    ". S’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " sont dépensés : le fil s’arrête avec ce montant."],
+  "cb85ab90322ce999": [
+    ["used"],
+    " sont dépensés. Avec ce montant, le fil s’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "Le fil au-dessus a une échéance plus proche.",
+  "fde783b88a186a93": "Le budget au-dessus n’a pas assez de marge.",
+  "6d45bb0f3a3c1a51": "Vous ne pouvez pas modifier ce budget.",
+  "ddd28774da5fe2bd": "Sa machine a besoin d’une version plus récente de T3 Code pour les budgets.",
+  "f335eeb33cd25318": [["machine"], " ne répond pas. Ses fils s’arrêtent d’eux-mêmes."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " n’ont pas de prix et ne sont pas comptés."],
+        "one": [["models"], " n’a pas de prix et n’est pas compté."],
+        "other": [["models"], " n’ont pas de prix et ne sont pas comptés."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Arrêté par un budget sur une autre machine",
+  "d997fe276e7293c7": [
+    ["thread"],
+    " a pour échéance ",
+    ["time"],
+    ". Ceci ne peut pas être plus tard."
+  ],
+  "e8295413471c68ed": ["Arrêté par un budget sur ", ["machine"]],
+  "559611604b2ed4d5": ["Arrêté avec ", ["thread"], ", dont le délai est dépassé"],
+  "5f4dc8c011839e40": ["Arrêté avec ", ["thread"], ", dont le budget est épuisé"],
+  "f7a09b6f55f03b01": ["Arrêté par le budget de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Arrêté après l’échéance (",
+    ["time"],
+    ") : ",
+    ["used"],
+    " dépensés sur un budget de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agent prévenu : ", ["timeLeft"], ", échéance : ", ["time"]],
+  "99d1120c54a1331f": ["Agent prévenu : ", ["used"], " dépensés sur ", ["limit"]],
+  "27371e681109dcba": [
+    "Agent prévenu : ",
+    ["used"],
+    " dépensés sur ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Terminé",
   "7648cd8201317d85": "Échec",
   "cfc3f175863ddf0f": "Arrêté",
@@ -8189,6 +8293,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Une partie de son coût n’est pas comptée.",
   "4f55be1fe16f685e": "Sur une autre machine, l’agent de cette machine ne peut donc pas le lire. Retirez-le ou revenez en arrière pour envoyer.",
   "5bbac0e5afeec779": "Fil actuel",
   "1f5e04895bb5ed00": ["Fil, ", ["title"]],
@@ -10792,6 +10897,32 @@
   "bc4f9e0dbf9ed78b": [["item"], " remis à sa place."],
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Non enregistré. Réessayez.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Modifier."],
+  "b55953735750dab5": "Entrée retire le budget.",
+  "7e179aa0daebe56d": "Entrée retire l’échéance.",
+  "d375955c3cebae80": "Saisissez une heure, par exemple 20:00, demain 9:00 ou 3 heures.",
+  "612f170cd1d43716": "Cette heure est passée.",
+  "d274ce8ac3d996e9": ["Échéance : ", ["time"], ". Entrée enregistre."],
+  "e0021368afe3af3a": "Échéance",
+  "bedc6cf70e85288b": "Le délai est dépassé. Entrée retire le montant et arrête le fil.",
+  "b2b01d5cbb80a81e": "Entrée retire le montant.",
+  "7acc5cde129bdb38": "Saisissez un montant, par exemple 900.",
+  "0f737f3d5049a75a": [["amount"], ". Entrée enregistre."],
+  "ca864f0bf9af0c32": [["warning"], " Entrée enregistre."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["count"], " de plus"],
+        "one": [["count"], " de plus"],
+        "other": [["count"], " de plus"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Détails du fil",
   "43c5fbd02c6f330a": "Afficher moins",
   "28d123ab4d64cf98": [
@@ -11636,6 +11767,7 @@
   "6420d1b544e25bc0": "Autoriser les commandes et les modifications sans demander.",
   "176a04cb74bd9045": "Tout faire dans son bac à sable, sans accès à une machine.",
   "f3e628efe079a3fc": [["organization"], " limite les fils au mode ", ["mode"], "."],
+  "71d440181f7ff3a1": "Échéance et budget",
   "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branche et pull request",
   "aa3c0b142e86e0b7": "Modifications",
@@ -18403,6 +18535,9 @@
   "cd2acbace965052d": "Une ou deux lettres ou chiffres.",
   "fc10b8da35c8560e": "Ou collez n’importe quel emoji",
   "4051af9bdf152942": "Enregistrer l’icône",
+  "1adf67467381f999": "Variables pour les apps",
+  "7ac188b474401a46": "Impossible d’enregistrer les variables",
+  "a8436e3ceab80365": ["Modifier ", ["name"]],
   "b752d257b98e76e8": "Dépôt Git",
   "bf3283f05a785a2d": "Dossier",
   "e9e59cea46148bff": "Introuvable",
@@ -18431,6 +18566,25 @@
   "745ae24b44c20aea": ["Remplacer la valeur de ", ["name"]],
   "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
   "9ae3279ec45de26c": ["Ce projet a déjà ", ["name"], "."],
+  "fd7771222f22f843": "Modifier",
+  "a59881f41996f82a": "Retirer",
+  "18b571e9c92a129a": [
+    "Les variables de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sont désactivées pour ce projet."
+  ],
+  "87ffe02f81c711d3": "Ajouter une variable",
+  "1a7279d9b40bef27": [
+    "Modifier ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Les fils la reçoivent au prochain démarrage de leur agent.",
   "c978eb836bac1834": "Collez l’identifiant ou la clé",
   "9a8be057d0a6aea3": "Ajouter une valeur",
   "b7088cd1c566d9c9": "Remplacer",
@@ -18447,6 +18601,8 @@
   "e178160e3f691fbf": "Ces réglages ne l’afficheront plus jamais. Les agents peuvent s’en servir dès l’enregistrement, pour tout ce que la clé permet. Si une commande l’écrit dans un fichier, les personnes qui peuvent ouvrir les fichiers du fil l’y verront.",
   "d42a5963d29c7bdf": "Révoquez aussi l’ancienne clé là où elle a été créée, car un bac à sable peut encore en contenir une copie.",
   "5e30f0a44711f04a": "Nom",
+  "8927bbb505465027": "Valeur",
+  "5a26ff6ca8c32058": "Chemin après l’adresse (facultatif)",
   "1c7e271fa4073c8d": "Valeur",
   "0aed6e958d5fffcd": "Impossible d’enregistrer la règle de regroupement",
   "15acc9e2fc4d0919": ["Règle de regroupement de ", ["path"], " sur ", ["environment"]],
@@ -19615,6 +19771,7 @@
   "388f38e8ab00ab3f": "Garder les fils avec une PR",
   "b30df6c651944a20": "Clore automatiquement les fils fusionnés",
   "0b9bf3c26e587da8": "Reprendre après les limites d’utilisation",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Reporter jusqu’à la réinitialisation des limites",
   "d5110e041bd41b25": "Options de report",
   "ce4c1599719b5fd0": "Retour à la ligne",
@@ -21209,6 +21366,11 @@
   "ca8b75a7d7d7ce7e": "Dupliquer le thème",
   "f2043e87a10cb831": "Modifier le thème",
   "595bdeefcdc9bf31": "Exporter le fichier de thème",
+  "309874a62c9b1564": "Avant cela, seul son agent est prévenu. Les agents d’un fil rendent compte à ce fil.",
+  "8cd50474ddc577b4": "Du temps qui lui a été donné.",
+  "3bd3da478ce50303": "Ses agents s’arrêtent avec lui. Une échéance sans montant l’arrête à l’heure.",
+  "9dc76d2b73ee33f8": "À partir de 90 % du budget.",
+  "108269e690af714a": [["percent"], " % de dépassement"],
   "fa7d4ad3c25e571f": "Choisissez ce qu’affiche la carte des détails du fil. Sur la carte, faites un clic droit pour cette liste ou faites glisser un élément pour le déplacer.",
   "924e03e2b25540c1": "Réinitialiser les détails du fil à la valeur par défaut",
   "6376ba05eace0f70": ["Détails du fil : ", ["enabled"], " sur ", ["total"], " activés"],
@@ -21736,6 +21898,14 @@
   "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
   "cd19901ce59764de": "Minutes d’attente des tâches des agents pour une limite d’utilisation",
   "c6228500ba1b2b95": "delegate déléguer sous-agent tâche fil utilisation limite quota attendre démarrer réinitialiser",
+  "20562fd54d0f30a1": "Me prévenir à",
+  "26c47561417b9d4d": "budget argent coût dépassement alerte notifier montant",
+  "f36733bd0166dfc1": "Me prévenir en cas de retard de",
+  "d5e7ebd97537b21d": "budget échéance délai retard alerte notifier temps",
+  "a5ff62baaeb2c6e2": "Arrêter un fil à",
+  "2ebcf98274d4a8c1": "budget argent coût dépassement limite pause arrêt montant",
+  "5e2b7d8dcf10cdfe": "Prévenir l’agent tous les",
+  "086eb917555713fa": "budget argent coût échéance avertissement agent",
   "07b88f0e514ec75b": "Jeu de couleurs",
   "814fc53dfb629524": "apparence clair sombre système mode",
   "8892e553d5365d77": "Thèmes",
@@ -21905,6 +22075,7 @@
   "2188f8c4a49df39f": "pull request pr revue guidée guide préférences goût prompt personnalisé",
   "461a015c5a76d153": "commandes scripts configuration exécuter serveur de dev extraction worktree t3.json importer",
   "fa837fdbe5649031": "dossiers suivis multi dépôt espace de travail code-workspace réanalyser ajouter dossier",
+  "d80a2a9cd65693f8": "modèle passerelle clé adresse variable d’environnement eval script coût fil t3.json modelEnv",
   "d842bbb512f50220": "bac à sable secret identifiant clé jeton mot de passe variable d’environnement npm registre privé",
   "56530cce23d87a06": "Icône de l’environnement",
   "1101a5eddb2993e3": "machine glyphe barre latérale mac mini studio portable bureau serveur cloud vm",
@@ -24526,6 +24697,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " clé d’app créée"],
+        "other": [["count"], " clés d’app créées"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de création de ", ["count"], " clé d’app"],
+        "other": ["Tentative de création de ", ["count"], " clés d’app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24610,6 +24801,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Pour une app qui appelle elle-même des modèles, comme une eval ou un script. Le shell d’un agent reçoit ces variables avec une clé de passerelle propre au fil, et les appels de l’app comptent dans ce fil.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24834,7 +25026,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Ce fil",
+  "e976825cbf7180e1": ["échéance : ", ["time"]],
+  "23e92e3261917fe3": "Appels d’apps",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " dépensés"
+    ]
+  },
+  "f956e8f432d286ec": "Par agent",
+  "f0ebd17721c50a75": [
+    "Échéance : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Ce fil et tout ce qui en dépend, ", ["threads"], " fils"],
   "c6dcb7df47b9a2df": "Cost",
@@ -24951,10 +25175,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Répondez d’abord à la question de l’agent.",
+  "7fea305c127e112d": "Répondez d’abord à la demande d’approbation en attente.",
+  "dd363128300f4cb9": "Le modèle sélectionné ne peut pas recevoir de message pour le moment.",
+  "916e8f2b3e934b62": "Terminez d’abord la modification du message en file d’attente.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

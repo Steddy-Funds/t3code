@@ -132,7 +132,7 @@ const setup = Effect.gen(function* () {
       taken: messages.flatMap((message) => message.context?.quickAction ?? []),
     })),
   );
-  return { orchestrator, click, read };
+  return { orchestrator, projections, click, read };
 });
 
 const fromOwnMail = { type: "mail", mailId: "mail:own", key: Redacted.make("key:right") } as const;
@@ -206,7 +206,7 @@ it.effect.each([
 
 it.effect("drops a click and a taken action that a client writes into its own message", () =>
   Effect.gen(function* () {
-    const { orchestrator, read } = yield* setup;
+    const { orchestrator, projections, read } = yield* setup;
     const decoded = yield* decodeCommand({
       type: "message.dispatch",
       commandId: "forged",
@@ -222,6 +222,33 @@ it.effect("drops a click and a taken action that a client writes into its own me
     });
     yield* orchestrator.dispatch(decoded);
     assert.deepEqual(yield* read, { title: "Before", texts: ["Yes, rename it."], taken: [] });
+
+    const opened = ThreadId.make("thread:opened-with-a-forged-click");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("forged-create"),
+      threadId: opened,
+      projectId: ProjectId.make("project:quick-actions"),
+      title: "Opened",
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+      initialMessage: {
+        messageId: MessageId.make("forged-first"),
+        text: "Yes, rename it.",
+        context: { version: 1, records: [], quickAction: rename },
+        attachments: [],
+      },
+    });
+    const { messages } = yield* projections.getThreadRecords(opened, ["messages"]);
+    assert.deepEqual(
+      messages.map(({ text, context }) => [text, context?.quickAction]),
+      [["Yes, rename it.", undefined]],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

@@ -51,11 +51,11 @@ describe("Spec: Quick Actions", () => {
   });
 
   it.effect(
-    "sends nothing for a click on actions the agent replaced, and keeps the new ones",
+    "sends nothing for a click on an earlier offer, also when the agent offers the same words again",
     () => {
       const story = Story.make({ name: "quick-action-replaced" });
       const t1 = Thread.ref("quick-action-replaced");
-      const replaced = [{ ...merge, says: "Yes, merge both changes." }];
+      const replaced = offer.map((action) => ({ ...action, id: `${action.id}:again` }));
       return story(
         Story.runningTurn(t1, "review"),
         Story.when(Thread.offerActions(t1, offer), Thread.offerActions(t1, replaced)),
@@ -65,12 +65,34 @@ describe("Spec: Quick Actions", () => {
         Story.runs(t1, ["completed"]),
         Story.projection(t1, (p) => assert.deepEqual(offeredNow(p), replaced)),
         Story.when(Thread.clickAction(t1, replaced[0]!, { offer: replaced })),
-        Story.turnStarts(t1, "Yes, merge both changes."),
+        Story.turnStarts(t1, "Yes, merge the change."),
         Story.emit(Provider.turnCompleted(t1)),
         Story.runs(t1, ["completed", "completed"]),
       );
     },
   );
+
+  it.effect("keeps what a click approved when the turn ends before the agent reads it", () => {
+    const story = Story.make({ name: "quick-action-unread" });
+    const t1 = Thread.ref("quick-action-unread");
+    return story(
+      Story.runningTurn(t1, "review"),
+      Story.when(Thread.offerActions(t1, offer)),
+      Story.when(Thread.clickAction(t1, merge, { offer, steers: true })),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "Yes, merge the change." }),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.fail(Provider.steerTurn, Provider.steerError("turn already completed")),
+      Story.turnStarts(t1, "Yes, merge the change."),
+      Story.projection(t1, ({ messages }) =>
+        assert.deepEqual(
+          messages.flatMap((message) => message.context?.quickAction ?? []),
+          [merge],
+        ),
+      ),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["completed", "completed"]),
+    );
+  });
 
   it.effect.each([
     ["the user sends a message", "Something else", {}],

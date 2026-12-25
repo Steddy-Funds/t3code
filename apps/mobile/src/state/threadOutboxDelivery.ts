@@ -1065,10 +1065,11 @@ export function createThreadOutboxDelivery(): {
         ...(quickAction
           ? {
               quickAction: {
+                ...quickAction.reading,
                 offer: quickAction.offer,
                 actionId: quickAction.action.id,
                 ...(quickAction.clock && { clock: quickAction.clock }),
-                typed: content.text,
+                typed: queuedMessage.text,
               },
             }
           : {}),

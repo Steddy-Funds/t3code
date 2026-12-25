@@ -12,6 +12,7 @@ import {
   collectInlineContextIds,
   ensureInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { QuickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
 import {
   imageContextReference,
@@ -64,6 +65,7 @@ export type DirectComposerSend =
       readonly offer: ThreadQuickActions;
       readonly action: ComposerAction;
       readonly clock: ReaderClock;
+      readonly reading: QuickActionReading;
     };
 
 /**

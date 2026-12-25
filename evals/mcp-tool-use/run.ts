@@ -126,6 +126,7 @@ import {
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
 import * as ThreadPause from "../../apps/server/src/orchestration-v2/ThreadPause.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
+import { AppKeyToolkit } from "../../apps/server/src/mcp/toolkits/appKey/tools.ts";
 import {
   budgetPauseText,
   cancelIfPausedCall,
@@ -762,6 +763,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadRecordToolkit,
   ThreadUsageToolkit,
   GatewayBudgetToolkit,
+  AppKeyToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,

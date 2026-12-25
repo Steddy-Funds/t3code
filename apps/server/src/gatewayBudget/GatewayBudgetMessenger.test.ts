@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
@@ -327,6 +330,49 @@ describe("GatewayBudgetMessenger", () => {
         assert.deepEqual(yield* told, []);
         gateway.fault = null;
         startsWith(yield* nextRead(poll, spareOpen(after(0))), ["SPARE OPEN"]);
+      }),
+    ),
+  );
+
+  it.effect("holds messages during a question to the user, and drops what ended meanwhile", () =>
+    withServer("question", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const events = yield* EventSink.EventSinkV2;
+        const setQuestion = Effect.fnUntraced(function* (status: "pending" | "resolved") {
+          const now = yield* DateTime.now;
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make(`event:question:${status}`),
+                type: "runtime-request.updated",
+                threadId: managingThreadId,
+                occurredAt: now,
+                payload: {
+                  id: RuntimeRequestId.make("request:question"),
+                  nodeId: NodeId.make("node:question"),
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "user_input",
+                  status,
+                  responseCapability: { type: "message" },
+                  createdAt: now,
+                  resolvedAt: status === "resolved" ? now : null,
+                },
+              },
+            ],
+          });
+        });
+        const poll = yield* startPolling;
+        yield* nextRead(poll, {});
+        yield* setQuestion("pending");
+        const refused = { events: [refusedKey("kb-1", after(2))] };
+        assert.deepEqual(yield* nextRead(poll, spareOpen(after(2)), refused), []);
+        const closed = spareClosed(after(2), after(3));
+        assert.deepEqual(yield* nextRead(poll, closed, refused), []);
+
+        yield* setQuestion("resolved");
+        startsWith(yield* nextRead(poll, closed, refused), ["NEEDS YOU"]);
+        startsWith(yield* nextRead(poll, closed, refused), ["NEEDS YOU"]);
       }),
     ),
   );

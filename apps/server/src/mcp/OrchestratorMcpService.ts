@@ -1,3 +1,4 @@
+import { markOfStart } from "../gatewayBudget/spareStart.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
@@ -4447,6 +4448,7 @@ const make = Effect.gen(function* () {
                   ...(initialMessage === undefined
                     ? {}
                     : { initialMessage: { ...initialMessage, ...sandboxStart } }),
+                  ...(yield* markOfStart({ callerId: scope.thread.threadId })),
                 })
                 .pipe(
                   Effect.mapError((error) =>

@@ -41,6 +41,7 @@ import {
   isShownUserMessageItem,
 } from "./modelSwitch.ts";
 import type {
+  GatewayKeyName,
   OrchestrationV2AppThread,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
@@ -276,7 +277,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 
 export interface UserWords {
   readonly isTypedIn: boolean;
-  readonly isOpenedBySchedule: boolean;
+  readonly isOpenedBySchedule: boolean | undefined;
 }
 
 export interface UnreadLimitCause {
@@ -1029,6 +1030,12 @@ export interface ProjectionStoreV2Shape {
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   readonly getUserWords: (threadId: ThreadId) => Effect.Effect<UserWords, ProjectionStoreV2Error>;
+  readonly getLastGatewayKey: (
+    run: Pick<
+      OrchestrationV2Run,
+      "threadId" | "ordinal" | "providerThreadId" | "providerInstanceId"
+    >,
+  ) => Effect.Effect<GatewayKeyName | undefined, ProjectionStoreV2Error>;
   readonly getThreadsLeftByBudget: Effect.Effect<
     ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
     ProjectionStoreV2Error
@@ -7219,8 +7226,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         `;
         return {
           isTypedIn: row?.is_typed_in === 1,
-          isOpenedBySchedule: row?.is_opened_by_schedule === 1,
+          isOpenedBySchedule:
+            row?.is_opened_by_schedule == null ? undefined : row.is_opened_by_schedule === 1,
         };
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getLastGatewayKey = Effect.fn("ProjectionStore.getLastGatewayKey")(
+      function* ({
+        threadId,
+        ordinal,
+        providerThreadId,
+        providerInstanceId,
+      }: Pick<
+        OrchestrationV2Run,
+        "threadId" | "ordinal" | "providerThreadId" | "providerInstanceId"
+      >) {
+        const [row] = yield* sql<{
+          readonly gateway_key: GatewayKeyName | null;
+          readonly instance_id: string;
+        }>`
+          SELECT json_extract(payload_json, '$.gatewayKey') AS gateway_key,
+            json_extract(payload_json, '$.providerInstanceId') AS instance_id
+          FROM orchestration_v2_projection_runs
+          WHERE thread_id = ${threadId} AND ordinal <= ${ordinal} AND json_valid(payload_json)
+            AND json_extract(payload_json, '$.providerThreadId') = ${providerThreadId}
+            AND json_extract(payload_json, '$.startedAt') IS NOT NULL
+          ORDER BY ordinal DESC LIMIT 1
+        `;
+        return row?.instance_id === providerInstanceId ? (row.gateway_key ?? "own") : undefined;
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -14237,6 +14272,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getUserWords: readOnReader(getUserWords),
+      getLastGatewayKey: readOnReader(getLastGatewayKey),
       getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
       getThreadsLeftByBudget: getThreadsLeftByBudget.pipe(NodeSqliteClient.readOnly),
       getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),

@@ -1,28 +1,25 @@
 import { useAtomRefresh } from "@effect/atom-react";
 import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
 import type { MailId } from "@t3tools/contracts";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { CircleCheckIcon, CircleFadingArrowUpIcon, WifiOffIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
 
 import { environmentCatalog } from "~/connection/catalog";
-import { isElectron } from "~/env";
-import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { SidebarInset, useSidebarMobile } from "../ui/sidebar";
-import { Skeleton } from "../ui/skeleton";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { useSidebarMobile } from "../ui/sidebar";
+import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
+import { useHeldMailIds } from "./mailSend";
+import { OpenMail } from "./OpenMail";
 
 export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
+  const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
       <MailboxShell>
@@ -30,33 +27,17 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
       </MailboxShell>
     );
   }
-  const newest = mailQueue(mailbox.view.mails)[0];
-  if (mailId === undefined && newest !== undefined && !isMobile) {
+  const queue = mailQueue(mailbox.view.mails);
+  if (mailId !== undefined) {
+    return (
+      <OpenMail key={mailId} environmentId={mailbox.environmentId} mailId={mailId} queue={queue} />
+    );
+  }
+  const newest = queue.find(({ id }) => !held.has(id));
+  if (newest !== undefined && !isMobile) {
     return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
   }
-  return (
-    <MailboxShell>
-      {newest === undefined ? <NoMail /> : isMobile ? <MailQueue /> : null}
-    </MailboxShell>
-  );
-}
-
-function MailboxShell({ children }: { children: ReactNode }) {
-  return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div
-        {...workspaceAreaProps("mailbox", 1, "Mail")}
-        className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
-      >
-        <WorkspacePageHeader electron={isElectron}>
-          <h1 className="truncate text-sm font-medium">
-            <T context="mailbox">Mail</T>
-          </h1>
-        </WorkspacePageHeader>
-        {children}
-      </div>
-    </SidebarInset>
-  );
+  return <MailboxShell>{newest === undefined ? <NoMail /> : <MailQueue />}</MailboxShell>;
 }
 
 function NoMail() {
@@ -77,19 +58,7 @@ function NoMail() {
 function MailboxAway({ mailbox }: { mailbox: Exclude<MailboxState, { state: "ready" }> }) {
   const gt = useGT();
   if (mailbox.state === "loading") {
-    return (
-      <div
-        role="status"
-        aria-label={gt`Loading mail`}
-        className="mx-auto flex w-full max-w-160 flex-col gap-4 px-(--workspace-gutter-start) pt-6"
-      >
-        <Skeleton className="h-5 w-3/5" />
-        <Skeleton className="h-3 w-1/4" />
-        <Skeleton className="mt-4 h-3 w-full" />
-        <Skeleton className="h-3 w-11/12" />
-        <Skeleton className="h-3 w-2/3" />
-      </div>
-    );
+    return <LoadingMail />;
   }
   if (mailbox.state === "too_old") {
     return (
@@ -152,36 +121,5 @@ function MailboxUnreachable({
         </T>
       )}
     </MailboxProblem>
-  );
-}
-
-function MailboxProblem({
-  title,
-  onRetry,
-  children,
-}: {
-  title: ReactNode;
-  onRetry: (() => void) | null;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <Alert variant="error" className="max-w-120">
-        <WifiOffIcon />
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{children}</AlertDescription>
-        <AlertAction>
-          {onRetry ? (
-            <Button size="sm" variant="outline" onClick={onRetry}>
-              <T>Retry</T>
-            </Button>
-          ) : (
-            <Button size="sm" variant="outline" render={<Link to="/settings/connections" />}>
-              <T>Open settings</T>
-            </Button>
-          )}
-        </AlertAction>
-      </Alert>
-    </div>
   );
 }

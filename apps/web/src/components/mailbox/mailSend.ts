@@ -30,9 +30,9 @@ import { mailboxEnvironment } from "~/state/mailbox";
 import { clearSentMailDraft, type MailRef, putBackUndoneMail } from "./mailDraft";
 import { withMarkedCopies } from "./markedMailCopies";
 
-const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
+export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 
-interface HeldMail extends MailRef {
+export interface HeldMail extends MailRef {
   readonly messageId: MailMessageId | null;
   readonly reply: MailReply | null;
   readonly undoUntil: number;
@@ -42,6 +42,11 @@ const useHeldMails = create<{ readonly held: ReadonlyArray<HeldMail> }>(() => ({
 
 export const useNewestHeldMail = (): HeldMail | null =>
   useHeldMails(({ held }) => held.at(-1) ?? null);
+
+export const useHeldMailIds = (): ReadonlySet<string> => {
+  const held = useHeldMails((state) => state.held);
+  return new Set(held.map(({ mailId }) => mailId));
+};
 
 function hold(mail: Omit<HeldMail, "undoUntil">, { now, undoUntil }: MailHeldResult) {
   const left = Date.parse(undoUntil) - Date.parse(now);
@@ -60,6 +65,14 @@ const letGo = (gone: Pick<HeldMail, "environmentId" | "mailId" | "messageId">) =
         each.messageId !== gone.messageId,
     ),
   }));
+
+const useSentHere = create<{ readonly ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
+
+export const useWasSentHere = (id: string | null): boolean =>
+  useSentHere(({ ids }) => id !== null && ids.has(id));
+
+const sendsHere = (id: string) =>
+  useSentHere.setState(({ ids }) => ({ ids: new Set([...ids, id]) }));
 
 type OneMail = MailReplyInput["mails"][number];
 
@@ -134,6 +147,7 @@ export const sendMailReply = (
       const problem = replyProblem(mail.messages, message.reply);
       if (problem !== null) return { state: "refused", why: problem };
     }
+    sendsHere(message.messageId);
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.reply,
@@ -160,6 +174,7 @@ export const sendMailReply = (
 export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
   oneAtATime(ref, async () => {
     const { environmentId, mailId } = ref;
+    sendsHere(mailId);
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.done,

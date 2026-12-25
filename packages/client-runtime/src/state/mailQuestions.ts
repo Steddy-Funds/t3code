@@ -6,6 +6,8 @@ type MailOption = OpenMailQuestion["options"][number];
 
 export const mailOptionValue = ({ value, label }: MailOption): string => value ?? label;
 
+const ROW_OPTION_MAX_CHARS = 14;
+
 export const mailQuestionsAreRows = (questions: ReadonlyArray<OpenMailQuestion>): boolean =>
   questions.length > 1 &&
   questions.every(
@@ -13,7 +15,10 @@ export const mailQuestionsAreRows = (questions: ReadonlyArray<OpenMailQuestion>)
       options.length === 2 &&
       multiSelect !== true &&
       allowCustomAnswer !== true &&
-      options.every(({ description, preview }) => description === undefined && !preview),
+      options.every(
+        ({ label, description, preview }) =>
+          label.length <= ROW_OPTION_MAX_CHARS && description === undefined && !preview,
+      ),
   );
 
 export const isNoneOfThese = (answer: MailAnswer | undefined): boolean =>

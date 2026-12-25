@@ -78,7 +78,22 @@ const decodeResults = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Ar
 const decodeCompletion = Schema.decodeUnknownEffect(Schema.fromJsonString(ChatCompletion));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const makeProxyTextGenerationLayer = (proxy: ReturnType<typeof proxyConfig>, model: string) =>
+const resolveProxy = (): {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+} => {
+  const baseUrl = process.env.CLIPROXYAPI_BASE_URL?.trim();
+  if (baseUrl) {
+    const apiKey = process.env.CLIPROXYAPI_API_KEY?.trim();
+    return {
+      url: baseUrl.replace(/\/+$/u, ""),
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    };
+  }
+  return proxyConfig();
+};
+
+const makeProxyTextGenerationLayer = (proxy: ReturnType<typeof resolveProxy>, model: string) =>
   Layer.effect(
     TextGeneration.TextGeneration,
     Effect.gen(function* () {
@@ -188,7 +203,7 @@ await Effect.runPromise(
       }
     }
 
-    const proxy = proxyConfig();
+    const proxy = resolveProxy();
     const results: Array<ResultRow> = [];
     const review: Array<unknown> = [];
     const answerKey: Array<unknown> = [];

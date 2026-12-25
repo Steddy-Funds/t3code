@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
                 mailId: mail.id,
                 instanceId: modelSelection.instanceId,
                 model: modelSelection.model,
-                detail: String(defect).slice(0, 200),
+                errorType: defect instanceof Error ? defect.name : typeof defect,
               }).pipe(Effect.as(Option.none<MailWritten>())),
             ),
           );
@@ -223,7 +223,7 @@ const make = Effect.gen(function* () {
         Effect.catchDefect((defect) =>
           Effect.logWarning("MailWriter failed unexpectedly", {
             mailId: mail.id,
-            detail: String(defect).slice(0, 400),
+            errorType: defect instanceof Error ? defect.name : typeof defect,
           }).pipe(Effect.as(null)),
         ),
       ),

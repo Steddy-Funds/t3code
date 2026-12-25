@@ -25,7 +25,7 @@ pnpm mail-writer --out runs/mail-writer-baseline
 pnpm mail-writer --out runs/mail-writer-next --model gemini-4-neon --baseline runs/mail-writer-baseline/results.json
 ```
 
-- Calls models through a CLIProxyAPI server configured in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) via `evals/shared/proxy.ts`. Set `T3CODE_EVAL_MODEL_PROVIDER=<name>` to pick a specific `[model_providers.<name>]` table.
+- Calls models through CLIProxyAPI: uses `CLIPROXYAPI_BASE_URL` (with optional `CLIPROXYAPI_API_KEY`) when set, otherwise reads `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) via `evals/shared/proxy.ts` (`T3CODE_EVAL_MODEL_PROVIDER=<name>` picks a specific `[model_providers.<name>]` table).
 - Flags: `--out <dir>` (required), `--model <id>` (repeatable, default `gemini-4-neon`), `--case <id>` (repeatable), `--samples <n>` (default `3`), `--baseline <results.json>`.
 - Writes `results.json`, `review.json` (blind A/B order plus `answer-key.json` when `--baseline` is passed), and `summary.md`.
 - A case fails when half or more of its samples fail.

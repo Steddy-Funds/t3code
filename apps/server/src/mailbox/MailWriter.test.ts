@@ -290,6 +290,10 @@ describe("MailWriter", () => {
         model: "gemini-4-neon",
       });
       expect(seen[0]?.fallback).toBe(false);
+      expect(seen[0]?.questions).toEqual([
+        { header: "Staging", question: "Ship v2.4.0 to staging?" },
+      ]);
+      expect(JSON.stringify(seen[0])).not.toContain('"options"');
       expect(written?.writtenBy).toBe("antigravity/gemini-4-neon");
     }),
   );

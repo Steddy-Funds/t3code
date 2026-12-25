@@ -17,25 +17,27 @@ import { parseOptionalDue } from "./due.ts";
 import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./tools.ts";
 
 type Input = Omit<ThreadBudgetToolInput, "environmentId">;
-type Budgets = ThreadBudgets["Service"];
 
 const ROUNDING_USD = 0.01;
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
-const roomFrom = (
-  budgets: Budgets,
+const roomFrom = Effect.fn("threadBudget.roomFrom")(function* (
+  budgets: ThreadBudgets["Service"],
   threadId: ThreadId,
-): Effect.Effect<number, OrchestratorMcpFailure> =>
-  Effect.gen(function* () {
-    const { budget, nearestAbove } = yield* budgets
-      .read(threadId)
+) {
+  let roomUsd = Infinity;
+  let at: ThreadId | undefined = threadId;
+  while (at !== undefined) {
+    const { budget, nearestAbove }: ThreadBudgetRead = yield* budgets
+      .read(at)
       .pipe(Effect.mapError(budgetRefused));
-    const above =
-      nearestAbove === null ? Infinity : yield* roomFrom(budgets, nearestAbove.threadId);
-    return Math.min(Math.max(0, budget?.leftUsd ?? Infinity), above);
-  });
+    roomUsd = Math.min(roomUsd, Math.max(0, budget?.leftUsd ?? Infinity));
+    at = nearestAbove?.threadId;
+  }
+  return roomUsd;
+});
 
 const raisedUsd = (
   { action, usd, hard }: Input,

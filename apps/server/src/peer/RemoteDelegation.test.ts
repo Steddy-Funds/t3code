@@ -1597,18 +1597,21 @@ it.effect("a budget without room here never reaches the box", () =>
       const there = recordingBudgets({
         read: (threadId) => ({ ...emptyBudgetRead(threadId), budget: boxBudget }),
       });
+      const managers = [
+        budgetReading(manager, { leftUsd: 50 }),
+        budgetReading(top, { leftUsd: 1.2 }),
+      ];
       const { thread, a } = yield* setupDelegation({
         budgetsHere: recordingBudgets({
           refuse: () => "dueAfterManager",
-          read: (threadId) => ({
-            ...emptyBudgetRead(threadId),
-            nearestAbove:
-              threadId === parentThreadId
-                ? budgetReading(manager, { leftUsd: 50 })
-                : threadId === manager
-                  ? budgetReading(top, { leftUsd: 1.2 })
-                  : null,
-          }),
+          read: (threadId) => {
+            const at = managers.findIndex((budget) => budget.threadId === threadId);
+            return {
+              ...emptyBudgetRead(threadId),
+              budget: managers[at] ?? null,
+              nearestAbove: managers[at + 1] ?? null,
+            };
+          },
         }).layer,
         budgetsThere: there.layer,
       });

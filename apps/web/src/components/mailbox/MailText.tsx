@@ -12,14 +12,14 @@ import { MailFileLink, MailFiles, MailInlinePicture } from "./MailPictures";
 export function MailText({
   environmentId,
   message,
-  text = message.body,
+  text,
 }: {
   environmentId: EnvironmentId;
   message: AgentMailMessage;
   text?: string;
 }) {
   const { files } = message;
-  const linked = linkMailFiles(text, files);
+  const linked = linkMailFiles(text ?? message.body, files);
   const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
     const file = linkedMailFile(files, { kind, contextId });
     if (file === undefined) return label;

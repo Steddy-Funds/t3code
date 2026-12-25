@@ -65,9 +65,15 @@ function OpenFirst() {
   return <button onClick={() => open(1, "cart.png")}>Open the first picture</button>;
 }
 
-function Subject({ onReply }: { onReply: (reply: MailReply) => void }) {
+type ChangeReply = (update: (reply: MailReply) => MailReply) => void;
+
+function Subject({
+  onReply,
+}: {
+  onReply: (reply: MailReply, changeElsewhere: ChangeReply) => void;
+}) {
   const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
-  onReply(reply);
+  onReply(reply, setReply);
   return (
     <MailPinsProvider
       mailRef={{ environmentId, mailId }}
@@ -75,7 +81,10 @@ function Subject({ onReply }: { onReply: (reply: MailReply) => void }) {
       messages={messages}
       comments={reply.comments}
       canComment
-      onChange={setReply}
+      onChange={(update) => {
+        setReply(update);
+        return true;
+      }}
     >
       <OpenFirst />
       <MailCommentStrip />
@@ -114,7 +123,7 @@ it("collects pins from both sides of a pair and across pictures into the reply",
     .mockImplementation(({ input: { resource } }) =>
       resource._tag === "mail-file" && resource.sha256 === hashes[1] ? mobile : desktop,
     );
-  const onReply = vi.fn<(reply: MailReply) => void>();
+  const onReply = vi.fn<(reply: MailReply, changeElsewhere: ChangeReply) => void>();
   await using screen = await render(<Subject onReply={onReply} />);
   const comments = () =>
     onReply.mock.lastCall?.[0].comments.map(({ text, on }) => [
@@ -157,5 +166,18 @@ it("collects pins from both sides of a pair and across pictures into the reply",
   await screen.getByText("Say what to do next").click();
   await expect.element(editor).toHaveValue("Say what to do next");
   await button("Delete pin").click();
+  expect(comments()).toEqual(both.slice(0, 1));
+
+  await photo("Empty").click({ position: { x: 200, y: 200 } });
+  await editor.fill("Gone on another device");
+  await button("Save comment").click();
+  await expect.element(editor).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await screen.getByText("Gone on another device").click();
+  await expect.element(editor).toHaveValue("Gone on another device");
+  onReply.mock.lastCall?.[1]((reply) => ({ ...reply, comments: reply.comments.slice(0, 1) }));
+  await expect.poll(comments).toEqual(both.slice(0, 1));
+  await button("Close picture").click();
+  await expect.element(editor).not.toBeInTheDocument();
   expect(comments()).toEqual(both.slice(0, 1));
 });

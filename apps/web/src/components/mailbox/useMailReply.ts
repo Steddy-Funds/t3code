@@ -13,6 +13,7 @@ import {
   replyWithChip,
   shownMailMessages,
   waitingAgentMessages,
+  withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
 import { type MailAnswer, type MailDetail, mailOpenAsks, type MailReply } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -68,6 +69,13 @@ export function useMailReply(
   const settle = (result: MailSendResult) => {
     if (result.state === "sent") onSent();
     if (result.state === "moved_on") tellMovedOn(result.newest);
+    if (result.state === "unclear") {
+      toastManager.add({
+        type: "warning",
+        title: gt`Lost the connection while sending`,
+        description: gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+      });
+    }
     if (result.state === "refused") {
       toastManager.add({
         type: "error",
@@ -100,13 +108,7 @@ export function useMailReply(
     takesDone: isEmpty && uploads.length === 0 && mailTakesDone({ status: mail.status, messages }),
     setText: (text: string) => change((before) => ({ ...before, text })),
     setAnswer: (questionId: string, answer: MailAnswer | null) =>
-      change((before) => {
-        const { [questionId]: _, ...others } = before.answers;
-        return {
-          ...before,
-          answers: answer === null ? others : { ...others, [questionId]: answer },
-        };
-      }),
+      change((before) => withMailAnswer(before, questionId, answer)),
     removeFile: (name: string) =>
       change((before) => ({ ...before, files: before.files.filter((file) => file.name !== name) })),
     addFiles: (files: ReadonlyArray<File>) => {

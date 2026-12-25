@@ -17,6 +17,7 @@ import { attachMarkedCopies } from "./attachMarkedCopies";
 import { uploadMailFile } from "./mailUpload";
 
 const COPIES_TIME_LIMIT_MS = 60_000;
+const COPY_STEM_MAX_CHARS = 200;
 
 const freshPictureUrl = async (
   environmentId: EnvironmentId,
@@ -58,7 +59,7 @@ export function withMarkedCopies({
           ? null
           : drawMarkedCopyFile({
               src,
-              name: source.name,
+              name: `${source.name.replace(/\.[^.]+$/u, "").slice(0, COPY_STEM_MAX_CHARS)}.png`,
               pins: pins.map(({ x, y, pin }) => ({ x, y, number: pin })),
             });
       },

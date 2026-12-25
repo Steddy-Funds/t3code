@@ -107,6 +107,12 @@ describe("the pins in a mail's reply", () => {
     });
   });
 
+  it("a comment that was already sent can't come back into the reply", () => {
+    expect(pinned(empty, "sent")).toBe(empty);
+    const sent = pinned(empty, "a").comments.map((comment) => ({ ...comment, id: "sent" }));
+    expect(withMailCommentsBack(conversation, empty, sent).comments).toEqual([]);
+  });
+
   it("a changed pin takes the marked copies off the reply and leaves the user's own files", () => {
     const { state: _state, ...own } = picture("own.png");
     const marked = { ...own, name: "cart-pins.png" };

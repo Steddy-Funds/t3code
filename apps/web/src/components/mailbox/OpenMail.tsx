@@ -13,6 +13,7 @@ import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
+import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useEnvironment } from "~/state/environments";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
@@ -37,7 +38,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { MAIL_SURFACE } from "./mailSend";
+import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
@@ -59,7 +60,10 @@ export function OpenMail({
   }
   const title = queue.find(({ id }) => id === mailId)?.title;
   return (
-    <MailboxShell header={title === undefined ? undefined : <MailHeader title={title} />}>
+    <MailboxShell
+      header={title === undefined ? undefined : <MailHeader title={title} />}
+      isLoading={failure === null}
+    >
       {failure === null ? (
         <LoadingMail />
       ) : isGone(failure) ? (
@@ -136,6 +140,7 @@ function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
     const here = router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: mail.id } });
     if (router.state.location.pathname !== here.pathname) return;
     const next = isMobile ? null : mailToOpenNext(queue, mail);
+    if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })
       : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next.id } }));
@@ -185,7 +190,11 @@ function MailPage({
         messages={mail.messages}
         comments={control.reply.comments}
         canComment={control.canReply && !control.sending}
-        onChange={(update) => changeMailDraft(mailRef, update)}
+        onChange={(update) => {
+          if (isMailSending(mailRef)) return false;
+          changeMailDraft(mailRef, update);
+          return true;
+        }}
       >
         <div
           className="@container/mail min-h-0 flex-1"

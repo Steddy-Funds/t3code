@@ -2,6 +2,7 @@ import {
   answeredMailQuestions,
   isNoneOfThese,
   isPicked,
+  mailOptionDescription,
   mailOptionValue,
   mailQuestionsAreRows,
   picksTooFew,
@@ -223,7 +224,7 @@ function choicesOf(
     return {
       key: `option:${value}`,
       label: option.label,
-      description: option.description === option.label ? undefined : option.description,
+      description: mailOptionDescription(option),
       preview: option.preview,
       isChosen: isPicked(answer, value),
       toggled: () => togglePicked(question, answer, value),

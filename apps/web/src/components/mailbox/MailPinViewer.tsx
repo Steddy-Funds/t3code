@@ -47,12 +47,12 @@ interface ShownPicture {
 }
 
 interface PinCard {
-  readonly kind: "new" | "waiting" | "sent";
   readonly id: string;
   readonly file: string;
   readonly x: number;
   readonly y: number;
   readonly text: string;
+  readonly openedWith: string;
 }
 
 interface Stop {
@@ -93,9 +93,8 @@ export function MailPinViewer({
   const [card, setCard] = useState<PinCard | null>(() => {
     const { sent, waiting } = mailPinsOn(pins.messages, pins.comments, at);
     const isAsked = ({ id }: MailPin) => id === at.pinId;
-    const pin = waiting.find(isAsked) ?? sent.find(isAsked);
-    if (pin === undefined) return null;
-    return { ...pin, file: at.file, kind: waiting.includes(pin) ? "waiting" : "sent" };
+    const pin = [...waiting, ...sent].find(isAsked);
+    return pin === undefined ? null : { ...pin, file: at.file, openedWith: pin.text };
   });
   const stageRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<ZoomableImageHandle>(null);
@@ -111,11 +110,8 @@ export function MailPinViewer({
 
   const leaveCard = () => {
     if (card === null) return;
-    const { kind, id, file, x, y, text } = card;
-    const saved = pins.comments.find((comment) => comment.id === id)?.text;
-    if (kind !== "sent" && text.trim() !== "" && text.trim() !== saved) {
-      pins.save({ id, seq, file, x, y, text });
-    }
+    const { id, file, x, y, text, openedWith } = card;
+    if (text.trim() !== openedWith.trim()) pins.save({ id, seq, file, x, y, text });
     setCard(null);
   };
   const changeCard = (next: PinCard | null) => {
@@ -148,7 +144,7 @@ export function MailPinViewer({
       );
       return;
     }
-    setCard({ kind: "new", id: randomUUID(), file, ...point, text: "" });
+    setCard({ id: randomUUID(), file, ...point, text: "", openedWith: "" });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target instanceof HTMLVideoElement) return;
@@ -236,30 +232,32 @@ export function MailPinViewer({
           <div
             ref={stageRef}
             tabIndex={-1}
-            className="relative flex min-h-0 flex-1 items-center justify-center gap-6 outline-none"
+            className="relative flex min-h-0 flex-1 items-center justify-center outline-none"
           >
-            {stop.shown.map(({ file, side }, place) => (
-              <ViewerPicture
-                key={file.name}
-                ref={place === 0 ? firstRef : secondRef}
-                pins={pins}
-                seq={seq}
-                file={file}
-                side={side}
-                title={title}
-                widthShare={
-                  stop.shown.length === 1
-                    ? 1
-                    : side === "desktop"
-                      ? DESKTOP_SHARE
-                      : 1 - DESKTOP_SHARE
-                }
-                card={card?.file === file.name ? card : null}
-                onCard={changeCard}
-                onLeaveCard={leaveCard}
-                onPin={(point) => startPin(file.name, point)}
-              />
-            ))}
+            <div className="flex min-w-0 items-start justify-center gap-6">
+              {stop.shown.map(({ file, side }, place) => (
+                <ViewerPicture
+                  key={file.name}
+                  ref={place === 0 ? firstRef : secondRef}
+                  pins={pins}
+                  seq={seq}
+                  file={file}
+                  side={side}
+                  title={title}
+                  widthShare={
+                    stop.shown.length === 1
+                      ? 1
+                      : side === "desktop"
+                        ? DESKTOP_SHARE
+                        : 1 - DESKTOP_SHARE
+                  }
+                  card={card?.file === file.name ? card : null}
+                  onCard={changeCard}
+                  onLeaveCard={leaveCard}
+                  onPin={(point) => startPin(file.name, point)}
+                />
+              ))}
+            </div>
             {stops.length > 1 ? (
               <>
                 <Button
@@ -359,8 +357,12 @@ function ViewerPicture({
             : null;
   return (
     <figure
-      className="flex min-w-0 flex-col items-center gap-2"
-      style={{ "--media-width": `calc((92vw - 6rem) * ${widthShare})` } as CSSProperties}
+      className="flex min-w-0 flex-col items-center gap-2 [--arrows-width:0rem] sm:[--arrows-width:6rem]"
+      style={
+        {
+          "--media-width": `calc((92vw - var(--arrows-width)) * ${widthShare})`,
+        } as CSSProperties
+      }
     >
       {side === "only" ? null : (
         <figcaption className="text-xs text-white/60">
@@ -390,7 +392,7 @@ function ViewerPicture({
         />
       ) : (
         <ZoomableImage
-          key={src}
+          key={`${widthShare} ${src}`}
           ref={ref}
           src={src}
           name={side === "mobile" ? gt`${{ title }} (Mobile)` : title}
@@ -436,27 +438,30 @@ function MailPinLayer({
 }) {
   const gt = useGT();
   const { sent, waiting } = mailPinsOn(pins.messages, pins.comments, { seq, file });
+  const isInCard = ({ id }: MailPin) => id === card?.id;
   const next = Math.max(0, ...[...sent, ...waiting].map(({ pin }) => pin)) + 1;
-  const number = [...sent, ...waiting].find(({ id }) => id === card?.id)?.pin ?? next;
+  const number = [...sent, ...waiting].find(isInCard)?.pin ?? next;
   const heading =
     side === "desktop"
       ? gt`Pin ${{ number }} · ${{ title }} (Desktop)`
       : side === "mobile"
         ? gt`Pin ${{ number }} · ${{ title }} (Mobile)`
         : gt`Pin ${{ number }} · ${{ title }}`;
-  const marker = (kind: "sent" | "waiting") => (pin: MailPin) => (
+  const sentInCard = sent.find(isInCard);
+  const isWaiting = waiting.some(isInCard);
+  const marker = (isSent: boolean) => (pin: MailPin) => (
     <PinMarker
       key={pin.id}
       x={pin.x}
       y={pin.y}
       number={pin.pin}
-      quiet={kind === "sent"}
-      active={card?.id === pin.id}
+      quiet={isSent}
+      active={isInCard(pin)}
       label={gt`Pin ${{ number: pin.pin }}: ${{ comment: pin.text }}`}
       onOpen={() => {
-        if (card?.id === pin.id) return;
+        if (isInCard(pin)) return;
         onLeaveCard();
-        onCard({ ...pin, kind, file });
+        onCard({ ...pin, file, openedWith: pin.text });
       }}
     />
   );
@@ -467,9 +472,9 @@ function MailPinLayer({
   };
   return (
     <div className="pointer-events-none absolute inset-0 *:pointer-events-auto">
-      {sent.map(marker("sent"))}
-      {waiting.map(marker("waiting"))}
-      {card?.kind === "new" ? (
+      {sent.map(marker(true))}
+      {waiting.map(marker(false))}
+      {card !== null && !isWaiting && sentInCard === undefined ? (
         <PinMarker x={card.x} y={card.y} number={number} active label={gt`New pin ${{ number }}`} />
       ) : null}
       {card === null ? null : (
@@ -482,7 +487,7 @@ function MailPinLayer({
         >
           <div className="flex min-h-9 items-center justify-between gap-2 px-3 pt-1 text-xs font-medium text-muted-foreground">
             <span className="min-w-0 wrap-anywhere">{heading}</span>
-            {card.kind === "waiting" && pins.canComment ? (
+            {isWaiting && pins.canComment ? (
               <Button
                 variant="ghost-muted"
                 size="icon-xs"
@@ -496,12 +501,12 @@ function MailPinLayer({
               </Button>
             ) : null}
           </div>
-          {card.kind === "sent" || !pins.canComment ? (
+          {sentInCard !== undefined || !pins.canComment ? (
             <p
               className="max-h-[min(24rem,60vh)] overflow-y-auto px-3 pb-3 text-sm whitespace-pre-wrap wrap-anywhere"
-              dir={textDirection(card.text)}
+              dir={textDirection((sentInCard ?? card).text)}
             >
-              {card.text}
+              {(sentInCard ?? card).text}
             </p>
           ) : (
             <DiffCommentAnnotation

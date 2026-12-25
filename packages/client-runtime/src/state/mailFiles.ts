@@ -6,7 +6,7 @@ import {
 
 type NamedFile = Pick<MailFile, "name" | "mimeType" | "mobile" | "page" | "group">;
 
-export const MAIL_FILE_LINK = "mail-file";
+const MAIL_FILE_LINK = "mail-file";
 
 const INLINE_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 
@@ -91,7 +91,9 @@ export function mailFilesToShow<File extends NamedFile>(
   for (const file of files) {
     if (phones.has(file.name) || mailFileShows(file) === "download") continue;
     const title = file.group ?? null;
-    groups.set(title, [...(groups.get(title) ?? []), file]);
+    const group = groups.get(title);
+    if (group === undefined) groups.set(title, [file]);
+    else group.push(file);
   }
   let place = 0;
   const inOrder = [...groups]

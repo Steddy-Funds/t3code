@@ -1,5 +1,6 @@
 import {
   type ComposerAction,
+  type MailAnswer,
   type MailCombinedAnswer,
   mailCombinedAnswers,
   type MailDetail,
@@ -99,6 +100,15 @@ export const replyWithChip = (reply: MailReply, chip: MailChip): MailReply =>
   chip.kind === "combined"
     ? { ...reply, answers: { ...reply.answers, ...chip.answers } }
     : { ...reply, action: { id: chip.action.id, label: chip.action.label } };
+
+export function withMailAnswer(
+  reply: MailReply,
+  questionId: string,
+  answer: MailAnswer | null,
+): MailReply {
+  const { [questionId]: _, ...others } = reply.answers;
+  return { ...reply, answers: answer === null ? others : { ...others, [questionId]: answer } };
+}
 
 export const isUsersTurn = ({ status }: Pick<MailDetail, "status">): boolean =>
   status.state === "open" || status.state === "incoming" || status.state === "delayed";
@@ -205,10 +215,14 @@ export function editedMailDraft(
 
 const SAVES_REMEMBERED = 12;
 
-export const savedMailDraft = (local: LocalMailDraft, saved: MailReply): LocalMailDraft => ({
+export const savedMailDraft = (
+  local: LocalMailDraft,
+  saved: { readonly reply: MailReply; readonly newest: number },
+): LocalMailDraft => ({
   ...local,
-  unsaved: local.reply !== saved,
-  saved: [...local.saved, saved].slice(-SAVES_REMEMBERED),
+  newest: Math.max(local.newest, saved.newest),
+  unsaved: local.reply !== saved.reply,
+  saved: [...local.saved, saved.reply].slice(-SAVES_REMEMBERED),
 });
 
 export const sentMailDraft = (mail: MailWithDraft, messageId: MailMessageId): LocalMailDraft => ({

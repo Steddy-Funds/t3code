@@ -69,7 +69,7 @@ import {
 } from "./compute.ts";
 import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
-import { ThreadQuickActions } from "./composerAction.ts";
+import { ReaderClock, ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
@@ -5432,6 +5432,7 @@ export const OrchestrationV2SendQuickActionInput = Schema.Struct({
   actionId: TrimmedNonEmptyString,
   typed: Schema.String,
   timeZone: Schema.optional(Schema.String),
+  clock: Schema.optional(ReaderClock),
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
   modelSelection: Schema.optional(ModelSelection),

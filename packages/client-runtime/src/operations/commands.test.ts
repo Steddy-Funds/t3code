@@ -549,7 +549,7 @@ describe("V2 environment commands", () => {
         },
         runtimeMode: "full-access",
         interactionMode: "default",
-        quickAction: { offer, actionId: "merge", typed: "after lunch" },
+        quickAction: { offer, actionId: "merge", typed: "after lunch", clock: "12-hour" },
       }).pipe(
         Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
@@ -568,6 +568,7 @@ describe("V2 environment commands", () => {
         offer,
         actionId: "merge",
         typed: "after lunch",
+        clock: "12-hour",
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       expect(commands).toEqual([]);

@@ -41,6 +41,7 @@ import {
   type UserSaid,
 } from "./mailRecord.ts";
 import {
+  backSince,
   closingKnownToSender,
   incomingOf,
   settledAt,
@@ -356,8 +357,10 @@ const make = Effect.gen(function* () {
       FROM mailbox_message WHERE mail_id = ${mailId} ORDER BY seq
     `.pipe(Effect.flatMap(decodeSaidRows));
     const standing = settledAt(stored, now);
+    const back = backSince(stored, standing);
     const record: MailRecord = {
       ...mail,
+      ...(back === null ? {} : { queuedAt: back, opened: false }),
       stored,
       standing,
       visible: visible || (stored.state === "not_due" && standing.state !== "not_due"),
@@ -402,7 +405,8 @@ const make = Effect.gen(function* () {
         WHERE mail_id = ${record.id}
       `;
     }
-    if (next.queuedAt !== null && next.queuedAt !== record.queuedAt) {
+    const isBack = backSince(record.stored, record.standing) !== null;
+    if (next.queuedAt !== null && (isBack || next.queuedAt !== record.queuedAt)) {
       yield* event(record.id, "queued", now);
     }
     return { ...next, stored: standing };
@@ -582,7 +586,7 @@ const make = Effect.gen(function* () {
     inQueue: Effect.gen(function* () {
       const rows = yield* sql`
         SELECT ${listColumns} FROM mailbox_mail
-        WHERE state IN ('incoming', 'open', 'held')
+        WHERE state IN ('incoming', 'open', 'delayed', 'held')
         ORDER BY COALESCE(queued_at, arrived_at) DESC
       `.pipe(Effect.flatMap(decodeListRows));
       const [closed] = yield* sql<{ readonly revision: number | null }>`

@@ -1,5 +1,6 @@
 import {
   CommandId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   EnvironmentId,
   IdentityError,
   IsoDateTime,
@@ -232,7 +233,9 @@ const make = Effect.gen(function* () {
   const check: SignatureCheck["Service"]["check"] = Effect.fn("SignatureCheck.check")(
     function* (signature, text, context) {
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const roster = yield* identityRoster.current;
+      const roster = yield* identityRoster.current.pipe(
+        Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+      );
       const ownerEnvId = context?.expectedTo?.environmentId ?? signature.statement.to.environmentId;
       const ownerThreadId = context?.expectedTo?.threadId ?? signature.statement.to.threadId;
       const claimMessageId = context?.expectedMessageId ?? signature.statement.id;

@@ -289,6 +289,7 @@ export const ProviderOutageKind = Schema.Literals([
   "billing",
   "usage_limit",
   "not_starting",
+  "no_usable_login",
   "key_budget",
   "switched_off",
 ]);
@@ -305,7 +306,6 @@ export const ProviderOutage = Schema.Struct({
   since: IsoDateTime,
   message: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
   resetsAt: Schema.optionalKey(IsoDateTime),
-  nextLookAt: Schema.optionalKey(IsoDateTime),
   fixUrl: ForwardCompatibleOptional(ProviderOutageFixUrl),
   vendor: Schema.optionalKey(TrimmedNonEmptyString),
   startsWait: Schema.optionalKey(Schema.Boolean),

@@ -2114,6 +2114,7 @@ export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
 export const OrchestrationV2ProviderFailureOutage = Schema.Literals([
   "sign_in",
   "billing",
+  "no_usable_login",
   "key_budget",
   "switched_off",
 ]);

@@ -95,7 +95,7 @@ describe("provider status deltas", () => {
 
   it("keep the outages a reader knows and clear them once they are over", () => {
     const outage = {
-      kind: "sign_in",
+      kind: "no_usable_login",
       model: "gpt",
       since: "2026-04-10T00:00:00.000Z",
       message: "503 auth_unavailable: no auth available (providers=codex)",

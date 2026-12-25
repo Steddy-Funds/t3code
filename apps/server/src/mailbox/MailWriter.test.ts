@@ -1,0 +1,507 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
+import {
+  type MailCards,
+  MailId,
+  type ModelSelection,
+  type OpenMailQuestion,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+  TextGenerationError,
+} from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import type { MailMessageGenerationInput } from "@t3tools/provider-core/server/textGeneration";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import { describe, expect } from "vite-plus/test";
+
+import * as Calls from "../../testkit/story/Calls.ts";
+import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
+import * as ServerConfig from "../config.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as MailWriter from "./MailWriter.ts";
+
+const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000001");
+
+const baseQuestion: OpenMailQuestion = {
+  id: "deploy",
+  header: "Staging",
+  question: "Ship v2.4.0 to staging?",
+  options: [
+    { label: "Yes", value: "yes" },
+    { label: "Hold", value: "hold" },
+  ],
+};
+
+const baseMail = (overrides: Partial<MailWriter.MailToWrite> = {}): MailWriter.MailToWrite => ({
+  id: MAIL_ID,
+  kind: "decision",
+  title: "v2.4.0 release",
+  body: "Merged 12 PRs. See [14 contract checks](card:checks) and [Release prep](t3-thread://env-1/thread-1).",
+  questions: [baseQuestion],
+  ...overrides,
+});
+
+const unsupportedOp = (operation: string) =>
+  Effect.fail(new TextGenerationError({ operation, detail: "unused in test" }));
+
+const makeStubTextGeneration = (
+  generateMailMessage: TextGeneration.TextGeneration["Service"]["generateMailMessage"],
+) =>
+  Layer.succeed(
+    TextGeneration.TextGeneration,
+    TextGeneration.TextGeneration.of({
+      generateThreadRecord: () => unsupportedOp("generateThreadRecord"),
+      generateMailMessage,
+      generateTranscriptionPostProcessing: () =>
+        unsupportedOp("generateTranscriptionPostProcessing"),
+      generateCommitMessage: () => unsupportedOp("generateCommitMessage"),
+      generatePrContent: () => unsupportedOp("generatePrContent"),
+      generateBranchName: () => unsupportedOp("generateBranchName"),
+      generateThreadTitle: () => unsupportedOp("generateThreadTitle"),
+      generateReviewGuide: () => unsupportedOp("generateReviewGuide"),
+    }),
+  );
+
+const makeWriterLayer = (
+  textGenerationLayer: Layer.Layer<TextGeneration.TextGeneration>,
+  settings?: Parameters<typeof ServerSettings.layerTest>[0],
+) =>
+  MailWriter.layer.pipe(
+    Layer.provide(textGenerationLayer),
+    Layer.provide(ServerSettings.layerTest(settings)),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-writer-test-" })),
+    Layer.provide(NodeServices.layer),
+  );
+
+const makeStaticSnapshot = (snapshot: ServerProvider): ManagedServerProvider => ({
+  resolveMaintenance: () =>
+    Effect.succeed({ provider: snapshot.driver, packageName: null, update: null }),
+  getSnapshot: Effect.succeed(snapshot),
+  refresh: Effect.succeed(snapshot),
+  streamChanges: Stream.empty,
+  applyUsageLimits: () => Effect.void,
+});
+
+const makeProviderInstance = (input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
+  readonly enabled: boolean;
+  readonly reply: TextGenerationOperations.Runner;
+}): ProviderInstance => ({
+  instanceId: input.instanceId,
+  driverKind: input.driver,
+  continuationIdentity: { driverKind: input.driver, continuationKey: input.instanceId },
+  displayName: undefined,
+  enabled: input.enabled,
+  snapshot: makeStaticSnapshot({
+    instanceId: input.instanceId,
+    driver: input.driver,
+    enabled: input.enabled,
+    installed: true,
+    status: input.enabled ? "ready" : "disabled",
+    auth: { status: "authenticated" },
+    version: null,
+    checkedAt: "1970-01-01T00:00:00Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+  }),
+  orchestrationAdapter: StubAdapter.make({
+    key: input.instanceId,
+    config: { driver: input.driver },
+    calls: Calls.make(Quiescence.makeController().tracker),
+    turns: new Map(),
+  }),
+  textGeneration: TextGenerationOperations.fromRunner("TestProvider", input.reply),
+});
+
+const makeRealTextGenerationLayer = (
+  instances: ReadonlyArray<ProviderInstance>,
+  settings?: Parameters<typeof ServerSettings.layerTest>[0],
+) => {
+  const settingsLayer = ServerSettings.layerTest(settings);
+  const registryLayer = Layer.effect(
+    ProviderInstanceRegistry.ProviderInstanceRegistry,
+    Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) =>
+      ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+        ...empty,
+        listInstances: Effect.succeed(instances),
+        getInstance: (id) =>
+          Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+      }),
+    ),
+  ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+  const sourceControlLayer = Layer.effect(
+    SourceControlProviderRegistry.SourceControlProviderRegistry,
+    SourceControlProviderRegistry.makeWithProviders([]),
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer)),
+        TestSourceControlHost.layer(),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-writer-sc-" }),
+      ),
+    ),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+  return MailWriter.layer.pipe(
+    Layer.provide(TextGeneration.layer),
+    Layer.provide(registryLayer),
+    Layer.provide(
+      TextGenerators.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("unexpected http request")),
+          ),
+        ),
+        Layer.provide(NodeServices.layer),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+    Layer.provide(sourceControlLayer),
+    Layer.provide(ProviderInstallationGate.layer),
+    Layer.provide(settingsLayer),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-writer-real-" })),
+    Layer.provide(NodeServices.layer),
+  );
+};
+
+describe("MailWriter", () => {
+  it.effect("follows antigravity neon, cursor neon, then T3 text generation with fallback", () =>
+    Effect.gen(function* () {
+      const antigravity = ProviderInstanceId.make("antigravity");
+      const cursor = ProviderInstanceId.make("cursor");
+      const codex = ProviderInstanceId.make("codex");
+      const claude = ProviderInstanceId.make("claudeAgent");
+      const attempted: Array<ModelSelection> = [];
+
+      const instances = [
+        makeProviderInstance({
+          instanceId: antigravity,
+          driver: ProviderDriverKind.make("antigravity"),
+          enabled: false,
+          reply: () => Effect.die("disabled antigravity should never be invoked"),
+        }),
+        makeProviderInstance({
+          instanceId: cursor,
+          driver: ProviderDriverKind.make("cursor"),
+          enabled: true,
+          reply: (request) => {
+            attempted.push(request.modelSelection);
+            return Effect.fail(
+              new TextGenerationError({ operation: "generateMailMessage", detail: "refused" }),
+            );
+          },
+        }),
+        makeProviderInstance({
+          instanceId: codex,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: false,
+          reply: () => Effect.die("disabled codex should fall back"),
+        }),
+        makeProviderInstance({
+          instanceId: claude,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          reply: (request) => {
+            attempted.push(request.modelSelection);
+            return TextGenerationOperations.decodeJsonReply(
+              request,
+              "TestClaude",
+              JSON.stringify({
+                title: "Release v2.4.0 for staging",
+                message:
+                  "## Highlights\n- Offline draft sync ([14 contract checks](card:checks)).\n- [Release prep](t3-thread://env-1/thread-1)",
+              }),
+            );
+          },
+        }),
+      ];
+
+      const written = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail());
+      }).pipe(
+        Effect.provide(
+          makeRealTextGenerationLayer(instances, {
+            textGenerationModelSelection: { instanceId: codex, model: "gpt-6-luna" },
+          }),
+        ),
+      );
+
+      expect(attempted).toEqual([
+        { instanceId: cursor, model: "gemini-4-neon" },
+        { instanceId: claude, model: "claude-haiku-5-5" },
+      ]);
+      expect(written).toEqual({
+        title: "Release v2.4.0 for staging",
+        message:
+          "## Highlights\n- Offline draft sync ([14 contract checks](card:checks)).\n- [Release prep](t3-thread://env-1/thread-1)",
+        writtenBy: "claudeAgent/claude-haiku-5-5",
+      });
+    }),
+  );
+
+  it.effect("prefers antigravity gemini-4-neon when ready", () =>
+    Effect.gen(function* () {
+      const seen: Array<MailMessageGenerationInput> = [];
+      const written = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail());
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration((input) => {
+              seen.push(input);
+              return Effect.succeed({
+                title: "v2.4.0 staging release",
+                message: "Ships offline draft sync with [14 contract checks](card:checks).",
+                modelSelection: input.modelSelection,
+              });
+            }),
+          ),
+        ),
+      );
+
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.modelSelection).toEqual({
+        instanceId: ProviderInstanceId.make("antigravity"),
+        model: "gemini-4-neon",
+      });
+      expect(seen[0]?.fallback).toBe(false);
+      expect(written?.writtenBy).toBe("antigravity/gemini-4-neon");
+    }),
+  );
+
+  it.effect("scrubs tokens, keys, and passwords before any text leaves the machine", () =>
+    Effect.gen(function* () {
+      const seen: Array<MailMessageGenerationInput> = [];
+      const token = ["ghp", "1234567890abcdef1234567890abcdef1234"].join("_");
+      const apiKey = ["sk", "live", "9876543210fedcba9876543210"].join("_");
+      const password = "password=SuperSecretPass99!";
+      const privateKey = [
+        "-----BEGIN PRIVATE KEY-----",
+        "MIIEvQIBADANBgkqhkiG9w0BAQEF",
+        "-----END PRIVATE KEY-----",
+      ].join("\n");
+      const cards: MailCards = {
+        checks: {
+          title: `Checks using ${token}`,
+          preview: {
+            show: "bullets",
+            note: `db ${password}`,
+            badge: "14 / 14",
+            bullets: [`Auth key ${apiKey} verified`],
+          },
+          full: {
+            preset: "results",
+            rows: [{ id: "r1", title: "Suite", state: "passed" }],
+          },
+        },
+      };
+
+      yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(
+          baseMail({
+            title: `Deploy key ${apiKey}`,
+            body: [
+              `GitHub token: ${token}`,
+              `Stripe key: ${apiKey}`,
+              `Database ${password}`,
+              privateKey,
+              "Keep [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
+            ].join("\n"),
+            questions: [
+              {
+                ...baseQuestion,
+                header: `Token ${token}`,
+                question: `Rotate ${password}?`,
+              },
+            ],
+            cards,
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration((input) => {
+              seen.push(input);
+              return Effect.succeed({
+                title: "Rotate staging credentials",
+                message: "See [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
+                previews: { checks: ["Auth verified"] },
+                modelSelection: input.modelSelection,
+              });
+            }),
+          ),
+        ),
+      );
+
+      expect(seen).toHaveLength(1);
+      const serialized = JSON.stringify(seen[0]);
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain(apiKey);
+      expect(serialized).not.toContain("SuperSecretPass99!");
+      expect(serialized).not.toContain("MIIEvQIBADANBgkqhkiG9w0BAQEF");
+      expect(seen[0]?.body).toContain("[redacted]");
+      expect(seen[0]?.body).toContain("[14 contract checks](card:checks)");
+      expect(seen[0]?.body).toContain("t3-thread://env-1/thread-42");
+    }),
+  );
+
+  it.effect("passes only bullet-preview cards and keeps only known bullet card previews", () =>
+    Effect.gen(function* () {
+      const seen: Array<MailMessageGenerationInput> = [];
+      const cards: MailCards = {
+        checks: {
+          title: "Contract checks",
+          preview: {
+            show: "bullets",
+            badge: "14 / 14 passed",
+            bullets: ["All 14 checks passed", "Zero schema changes"],
+          },
+          full: {
+            preset: "results",
+            rows: [{ id: "r1", title: "Contracts", state: "passed" }],
+          },
+        },
+        shots: {
+          title: "UI gallery",
+          preview: {
+            show: "pictures",
+            pictures: ["today.png", "option-a.png"],
+          },
+          full: { preset: "gallery" },
+        },
+        topo: {
+          title: "Topology",
+          preview: {
+            show: "drawing",
+            html: "topo.html",
+          },
+          full: { preset: "html", file: "topo.html" },
+        },
+      };
+
+      const written = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail({ cards }));
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration((input) => {
+              seen.push(input);
+              return Effect.succeed({
+                title: "Release v2.4.0",
+                message: "Summary with [14 contract checks](card:checks).",
+                previews: {
+                  checks: ["- **14/14** passed", "Zero schema drift"],
+                  shots: ["Should not appear"],
+                  invented: ["Should not appear"],
+                },
+                modelSelection: input.modelSelection,
+              });
+            }),
+          ),
+        ),
+      );
+
+      expect(seen[0]?.cardPreviews).toEqual([
+        {
+          cardId: "checks",
+          title: "Contract checks",
+          badge: "14 / 14 passed",
+          bullets: ["All 14 checks passed", "Zero schema changes"],
+        },
+      ]);
+      expect(written).toEqual({
+        title: "Release v2.4.0",
+        message: "Summary with [14 contract checks](card:checks).",
+        previews: {
+          checks: ["**14/14** passed", "Zero schema drift"],
+        },
+        writtenBy: "antigravity/gemini-4-neon",
+      });
+    }),
+  );
+
+  it.effect("returns null on any failure or defect and never throws", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const written = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail());
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration(() => {
+              calls += 1;
+              return calls === 1
+                ? Effect.die(new Error("boom"))
+                : Effect.fail(
+                    new TextGenerationError({ operation: "generateMailMessage", detail: "down" }),
+                  );
+            }),
+          ),
+        ),
+      );
+
+      expect(calls).toBe(3);
+      expect(written).toBeNull();
+    }),
+  );
+
+  it.effect("stops immediately when interrupted by the caller's timeout", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      let calls = 0;
+
+      const exit = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        const fiber = yield* Effect.forkChild(writer.write(baseMail()));
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration(() => {
+              calls += 1;
+              return Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined).pipe(Effect.asVoid)),
+              );
+            }),
+          ),
+        ),
+      );
+
+      yield* Deferred.await(interrupted);
+      expect(calls).toBe(1);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    }),
+  );
+});

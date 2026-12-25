@@ -39,3 +39,140 @@ describe("generateTranscriptionPostProcessing", () => {
     );
   });
 });
+
+describe("generateMailMessage", () => {
+  const modelSelection = { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-4-neon" };
+
+  it("omits previews from the prompt and output when no bullet cards are given", async () => {
+    let seenPrompt = "";
+    const textGeneration = fromRunner("test", (request) => {
+      seenPrompt = request.prompt;
+      return decodeJsonReply(
+        request,
+        "test",
+        JSON.stringify({
+          title: '  "Release v2.4.0 to staging"  ',
+          message: "  ## Summary\n- Ships offline sync ([Checks](card:checks)).  ",
+        }),
+      );
+    });
+
+    const result = await Effect.runPromise(
+      textGeneration.generateMailMessage({
+        cwd: "/",
+        kind: "decision",
+        title: "v2.4.0",
+        body: "Lots of commits. See [Checks](card:checks).",
+        questions: [{ header: "Deploy", question: "Ship v2.4.0 to staging?" }],
+        modelSelection,
+      }),
+    );
+
+    expect(seenPrompt).toContain("<mail_kind>decision</mail_kind>");
+    expect(seenPrompt).toContain("<mail_questions>");
+    expect(seenPrompt).not.toContain("<card_previews>");
+    expect(result).toEqual({
+      title: "Release v2.4.0 to staging",
+      message: "## Summary\n- Ships offline sync ([Checks](card:checks)).",
+      modelSelection,
+    });
+  });
+
+  it("normalizes card preview bullets, drops unknown cards, and caps at five bullets", async () => {
+    const textGeneration = fromRunner("test", (request) =>
+      decodeJsonReply(
+        request,
+        "test",
+        JSON.stringify({
+          title: "# Release v2.4.0",
+          message: "High-level summary.",
+          previews: [
+            {
+              cardId: "checks",
+              bullets: [
+                "- **14/14** passed",
+                "* Zero regressions",
+                "• Fast run",
+                "   ",
+                "Fourth",
+                "Fifth",
+                "Sixth dropped",
+              ],
+            },
+            {
+              cardId: "unknown-card",
+              bullets: ["Should be ignored"],
+            },
+          ],
+        }),
+      ),
+    );
+
+    const result = await Effect.runPromise(
+      textGeneration.generateMailMessage({
+        cwd: "/",
+        kind: "decision",
+        title: "v2.4.0",
+        body: "Release notes.",
+        questions: [],
+        cardPreviews: [
+          {
+            cardId: "checks",
+            title: "Contract checks",
+            badge: "14 / 14 passed",
+            bullets: ["All 14 contract tests passed"],
+          },
+        ],
+        modelSelection,
+      }),
+    );
+
+    expect(result).toEqual({
+      title: "Release v2.4.0",
+      message: "High-level summary.",
+      previews: {
+        checks: ["**14/14** passed", "Zero regressions", "Fast run", "Fourth", "Fifth"],
+      },
+      modelSelection,
+    });
+  });
+
+  it("rejects placeholder titles and empty summaries", async () => {
+    const placeholderTitle = fromRunner("test", (request) =>
+      decodeJsonReply(request, "test", JSON.stringify({ title: "title", message: "Real summary" })),
+    );
+    const emptyMessage = fromRunner("test", (request) =>
+      decodeJsonReply(request, "test", JSON.stringify({ title: "Real title", message: "   " })),
+    );
+
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          placeholderTitle.generateMailMessage({
+            cwd: "/",
+            kind: "decision",
+            title: "Original",
+            body: "Original body",
+            questions: [],
+            modelSelection,
+          }),
+        ),
+      ),
+    ).resolves.toMatchObject({ operation: "generateMailMessage", answered: true });
+
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          emptyMessage.generateMailMessage({
+            cwd: "/",
+            kind: "decision",
+            title: "Original",
+            body: "Original body",
+            questions: [],
+            modelSelection,
+          }),
+        ),
+      ),
+    ).resolves.toMatchObject({ operation: "generateMailMessage", answered: true });
+  });
+});

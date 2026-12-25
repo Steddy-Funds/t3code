@@ -7,10 +7,15 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type {
+  MailMessageGenerationInput,
+  MailMessageGenerationResult,
+  ProviderTextGeneration,
+} from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildMailMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
   buildThreadRecordPrompt,
@@ -18,6 +23,7 @@ import {
 } from "./textGenerationPrompts.ts";
 import {
   sanitizeCommitSubject,
+  sanitizeMailTitle,
   sanitizePrTitle,
   sanitizeThreadTitle,
 } from "./textGenerationUtils.ts";
@@ -122,6 +128,68 @@ export const generatedThreadTitle = (raw: string) => {
         }),
       )
     : Effect.succeed(title);
+};
+
+const MAX_MAIL_PREVIEW_BULLETS = 5;
+
+const normalizePreviewBullet = (raw: string): string =>
+  raw
+    .trim()
+    .replace(/^(?:[-*•]\s+)/u, "")
+    .trim();
+
+export const normalizeMailMessageResult = (
+  generated: {
+    readonly title: string;
+    readonly message: string;
+    readonly previews?: ReadonlyArray<{
+      readonly cardId: string;
+      readonly bullets: ReadonlyArray<string>;
+    }>;
+  },
+  input: Pick<MailMessageGenerationInput, "cardPreviews" | "modelSelection">,
+): Effect.Effect<MailMessageGenerationResult, TextGenerationError> => {
+  const title = sanitizeMailTitle(generated.title);
+  if (title.length === 0 || title.toLowerCase() === "title") {
+    return Effect.fail(
+      new TextGenerationError({
+        operation: "generateMailMessage",
+        detail: "The model returned an empty or placeholder mail title.",
+        answered: true,
+      }),
+    );
+  }
+  const message = generated.message.trim();
+  if (message.length === 0 || message.toLowerCase() === "message") {
+    return Effect.fail(
+      new TextGenerationError({
+        operation: "generateMailMessage",
+        detail: "The model returned an empty or placeholder mail summary.",
+        answered: true,
+      }),
+    );
+  }
+  const allowedCardIds = new Set((input.cardPreviews ?? []).map((card) => card.cardId));
+  const previewsEntries: Array<readonly [string, ReadonlyArray<string>]> = [];
+  if (allowedCardIds.size > 0 && generated.previews !== undefined) {
+    const seen = new Set<string>();
+    for (const entry of generated.previews) {
+      if (!allowedCardIds.has(entry.cardId) || seen.has(entry.cardId)) continue;
+      const bullets = entry.bullets
+        .map(normalizePreviewBullet)
+        .filter((bullet) => bullet.length > 0)
+        .slice(0, MAX_MAIL_PREVIEW_BULLETS);
+      if (bullets.length === 0) continue;
+      seen.add(entry.cardId);
+      previewsEntries.push([entry.cardId, bullets]);
+    }
+  }
+  return Effect.succeed({
+    title,
+    message,
+    ...(previewsEntries.length > 0 ? { previews: Object.fromEntries(previewsEntries) } : {}),
+    modelSelection: input.modelSelection,
+  });
 };
 
 export function fromRunner(
@@ -266,8 +334,27 @@ export function fromRunner(
     });
   });
 
+  const generateMailMessage: ProviderTextGeneration["generateMailMessage"] = Effect.fn(
+    `${name}.generateMailMessage`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateMailMessage",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildMailMessagePrompt({
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        questions: input.questions,
+        cardPreviews: input.cardPreviews,
+      }),
+    });
+    return yield* normalizeMailMessageResult(generated, input);
+  });
+
   return {
     generateThreadRecord,
+    generateMailMessage,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

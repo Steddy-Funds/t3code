@@ -86,11 +86,11 @@ An agent's shell gets the variables when the agent starts. After a change, Codex
 
 Many agents would sign themselves in with a variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. So T3 Code gives those names only to agents whose shell it can tell apart from the agent itself:
 
-| Agent                                                                              | What its shell gets                                                                                                                                            |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex, Claude                                                                      | Every variable. The agent itself doesn't see them.                                                                                                             |
+| Agent                                                                        | What its shell gets                                                                                                                                            |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex, Claude                                                                | Every variable. The agent itself doesn't see them.                                                                                                             |
 | Kiro, fx, Antigravity, OpenCode 1, Pi, Muse and agents from the ACP registry | Only names that say which app they are for, such as `MY_APP_KEY`. Names of a model provider or an agent, and general ones such as `LLM_API_KEY`, are left out. |
-| Grok Build, OpenCode 2 and an OpenCode server you run yourself                         | None. Their threads share one process.                                                                                                                         |
+| Grok Build, OpenCode 2 and an OpenCode server you run yourself               | None. Their threads share one process.                                                                                                                         |
 
 For the agents in the second row, a name that T3 Code's own environment or the provider's settings already hold is left out too.
 

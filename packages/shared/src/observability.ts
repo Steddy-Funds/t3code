@@ -16,7 +16,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Tracer from "effect/Tracer";
 import { OtlpResource, OtlpTracer, OtlpSerialization } from "effect/observability";
 
-import { maskAppKeysIn } from "./maskAppKeys.ts";
+import { maskAppKeys, maskAppKeysIn } from "./maskAppKeys.ts";
 import { makeAsyncRotatingFileSink } from "./logging.ts";
 import { keepRoutineSample, ROUTINE_ATTRIBUTE, SLOW_ROUTINE_SPAN_NANOS } from "./routineSpan.ts";
 
@@ -699,7 +699,7 @@ class LocalFileSpan implements Tracer.Span {
     const recorded =
       (key === "url.full" || key === "url.query") && typeof value === "string"
         ? redactCredentials(value)
-        : value;
+        : maskAppKeys(value);
     this.attributes.set(key, recorded);
     this.delegate.attribute(key, recorded);
   }
@@ -708,10 +708,11 @@ class LocalFileSpan implements Tracer.Span {
     const cause = attributes?.["effect.cause"];
     const nextAttributes =
       typeof cause === "string"
-        ? { ...attributes, "effect.cause": redactCredentials(cause) }
-        : (attributes ?? {});
-    this.events.push([name, startTime, nextAttributes]);
-    this.delegate.event(name, startTime, nextAttributes);
+        ? { ...maskAppKeys(attributes), "effect.cause": redactCredentials(cause) }
+        : maskAppKeys(attributes ?? {});
+    const shownName = maskAppKeysIn(name);
+    this.events.push([shownName, startTime, nextAttributes]);
+    this.delegate.event(shownName, startTime, nextAttributes);
   }
 
   addLinks(links: ReadonlyArray<Tracer.SpanLink>): void {

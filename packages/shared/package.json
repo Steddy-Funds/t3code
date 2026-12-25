@@ -39,6 +39,10 @@
       "types": "./src/quickActions.ts",
       "import": "./src/quickActions.ts"
     },
+    "./composerPanel": {
+      "types": "./src/composerPanel.ts",
+      "import": "./src/composerPanel.ts"
+    },
     "./orchestrationV2ThreadError": {
       "types": "./src/orchestrationV2ThreadError.ts",
       "import": "./src/orchestrationV2ThreadError.ts"

@@ -2,6 +2,7 @@ import { listenForImages } from "./openImage.js";
 import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
+  COMPOSER_FILL_METHOD,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
@@ -104,10 +105,47 @@ function reportHeight() {
   window.addEventListener("load", measure);
 }
 
+function installComposerFill() {
+  const post = (text) => {
+    if (typeof text !== "string") return false;
+    if (navigator.userActivation && !navigator.userActivation.isActive) return false;
+    const message = {
+      jsonrpc: "2.0",
+      method: COMPOSER_FILL_METHOD,
+      params: { text },
+    };
+    if (window.parent !== window) {
+      window.parent.postMessage(message, "*");
+      return true;
+    }
+    if (typeof window.ReactNativeWebView?.postMessage === "function") {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- React Native accepts a single serialized message.
+      window.ReactNativeWebView.postMessage(JSON.stringify(message));
+      return true;
+    }
+    return false;
+  };
+  window.t3Fill = post;
+  if (window.parent === window && typeof window.ReactNativeWebView?.postMessage === "function") {
+    window.addEventListener("message", (event) => {
+      if (event.source !== window) return;
+      const data = event.data;
+      if (
+        data?.jsonrpc === "2.0" &&
+        data.method === COMPOSER_FILL_METHOD &&
+        typeof data.params?.text === "string"
+      ) {
+        post(data.params.text);
+      }
+    });
+  }
+}
+
 const sheet = document.getElementById("t3-theme");
 if (sheet) {
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);
+  installComposerFill();
   listenForLinks();
   document.addEventListener(
     "click",

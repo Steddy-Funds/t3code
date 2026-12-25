@@ -28,6 +28,16 @@ the whole conversation.
 With the composer focused, press `Option` (macOS) or `Alt` and a number to pick an answer. Outside it,
 the number alone is enough.
 
+## Comment on a picture
+
+Click a picture in a mail to open it, click the spot you mean, write your comment and choose **Post**.
+A picture that also has a mobile version opens with both side by side. Go on to the next picture with
+the arrow keys.
+
+Your comments wait above the composer, and the grid shows how many each picture has. They go to the
+agent together, in one reply, when you send it. The agent gets every comment with its spot, and a copy
+of the picture with your pins drawn on.
+
 ## Choose the mailbox machine
 
 One of your machines holds the mailbox. Pick one that stays on, in **Settings → Environments → Mail**.

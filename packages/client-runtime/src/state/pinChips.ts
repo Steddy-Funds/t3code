@@ -10,6 +10,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
+import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 
@@ -153,6 +154,8 @@ function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
   if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
     waiting.push({ since: run.completedAt, key: run.runId });
   }
+  const alert = unseenBudgetAlert(thread.source);
+  if (alert !== null) waiting.push({ since: DateTime.formatIso(alert.at), key: alert.key });
   return waiting;
 }
 
@@ -226,11 +229,16 @@ export function resolvePinChips(
     chip.members.push(key);
     chip.entryKeys.push(key);
     if (isPinnedShelfThread(thread, options)) chip.rows.push(key);
-    if (isThreadWorking(thread)) {
+    const hasBudgetAlert = unseenBudgetAlert(thread.source) !== null;
+    if (isThreadWorking(thread) && !hasBudgetAlert) {
       chip.working.push(key);
     } else if (effectiveSnoozed(thread, { now: options.now })) {
       chip.snoozed.push(key);
-    } else if (goesOnByItself(thread.source.budgetStop) && resolveThreadRequest(thread) === null) {
+    } else if (
+      goesOnByItself(thread.source.budgetStop) &&
+      resolveThreadRequest(thread) === null &&
+      !hasBudgetAlert
+    ) {
       chip.working.push(key);
     } else {
       chip.attention.push(key);

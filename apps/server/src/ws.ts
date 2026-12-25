@@ -3729,7 +3729,7 @@ const layerWsRpc = (
           ...(yield* codeIntelHandlers),
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
-          ...threadBudgetHandlers,
+          ...(yield* threadBudgetHandlers()),
           ...(yield* servedSitesHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

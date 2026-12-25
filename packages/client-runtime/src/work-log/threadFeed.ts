@@ -3,6 +3,12 @@ import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Proj
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
 import {
+  threadBudgetNoticeLine,
+  threadBudgetNoticeOf,
+  threadBudgetNoticeText,
+} from "../state/threadBudgetNotice.ts";
+import { createMessageTimeFormatter } from "@t3tools/shared/messageTimestamp";
+import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
   type TurnFoldReplyEntry,
@@ -778,6 +784,17 @@ function itemSummary(
   resolve: M,
   locale?: string,
 ): string {
+  const budgetNotice = threadBudgetNoticeOf(item);
+  if (budgetNotice !== null) {
+    return threadBudgetNoticeText(
+      threadBudgetNoticeLine(
+        budgetNotice,
+        item.updatedAt,
+        createMessageTimeFormatter(undefined, locale),
+        resolve,
+      ),
+    );
+  }
   if (item.type === "notification") return notificationLabel(item, resolve);
   if (item.type === "system_notice") return item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);

@@ -120,6 +120,7 @@ export function withCreationProvenance(
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
+        budget: _budget,
         gatewayKey: _gatewayKey,
         ...rest
       } = command;
@@ -138,8 +139,11 @@ export function withCreationProvenance(
     }
     case "runtime-request.respond":
     case "thread.merge_back":
-    case "delegated_task.request":
       return { ...command, ...provenance };
+    case "delegated_task.request": {
+      const { budget: _budget, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     default:
       return command;
   }
@@ -727,7 +731,7 @@ export function latestActiveRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-function latestSteerableRun(
+export function latestSteerableRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
 ): OrchestrationV2Run | undefined {
   return projection.runs

@@ -69,9 +69,10 @@ import {
 } from "./compute.ts";
 import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
-import { ThreadQuickActions } from "./composerAction.ts";
+import { ReaderClock, ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
-import { ThreadBudgetFields } from "./threadBudget.ts";
+import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
+import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -1843,6 +1844,7 @@ export const OrchestrationV2Notification = Schema.Struct({
   outcome: OrchestrationV2NotificationOutcome,
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  budget: ForwardCompatibleOptional(ThreadBudgetNotice),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
@@ -2579,6 +2581,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      budget: ForwardCompatibleOptional(ThreadBudgetNotice),
     }),
     Schema.Struct({
       ...base,
@@ -3839,6 +3842,7 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    budget: Schema.optional(ThreadBudget),
     gatewayKey: Schema.optional(ThreadGatewayKey),
     importedNativeThread: Schema.optional(
       Schema.Struct({
@@ -4377,6 +4381,7 @@ export const OrchestrationV2Command = Schema.Union([
     place: Schema.optional(Schema.Literal("sandbox")),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
+    budget: Schema.optional(ThreadBudget),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -4420,6 +4425,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.budget.write"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    basedOn: Schema.NullOr(Schema.Struct({ id: ThreadBudgetId, changedAt: Schema.DateTimeUtc })),
+    budget: Schema.NullOr(ThreadBudget),
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.pause.add"),
     commandId: CommandId,
@@ -5422,6 +5434,7 @@ export const OrchestrationV2SendQuickActionInput = Schema.Struct({
   typed: Schema.String,
   readAt: Schema.optional(IsoDateTime),
   timeZone: Schema.optional(Schema.String),
+  clock: Schema.optional(ReaderClock),
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
   modelSelection: Schema.optional(ModelSelection),

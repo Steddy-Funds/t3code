@@ -47,6 +47,7 @@ import {
   type OrchestrationMessageContext,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
+  isStoppedByBudget,
   loadPauseCauseOf,
   pauseOf,
   type OrchestrationV2PauseContinuation,
@@ -213,6 +214,8 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
+import { budgetAfterWrite } from "../budget/budgetChange.ts";
+import { isLaunchedByAgent, startRefusedText } from "../budget/budgetStarts.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import { quickActionsProblem, storedQuickActions } from "@t3tools/shared/quickActions";
@@ -932,6 +935,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.parentThreadId;
     case "secret_request.record":
     case "link_request.record":
+    case "thread.budget.write":
     case "thread.pause.add":
     case "thread.pause.drop":
     case "thread.quick-actions.set":
@@ -5387,6 +5391,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ],
           }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.budget === undefined ? {} : { budget: command.budget }),
       ...(command.gatewayKey && { gatewayKey: command.gatewayKey }),
       lineage: {
         parentThreadId: null,
@@ -6644,7 +6649,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
-            pause: null,
+            pause: thread.pause == null ? null : ThreadPause.afterStop(thread.pause, []),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
@@ -7860,6 +7865,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const refuseUnderBudgetStop = Effect.fn("orchestrationV2.dispatch.refuseUnderBudgetStop")(
+    function* (
+      command: OrchestrationV2ServerCommand,
+      manager: Pick<OrchestrationV2AppThread, "title" | "pause"> | null,
+    ) {
+      if (manager === null || !isStoppedByBudget(manager)) return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: startRefusedText(manager),
+      });
+    },
+  );
+
   const refuseAboveRuntimeModeCeiling = Effect.fn(
     "orchestrationV2.dispatch.refuseAboveRuntimeModeCeiling",
   )(function* (
@@ -7916,6 +7935,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Read under the source's lock; validate the modes copied here, not an earlier read.
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
+    if (command.createdBy !== "user")
+      yield* refuseUnderBudgetStop(command, sourceProjection.thread);
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -9441,6 +9462,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
+    if (
+      command.senderThreadId !== undefined &&
+      projection.runs.length === 0 &&
+      isLaunchedByAgent(projection.thread)
+    )
+      yield* refuseUnderBudgetStop(command, yield* findThread(command.senderThreadId));
     const goesOnFromRunId = command.restartContinuationOfRunId ?? command.steerFollowUpOfRunId;
     const pauseHolds =
       goesOnFromRunId === undefined
@@ -9891,6 +9918,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !(
             command.restartContinuationOfRunId !== undefined &&
             dispatchMode.type === "start_immediately"
+          ) &&
+          !(
+            command.creationSource === "server" &&
+            command.notification.source.kind === "system" &&
+            dispatchMode.type === "steer_active"
           )))
     ) {
       return yield* new OrchestratorDispatchError({
@@ -12387,6 +12419,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent run ${command.parentRunId} is stopping.`,
         });
       }
+      yield* refuseUnderBudgetStop(command, parentProjection.thread);
       const parentNode = parentProjection.nodes.find(
         (candidate) => candidate.id === command.parentNodeId,
       );
@@ -12447,6 +12480,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
+        ...(command.budget === undefined ? {} : { budget: command.budget }),
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
         ...((yield* gatewayKeys.nameForStart({ threadId: command.parentThreadId })) === "spare" && {
           gatewayKey: "spare",
@@ -13114,6 +13148,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is stopping.`,
       });
     }
+    yield* refuseUnderBudgetStop(command, parentProjection.thread);
     const now = yield* DateTime.now;
     const taskNodeId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
@@ -20451,6 +20486,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: "Thread deleted.",
           },
         };
+      }
+      case "thread.budget.write": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        const { isRefused, budget } = budgetAfterWrite(thread.budget ?? null, command);
+        if (isRefused || thread.deletedAt !== null)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The thread's budget changed meanwhile.",
+          });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, budget },
+        });
+        break;
       }
       case "thread.pause.add":
         cancelUnsettledEffects = yield* dispatchPauseAdd(command, events, effects);

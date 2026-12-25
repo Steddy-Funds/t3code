@@ -207,7 +207,7 @@ function threadIdle(
     !threadHasQueuedTurnStart(thread, now) &&
     !heldForLimitRecovery(thread, now, settings) &&
     // A paused thread goes on in its worktree, which may hold paused containers' mounts.
-    !isPaused(thread)
+    (thread.settledOverride === "settled" || !isPaused(thread))
   );
 }
 

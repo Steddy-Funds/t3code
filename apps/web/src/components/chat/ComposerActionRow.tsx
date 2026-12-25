@@ -1,4 +1,5 @@
-import type { ComposerAction } from "@t3tools/contracts";
+import type { ComposerAction, ReaderClock } from "@t3tools/contracts";
+import { quickActionLabel } from "@t3tools/shared/quickActions";
 import { useGT } from "gt-react";
 
 import { Button } from "../ui/button";
@@ -6,11 +7,17 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 interface ComposerActionRowProps {
   readonly actions: ReadonlyArray<ComposerAction>;
+  readonly clock: ReaderClock;
   readonly onAction: (action: ComposerAction) => void;
   readonly disabledReason: string | null;
 }
 
-export function ComposerActionRow({ actions, onAction, disabledReason }: ComposerActionRowProps) {
+export function ComposerActionRow({
+  actions,
+  clock,
+  onAction,
+  disabledReason,
+}: ComposerActionRowProps) {
   const gt = useGT();
   if (actions.length === 0) return null;
   return (
@@ -19,6 +26,7 @@ export function ComposerActionRow({ actions, onAction, disabledReason }: Compose
         <ActionChip
           key={action.id}
           action={action}
+          clock={clock}
           tinted={index === 0}
           disabledReason={disabledReason}
           onAction={onAction}
@@ -30,11 +38,13 @@ export function ComposerActionRow({ actions, onAction, disabledReason }: Compose
 
 function ActionChip({
   action,
+  clock,
   tinted,
   disabledReason,
   onAction,
 }: {
   readonly action: ComposerAction;
+  readonly clock: ReaderClock;
   readonly tinted: boolean;
   readonly disabledReason: string | null;
   readonly onAction: (action: ComposerAction) => void;
@@ -54,7 +64,9 @@ function ActionChip({
           aria-description={explanation}
           onClick={() => onAction(action)}
         >
-          <span className="min-w-0 wrap-anywhere text-start">{action.label}</span>
+          <span className="min-w-0 wrap-anywhere text-start">
+            {quickActionLabel(action, { clock })}
+          </span>
         </Button>
       </TooltipTrigger>
       <TooltipPopup side="top" align="start">

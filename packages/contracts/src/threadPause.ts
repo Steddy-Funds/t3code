@@ -97,6 +97,9 @@ export const isPaused = (thread: MaybePaused): boolean => pauseOf(thread) !== nu
 export const loadPauseCauseOf = (thread: MaybePaused): OrchestrationV2LoadPauseCause | undefined =>
   pauseOf(thread)?.causes.find((cause) => cause.type === "load");
 
+export const isStoppedByBudget = (thread: MaybePaused): boolean =>
+  pauseOf(thread)?.causes.some(({ type }) => type === "budget") === true;
+
 export const pauseForThreadUnder = (
   parent: MaybePaused,
 ): OrchestrationV2ThreadPause | undefined => {

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
+import type { ReaderClock } from "@t3tools/contracts";
+import { clockOfLocale } from "@t3tools/shared/quickActions";
 import { createMessageTimeFormatter } from "@t3tools/shared/messageTimestamp";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { systemUses24HourClock } from "../../i18n/timeFormat";
 
-export function useMessageTimeFormatter() {
-  const locale = useFormattingLocale();
+function useSystemUses24HourClock() {
   const [is24Hour, setIs24Hour] = useState(systemUses24HourClock);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh the native clock preference when Android returns to the foreground.
   useEffect(() => {
@@ -15,5 +16,18 @@ export function useMessageTimeFormatter() {
     });
     return () => subscription.remove();
   }, []);
+  return is24Hour;
+}
+
+export function useMessageTimeFormatter() {
+  const locale = useFormattingLocale();
+  const is24Hour = useSystemUses24HourClock();
   return useMemo(() => createMessageTimeFormatter(is24Hour, locale), [is24Hour, locale]);
+}
+
+export function useReaderClock(): ReaderClock {
+  const locale = useFormattingLocale();
+  const is24Hour = useSystemUses24HourClock();
+  if (is24Hour === undefined) return clockOfLocale(locale);
+  return is24Hour ? "24-hour" : "12-hour";
 }

@@ -819,7 +819,10 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
-const layerGatewayKeys = GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer));
+const layerGatewayKeys = GatewayKeys.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(SecretResolver.layer),
+);
 
 const layerKeyUse = KeyUse.layer.pipe(
   Layer.provide(layerGatewayKeys),

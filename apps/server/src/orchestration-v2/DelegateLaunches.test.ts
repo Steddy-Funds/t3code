@@ -2042,6 +2042,31 @@ describe("where the user's threads have a gateway key of their own", () => {
     }),
   );
 
+  it.effect.each<[string, ReadonlyArray<GatewayKeyName>]>([
+    ["that had a key of its own", ["own", "user"]],
+    ["that shared the provider's key", ["own", "user", "spare"]],
+  ])("a name %s and can't be read right after a restart frees no start later", ([, gatewayKeys]) =>
+    Effect.gen(function* () {
+      const saved = { ...closed, kind: "usage_limit", gatewayKeys } as const;
+      const login = yield* makeLogin(endpoint, { known: { limited: [saved] }, otherKeys: {} });
+      const { layer, asked, started, words, serves, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("40 seconds");
+        assert.deepEqual([started, asked], [[], ["one"]]);
+        yield* setKeys({ spare: "spare-key" });
+        yield* after("40 seconds");
+        assert.isEmpty(started);
+        assert.include(asked, "one on spare-key");
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("a key that comes back while the logins are out still has the budget it had", () =>
     Effect.gen(function* () {
       const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });

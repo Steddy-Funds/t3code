@@ -3,6 +3,9 @@ import {
   CommandId,
   ComposerContextId,
   EnvironmentId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+  IdentityError,
+  type OverrideRecord,
   EventId,
   IsoDateTime,
   MessageId,
@@ -18,6 +21,10 @@ import {
   Signer,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  dedupeSnapshotBodies,
+  restoreSnapshotBodies,
+} from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -33,6 +40,17 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
+import * as Overrides from "../identity/Overrides.ts";
+import * as AcceptedReplacement from "./AcceptedReplacement.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
@@ -50,6 +68,16 @@ const decodePublicCommand = Schema.decodeUnknownResult(OrchestrationV2Command);
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
+  ServerConfig.layerTest(process.cwd(), { prefix: "signed-intake-" }).pipe(
+    Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  ),
+  ServerSettings.layerTest({ signedMessagesOnly: true }),
+  IdentityRoster.layer,
+  SignatureCheck.layer,
+  Overrides.layer,
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:test")),
+  }),
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "signed-message-checking" },
@@ -191,7 +219,131 @@ const seedRunningParentThread = (name: string) =>
     return { threadId, runId, rootNodeId };
   });
 
-it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context", (it) => {
+it.layer(layerTest)("Signed messages", (it) => {
+  it.effect(
+    "repairs a replacement from the accepted message after an interruption, on retry or restart",
+    () =>
+      Effect.gen(function* () {
+        const roster = yield* IdentityRoster.IdentityRoster;
+        const checker = yield* SignatureCheck.SignatureCheck;
+        const overrides = yield* Overrides.Overrides;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { threadId } = yield* seedRunningParentThread("replacement");
+        const messageId = MessageId.make("replacement");
+        const sample = sampleSignature(threadId, messageId);
+        const { sent: _sent, ...statement } = sample.statement;
+        const target = { ...statement.to, messageId: MessageId.make("original") };
+        const signature = {
+          statement: { ...statement, kind: "message" as const, overrides: target },
+          armored: sample.armored,
+        };
+        const text = "  Signed words\r\n🎨\n";
+        const command = {
+          type: "message.dispatch" as const,
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          commandId: CommandId.make("replace"),
+          threadId,
+          messageId,
+          text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" as const },
+          signature,
+          clientSurface: "desktop" as const,
+        };
+        const send = (input: typeof command) =>
+          ThreadMessageIntake.dispatchCommand(input, { managesProviders: true });
+        const rows = new Map<string, OverrideRecord>();
+        let refused = true;
+        let checks = 0;
+        yield* Effect.gen(function* () {
+          const accepted = yield* send(command);
+          assert.isFalse(accepted.replayed === true);
+          assert.equal(rows.size, 0);
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const message = projection.messages.find((m) => m.id === messageId)!;
+          assert.equal(message.text, text);
+          assert.equal(message.clientSurface, "desktop");
+          assert.deepEqual(message.signature, { ...sample, ...signature });
+          refused = false;
+          yield* AcceptedReplacement.recover;
+          assert.equal(rows.get(signature.armored)?.text, text);
+          rows.clear();
+          const retry = yield* send({ ...command, text: "different words" });
+          assert.isTrue(retry.replayed);
+          assert.equal(rows.get(signature.armored)?.text, text);
+          yield* send(command);
+          yield* AcceptedReplacement.recover;
+          assert.equal(rows.size, 1);
+          assert.equal(checks, 1);
+          const run = projection.runs.find((r) => r.userMessageId === messageId)!;
+          yield* orchestrator.dispatch({
+            type: "queued-run.edit",
+            createdBy: "agent",
+            commandId: CommandId.make("edit-by-agent"),
+            threadId,
+            runId: run.id,
+            text: "not the signed text",
+          });
+          const changed = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+            (m) => m.id === messageId,
+          )!;
+          assert.isUndefined(changed.signature);
+          assert.isUndefined(changed.clientSurface);
+          assert.isTrue(changed.context?.editedByAgent);
+        }).pipe(
+          Effect.provideService(IdentityRoster.IdentityRoster, {
+            ...roster,
+            current: Effect.succeed({
+              ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+              keys: [
+                {
+                  fingerprint: sample.fingerprint,
+                  role: "person" as const,
+                  person: "Alice",
+                  github: ["alice"],
+                  publicKey: "test",
+                  pinnedAt: statement.date,
+                  manuallyPinned: true,
+                },
+              ],
+            }),
+          }),
+          Effect.provideService(SignatureCheck.SignatureCheck, {
+            ...checker,
+            check: (submitted, words, context) => {
+              checks++;
+              assert.deepEqual(context, {
+                expectedTo: statement.to,
+                expectedMessageId: messageId,
+                files: [],
+                checkReplay: true,
+              });
+              assert.equal(words, text);
+              return Effect.succeed({ ...sample, ...submitted });
+            },
+          }),
+          Effect.provideService(Overrides.Overrides, {
+            ...overrides,
+            of: () => Effect.succeed(rows.get(signature.armored) ?? null),
+            record: (input) => {
+              if (refused)
+                return Effect.fail(new IdentityError({ code: "not_found", message: "Not found" }));
+              const row: OverrideRecord = {
+                ...input,
+                by: { ...statement.to, messageId },
+                target,
+                how: "replaced",
+                at: statement.date,
+              };
+              rows.set(input.armored, row);
+              return Effect.succeed(row);
+            },
+          }),
+        );
+      }),
+  );
+
   it.effect(
     "A8 attaches a signature in one event without changing time, order, or unread state",
     () =>
@@ -251,6 +403,47 @@ it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context",
         const beforeTurnItem = before.turnItems.find(
           (item) => item.type === "user_message" && item.messageId === firstMessageId,
         )!;
+        const forkId = ThreadId.make("fork:signed");
+        const sideId = ThreadId.make("side:signed");
+        const sink = yield* EventSink.EventSinkV2;
+        for (const id of [forkId, sideId]) {
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`created:${id}`),
+                type: "thread.created",
+                threadId: id,
+                occurredAt: beforeMessage.createdAt,
+                payload: {
+                  ...before.thread,
+                  id,
+                  activeProviderThreadId: null,
+                  lineage: {
+                    parentThreadId: threadId,
+                    rootThreadId: threadId,
+                    relationshipToParent: "fork",
+                    sideChat: id === sideId,
+                  },
+                  forkedFrom: { type: "run", threadId, runId: beforeMessage.runId! },
+                },
+              },
+            ],
+          });
+        }
+        const inherited = (id: ThreadId) =>
+          orchestrator
+            .getThreadProjection(id)
+            .pipe(
+              Effect.map((projection) =>
+                projection.visibleTurnItems.flatMap(({ item }) =>
+                  item.type === "user_message" && item.messageId === firstMessageId
+                    ? [item.signature]
+                    : [],
+                ),
+              ),
+            );
+        assert.deepEqual(yield* inherited(forkId), [undefined]);
+        assert.deepEqual(yield* inherited(sideId), []);
         const signature = sampleSignature(threadId, firstMessageId);
 
         const result = yield* orchestrator.dispatch({
@@ -261,6 +454,8 @@ it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context",
           signature,
         });
 
+        assert.deepEqual(yield* inherited(forkId), [signature]);
+        assert.deepEqual(yield* inherited(sideId), []);
         assert.equal(result.storedEvents.length, 1);
         assert.equal(result.storedEvents[0]?.event.type, "message.signature-attached");
 
@@ -344,7 +539,7 @@ it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context",
               },
               quote: {
                 found: "not_found",
-                text: "Ship only the verified branch.",
+                text: "Ship only the verified branch.".repeat(3500),
               },
             },
           ],
@@ -377,13 +572,19 @@ it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context",
         const parentProjection = yield* orchestrator.getThreadProjection(parent.threadId);
         assert.deepEqual(parentProjection.subagents[0]?.context, quoteContext);
         const localTurnItem = parentProjection.turnItems.find((item) => item.type === "subagent");
-        assert.deepEqual(
-          localTurnItem?.type === "subagent" ? localTurnItem.context : undefined,
-          quoteContext,
-        );
+        assert.isDefined(localTurnItem);
+        assert.notProperty(localTurnItem!, "context");
 
         const childProjection = yield* orchestrator.getThreadProjection(childThreadId!);
         assert.deepEqual(childProjection.messages[0]?.context, quoteContext);
+        for (const projection of [parentProjection, childProjection]) {
+          const wire = dedupeSnapshotBodies(projection);
+          assert.equal(
+            JSON.stringify(wire).split("Ship only the verified branch.").length - 1,
+            3500,
+          );
+          assert.deepEqual(restoreSnapshotBodies(wire), projection);
+        }
         const childTurnItem = childProjection.turnItems.find(
           (item) => item.type === "user_message",
         );
@@ -417,10 +618,8 @@ it.layer(layerTest)("A8 message.signature.attach and A9 delegated_task context",
         const remoteTurnItem = afterRemote.turnItems.find(
           (item) => item.type === "subagent" && item.remoteChild !== undefined,
         );
-        assert.deepEqual(
-          remoteTurnItem?.type === "subagent" ? remoteTurnItem.context : undefined,
-          quoteContext,
-        );
+        assert.isDefined(remoteTurnItem);
+        assert.notProperty(remoteTurnItem!, "context");
       }),
   );
 });

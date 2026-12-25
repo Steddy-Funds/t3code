@@ -2556,7 +2556,11 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
-  assert.equal((yield* store.getThreadUsageRecords([deleted.id])).threads.size, 0);
+  // What a deleted thread spent stays in the cost of the tree it was in.
+  assert.deepEqual(
+    [...(yield* store.getThreadUsageRecords([deleted.id])).threads.keys()],
+    [deleted.id],
+  );
   const archivedUsage = yield* store.getThreadUsageRecords([ThreadId.make("thread:archived")]);
   assert.deepEqual([...archivedUsage.threads.keys()], [ThreadId.make("thread:archived")]);
   assert.deepEqual(archivedUsage.remoteThreads, []);

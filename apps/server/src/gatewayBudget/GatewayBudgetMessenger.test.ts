@@ -1,0 +1,383 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
+import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  FAKE_GATEWAY_URL,
+  FAKE_MANAGER_KEY,
+  FAKE_READER_KEY,
+  fakeBudgets,
+  fakeClaudeBudget,
+  makeFakeBudgetGateway,
+} from "../../testkit/FakeBudgetGateway.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ServerConfig from "../config.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as SecretResolver from "../secrets/SecretResolver.ts";
+import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
+import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
+import * as GatewayBudgetFirstRead from "./GatewayBudgetFirstRead.ts";
+import * as GatewayBudgetMessenger from "./GatewayBudgetMessenger.ts";
+import * as GatewayBudgetOpenings from "./GatewayBudgetOpenings.ts";
+
+const START = "2030-01-01T15:00:00Z";
+const OLD = "2030-01-01T14:00:00Z";
+const managingThreadId = ThreadId.make("thread:budget");
+const driver = ProviderDriverKind.make("claudeAgent");
+const instanceId = ProviderInstanceId.make("claudeAgent");
+const modelSelection = { instanceId, model: "claude-test" };
+const saved: { url: string; key: string; managingThreadId: string } = {
+  url: FAKE_GATEWAY_URL,
+  key: FAKE_MANAGER_KEY,
+  managingThreadId,
+};
+
+const after = (minutes: number) =>
+  DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(START), { minutes }));
+
+const refusedKey = (id: string, at: string) => ({
+  id,
+  at,
+  kind: "guaranteed_refused",
+  provider: "claude",
+  key: "builders",
+  reason: "pace",
+});
+
+const spareOpen = (since: string, fields: object = {}) => ({
+  spare: {
+    ...(fakeClaudeBudget.spare as object),
+    open: true,
+    since,
+    usd_now: 60,
+    ...fields,
+  },
+});
+
+const spareClosed = (since: string, closedAt: string, reason = "used") =>
+  spareOpen(since, { open: false, usd_now: 0, last_closed_at: closedAt, closed_reason: reason });
+
+const withServer = <A, E, R>(
+  name: string,
+  test: (server: Effect.Success<ReturnType<typeof startServer>>) => Effect.Effect<A, E, R>,
+  gatewayBudget: Partial<typeof saved> = {},
+) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(START));
+    const cwd = yield* checkpointWorkspace(`gateway-budget-${name}`);
+    const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+    const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+      instanceId,
+      driver,
+      model: modelSelection.model,
+      cwd,
+      capabilities: ClaudeProviderCapabilities,
+      turns,
+    });
+    const layer = McpToolkitSupport.makeMcpTestBaseLayer({
+      prefix: `t3-gateway-budget-${name}-`,
+      name: `gateway-budget-${name}`,
+      adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+      settings: { gatewayBudget: { ...saved, ...gatewayBudget } },
+    });
+    return yield* startServer(cwd).pipe(Effect.flatMap(test), Effect.provide(layer));
+  });
+
+const startServer = Effect.fnUntraced(function* (cwd: string) {
+  const gateway = makeFakeBudgetGateway();
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const opened: Array<GatewayBudgetOpenings.GatewayBudgetOpening> = [];
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create-managing-thread"),
+    threadId: managingThreadId,
+    projectId: ProjectId.make("project:budget"),
+    title: "Budget",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: cwd,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const parts = Layer.mergeAll(
+    GatewayBudgetConnection.layer,
+    GatewayBudgetFirstRead.layer,
+    Layer.succeed(
+      GatewayBudgetOpenings.GatewayBudgetOpenings,
+      GatewayBudgetOpenings.GatewayBudgetOpenings.of({
+        opened: (opening) => Effect.sync(() => void opened.push(opening)),
+      }),
+    ),
+  ).pipe(
+    Layer.provideMerge(GatewayBudgetClient.layer),
+    Layer.provide(gateway.layer),
+    Layer.provide(SecretResolver.layer),
+  );
+  const startPolling = Effect.map(
+    GatewayBudgetMessenger.make.pipe(Effect.provide(parts, { local: true })),
+    ({ poll }) => poll,
+  );
+  const show = Effect.fnUntraced(function* (claude: object, fields: object = {}) {
+    gateway.budgets = {
+      ...fakeBudgets,
+      now: DateTime.formatIso(yield* DateTime.now),
+      providers: [{ ...fakeClaudeBudget, ...claude }],
+      ...fields,
+    };
+  });
+  const told = Effect.map(orchestrator.getThreadProjection(managingThreadId), ({ messages }) =>
+    messages.filter(({ text }) => text.includes("t3_gateway_budget")).map(({ text }) => text),
+  );
+  const nextRead = (poll: Effect.Effect<void>, claude: object, fields: object = {}) =>
+    TestClock.adjust("1 minute").pipe(
+      Effect.andThen(show(claude, fields)),
+      Effect.andThen(poll),
+      Effect.andThen(told),
+    );
+  return { gateway, opened, orchestrator, startPolling, show, told, nextRead };
+});
+
+const startsWith = (texts: ReadonlyArray<string>, openings: ReadonlyArray<string>) =>
+  assert.deepEqual(
+    texts.map((text, index) => text.slice(0, openings[index]?.length ?? 12)),
+    [...openings],
+  );
+
+describe("GatewayBudgetMessenger", () => {
+  it.effect("tells an opening and its close once, also after a restart or a lost file", () =>
+    withServer("once", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        const open = spareOpen(after(1));
+        yield* nextRead(poll, open);
+        startsWith(yield* nextRead(poll, open), ["SPARE OPEN"]);
+
+        const restarted = yield* startPolling;
+        startsWith(yield* nextRead(restarted, open), ["SPARE OPEN"]);
+        const closed = spareClosed(after(1), after(4), "swarm_back");
+        startsWith(yield* nextRead(restarted, closed), ["SPARE OPEN", "SPARE CLOSED"]);
+
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const file = (yield* Path.Path).join(stateDir, "gateway-budget.json");
+        yield* (yield* FileSystem.FileSystem).remove(file);
+        const withoutFile = yield* startPolling;
+        startsWith(yield* nextRead(withoutFile, closed), ["SPARE OPEN", "SPARE CLOSED"]);
+      }),
+    ),
+  );
+
+  it.effect("sends one message when two servers' polls read the same event at once", () =>
+    withServer("race", ({ startPolling, nextRead, show, told }) =>
+      Effect.gen(function* () {
+        const polls = [yield* startPolling, yield* startPolling];
+        yield* show(spareOpen(after(0)));
+        yield* Effect.all(polls, { concurrency: "unbounded" });
+        startsWith(yield* told, ["SPARE OPEN"]);
+        startsWith(yield* nextRead(polls[0]!, spareOpen(after(0))), ["SPARE OPEN"]);
+      }),
+    ),
+  );
+
+  it.effect("tells a new server nothing old, and each event after its first read", () =>
+    withServer("first-read", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        const old = refusedKey("kb-1", OLD);
+        const closed = spareClosed("2030-01-01T12:00:00Z", OLD);
+        assert.deepEqual(yield* nextRead(poll, closed, { events: [old] }), []);
+
+        const restarted = yield* startPolling;
+        const events = [old, refusedKey("kb-2", after(2))];
+        startsWith(yield* nextRead(restarted, closed, { events }), ["NEEDS YOU"]);
+        startsWith(yield* nextRead(restarted, closed, { events }), ["NEEDS YOU"]);
+      }),
+    ),
+  );
+
+  it.effect("holds an opening within an hour of a close until that hour is over", () =>
+    withServer("reopened", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        const flicker = { last_closed_at: after(0) };
+        assert.deepEqual(yield* nextRead(poll, spareOpen(after(1), flicker)), []);
+        assert.deepEqual(yield* nextRead(poll, spareClosed(after(1), after(2))), []);
+
+        const reopened = spareOpen(after(3), { last_closed_at: after(2) });
+        assert.deepEqual(yield* nextRead(poll, reopened), []);
+        const restarted = yield* startPolling;
+        assert.deepEqual(yield* nextRead(restarted, reopened), []);
+        yield* TestClock.adjust("57 minutes");
+        startsWith(yield* nextRead(restarted, reopened), ["SPARE OPEN"]);
+        startsWith(yield* nextRead(restarted, reopened), ["SPARE OPEN"]);
+      }),
+    ),
+  );
+
+  it.effect("says nothing of an opening that ended before an amount came", () =>
+    withServer("stale", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        assert.deepEqual(yield* nextRead(poll, spareOpen(after(1), { usd_now: null })), []);
+        assert.deepEqual(yield* nextRead(poll, spareClosed(after(1), after(2), "stale")), []);
+      }),
+    ),
+  );
+
+  it.effect("queues its message behind a running turn", () =>
+    withServer("running", ({ orchestrator, startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const events = yield* EventSink.EventSinkV2;
+        const isRunning = (event: OrchestrationV2DomainEvent) =>
+          event.type === "provider-turn.updated" && event.payload.status === "running";
+        const running = yield* orchestrator
+          .streamDomainEventsFrom(yield* events.latestSequence())
+          .pipe(Stream.filter(isRunning), Stream.take(1), Stream.runDrain, Effect.forkScoped);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("user-asks"),
+          threadId: managingThreadId,
+          messageId: MessageId.make("message:user-asks"),
+          text: "What is left today?",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+
+        const poll = yield* startPolling;
+        startsWith(yield* nextRead(poll, spareOpen(after(1))), ["SPARE OPEN"]);
+        yield* worker.drain();
+        const { runs } = yield* orchestrator.getThreadProjection(managingThreadId);
+        assert.deepEqual(
+          runs.map(({ status }) => status),
+          ["running", "queued"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("reads at most once a minute, whatever the gateway answers", () =>
+    withServer("faults", ({ gateway, startPolling, show, told }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        const answers = (status: number, body: string) =>
+          ({ _tag: "Answers", status, body }) as const;
+        yield* show({}, { surprise: true, events: [{ ...refusedKey("kb-1", OLD), kind: "new" }] });
+        for (const fault of [
+          null,
+          { _tag: "Down" } as const,
+          answers(401, "{}"),
+          answers(404, "404 page not found"),
+          answers(500, "<html>"),
+          answers(200, '{"version":2}'),
+          answers(200, '{"version":1,"enabled":false}'),
+          answers(200, "{}"),
+        ]) {
+          gateway.fault = fault;
+          gateway.requests.length = 0;
+          for (let tick = 0; tick < 12; tick++) {
+            yield* poll;
+            yield* TestClock.adjust("5 seconds");
+          }
+          assert.lengthOf(gateway.requests, 1);
+        }
+        assert.deepEqual(yield* told, []);
+      }),
+    ),
+  );
+
+  it.effect("doesn't read without a managing thread that lives here", () =>
+    withServer("no-thread", ({ gateway, orchestrator, startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive-managing-thread"),
+          threadId: managingThreadId,
+        });
+        assert.deepEqual(yield* nextRead(poll, spareOpen(after(1))), []);
+        assert.lengthOf(gateway.requests, 0);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { setting: "no thread", gatewayBudget: { managingThreadId: "" } },
+    { setting: "another server's thread", gatewayBudget: { managingThreadId: "thread:elsewhere" } },
+    { setting: "no address", gatewayBudget: { url: "" } },
+  ])("doesn't read with $setting set", ({ gatewayBudget }) =>
+    withServer(
+      "not-set",
+      ({ gateway, startPolling, nextRead }) =>
+        Effect.gen(function* () {
+          const poll = yield* startPolling;
+          yield* nextRead(poll, spareOpen(after(1)));
+          assert.lengthOf(gateway.requests, 0);
+        }),
+      gatewayBudget,
+    ),
+  );
+
+  it.effect("asks a reader's key again only after an hour, and sends nothing", () =>
+    withServer(
+      "reader",
+      ({ gateway, startPolling, nextRead }) =>
+        Effect.gen(function* () {
+          const poll = yield* startPolling;
+          for (let minute = 0; minute < 60; minute++) {
+            assert.deepEqual(yield* nextRead(poll, spareOpen(after(1))), []);
+          }
+          assert.lengthOf(gateway.requests, 1);
+          yield* nextRead(poll, spareOpen(after(1)));
+          assert.lengthOf(gateway.requests, 2);
+        }),
+      { key: FAKE_READER_KEY },
+    ),
+  );
+
+  it.effect("passes on each opening of a pot once, and one that is open at the start", () =>
+    withServer("openings", ({ opened, startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const pot = { usd: 9, cap_usd: 210, opens_at: null, low_since: null };
+        const poll = yield* startPolling;
+        yield* nextRead(poll, {});
+        assert.lengthOf(opened, 0);
+        yield* nextRead(poll, { pot });
+        yield* nextRead(poll, { pot });
+        yield* nextRead(poll, { pot: null });
+        yield* nextRead(poll, { pot });
+        assert.deepEqual(opened, [{ gatewayUrl: FAKE_GATEWAY_URL, provider: "claude" }]);
+        yield* nextRead(poll, {});
+        yield* nextRead(poll, {}, { limits: { on: false } });
+        assert.lengthOf(opened, 2);
+        yield* nextRead(yield* startPolling, { pot });
+        assert.lengthOf(opened, 3);
+      }),
+    ),
+  );
+});

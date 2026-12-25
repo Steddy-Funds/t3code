@@ -98,6 +98,8 @@ describe("draftModelPickRunsOnThread", () => {
 
 describe("newThreadPick", () => {
   const codex = ProviderDriverKind.make("codex");
+  const cursor = ProviderDriverKind.make("cursor");
+  const standardCursor = ProviderInstanceId.make("cursor");
   const standardClaude = ProviderInstanceId.make("claudeAgent");
   const standardCodex = ProviderInstanceId.make("codex");
   const claudeMine = ProviderInstanceId.make("claude-mine");
@@ -131,6 +133,11 @@ describe("newThreadPick", () => {
       model: "haiku",
       options,
     });
+  });
+
+  it("takes it when its last check failed, as a pick of it would", () => {
+    const failed = server([{ ...provider(standardClaude), status: "error" }]);
+    expect(pickOf(pick(claudeMine), failed).instanceId).toBe(standardClaude);
   });
 
   it("takes it for an instance that is switched off, whatever its name", () => {
@@ -186,6 +193,14 @@ describe("newThreadPick", () => {
       pick(ProviderInstanceId.make("codexlike-one")),
       server(),
     ],
+    ...["claude-cursor", "cursor-claude"].map(
+      (name) =>
+        [
+          `the name ${name} tells two providers`,
+          pick(ProviderInstanceId.make(name)),
+          server([...standards, { ...provider(standardCursor), driver: cursor }]),
+        ] as const,
+    ),
     [
       "the standard instance is signed out",
       removed,

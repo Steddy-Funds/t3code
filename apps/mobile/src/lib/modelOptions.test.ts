@@ -255,6 +255,7 @@ describe("mobile model options", () => {
         { ...claude, instanceId: "claudeAgent", enabled: true },
         { ...claude, instanceId: "claude-spare", enabled: false },
       ],
+      settings: { providerInstances: {}, projectSettingsOverrides: {} },
     } as unknown as ServerConfig;
     const pick = (instanceId: string, slug = model.slug) => ({
       instanceId: ProviderInstanceId.make(instanceId),

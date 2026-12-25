@@ -4,7 +4,6 @@ import {
   type ModelSelection,
   type OrchestrationV2ThreadShell,
   type ProjectId,
-  type ProviderDriverKind,
   type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   resolveReportedProviderEnabled,
@@ -97,10 +96,16 @@ export const userModelSelection = ({
     : { ...selection, instanceId: userInstanceId };
 };
 
-const instanceIdNamesDriver = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
-  const [firstWord] = instanceId.split(/[-_]/);
-  const [shortDriverName] = driver.split(/(?=[A-Z])/);
-  return firstWord === driver || firstWord === shortDriverName;
+const onlyDriverNamedIn = (
+  instanceId: ProviderInstanceId,
+  providers: ReadonlyArray<ServerProvider>,
+) => {
+  const words = instanceId.split(/[-_]/);
+  const named = providers.flatMap(({ driver }) => {
+    const [shortName = driver] = driver.split(/(?=[A-Z])/);
+    return words.includes(driver) || words.includes(shortName) ? [driver] : [];
+  });
+  return new Set(named).size === 1 ? named[0] : undefined;
 };
 
 export const newThreadPick = ({
@@ -123,15 +128,13 @@ export const newThreadPick = ({
       : resolveReportedProviderEnabled(settings, projectId, reported);
   };
   if (isSwitchedOn(instanceId)) return selection;
-  const knownDriver =
+  const pickedDriver =
     providers.find((provider) => provider.instanceId === instanceId)?.driver ??
-    (settings && instanceConfig(settings, instanceId)?.driver);
+    (settings && instanceConfig(settings, instanceId)?.driver) ??
+    onlyDriverNamedIn(instanceId, providers);
   const standard = providers.find(
     ({ instanceId: id, driver }) =>
-      id === defaultInstanceIdForDriver(driver) &&
-      (knownDriver === undefined
-        ? instanceIdNamesDriver(instanceId, driver)
-        : driver === knownDriver),
+      driver === pickedDriver && id === defaultInstanceIdForDriver(driver),
   );
   return standard !== undefined &&
     standard.instanceId !== instanceId &&

@@ -1,5 +1,6 @@
 import {
   editedMailDraft,
+  isMailReplyEmpty,
   localMailDraftStands,
   type LocalMailDraft,
   mailDraftReply,
@@ -161,8 +162,9 @@ export function putBackUndoneMail(
   undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
 ): void {
   const mail = readMail(ref);
-  if (mail === null) return;
-  writeLocal(ref, undoneMailDraft(readLocal(ref), mail, undone));
+  const local = readLocal(ref);
+  if (mail === null && (local === undefined || isMailReplyEmpty(local.reply))) return;
+  writeLocal(ref, undoneMailDraft(local, mail, undone));
   saveIn(ref, SAVE_AFTER_MS);
 }
 

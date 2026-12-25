@@ -10,6 +10,7 @@ import {
   mailChips,
   mailDraftReply,
   mailReplyAfterUndo,
+  mailTakesDone,
   nextShownSeq,
   openMailReply,
   replyWithChip,
@@ -150,5 +151,29 @@ it("sends a combined answer over what was picked, with the words beside it", () 
   expect(replyWithChip(open, chip!)).toEqual({
     ...words("Go"),
     answers: { cert: { picked: ["Yes"] }, alerts: { picked: ["Yes"] } },
+  });
+});
+
+describe("closing a mail with Done", () => {
+  const action = { id: "ship", label: "Ship it" };
+  const question = {
+    id: "when",
+    header: "When",
+    question: "When?",
+    options: [{ label: "Now" }, { label: "Later" }],
+    allowCustomAnswer: false,
+    required: true,
+  };
+  it.each([
+    ["a mail that asks nothing", [agent(1)], true],
+    ["a mail with an action", [agent(1, { actions: [action] })], false],
+    ["a mail with a question", [agent(1, { questions: [question] })], false],
+    [
+      "an action the user already answered",
+      [agent(1, { actions: [action] }), user(2, "Not yet"), agent(3)],
+      true,
+    ],
+  ])("%s", (_, messages, expected) => {
+    expect(mailTakesDone({ status: { state: "open" }, messages })).toBe(expected);
   });
 });

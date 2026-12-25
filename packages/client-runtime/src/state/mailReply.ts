@@ -100,10 +100,17 @@ export const replyWithChip = (reply: MailReply, chip: MailChip): MailReply =>
     ? { ...reply, answers: { ...reply.answers, ...chip.answers } }
     : { ...reply, action: { id: chip.action.id, label: chip.action.label } };
 
-export const mailTakesDone = (
-  mail: Pick<MailDetail, "status" | "questions" | "actions">,
-): boolean =>
-  mail.status.state === "open" && mail.questions.length === 0 && mail.actions.length === 0;
+export const isUsersTurn = ({ status }: Pick<MailDetail, "status">): boolean =>
+  status.state === "open" || status.state === "incoming" || status.state === "delayed";
+
+export function mailTakesDone({
+  status,
+  messages,
+}: Pick<MailDetail, "status"> & { readonly messages: MailMessages }): boolean {
+  if (status.state !== "open") return false;
+  const { questions, actions } = mailOpenAsks(messages);
+  return questions.length === 0 && (actions.length === 0 || messages.some(isUserMessage));
+}
 
 export function freeFileName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name;
@@ -217,10 +224,12 @@ export function undoneMailDraft(
   mail: MailWithDraft | null,
   undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
 ): LocalMailDraft {
-  const messages = mail?.messages.filter(({ id }) => id !== undone.messageId) ?? [];
   return {
     reply: mailReplyAfterUndo(undone.reply, mailDraftReply(local, mail)),
-    newest: newestMailSeq(messages),
+    newest:
+      mail === null
+        ? (local?.newest ?? 1)
+        : newestMailSeq(mail.messages.filter(({ id }) => id !== undone.messageId)),
     unsaved: true,
     saved: mail?.draft ? [mail.draft.reply] : [],
   };

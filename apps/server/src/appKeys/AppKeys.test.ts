@@ -541,10 +541,12 @@ describe("AppKeys", () => {
       assert.strictEqual(yield* call, 200);
       const late = yield* gateway.startCall(key, { usd: 1 });
       yield* TestClock.adjust("6 minutes");
-      assert.strictEqual(yield* call, 401);
+      assert.strictEqual(yield* call, 429);
       late.finish();
       yield* TestClock.adjust("5 minutes");
+      assert.strictEqual(yield* call, 429);
       assert.strictEqual(yield* usdOf(server), 13);
+      assert.closeTo(childrenOf(gateway)[0]!.capUsd!, 13, 0.001);
       yield* server.appKeys.setLimits(THREAD, { stopUsd: null, stopAt: null });
       yield* Effect.yieldNow;
       assert.strictEqual(yield* call, 200);

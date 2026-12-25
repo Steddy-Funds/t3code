@@ -121,7 +121,9 @@ describe("Spec: a thread stopped by its budget", () => {
         goOn(thread),
         Story.turnStarts(thread, clicked.length > 0 ? /Let it go on, to \$/ : new RegExp(goesOn)),
         between,
-        between.length > 0 ? [] : Story.emit(Provider.turnCompleted(thread)),
+        between.length > 0
+          ? Story.when(Thread.resumeQueue(thread))
+          : Story.emit(Provider.turnCompleted(thread)),
         anHourOfTurns,
         isStopped(thread, false),
         hearsOnceInOrder(thread, [

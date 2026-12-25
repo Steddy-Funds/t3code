@@ -13,8 +13,11 @@ const isUserClock = Schema.is(UserClock);
 export function deviceClock(timeFormat?: () => TimeFormat): UserClock | undefined {
   try {
     const { locale, hour12 } = timeFormat?.() ?? {};
-    const shown = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
-    const clock = { timeZone: shown.timeZone, hour12: hour12 ?? shown.hour12 };
+    const formatter = new Intl.DateTimeFormat(locale, { hour: "numeric" });
+    const clock = {
+      timeZone: formatter.resolvedOptions().timeZone,
+      hour12: hour12 ?? formatter.formatToParts().some((part) => part.type === "dayPeriod"),
+    };
     return isUserClock(clock) ? clock : undefined;
   } catch {
     return undefined;

@@ -4038,7 +4038,8 @@ const layerWsRpc = (
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
+            (input.reason === undefined ? Effect.void : device.typedOn).pipe(
+              Effect.andThen(serverAuth.listClientSessions(currentSessionId)),
               Effect.map((sessions) =>
                 EnvironmentAuth.clientSessionLabel(
                   sessions.find((session) => session.current)?.client,

@@ -31,7 +31,6 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "utf-8-validate",
   // The platform packages that hold the TypeScript language server binary.
   "@typescript/typescript-",
-  // Sharp loads libvips and platform bindings from disk in the mail thumbnail worker.
   "@img/",
 ] as const;
 

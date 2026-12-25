@@ -61,11 +61,7 @@ export async function runCliCommand() {
     runPeerNameLookupWorker();
   } else if (command === "__mail-thumbnail") {
     const { runMailThumbnailWorker } = await import("./mailbox/mailThumbnailWorker.ts");
-    process.exitCode = await runMailThumbnailWorker(
-      process.argv.slice(3),
-      // oxlint-disable-next-line t3code/no-global-process-runtime -- Fast path outside Effect.
-      process.env.T3_MAIL_THUMBNAIL_SHARP_MODULE,
-    );
+    process.exitCode = await runMailThumbnailWorker();
   } else if (command === "__speech-worker") {
     const mode = process.argv[3];
     if (mode === "synthesis") {

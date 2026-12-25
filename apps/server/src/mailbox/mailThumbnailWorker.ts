@@ -1,11 +1,10 @@
-// oxlint-disable effecttsgo/node-builtin-import -- isolated CLI worker; no server runtime is loaded here.
-import * as NodeFSP from "node:fs/promises";
+// oxlint-disable effecttsgo/global-timers -- the native decoder watchdog runs outside Effect in a separate process.
 import * as NodeModule from "node:module";
 import * as NodeReadline from "node:readline";
 import type Sharp from "sharp";
 
-export const MAIL_THUMBNAIL_SHORT_SIDE = 480;
-export const MAIL_THUMBNAIL_LONG_SIDE = 1440;
+const MAIL_THUMBNAIL_SHORT_SIDE = 480;
+const MAIL_THUMBNAIL_LONG_SIDE = 1440;
 export const MAIL_THUMBNAIL_MAX_DIMENSION = 16_384;
 export const MAIL_THUMBNAIL_MAX_INPUT_PIXELS = 64_000_000;
 const MAIL_THUMBNAIL_QUALITY = 80;
@@ -19,6 +18,7 @@ export interface MailThumbnailWorkerRequest {
   readonly id: number;
   readonly inputPath: string;
   readonly outputPath: string;
+  readonly maxResidentBytes: number;
 }
 
 export interface MailThumbnailWorkerReply {
@@ -40,48 +40,31 @@ export function thumbnailDimensions(
     MAIL_THUMBNAIL_SHORT_SIDE / shortSide,
     MAIL_THUMBNAIL_LONG_SIDE / longSide,
   );
+  const scaledWidth = Math.max(1, Math.round(width * scale));
+  const phoneScreen = height >= width * 1.6 && height <= width * 2.4;
   return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
+    width: scaledWidth,
+    height: Math.max(1, Math.round(phoneScreen ? (scaledWidth * 5) / 8 : height * scale)),
   };
 }
 
 type SharpFactory = typeof Sharp;
 
-const loadedModules = new Map<string, SharpFactory | null>();
-
-function loadSharp(moduleId: string): SharpFactory | null {
-  const existing = loadedModules.get(moduleId);
-  if (existing !== undefined) return existing;
+function loadSharp(): SharpFactory | null {
   try {
-    const required: unknown = NodeModule.createRequire(import.meta.url)(moduleId);
-    const candidate =
-      typeof required === "object" && required !== null && "default" in required
-        ? (required as { readonly default: unknown }).default
-        : required;
-    if (typeof candidate !== "function") {
-      loadedModules.set(moduleId, null);
-      return null;
-    }
-    const factory = candidate as SharpFactory;
-    factory.cache(false);
-    factory.concurrency(1);
-    loadedModules.set(moduleId, factory);
-    return factory;
+    const sharp = NodeModule.createRequire(import.meta.url)("sharp") as SharpFactory;
+    sharp.cache(false);
+    sharp.concurrency(1);
+    return sharp;
   } catch {
-    loadedModules.set(moduleId, null);
     return null;
   }
 }
 
-export async function encodeMailThumbnail(
-  inputPath: string,
-  outputPath: string,
-  moduleId = "sharp",
+async function encodeMailThumbnail(
+  sharp: SharpFactory,
+  { inputPath, outputPath }: MailThumbnailWorkerRequest,
 ): Promise<MailThumbnailWorkerStatus> {
-  const sharp = loadSharp(moduleId);
-  if (sharp === null) return "unavailable";
-
   try {
     const inputOptions = {
       failOn: "error" as const,
@@ -90,7 +73,10 @@ export async function encodeMailThumbnail(
       limitInputPixels: MAIL_THUMBNAIL_MAX_INPUT_PIXELS,
     };
     const metadata = await sharp(inputPath, inputOptions).metadata();
-    if (metadata.format === undefined || !SUPPORTED_SHARP_FORMATS.has(metadata.format)) {
+    if (
+      !SUPPORTED_SHARP_FORMATS.has(metadata.format) &&
+      !(metadata.format === "heif" && metadata.compression === "av1")
+    ) {
       return "rejected";
     }
     const rawWidth = metadata.width ?? 0;
@@ -115,7 +101,8 @@ export async function encodeMailThumbnail(
     await sharp(inputPath, inputOptions)
       .rotate()
       .resize(target.width, target.height, {
-        fit: "inside",
+        fit: "cover",
+        position: "centre",
         withoutEnlargement: true,
       })
       .webp({ quality: MAIL_THUMBNAIL_QUALITY, effort: MAIL_THUMBNAIL_EFFORT })
@@ -123,33 +110,29 @@ export async function encodeMailThumbnail(
 
     return "ok";
   } catch {
-    await NodeFSP.unlink(outputPath).catch(() => {});
     return "rejected";
   }
 }
 
-export async function runMailThumbnailWorker(
-  argv: ReadonlyArray<string>,
-  sharpModule?: string,
-): Promise<number> {
-  const moduleId = sharpModule && sharpModule.length > 0 ? sharpModule : "sharp";
-  if (argv.length >= 2) {
-    const status = await encodeMailThumbnail(argv[0]!, argv[1]!, moduleId);
-    return status === "ok" ? 0 : status === "unavailable" ? 3 : 2;
-  }
-
+export async function runMailThumbnailWorker(): Promise<number> {
+  const sharp = loadSharp();
+  if (sharp === null) return 3;
   const lines = NodeReadline.createInterface({ input: process.stdin });
   for await (const line of lines) {
-    if (line.trim().length === 0) continue;
-    let request: MailThumbnailWorkerRequest;
+    const request = JSON.parse(line) as MailThumbnailWorkerRequest;
+    const checkMemory = () => {
+      if (process.memoryUsage.rss() > request.maxResidentBytes) process.exit(2);
+    };
+    checkMemory();
+    const watchdog = setInterval(checkMemory, 50);
     try {
-      request = JSON.parse(line) as MailThumbnailWorkerRequest;
-    } catch {
-      continue;
+      const status = await encodeMailThumbnail(sharp, request);
+      checkMemory();
+      const reply: MailThumbnailWorkerReply = { id: request.id, status };
+      process.stdout.write(`${JSON.stringify(reply)}\n`);
+    } finally {
+      clearInterval(watchdog);
     }
-    const status = await encodeMailThumbnail(request.inputPath, request.outputPath, moduleId);
-    const reply: MailThumbnailWorkerReply = { id: request.id, status };
-    process.stdout.write(`${JSON.stringify(reply)}\n`);
   }
   return 0;
 }

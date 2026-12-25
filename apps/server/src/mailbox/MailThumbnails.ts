@@ -4,9 +4,12 @@ import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@t3tools/shared/imageDimensions";
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+} from "@t3tools/shared/imageDimensions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Cache from "effect/Cache";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,8 +29,8 @@ import {
   type MailThumbnailWorkerStatus,
 } from "./mailThumbnailWorker.ts";
 
-export const MAIL_THUMBNAIL_SUFFIX = ".thumb.webp";
-export const MAIL_THUMBNAIL_MAX_SOURCE_BYTES = 50 * 1024 * 1024;
+const MAIL_THUMBNAIL_SUFFIX = ".thumb.webp";
+const MAIL_THUMBNAIL_MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAGIC_HEADER_BYTES = 4_096;
 const REJECTED_CACHE_LIMIT = 4_096;
 const DEFAULT_JOB_TIMEOUT_MS = 15_000;
@@ -58,12 +61,7 @@ const normalizeMimeType = (mimeType: string | undefined) =>
 
 const isAvifHeader = (bytes: Uint8Array): boolean => {
   if (bytes.length < 16) return false;
-  if (
-    bytes[4] !== 0x66 ||
-    bytes[5] !== 0x74 ||
-    bytes[6] !== 0x79 ||
-    bytes[7] !== 0x70
-  ) {
+  if (bytes[4] !== 0x66 || bytes[5] !== 0x74 || bytes[6] !== 0x79 || bytes[7] !== 0x70) {
     return false;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -87,10 +85,10 @@ export const isSupportedMailImageHeader = (bytes: Uint8Array): boolean =>
   imageMimeTypeFromBytes(bytes) !== null || isAvifHeader(bytes);
 
 const readPrefixBytes = Effect.fn("MailThumbnails.readPrefixBytes")(function* (
+  fileSystem: FileSystem.FileSystem,
   filePath: string,
   bytesToRead: number,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
   const chunks = yield* Stream.runCollect(fileSystem.stream(filePath, { bytesToRead }));
   const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
   const bytes = new Uint8Array(total);
@@ -113,16 +111,18 @@ interface RunningWorker {
   active: ActiveJob | undefined;
 }
 
-const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function* (options?: {
-  readonly sharpModule?: string;
+interface WorkerLimits {
+  readonly maxResidentBytes?: number;
   readonly jobTimeoutMs?: number;
-  readonly idleTimeoutMs?: number;
-}) {
+}
+
+const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function* (
+  options: WorkerLimits,
+) {
   const executable = yield* HostProcess.ExecutablePath;
   const isExecutable = yield* HostProcess.IsExecutable;
   const environment = yield* HostProcess.Environment;
-  const jobTimeoutMs = options?.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
-  const idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  const jobTimeoutMs = options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
   const entry = NodeURL.fileURLToPath(
     new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
   );
@@ -150,7 +150,7 @@ const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function
 
   const scheduleIdleShutdown = () => {
     clearIdleTimer();
-    idleTimer = setTimeout(stopIdleWorker, idleTimeoutMs);
+    idleTimer = setTimeout(stopIdleWorker, DEFAULT_IDLE_TIMEOUT_MS);
     idleTimer.unref();
   };
 
@@ -184,9 +184,6 @@ const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function
           ...environment,
           ELECTRON_RUN_AS_NODE: "1",
           NODE_OPTIONS: nodeOptions,
-          ...(options?.sharpModule !== undefined
-            ? { T3_MAIL_THUMBNAIL_SHARP_MODULE: options.sharpModule }
-            : {}),
         },
       },
     );
@@ -243,7 +240,7 @@ const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function
 
   const encode: MailThumbnailEncoderFn = (inputPath, outputPath) =>
     lock.withPermits(1)(
-      Effect.promise<MailThumbnailEncodeOutcome>(() => {
+      Effect.promise<MailThumbnailEncodeOutcome>((signal) => {
         if (cannotStart) return Promise.resolve("unavailable");
         return new Promise<MailThumbnailEncodeOutcome>((resolve) => {
           clearIdleTimer();
@@ -253,8 +250,22 @@ const makeWorkerEncoder = Effect.fn("MailThumbnails.makeWorkerEncoder")(function
             killWorker(current, "rejected");
           }, jobTimeoutMs);
           timer.unref();
-          current.active = { id, timer, resolve };
-          const request: MailThumbnailWorkerRequest = { id, inputPath, outputPath };
+          const interrupted = () => killWorker(current, "rejected");
+          signal.addEventListener("abort", interrupted, { once: true });
+          current.active = {
+            id,
+            timer,
+            resolve: (result) => {
+              signal.removeEventListener("abort", interrupted);
+              resolve(result);
+            },
+          };
+          const request: MailThumbnailWorkerRequest = {
+            id,
+            inputPath,
+            outputPath,
+            maxResidentBytes: options.maxResidentBytes ?? 512 * 1024 * 1024,
+          };
           const wrote = current.process.stdin?.write(`${JSON.stringify(request)}\n`) ?? false;
           if (!wrote && current.process.stdin?.destroyed) {
             killWorker(current, "rejected");
@@ -289,18 +300,16 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
 
   const inspectSource = Effect.fn("MailThumbnails.inspectSource")(function* (
     filePath: string,
-    mimeType?: string,
   ): Effect.fn.Return<"eligible" | "missing" | "rejected"> {
-    if (normalizeMimeType(mimeType) === "image/svg+xml") return "rejected";
-    const info = yield* fileSystem
-      .stat(filePath)
-      .pipe(Effect.orElseSucceed(() => null));
+    const info = yield* fileSystem.stat(filePath).pipe(Effect.orElseSucceed(() => null));
     if (info === null || info.type !== "File") return "missing";
     const size = Number(info.size);
     if (size <= 0 || size > MAIL_THUMBNAIL_MAX_SOURCE_BYTES) return "rejected";
-    const header = yield* readPrefixBytes(filePath, Math.min(size, MAGIC_HEADER_BYTES)).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+    const header = yield* readPrefixBytes(
+      fileSystem,
+      filePath,
+      Math.min(size, MAGIC_HEADER_BYTES),
+    ).pipe(Effect.orElseSucceed(() => null));
     if (header === null || !isSupportedMailImageHeader(header)) return "rejected";
     let dimensions = readImageDimensions(header);
     if (
@@ -309,6 +318,7 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
       size > MAGIC_HEADER_BYTES
     ) {
       const extended = yield* readPrefixBytes(
+        fileSystem,
         filePath,
         Math.min(size, IMAGE_DIMENSIONS_HEADER_BYTES),
       ).pipe(Effect.orElseSucceed(() => null));
@@ -344,9 +354,7 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
     if (outcome === "unavailable") {
       if (!encoderUnavailable) {
         encoderUnavailable = true;
-        yield* Effect.logWarning(
-          "Mail thumbnail encoder is unavailable; serving original images.",
-        );
+        yield* Effect.logWarning("Mail thumbnail encoder is unavailable; serving original images.");
       }
       yield* fileSystem.remove(pending, { force: true }).pipe(Effect.ignore);
       return null;
@@ -356,12 +364,10 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
       yield* fileSystem.remove(pending, { force: true }).pipe(Effect.ignore);
       return null;
     }
-    const written = yield* fileSystem
-      .stat(pending)
-      .pipe(
-        Effect.map((info) => info.type === "File" && Number(info.size) > 0),
-        Effect.orElseSucceed(() => false),
-      );
+    const written = yield* fileSystem.stat(pending).pipe(
+      Effect.map((info) => info.type === "File" && Number(info.size) > 0),
+      Effect.orElseSucceed(() => false),
+    );
     if (!written) {
       rememberRejected(filePath);
       yield* fileSystem.remove(pending, { force: true }).pipe(Effect.ignore);
@@ -369,7 +375,7 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
     }
     const published = yield* fileSystem.rename(pending, thumbPath).pipe(
       Effect.as(true),
-      Effect.catch(() => Effect.succeed(false)),
+      Effect.orElseSucceed(() => false),
       Effect.ensuring(fileSystem.remove(pending, { force: true }).pipe(Effect.ignore)),
       Effect.uninterruptible,
     );
@@ -381,23 +387,14 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
     return thumbPath;
   });
 
-  const inFlight = yield* Cache.make({
-    capacity: Infinity,
-    timeToLive: 0,
-    lookup: build,
-  });
+  const inFlight = yield* KeyedLock.make<string>();
 
   const ensure: MailThumbnails["Service"]["ensure"] = Effect.fn("MailThumbnails.ensure")(function* (
     filePath: string,
     mimeType?: string,
   ) {
     if (normalizeMimeType(mimeType) === "image/svg+xml") return null;
-    const thumbPath = thumbnailPathOf(filePath);
-    if (yield* fileSystem.exists(thumbPath).pipe(Effect.orElseSucceed(() => false))) {
-      return thumbPath;
-    }
-    if (encoderUnavailable || rejected.has(filePath)) return null;
-    return yield* Cache.get(inFlight, filePath);
+    return yield* inFlight.withLock(filePath, build(filePath));
   });
 
   const enqueue: MailThumbnails["Service"]["enqueue"] = Effect.fn("MailThumbnails.enqueue")(
@@ -451,16 +448,10 @@ const makeWithEncoder = Effect.fn("MailThumbnails.makeWithEncoder")(function* (
   });
 });
 
-export const layer = Layer.effect(
-  MailThumbnails,
-  Effect.flatMap(makeWorkerEncoder(), makeWithEncoder),
-);
+export const layerWithOptions = (options: WorkerLimits) =>
+  Layer.effect(MailThumbnails, Effect.flatMap(makeWorkerEncoder(options), makeWithEncoder));
 
-export const layerWithOptions = (options: {
-  readonly sharpModule?: string;
-  readonly jobTimeoutMs?: number;
-  readonly idleTimeoutMs?: number;
-}) => Layer.effect(MailThumbnails, Effect.flatMap(makeWorkerEncoder(options), makeWithEncoder));
+export const layer = layerWithOptions({});
 
 export const layerWithEncoder = (encode: MailThumbnailEncoderFn) =>
   Layer.effect(MailThumbnails, makeWithEncoder(encode));

@@ -3454,6 +3454,14 @@
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
   "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
   "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "6ab220a47fc9da98": "Shells and other programs use this name themselves. Choose another.",
+  "7ca8872969111be0": "T3 Code or an agent uses this name itself. Choose another.",
+  "abbcb5a546445722": "Enter a path that starts with / and has only letters, digits and . _ ~ / -",
+  "d9cd1defd2829680": "The thread’s own key",
+  "05f2a29daf51d07e": "The gateway’s address",
+  "d8ba83559e598953": "An empty value",
+  "2ba71d4b421cd138": "T3 Code doesn’t set this value. Use the key, the address or nothing.",
+  "ce0698ebfef7e6fb": ["The gateway’s address, then ", ["path"]],
   "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
   "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "919ef6f81dd41eb6": "Asleep",
@@ -3573,6 +3581,71 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
+  "8cd4abe646d0d310": [["amount"], " over"],
+  "9d077fd976b240fa": [["amount"], " left"],
+  "330774e4bcfd5576": [["duration"], " left"],
+  "0e6f65452b924e78": [["duration"], " late"],
+  "503fa95dd2751f9f": "Past due",
+  "ed3604c14baa5c2c": "Out of budget",
+  "d9484c96fea5e647": "Over its budget",
+  "e953303d60bd8ffe": "Past its due date",
+  "1f952b11dc5bab25": "Stopped by its budget",
+  "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "48e23fa68262519e": "Stopped with the thread above.",
+  "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
+  "e885333e4a220d54": [
+    "Stopped with ",
+    ["used"],
+    " spent, ",
+    ["percent"],
+    "% over its ",
+    ["limit"],
+    " budget"
+  ],
+  "b020b904386e2db0": ["Due ", ["time"], ", and stops then."],
+  "3db58b59e46d5db8": ["Due ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Was due ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Was due ", ["time"], ". Goes on until ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " over its ", ["limit"], " budget."],
+  "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
+  "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "a38328ac389e5801": [["used"], " is spent, so this stops the thread."],
+  "cb85ab90322ce999": [["used"], " is spent. With this, the thread stops at ", ["stop"], "."],
+  "a5950b9316b9269b": "The thread above is due before that.",
+  "fde783b88a186a93": "The budget above has no room for that.",
+  "6d45bb0f3a3c1a51": "You can't change this budget.",
+  "ddd28774da5fe2bd": "Its machine needs a newer T3 Code for budgets.",
+  "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " has no price and is not counted."],
+        "other": [["models"], " have no price and are not counted."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stopped by a budget on another machine",
+  "d997fe276e7293c7": [["thread"], " is due ", ["time"], ". This can't be later."],
+  "e8295413471c68ed": ["Stopped by a budget on ", ["machine"]],
+  "559611604b2ed4d5": ["Stopped with ", ["thread"], ", which is past due"],
+  "5f4dc8c011839e40": ["Stopped with ", ["thread"], ", which is out of budget"],
+  "f7a09b6f55f03b01": ["Stopped by the budget of ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stopped past its due date, ",
+    ["time"],
+    ", with ",
+    ["used"],
+    " spent of its ",
+    ["limit"],
+    " budget"
+  ],
+  "3e1620a0ab2b35ba": ["Agent warned: ", ["timeLeft"], ", due ", ["time"]],
+  "99d1120c54a1331f": ["Agent warned: ", ["used"], " of ", ["limit"], " spent"],
+  "27371e681109dcba": ["Agent warned: ", ["used"], " of ", ["limit"], " spent, ", ["timeLeft"]],
   "0a85b907cb9dc873": "Done",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
@@ -7988,6 +8061,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Part of its cost is not counted.",
   "4f55be1fe16f685e": "On another machine, so this machine's agent can't read it. Remove it or switch back to send.",
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -10543,6 +10617,31 @@
   "bc4f9e0dbf9ed78b": ["Put ", ["item"], " back."],
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Not saved. Try again.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Change it."],
+  "b55953735750dab5": "Enter takes the budget off.",
+  "7e179aa0daebe56d": "Enter takes the due date off.",
+  "d375955c3cebae80": "Type a time, such as 8pm, tomorrow 9:00 or 3 hours.",
+  "612f170cd1d43716": "That time has passed.",
+  "d274ce8ac3d996e9": ["Due ", ["time"], ". Enter saves."],
+  "e0021368afe3af3a": "Due",
+  "bedc6cf70e85288b": "It is past due. Enter takes the amount off and stops the thread.",
+  "b2b01d5cbb80a81e": "Enter takes the amount off.",
+  "7acc5cde129bdb38": "Type an amount, such as 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter saves."],
+  "ca864f0bf9af0c32": [["warning"], " Enter saves."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Thread details",
   "43c5fbd02c6f330a": "Show less",
   "28d123ab4d64cf98": [
@@ -11383,6 +11482,7 @@
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "176a04cb74bd9045": "Do everything in its sandbox. It can’t reach a machine.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
+  "71d440181f7ff3a1": "Due date and budget",
   "d7cb45af5c78b157": "Local checkout or worktree",
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",
@@ -18066,6 +18166,9 @@
   "cd2acbace965052d": "One or two letters or numbers.",
   "fc10b8da35c8560e": "Or paste any emoji",
   "4051af9bdf152942": "Save icon",
+  "1adf67467381f999": "Variables for apps",
+  "7ac188b474401a46": "Could not save the variables",
+  "a8436e3ceab80365": ["Change ", ["name"]],
   "b752d257b98e76e8": "Git repository",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Missing",
@@ -18094,6 +18197,25 @@
   "745ae24b44c20aea": ["Replace the value of ", ["name"]],
   "81ab183754e08ba1": ["Let agents use ", ["name"]],
   "9ae3279ec45de26c": ["This project already has ", ["name"], "."],
+  "fd7771222f22f843": "Change",
+  "a59881f41996f82a": "Remove",
+  "18b571e9c92a129a": [
+    "The variables in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " are off for this project."
+  ],
+  "87ffe02f81c711d3": "Add a variable",
+  "1a7279d9b40bef27": [
+    "Change ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Threads get it the next time their agent starts.",
   "c978eb836bac1834": "Paste the login or key",
   "9a8be057d0a6aea3": "Add value",
   "b7088cd1c566d9c9": "Replace",
@@ -18110,6 +18232,8 @@
   "e178160e3f691fbf": "These settings never show it again. Agents can use it as soon as it is saved, for anything the key allows. If a command writes it to a file, people who can open the thread’s files see it there.",
   "d42a5963d29c7bdf": "Also revoke the old key where it came from, since a sandbox can still hold a copy.",
   "5e30f0a44711f04a": "Name",
+  "8927bbb505465027": "Value",
+  "5a26ff6ca8c32058": "Path after the address (optional)",
   "1c7e271fa4073c8d": "Value",
   "0aed6e958d5fffcd": "Could not save grouping rule",
   "15acc9e2fc4d0919": ["Grouping rule for ", ["path"], " on ", ["environment"]],
@@ -19260,6 +19384,7 @@
   "388f38e8ab00ab3f": "Keep threads with a PR",
   "b30df6c651944a20": "Auto-settle merged threads",
   "0b9bf3c26e587da8": "Resume after usage limits",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Snooze until limits reset",
   "d5110e041bd41b25": "Snooze options",
   "ce4c1599719b5fd0": "Word wrap",
@@ -20821,6 +20946,11 @@
   "ca8b75a7d7d7ce7e": "Duplicate theme",
   "f2043e87a10cb831": "Edit theme",
   "595bdeefcdc9bf31": "Export theme file",
+  "309874a62c9b1564": "Before that only its agent is told. Agents under a thread report to that thread.",
+  "8cd50474ddc577b4": "Of the time it was given.",
+  "3bd3da478ce50303": "Its agents stop with it. A due date with no amount stops it on time.",
+  "9dc76d2b73ee33f8": "From 90% of the budget on.",
+  "108269e690af714a": [["percent"], "% over"],
   "fa7d4ad3c25e571f": "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.",
   "924e03e2b25540c1": "Reset thread details to default",
   "6376ba05eace0f70": ["Thread details: ", ["enabled"], " of ", ["total"], " on"],
@@ -21325,6 +21455,14 @@
   "fab797610f6e1fe3": "Agents’ tasks in sandboxes",
   "cd19901ce59764de": "Minutes agents’ tasks wait for a usage limit",
   "c6228500ba1b2b95": "delegate subagent child thread usage limit budget wait hold start reset",
+  "20562fd54d0f30a1": "Tell me at",
+  "26c47561417b9d4d": "budget money cost over alert notify amount",
+  "f36733bd0166dfc1": "Tell me when late by",
+  "d5e7ebd97537b21d": "budget due date late alert notify time",
+  "a5ff62baaeb2c6e2": "Stop a thread at",
+  "2ebcf98274d4a8c1": "budget money cost over limit pause stop amount",
+  "5e2b7d8dcf10cdfe": "Warn the agent every",
+  "086eb917555713fa": "budget money cost due date warning agent",
   "07b88f0e514ec75b": "Color scheme",
   "814fc53dfb629524": "appearance light dark system mode",
   "8892e553d5365d77": "Themes",
@@ -21494,6 +21632,7 @@
   "2188f8c4a49df39f": "pull request pr guided review guide preferences taste prompt custom",
   "461a015c5a76d153": "commands scripts setup run dev server checkout worktree t3.json import",
   "fa837fdbe5649031": "tracked folders multi repo workspace code-workspace rescan add folder",
+  "d80a2a9cd65693f8": "model gateway key address environment variable eval script cost thread t3.json modelEnv",
   "d842bbb512f50220": "sandbox secret login key token password environment variable npm private registry",
   "56530cce23d87a06": "Environment icon",
   "1101a5eddb2993e3": "machine glyph sidebar mac mini studio laptop desktop server cloud vm",
@@ -24076,6 +24215,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Made ", ["count"], " app key"],
+        "other": ["Made ", ["count"], " app keys"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to make ", ["count"], " app key"],
+        "other": ["Tried to make ", ["count"], " app keys"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24160,6 +24319,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "For an app that calls models itself, such as an eval or a script. An agent’s shell gets these variables, with a gateway key of the thread’s own, so the app’s calls count on that thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24385,6 +24545,40 @@
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
   "120eb06b162f0b8e": "This thread",
+  "e976825cbf7180e1": ["due ", ["time"]],
+  "23e92e3261917fe3": "App calls",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " spent"
+    ]
+  },
+  "f956e8f432d286ec": "By agent",
+  "f0ebd17721c50a75": [
+    "Due",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["This thread and all under it, ", ["threads"], " threads"],
   "c6dcb7df47b9a2df": "Cost",

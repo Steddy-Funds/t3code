@@ -62,6 +62,9 @@ const THREAD = ThreadId.make("thread:app");
 const CALL = { usd: 1, tokens: { input: 100, output: 10 } };
 const TICK = TestClock.adjust("30 seconds");
 
+const decodeCap = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ cap_usd: Schema.NullOr(Schema.Number) })),
+);
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 type Gateway = ReturnType<typeof makeFakeChildKeyGateway>;
@@ -541,13 +544,46 @@ describe("AppKeys", () => {
       assert.strictEqual(yield* call, 200);
       const late = yield* gateway.startCall(key, { usd: 1 });
       yield* TestClock.adjust("6 minutes");
-      assert.strictEqual(yield* call, 401);
+      assert.strictEqual(yield* call, 429);
       late.finish();
       yield* TestClock.adjust("5 minutes");
+      assert.strictEqual(yield* call, 429);
       assert.strictEqual(yield* usdOf(server), 13);
+      assert.closeTo(childrenOf(gateway)[0]!.capUsd!, 13, 0.001);
       yield* server.appKeys.setLimits(THREAD, { stopUsd: null, stopAt: null });
       yield* Effect.yieldNow;
       assert.strictEqual(yield* call, 200);
+    }).pipe(running),
+  );
+
+  it.effect("a gateway that forgot a key lets no call through after its thread's date", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const before = yield* startServer(gateway);
+      yield* TICK;
+      yield* openThread(THREAD);
+      const key = yield* shellKeyOf(before);
+      yield* gateway.call(key, { usd: 10 });
+      yield* TICK;
+      const stopAt = DateTime.add(yield* DateTime.now, { minutes: 5 });
+      yield* before.appKeys.setLimits(THREAD, { stopUsd: 5, stopAt });
+      yield* TICK;
+      yield* before.stop;
+      yield* TestClock.adjust("10 minutes");
+      const call = Effect.map(gateway.call(key, { usd: 1 }), ({ status }) => status);
+      assert.strictEqual(yield* call, 401);
+      const seen = gateway.requests.length;
+      const capsSent = () =>
+        gateway.requests
+          .slice(seen)
+          .flatMap(({ method, body }) => (method === "PUT" ? [decodeCap(body).cap_usd] : []));
+      yield* startServer(gateway);
+      yield* TICK;
+      assert.deepEqual(capsSent(), [0]);
+      assert.strictEqual(yield* call, 429);
+      yield* TestClock.adjust("5 minutes");
+      assert.strictEqual(yield* call, 429);
+      assert.deepEqual(capsSent(), [0]);
     }).pipe(running),
   );
 
@@ -583,6 +619,8 @@ describe("AppKeys", () => {
       yield* TICK;
       assert.strictEqual(yield* usdOf(server), 3);
       assert.isNull(yield* server.appKeys.forThread(THREAD, atGateway));
+      const second = yield* Effect.flip(server.appKeys.make({ threadId: THREAD, label: "eval" }));
+      assert.strictEqual(second.reason, "thread_ended");
       yield* server.stop;
       yield* TestClock.adjust("40 days");
       server = yield* startServer(gateway);

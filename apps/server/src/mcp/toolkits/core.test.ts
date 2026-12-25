@@ -479,12 +479,14 @@ it.effect("offers quick actions on the calling thread's own running turn only", 
         type: "thread.quick-actions.set",
         threadId,
         runId: activeRunId,
-        actions: [
-          { id: "action-1", label: "Merge it", says: "Yes, merge the change." },
-          { id: "action-2", label: "Not yet" },
-        ],
+        actions: [{ label: "Merge it", says: "Yes, merge the change." }, { label: "Not yet" }],
       },
     ]);
+    yield* offer(threadId, { actions });
+    const ids = dispatched.flatMap((command) =>
+      command.type === "thread.quick-actions.set" ? command.actions.map(({ id }) => id) : [],
+    );
+    expect(new Set(ids).size).toBe(4);
   }).pipe(
     Effect.provide(
       McpHttpServer.layerQuickActionsToolkit.pipe(

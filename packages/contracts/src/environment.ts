@@ -253,6 +253,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeV1: Schema.optionalKey(Schema.Boolean),
   /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
   savedValues: Schema.optionalKey(Schema.Boolean),
+  /** Gives agents' shells the variables of a project's `modelEnv`. */
+  modelEnv: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Packs what a sandbox built, and takes such files for this machine. */
   computeDeployV1: Schema.optionalKey(Schema.Boolean),

@@ -90,6 +90,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.computeSubscribeProviders
   | typeof WS_METHODS.computeSubscribeSandboxes
   | typeof WS_METHODS.subscribeTokenBurnRates
+  | typeof WS_METHODS.subscribeThreadBudgets
   | typeof WS_METHODS.subscribeMachineProcesses
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes

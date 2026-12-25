@@ -9,14 +9,14 @@ interface ComposerActionRowProps {
   readonly actions: ReadonlyArray<ComposerAction>;
   readonly clock: ReaderClock;
   readonly onAction: (action: ComposerAction) => void;
-  readonly disabled?: boolean;
+  readonly disabledReason: string | null;
 }
 
 export function ComposerActionRow({
   actions,
   clock,
   onAction,
-  disabled = false,
+  disabledReason,
 }: ComposerActionRowProps) {
   const gt = useGT();
   if (actions.length === 0) return null;
@@ -28,7 +28,7 @@ export function ComposerActionRow({
           action={action}
           clock={clock}
           tinted={index === 0}
-          disabled={disabled}
+          disabledReason={disabledReason}
           onAction={onAction}
         />
       ))}
@@ -40,40 +40,38 @@ function ActionChip({
   action,
   clock,
   tinted,
-  disabled,
+  disabledReason,
   onAction,
 }: {
   readonly action: ComposerAction;
   readonly clock: ReaderClock;
   readonly tinted: boolean;
-  readonly disabled: boolean;
+  readonly disabledReason: string | null;
   readonly onAction: (action: ComposerAction) => void;
 }) {
-  const chip = (
-    <Button
-      size="chip"
-      variant={tinted ? "primary-outline" : "outline"}
-      disabled={disabled}
-      aria-description={action.says}
-      onClick={() => onAction(action)}
-    >
-      <span className="min-w-0 wrap-anywhere text-start">
-        {quickActionLabel(action, { clock })}
-      </span>
-    </Button>
-  );
+  const explanation = disabledReason ?? action.says;
   return (
-    <div className="flex max-w-full rounded-(--control-radius) bg-background *:shrink">
-      {action.says === undefined ? (
-        chip
-      ) : (
-        <Tooltip>
-          <TooltipTrigger render={chip} />
-          <TooltipPopup side="top" align="start">
-            {action.says}
-          </TooltipPopup>
-        </Tooltip>
-      )}
-    </div>
+    <Tooltip disabled={explanation === undefined}>
+      <TooltipTrigger
+        render={
+          <div className="flex max-w-full rounded-(--control-radius) bg-background *:shrink" />
+        }
+      >
+        <Button
+          size="chip"
+          variant={tinted ? "primary-outline" : "outline"}
+          disabled={disabledReason !== null}
+          aria-description={explanation}
+          onClick={() => onAction(action)}
+        >
+          <span className="min-w-0 wrap-anywhere text-start">
+            {quickActionLabel(action, { clock })}
+          </span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipPopup side="top" align="start">
+        {explanation}
+      </TooltipPopup>
+    </Tooltip>
   );
 }

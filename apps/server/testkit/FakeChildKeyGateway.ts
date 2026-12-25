@@ -16,13 +16,15 @@ const PATH = "/v1/budgets/keys";
 const CHILD_KEY = /^sk-t3c-[0-9a-f]{32}$/;
 
 const Terms = Schema.Struct({
-  key_sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
-  label: Schema.NonEmptyString,
+  key_sha256: Schema.String.check(Schema.isPattern(/^[0-9a-fA-F]{64}$/)),
+  label: Schema.optional(Schema.String),
   cap_usd: Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
   expires_at: Schema.DateTimeUtcFromString,
   ended: Schema.Boolean,
 });
-const decodeTerms = Schema.decodeUnknownOption(Schema.fromJsonString(Terms));
+const decodeTerms = Schema.decodeUnknownOption(Schema.fromJsonString(Terms), {
+  onExcessProperty: "error",
+});
 const encodeAnswer = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 interface Tokens {
@@ -77,12 +79,33 @@ const NO_TOKENS: Tokens = {
   output: 0,
 };
 
-const refusal = (status: number, code: string, message: string, headers = {}): Answer => ({
+const NOT_FOUND: Answer = { status: 404, body: "" };
+
+const refusedTerms = (status: number, code: string, message: string): Answer => ({
   status,
-  headers,
-  body: {
-    error: { type: status === 429 ? "rate_limit_error" : "authentication_error", code, message },
-  },
+  body: { version: 1, error: { code, message, bound: null, asked: null } },
+});
+
+const UNKNOWN_KEY = {
+  type: "authentication_error",
+  code: "child_key_unknown",
+  message: "Thread key: the gateway doesn't know this thread's key",
+};
+const ENDED_KEY = {
+  type: "authentication_error",
+  code: "child_key_ended",
+  message: "Thread key: this thread's key has ended",
+};
+const KEY_NOT_ALLOWED = {
+  type: "permission_error",
+  code: "child_key_not_allowed",
+  message: "Thread key: a thread's key can't be used for this",
+};
+
+const refusedCall = (status: number, error: object, headers = {}): Answer => ({
+  status,
+  headers: { "x-should-retry": "false", ...headers },
+  body: { type: "error", error },
 });
 
 const hashOf = (key: string) => NodeCrypto.createHash("sha256").update(key).digest("hex");
@@ -113,24 +136,39 @@ export const makeFakeChildKeyGateway = () => {
   };
 
   const put = (parent: string, id: string, body: string | null, now: number): Answer => {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return refusal(400, "bad_request", "Bad id.");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id))
+      return refusedTerms(
+        400,
+        "bad_request",
+        "The id must be 1 to 128 letters, digits, - or _, and not the key.",
+      );
     const decoded = decodeTerms(body);
-    if (decoded._tag === "None") return refusal(400, "bad_request", "Bad terms.");
+    if (decoded._tag === "None")
+      return refusedTerms(
+        400,
+        "bad_request",
+        "The body must be a JSON object with the fields of one child key and no others.",
+      );
     const terms = decoded.value;
+    const keySha256 = terms.key_sha256.toLowerCase();
+    const label = terms.label ?? "";
     const known = children.get(id);
-    if (known && known.parent !== parent) return refusal(404, "not_found", "No such key.");
     const isTaken = [...children.values()].some(
-      (child) => child.id !== id && child.keySha256 === terms.key_sha256,
+      (child) => child.id !== id && child.keySha256 === keySha256,
     );
-    if (isTaken || (known && known.keySha256 !== terms.key_sha256))
-      return refusal(409, "key_conflict", "This id or hash belongs to another key.");
+    if (isTaken || (known && (known.parent !== parent || known.keySha256 !== keySha256)))
+      return refusedTerms(
+        409,
+        "id_reused",
+        "The id belongs to another key, or the key to another id.",
+      );
     const isForgotten = known === undefined || known.expiresAt <= now;
     const child: Child = isForgotten
       ? {
           id,
           parent,
-          keySha256: terms.key_sha256,
-          label: terms.label,
+          keySha256,
+          label,
           capUsd: null,
           expiresAt: 0,
           ended: false,
@@ -144,7 +182,7 @@ export const makeFakeChildKeyGateway = () => {
           changedAt: 0,
         }
       : known;
-    child.label = terms.label;
+    child.label = label;
     child.capUsd = terms.cap_usd;
     child.expiresAt = terms.expires_at.epochMilliseconds;
     child.ended = terms.ended;
@@ -183,6 +221,9 @@ export const makeFakeChildKeyGateway = () => {
     };
   };
 
+  const childOf = (key: string) =>
+    [...children.values()].find((child) => child.keySha256 === hashOf(key));
+
   const answer = (
     method: string,
     url: URL,
@@ -193,37 +234,41 @@ export const makeFakeChildKeyGateway = () => {
     if (!url.pathname.startsWith(PATH) || !gateway.takesChildKeys)
       return { status: 404, body: "404 page not found" };
     if (key !== undefined && CHILD_KEY.test(key))
-      return refusal(403, "child_key_not_allowed", "A child key can't do this.");
+      return childOf(key) === undefined
+        ? { status: 401, body: { error: UNKNOWN_KEY } }
+        : { status: 403, body: { error: KEY_NOT_ALLOWED } };
     if (key === undefined || ![...gateway.parents, FAKE_USER_KEY].includes(key))
       return { status: 401, body: { error: "Invalid API key" } };
     if (!gateway.parents.has(key))
-      return refusal(403, "no_children", "This key may not have children.");
+      return refusedTerms(403, "child_keys_not_allowed", "This key may not have child keys.");
     if (method === "GET" && url.pathname === PATH)
       return list(key, url.searchParams.get("after"), now);
-    if (method === "PUT") return put(key, url.pathname.slice(PATH.length + 1), body, now);
-    return refusal(405, "bad_method", "No.");
+    const id = url.pathname.slice(PATH.length + 1);
+    if (method === "PUT" && id !== "" && !/%2f/i.test(id)) return put(key, id, body, now);
+    return NOT_FOUND;
   };
-
-  const childOf = (key: string) =>
-    [...children.values()].find((child) => child.keySha256 === hashOf(key));
 
   const startCall = Effect.fnUntraced(function* (key: string, call: FakeCall) {
     const now = yield* Clock.currentTimeMillis;
     const child = childOf(key);
     const refused = (answered: Answer) => ({ answer: answered, finish: () => {} });
     if (CHILD_KEY.test(key)) {
-      if (child === undefined)
-        return refused(refusal(401, "child_key_unknown", "This key is not known."));
+      if (child === undefined) return refused(refusedCall(401, UNKNOWN_KEY));
       if (child.ended || child.expiresAt <= now || !gateway.parents.has(child.parent))
-        return refused(refusal(401, "child_key_ended", "This key has ended."));
+        return refused(refusedCall(401, ENDED_KEY));
       if (child.capUsd !== null && child.usedUsd + child.underWayUsd >= child.capUsd) {
         child.refused += 1;
         touch(child);
         return refused(
-          refusal(429, "child_key_spent", "Thread budget: this key has used its amount.", {
-            "retry-after": "61",
-            "x-should-retry": "false",
-          }),
+          refusedCall(
+            429,
+            {
+              type: "rate_limit_error",
+              code: "child_key_spent",
+              message: `Thread budget: this thread has used $${child.usedUsd.toFixed(2)} of its $${child.capUsd.toFixed(2)}. It goes on when its budget is raised`,
+            },
+            { "retry-after": "61" },
+          ),
         );
       }
       child.underWayUsd += call.usd;

@@ -978,6 +978,51 @@ describe("a wake behind a prompt that a limit holds", () => {
       }),
   );
 
+  it.effect("a held start stopped after a person's message is what its parent hears of", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "held-start-stopped",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        const child = yield* steps.delegateHeld("First work");
+        yield* child.held(1);
+        yield* TestClock.adjust("1 minute");
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("person"),
+          threadId: child.threadId,
+          messageId: MessageId.make("message:person"),
+          text: "person",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* endTurn(yield* steps.messageStarted("person"), { status: "completed" });
+        yield* child.held(2);
+        const { id: runId } = yield* child.run;
+        yield* TestClock.adjust("1 minute");
+        yield* steps.orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId: child.threadId,
+          runId,
+        });
+        yield* steps.seen(
+          (event) =>
+            event.type === "subagent.updated" &&
+            event.payload.childThreadId === child.threadId &&
+            event.payload.completedAt !== null,
+        );
+        assert.equal((yield* child.task).status, "interrupted");
+        assert.deepEqual(child.sent(), ["person"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect(
     "a person's message goes before a held fresh start, which still gets a conversation of its own",
     () =>

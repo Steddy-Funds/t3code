@@ -481,8 +481,13 @@ export function delegatedTaskProgress(
     projection.providerThreads.some((thread) =>
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []),
     );
+  const firstAskedAt = Math.min(
+    ...workRuns.map(({ requestedAt }) => DateTime.toEpochMillis(requestedAt)),
+  );
+  const isFirstWork = ({ ordinal, requestedAt }: OrchestrationV2Run) =>
+    ordinal === 1 || DateTime.toEpochMillis(requestedAt) === firstAskedAt;
   const resultRun = workRuns
-    .filter((run) => terminal(run.status) && (run.startedAt !== null || run.ordinal === 1))
+    .filter((run) => terminal(run.status) && (run.startedAt !== null || isFirstWork(run)))
     .toSorted((a, b) => (runRanAfter(a, b) ? -1 : runRanAfter(b, a) ? 1 : 0))[0];
   return {
     state:

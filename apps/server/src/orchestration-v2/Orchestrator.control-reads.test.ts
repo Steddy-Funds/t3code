@@ -726,32 +726,92 @@ it.effect("a native sub-agent's record stays with the session of its parent", ()
   }).pipe(Effect.provide(layer));
 });
 
-it.effect("a queued message after a failed run goes on in a moved conversation as it is", () => {
-  const { to, providerThreadId, command, steps, layer } = conversationMove("codex", "shared");
-  return Effect.gen(function* () {
-    const t = yield* steps;
-    yield* t.start();
-    yield* t.applyRun(2, "running");
-    yield* t.send("queued", { dispatchMode: { type: "queue_after_active" } });
-    yield* t.applyRun(2, "failed");
-    const queued = (yield* t.read).runs.find((run) => run.status === "queued")!;
-    yield* t.projections.apply({
-      id: EventId.make("event:hold"),
-      type: "run.updated",
-      threadId: queued.threadId,
-      occurredAt: queued.requestedAt,
-      payload: { ...queued, queueHeld: true },
-    });
-    yield* t.select("move", to);
-    yield* t.orchestrator.dispatch({ type: "queue.resume", ...command("resume") });
-    yield* Effect.yieldNow;
-    const resumed = yield* t.read;
-    const run = resumed.runs.find(({ id }) => id === queued.id)!;
-    assert.notEqual(run.status, "queued");
-    assert.deepEqual([run.providerInstanceId, run.providerThreadId], [to, providerThreadId]);
-    assert.deepEqual(resumed.contextHandoffs, []);
-  }).pipe(Effect.provide(layer));
-});
+it.effect.each([{ failed: "the user's run" }, { failed: "a scheduled fresh session" }] as const)(
+  "a queued message after $failed failed goes on in a moved conversation as it is",
+  ({ failed }) => {
+    const { to, providerThreadId, command, steps, layer } = conversationMove("codex", "shared");
+    return Effect.gen(function* () {
+      const t = yield* steps;
+      yield* t.start();
+      if (failed === "the user's run") {
+        yield* t.applyRun(2, "running");
+        yield* t.send("queued", { dispatchMode: { type: "queue_after_active" } });
+        yield* t.applyRun(2, "failed");
+      } else {
+        yield* t.send("schedule", {
+          freshContext: true,
+          scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+        });
+        const scheduled = (yield* t.read).runs.at(-1)!;
+        yield* t.applyConversation({
+          id: scheduled.providerThreadId!,
+          firstRunOrdinal: 2,
+          lastRunOrdinal: 2,
+        });
+        yield* t.send("queued", { dispatchMode: { type: "queue_after_active" } });
+        yield* t.applyRun(2, "failed", scheduled);
+      }
+      const queued = (yield* t.read).runs.find((run) => run.status === "queued")!;
+      yield* t.projections.apply({
+        id: EventId.make("event:hold"),
+        type: "run.updated",
+        threadId: queued.threadId,
+        occurredAt: queued.requestedAt,
+        payload: { ...queued, queueHeld: true },
+      });
+      yield* t.select("move", to);
+      yield* t.orchestrator.dispatch({ type: "queue.resume", ...command("resume") });
+      yield* Effect.yieldNow;
+      const resumed = yield* t.read;
+      const run = resumed.runs.find(({ id }) => id === queued.id)!;
+      assert.notEqual(run.status, "queued");
+      assert.deepEqual([run.providerInstanceId, run.providerThreadId], [to, providerThreadId]);
+      assert.deepEqual(resumed.contextHandoffs, []);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(conversationKinds.map((kind) => ({ kind })))(
+  "a $kind fork made before the move still forks the conversation itself",
+  ({ kind }) => {
+    const { to, model, threadId, providerThreadId, steps, layer } = conversationMove(
+      kind,
+      "shared",
+    );
+    return Effect.gen(function* () {
+      const t = yield* steps;
+      yield* t.start();
+      const forkId = ThreadId.make("thread:conversation-move-early-fork");
+      yield* t.orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork"),
+        sourceThreadId: threadId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId: RunId.make("run:1") },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* t.select("move", to);
+      yield* t.orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("move-fork"),
+        threadId: forkId,
+        modelSelection: { instanceId: to, model },
+      });
+      yield* t.removeInstance;
+
+      yield* t.send("first", { threadId: forkId });
+
+      const fork = yield* t.projections.getThreadProjection(forkId);
+      assert.equal(fork.runs.at(-1)!.providerInstanceId, to);
+      assert.deepEqual(fork.contextHandoffs, []);
+      assert.deepEqual(
+        fork.providerThreads.map(({ forkedFrom }) => forkedFrom?.providerThreadId),
+        [providerThreadId],
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("a moved conversation can be forked and rewound before its next message", () => {
   const { from, to, threadId, providerThreadId, command, steps, layer } = conversationMove(

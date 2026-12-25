@@ -3451,6 +3451,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+      const latestHandoffInstanceId =
+        projection.providerThreads.find(
+          (candidate) => candidate.id === latestHandoffRun?.providerThreadId,
+        )?.providerInstanceId ?? latestHandoffRun?.providerInstanceId;
       const targetLastCompletedRun = lastDeliveredRunForProviderThread(
         projection,
         queuedProviderThread.id,
@@ -3459,8 +3463,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         freshContext ||
         canResumeAcrossInstances ||
         latestHandoffRun === undefined ||
-        latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId ||
-        latestHandoffRun.providerThreadId === queuedProviderThread.id
+        latestHandoffInstanceId === queuedRun.providerInstanceId
           ? []
           : projection.runs.filter(
               (run) =>
@@ -11074,7 +11077,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               providerInstanceId: modelSelection.instanceId,
               capabilities: forkCapabilities,
               sameProvider:
-                pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
+                (sourceProviderThread?.providerInstanceId ??
+                  pendingForkTransfer.sourceProviderInstanceId) === modelSelection.instanceId,
               hasStrongNativeSource:
                 sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
                 !sourceSessionLostForkHistory,

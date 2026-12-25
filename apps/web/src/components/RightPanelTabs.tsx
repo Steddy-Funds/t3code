@@ -53,6 +53,7 @@ import {
   FileDiff,
   Files,
   Images,
+  ScrollText,
   Globe2,
   MessagesSquare,
   Plus,
@@ -671,6 +672,8 @@ function surfaceTitle(
       return resolve(msg("Diff"));
     case "images":
       return resolve(msg("Images"));
+    case "artifacts":
+      return resolve(msg("Artifacts"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -771,6 +774,8 @@ function SurfaceIcon({
       return <FileDiff className="size-3 shrink-0" />;
     case "images":
       return <Images className="size-3 shrink-0" />;
+    case "artifacts":
+      return <ScrollText className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":

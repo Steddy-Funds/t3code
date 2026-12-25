@@ -645,7 +645,7 @@ describe("limitRecoveryCommand arming", () => {
                 .runOnce({
                   lane: "turns",
                   // The claim of a lane whose last places are kept for other starts.
-                  delegateFilter: [[instanceId, null]],
+                  delegateFilter: [[instanceId, null, null]],
                   launchSlot: { capacity: 1, release: Deferred.succeed(held, undefined) },
                 })
                 .pipe(

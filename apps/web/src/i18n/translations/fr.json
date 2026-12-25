@@ -6070,6 +6070,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "2e1faaa18f472048": "Appels d'apps",
+  "a4fe0feb7507cc1c": ["Appels d'apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Autres appels d'apps",
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],
@@ -6746,6 +6749,7 @@
   ],
   "84a51776fda6da9b": "L’agent contrôle activement ces navigateurs. Les fermer peut interrompre les actions en cours.",
   "88d8ce135f11e28b": "Installez Antigravity dans les paramètres des fournisseurs avant d’envoyer.",
+  "53cb2ae3cf7e895e": "Connectez Antigravity à la passerelle dans les paramètres des fournisseurs avant d’envoyer.",
   "53bacacd1fa6358a": "Connectez-vous à Antigravity dans les paramètres des fournisseurs avant d’envoyer.",
   "47fd65cf7c3ce204": "Choisissez un modèle Antigravity avant d’envoyer.",
   "ceedf38fa845ab44": "Actualisez les modèles Antigravity dans les paramètres des fournisseurs avant d’envoyer.",
@@ -18536,6 +18540,7 @@
   "1930483bf4818623": "Vérification de votre compte…",
   "134a7d9754fc2217": "Terminez la connexion dans le terminal ci-dessous.",
   "effd613ec02d2f4c": "Saisissez vos identifiants ci-dessous.",
+  "05dd000b5edd3fe8": "Connecté.",
   "0739a81c1e02a6b3": "Connecté.",
   "87db335d17f1a59a": "Recherche des méthodes de connexion…",
   "706a381ab54273c1": "Aucune connexion dans l’app proposée. Suivez la documentation du fournisseur pour terminer la configuration.",
@@ -18552,6 +18557,13 @@
   "dee7577532a78229": "Changer de compte",
   "8be9d7f3874364ef": "Réessayer la connexion",
   "54696ff0d5fe1b8e": "Se connecter",
+  "3e36097875d3e732": [
+    "Déconnecter ",
+    ["provider"],
+    " sur ",
+    ["environment"],
+    " ? Cela arrête les fils en cours qui utilisent cette connexion. L’historique des fils est conservé."
+  ],
   "71aecae4e088c882": [
     "Se déconnecter de ",
     ["provider"],
@@ -18717,6 +18729,7 @@
   "1133859d617c8eea": "Chemin CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactage automatique après",
   "7fd508716da071e1": "Compacter les fils inactifs",
+  "1b7ee6b3a7ea72bf": "Adresse de la passerelle",
   "5c23fb5b38762b09": "Projet GCP",
   "fddda8ab066bb6b8": "Région GCP",
   "ec1c7c1a84bb3b28": "Source ACP",
@@ -18738,7 +18751,7 @@
   "a3b693fb7ca3174e": "Arguments CLI supplémentaires passés au démarrage de la session.",
   "551d98dc74df638a": "Compacter après 100 000 à 1 000 000 de jetons. Laissez vide pour utiliser la valeur par défaut de Claude.",
   "82b13c46005c2eab": "Quand compacter un fil inactif de plus de 200 000 jetons : à votre retour, juste avant l’expiration de son cache de prompt, ou jamais. Remplace la valeur par défaut de Fournisseurs > Avancé.",
-  "64565bcf0b25ff9e": "Compte Google et Gemini Enterprise utilisent votre forfait existant. Clé d’API Gemini et Agent Platform facturent à l’usage sur votre clé ou projet Google Cloud.",
+  "9905de3068d82e1e": "Compte Google et Gemini Enterprise utilisent votre forfait existant. Clé d’API Gemini et Agent Platform facturent à l’usage sur votre clé ou projet Google Cloud. Passerelle envoie les appels aux modèles à un serveur CLIProxyAPI, sans connexion Google.",
   "d7577da004121503": "Clé express Gemini ou Vertex AI. Stockée séparément sur l’hôte.",
   "2dffea5b1668724a": "Requis pour Gemini Enterprise. Agent Platform l’utilise quand aucune clé d’API n’est définie.",
   "ffa97dd5c4bd21b8": "Région pour Gemini Enterprise ou Agent Platform.",
@@ -18752,6 +18765,7 @@
   "55c5e772a15a272b": "Chemin du binaire OpenCode.",
   "a52641d13d0ce376": "Laissez vide pour que T3 Code lance le serveur quand nécessaire.",
   "85ed7d87f9d82e97": "Stocké séparément sur l’hôte.",
+  "186aa73dae26dc4c": "HTTPS, ou HTTP pour une passerelle sur cet hôte.",
   "05100e67460b0231": "Chemin du binaire de l’agent de code Pi.",
   "0cd1d572e8d4d0de": "Arguments CLI supplémentaires passés à pi --mode rpc au démarrage de la session.",
   "5de5b5e2925cbf52": "Limité à un dépôt, un projet ou un espace de travail. Créez-le dans les paramètres Bitbucket de cet élément.",
@@ -18767,6 +18781,7 @@
   "961b28144c57c466": "Jamais",
   "03061f8b23d9e122": "Compte Google",
   "acb057fb20f6832a": "Clé d’API Gemini",
+  "6dfb39e18de14829": "Passerelle",
   "100e50358fc96dc1": "Commande locale",
   "f22bc7b2110bce2c": "Exécutable",
   "b3cc9547be2143e3": "Nom ou chemin de l’exécutable dans cet environnement.",
@@ -23410,6 +23425,54 @@
   "819c3ca502415a0b": "L’environnement local est désactivé.",
   "79183ccad52902e4": "Saisie du terminal",
   "44d5235a44eca3e1": "Historique du terminal",
+  "c89c26ff31f00733": "Cet artefact n'existe plus.",
+  "22c8ab940f3bbd28": "L'historique est en cours de préparation. Réessayez dans une minute.",
+  "dc6375c242e5805c": "L'historique sera préparé quand les registres de fils seront de nouveau activés. Activez-les dans Paramètres → Conversations.",
+  "340d70534f2e771a": "Impossible de lire l'artefact.",
+  "db608cf0ac3c435f": "Le registre de ce fil commence à votre deuxième message, ou au premier s'il est long. Les conceptions et les listes que les agents enregistrent apparaissent aussi ici.",
+  "9184dcf746f94016": "Activez « Tenir un registre de chaque fil » dans Paramètres → Conversations.",
+  "b6f8eea2f225061e": [["open"], " sur ", ["asks"], " non terminées"],
+  "5d70d8f4b4a9f151": "Notes",
+  "046734272c9708c5": "Fichiers du bac à sable",
+  "318bf9ff411ecb99": "Toutes les modifications",
+  "9a7eeafc5fb4e289": "Tous les artefacts",
+  "e1007f75a5a78492": "Versions précédentes",
+  "7e175559b6351bd1": ["Version du ", ["time"]],
+  "1a41cdbff593ada9": "Afficher les versions plus anciennes",
+  "ee5afc78fc432abf": "Aucun artefact pour l'instant",
+  "c3b589c9735095c4": [
+    "Modifié ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "mise à jour en cours",
+  "7c2a49f3e90bab97": "non enregistré sur Cloudflare, T3 Code réessaie",
+  "ddf74c645bf6fa59": "Afficher la plus récente",
+  "ca6685e0a8f76859": "Artefacts · registre",
+  "8800bba6b1475f42": [
+    "Artefacts · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefacts · registre, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Diapositive ", ["number"]],
   "d27c0abf15356201": "Ce navigateur ne peut pas afficher les diapositives.",
   "687612b219717474": "Aperçu limité aux présentations de 1 à 500 diapositives.",
@@ -24566,6 +24629,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Afficher les artefacts du fil",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24597,6 +24661,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefacts",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24815,6 +24880,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Les appels d'apps à ", ["model"], " n'ont pas de tarif"],
   "0701b4cb498eba8a": "Fils les plus coûteux",
   "6c9aa89730dc32f3": "Par modèle",
   "354ea2435a38c9a8": "unpriced",

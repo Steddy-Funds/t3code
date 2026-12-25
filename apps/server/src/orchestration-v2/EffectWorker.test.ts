@@ -148,7 +148,7 @@ it.effect(
           Effect.gen(function* () {
             const attempt = RunAttemptId.make(String(index));
             const { valid } = yield* launches.acquire(instance, parent, attempt, slot);
-            assert.isTrue(yield* valid);
+            assert.isTrue(yield* valid("own"));
             started.push(index);
             if (index === 0) yield* Deferred.await(first);
             yield* launches.finish(attempt, true);
@@ -167,7 +167,7 @@ it.effect(
       const independent = yield* launches
         .acquire(ProviderInstanceId.make("other"), threadId, RunAttemptId.make("other"), slot)
         .pipe(
-          Effect.flatMap((admission) => admission.valid),
+          Effect.flatMap((admission) => admission.valid("own")),
           Effect.scoped,
         );
       assert.isTrue(independent);

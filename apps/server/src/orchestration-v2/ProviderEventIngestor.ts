@@ -37,6 +37,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
+import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
 import { limitCauseOf, withBudgetReset, withLimitCause } from "../gatewayBudget/limitCause.ts";
 import * as EventSink from "./EventSink.ts";
 import { asUsageLimit } from "./ModelOutages.ts";
@@ -308,6 +309,7 @@ export const layer: Layer.Layer<
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
     const keyBudget = yield* GatewayKeyBudget;
+    const gatewayKeys = yield* GatewayKeys;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
 
@@ -888,7 +890,7 @@ export const layer: Layer.Layer<
               const told = (yield* agentScope.oomKilled(input.threadId))
                 ? { ...input.event.failure, message: "Killed: out of memory.", code: "oom_kill" }
                 : input.event.failure;
-              const failingModel = Effect.gen(function* () {
+              const failingRun = Effect.gen(function* () {
                 // The failing run's model, which may differ from a selection changed mid-turn.
                 const { runs } =
                   input.runId === undefined
@@ -896,22 +898,23 @@ export const layer: Layer.Layer<
                     : yield* projections.getThreadRecords(input.threadId, ["runs"], {
                         runIds: [input.runId],
                       });
-                return (
+                const { model } =
                   runs[0]?.modelSelection ??
-                  (yield* projections.getThread(input.threadId)).modelSelection
-                ).model;
+                  (yield* projections.getThread(input.threadId)).modelSelection;
+                return { model, gatewayKey: runs[0]?.gatewayKey };
               });
               const reported =
                 told.class !== "usage_limit" || told.outage !== undefined
                   ? told
                   : withLimitCause(
                       told,
-                      yield* failingModel.pipe(
-                        Effect.flatMap((model) =>
+                      yield* failingRun.pipe(
+                        Effect.flatMap((run) =>
                           limitCauseOf(
                             instances,
                             keyBudget,
-                            { providerInstanceId: input.providerInstanceId, model },
+                            gatewayKeys,
+                            { providerInstanceId: input.providerInstanceId, ...run },
                             DateTime.toEpochMillis(occurredAt),
                           ),
                         ),
@@ -935,7 +938,8 @@ export const layer: Layer.Layer<
               const hubResetAt =
                 endpoint === undefined
                   ? null
-                  : yield* failingModel.pipe(
+                  : yield* failingRun.pipe(
+                      Effect.map(({ model }) => model),
                       Effect.orElseSucceed(() => null),
                       Effect.flatMap((model) =>
                         usageLimitResets.resetAt(input.event.driver, endpoint, model),

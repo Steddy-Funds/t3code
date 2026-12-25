@@ -1013,7 +1013,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         config.settingsPath,
         JSON.stringify({
           providerInstances: {
-            antigravity: { driver: "antigravity", config: { apiKey: "legacy-api-key" } },
+            antigravity: {
+              driver: "antigravity",
+              config: { apiKey: "legacy-api-key", gatewayKey: "saved-gateway-key" },
+            },
             opencode: {
               driver: "opencode",
               config: { serverUrl: "http://127.0.0.1:4096", serverPassword: "legacy-password" },
@@ -1036,7 +1039,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
         secretReferences: true,
       });
-      for (const value of ["legacy-api-key", "legacy-password"]) {
+      for (const value of ["legacy-api-key", "saved-gateway-key", "legacy-password"]) {
         assert.notInclude(yield* fs.readFileString(config.settingsPath), value);
         assert.notInclude(JSON.stringify(client), value);
       }

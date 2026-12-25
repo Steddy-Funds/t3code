@@ -1296,6 +1296,7 @@ export const make = Effect.gen(function* () {
         yield* launches.value.observe(thread.providerInstanceId, {
           resetAt: thread.usageLimitResetAt ?? null,
           model: thread.latestRunModel,
+          gatewayKey: thread.latestRunGatewayKey,
           updatedAt: thread.latestRunCompletedAt ?? thread.updatedAt,
         });
       }

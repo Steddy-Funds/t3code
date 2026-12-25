@@ -980,6 +980,7 @@ export const ANTIGRAVITY_AUTH_METHODS = [
   { value: "oauth-business", label: "Gemini Enterprise" },
   { value: "gemini-api-key", label: "Gemini API key" },
   { value: "agent-platform", label: "Agent Platform (Vertex AI)" },
+  { value: "gateway", label: "Gateway" },
 ] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
 export const AntigravityAuthMethod = Schema.Literals(
   ANTIGRAVITY_AUTH_METHODS.map((method) => method.value),
@@ -988,6 +989,11 @@ export type AntigravityAuthMethod = typeof AntigravityAuthMethod.Type;
 const antigravityGcpFieldVisibility = {
   field: "authMethod",
   values: ["oauth-business", "agent-platform"],
+} satisfies ProviderSettingsFormAnnotation["visibleWhen"];
+
+const antigravityGatewayFieldVisibility = {
+  field: "authMethod",
+  values: ["gateway"],
 } satisfies ProviderSettingsFormAnnotation["visibleWhen"];
 
 export const AntigravitySettings = makeProviderSettingsSchema(
@@ -1001,7 +1007,7 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Sign-in method",
         description:
-          "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+          "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project. Gateway sends model calls to a CLIProxyAPI server, without a Google sign-in.",
         providerSettingsForm: {
           control: "select",
           options: ANTIGRAVITY_AUTH_METHODS,
@@ -1020,6 +1026,31 @@ export const AntigravitySettings = makeProviderSettingsSchema(
           placeholder: "Optional",
           clearWhenEmpty: "omit",
           visibleWhen: { field: "authMethod", values: ["gemini-api-key", "agent-platform"] },
+        },
+      }),
+    ),
+    gatewayUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Gateway address",
+        description: "HTTPS, or HTTP for a gateway on this host.",
+        providerSettingsForm: {
+          placeholder: "https://gateway.example.com",
+          clearWhenEmpty: "omit",
+          visibleWhen: antigravityGatewayFieldVisibility,
+        },
+      }),
+    ),
+    gatewayKey: SettingsSecretValue.pipe(
+      secretSetting,
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Gateway key",
+        description: "Stored separately on the host.",
+        providerSettingsForm: {
+          control: "password",
+          clearWhenEmpty: "omit",
+          visibleWhen: antigravityGatewayFieldVisibility,
         },
       }),
     ),
@@ -1061,7 +1092,17 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
+  {
+    order: [
+      "authMethod",
+      "apiKey",
+      "gatewayUrl",
+      "gatewayKey",
+      "gcpProject",
+      "gcpLocation",
+      "binaryPath",
+    ],
+  },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
 

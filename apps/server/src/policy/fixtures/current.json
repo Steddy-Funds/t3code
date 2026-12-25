@@ -185,6 +185,7 @@
       "value": { "enabled": false, "generatorId": "", "model": "", "include": [], "raceWith": "" },
       "locked": true
     },
+    "talkToWaitMinutes": { "value": 5, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

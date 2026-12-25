@@ -5,7 +5,17 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
-import { ThreadRecordRemoveError, ThreadRecordRemoveInput } from "./threadRecord.ts";
+import {
+  ThreadArtifactHistory,
+  ThreadArtifactHistoryInput,
+  ThreadArtifactReadError,
+  ThreadArtifactReadInput,
+  ThreadArtifactsInput,
+  ThreadArtifactsOverview,
+  ThreadArtifactText,
+  ThreadRecordRemoveError,
+  ThreadRecordRemoveInput,
+} from "./threadRecord.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
@@ -825,6 +835,9 @@ export const WS_METHODS = {
   serverCheckBrowserRun: "server.checkBrowserRun",
   serverCheckGatewayBudget: "server.checkGatewayBudget",
   serverRemoveThreadRecord: "server.removeThreadRecord",
+  serverGetThreadArtifacts: "server.getThreadArtifacts",
+  serverReadThreadArtifact: "server.readThreadArtifact",
+  serverGetThreadArtifactHistory: "server.getThreadArtifactHistory",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -1504,6 +1517,24 @@ const WsServerCheckGatewayBudgetRpc = Rpc.make(WS_METHODS.serverCheckGatewayBudg
 const WsServerRemoveThreadRecordRpc = Rpc.make(WS_METHODS.serverRemoveThreadRecord, {
   payload: ThreadRecordRemoveInput,
   error: Schema.Union([ThreadRecordRemoveError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetThreadArtifactsRpc = Rpc.make(WS_METHODS.serverGetThreadArtifacts, {
+  payload: ThreadArtifactsInput,
+  success: ThreadArtifactsOverview,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
+});
+
+const WsServerReadThreadArtifactRpc = Rpc.make(WS_METHODS.serverReadThreadArtifact, {
+  payload: ThreadArtifactReadInput,
+  success: ThreadArtifactText,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetThreadArtifactHistoryRpc = Rpc.make(WS_METHODS.serverGetThreadArtifactHistory, {
+  payload: ThreadArtifactHistoryInput,
+  success: ThreadArtifactHistory,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
 });
 
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
@@ -3271,6 +3302,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckBrowserRunRpc,
   WsServerCheckGatewayBudgetRpc,
   WsServerRemoveThreadRecordRpc,
+  WsServerGetThreadArtifactsRpc,
+  WsServerReadThreadArtifactRpc,
+  WsServerGetThreadArtifactHistoryRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,

@@ -23422,6 +23422,54 @@
   "819c3ca502415a0b": "L’environnement local est désactivé.",
   "79183ccad52902e4": "Saisie du terminal",
   "44d5235a44eca3e1": "Historique du terminal",
+  "c89c26ff31f00733": "Cet artefact n'existe plus.",
+  "22c8ab940f3bbd28": "L'historique est en cours de préparation. Réessayez dans une minute.",
+  "dc6375c242e5805c": "L'historique sera préparé quand les registres de fils seront de nouveau activés. Activez-les dans Paramètres → Conversations.",
+  "340d70534f2e771a": "Impossible de lire l'artefact.",
+  "db608cf0ac3c435f": "Le registre de ce fil commence à votre deuxième message, ou au premier s'il est long. Les conceptions et les listes que les agents enregistrent apparaissent aussi ici.",
+  "9184dcf746f94016": "Activez « Tenir un registre de chaque fil » dans Paramètres → Conversations.",
+  "b6f8eea2f225061e": [["open"], " sur ", ["asks"], " non terminées"],
+  "5d70d8f4b4a9f151": "Notes",
+  "046734272c9708c5": "Fichiers du bac à sable",
+  "318bf9ff411ecb99": "Toutes les modifications",
+  "9a7eeafc5fb4e289": "Tous les artefacts",
+  "e1007f75a5a78492": "Versions précédentes",
+  "7e175559b6351bd1": ["Version du ", ["time"]],
+  "1a41cdbff593ada9": "Afficher les versions plus anciennes",
+  "ee5afc78fc432abf": "Aucun artefact pour l'instant",
+  "c3b589c9735095c4": [
+    "Modifié ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "mise à jour en cours",
+  "7c2a49f3e90bab97": "non enregistré sur Cloudflare, T3 Code réessaie",
+  "ddf74c645bf6fa59": "Afficher la plus récente",
+  "ca6685e0a8f76859": "Artefacts · registre",
+  "8800bba6b1475f42": [
+    "Artefacts · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefacts · registre, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Diapositive ", ["number"]],
   "d27c0abf15356201": "Ce navigateur ne peut pas afficher les diapositives.",
   "687612b219717474": "Aperçu limité aux présentations de 1 à 500 diapositives.",
@@ -24578,6 +24626,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Afficher les artefacts du fil",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24609,6 +24658,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefacts",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

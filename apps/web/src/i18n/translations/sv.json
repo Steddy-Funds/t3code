@@ -23140,6 +23140,54 @@
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
+  "c89c26ff31f00733": "Den här artefakten finns inte längre.",
+  "22c8ab940f3bbd28": "Historiken förbereds. Försök igen om en minut.",
+  "dc6375c242e5805c": "Historiken förbereds när trådregister är på igen. Slå på dem i Inställningar → Trådar.",
+  "340d70534f2e771a": "Det gick inte att läsa artefakten.",
+  "db608cf0ac3c435f": "Trådens register börjar med ditt andra meddelande, eller med det första om det är långt. Utkast och checklistor som agenter sparar visas också här.",
+  "9184dcf746f94016": "Slå på ”För register över varje tråd” i Inställningar → Trådar.",
+  "b6f8eea2f225061e": [["open"], " av ", ["asks"], " inte klara"],
+  "5d70d8f4b4a9f151": "Anteckningar",
+  "046734272c9708c5": "Filer från sandlådan",
+  "318bf9ff411ecb99": "Alla ändringar",
+  "9a7eeafc5fb4e289": "Alla artefakter",
+  "e1007f75a5a78492": "Tidigare versioner",
+  "7e175559b6351bd1": ["Version från ", ["time"]],
+  "1a41cdbff593ada9": "Visa äldre versioner",
+  "ee5afc78fc432abf": "Inga artefakter än",
+  "c3b589c9735095c4": [
+    "Ändrad ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "uppdatering på väg",
+  "7c2a49f3e90bab97": "inte sparat i Cloudflare, T3 Code försöker igen",
+  "ddf74c645bf6fa59": "Visa den senaste",
+  "ca6685e0a8f76859": "Artefakter · register",
+  "8800bba6b1475f42": [
+    "Artefakter · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakter · register, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Bild ", ["number"]],
   "d27c0abf15356201": "Den här webbläsaren kan inte rita bilder.",
   "687612b219717474": "Förhandsvisningen är begränsad till presentationer med 1 till 500 bilder.",
@@ -24287,6 +24335,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Visa trådens artefakter",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24318,6 +24367,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakter",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

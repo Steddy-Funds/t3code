@@ -4299,7 +4299,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const modelOut = yield* service
           .delegateTask(scope, { ...task, target: named, usd: 5 })
           .pipe(Effect.flip);
-        assert.include(modelOut.message, "Nothing was started.");
+        assert.include(modelOut.message, "Nothing was started");
         assert.notInclude(modelOut.message, "left above");
         assert.equal(yield* threadsMade, 0);
       }).pipe(

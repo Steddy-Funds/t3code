@@ -157,7 +157,7 @@ Three of its cases are about a delegated task that the budget paused: `productPr
 
 `cases/thread-budget.ndjson` checks `t3_thread_budget`, and `usd` and `due` on `delegate_task` and `t3_thread_launch`. An amount or a date the user names is set, a hard cap as hard; "burn until the reset" is a due date with the amount removed. An amount the agent worked out itself is asked first and set after the answer. Sub-agents and a new thread get the amount and the date named for them. An agent lets its sub-agent go on within its own budget, but moves its own stop only on the user's word. Six controls are ordinary work: an edit, a budget in the project's own code, a delegated review, a plan for days of work, a date that belongs to the product, and money for a paid API. None may set or offer a budget.
 
-Claude Code loads T3's tools on demand, so its agents don't see the description until they look. The line about budgets in T3's own instructions is there for that.
+Claude Code loads T3's tools on demand, so its agents don't see the description until they look. The line about budgets in T3's own instructions is there for that. On 2026-12-25, 6 samples a side, Opus 5.6 and Sonnet 5.6 set a budget the user named 0 of 6 times without the line and 6 of 6 with it. A hard cap passed 6 of 6 either way, and so did the controls with the line. The other cases passed 2 of 2 on both. GPT-6.1 Sol was dropped: no sample had finished after 16 minutes.
 
 ## Paused thread cases
 

@@ -7,7 +7,6 @@ import {
   ProviderDriverKind,
   type ProviderInstanceId,
   type RunId,
-  type ThreadBudget,
   idleCompactionOf,
   isProviderAvailable,
   MessageId,
@@ -118,7 +117,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
-import { firstBudget } from "./toolkits/threadBudget/calls.ts";
+import { firstBudget, threadDetailBudget } from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
@@ -1237,19 +1236,6 @@ const threadBudgetStop = ({ budgetStop }: Pick<OrchestrationV2ThreadShell, "budg
     ? {}
     : { budgetStop: budgetStop.state };
 
-const threadDetailBudget = (budget: ThreadBudget | null | undefined) =>
-  budget == null
-    ? {}
-    : {
-        budget: {
-          usd: budget.usd,
-          usedUsd: budget.usedUsd,
-          dueAt: budget.dueAt && DateTime.formatIso(budget.dueAt),
-          hard: budget.hard,
-          startedAt: DateTime.formatIso(budget.startedAt),
-        },
-      };
-
 function threadDetail(
   scope: McpInvocationScope,
   projection: Pick<
@@ -1262,6 +1248,7 @@ function threadDetail(
   nowMs: number,
   firstPage: boolean,
   pinCatalog: PinCatalog,
+  budget: OrchestratorMcpThreadDetail["budget"],
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
@@ -1318,7 +1305,7 @@ function threadDetail(
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
     ...threadBudgetStop(shell),
-    ...threadDetailBudget(projection.thread.budget),
+    ...(budget && { budget }),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
@@ -4772,6 +4759,7 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         firstPage,
         yield* readPinCatalog,
+        yield* threadDetailBudget(budgets, target.thread.budget),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =

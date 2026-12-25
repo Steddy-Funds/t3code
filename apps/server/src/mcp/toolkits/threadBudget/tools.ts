@@ -19,7 +19,7 @@ const ThreadBudgetTool = Tool.make("t3_thread_budget", {
     ThreadManagementService.ThreadManagementService,
   ],
   description:
-    "A thread's budget: a due date, an amount in US dollars at API list price that its agents share, or both. Most work has none: never set or offer one unasked. The user named the date or the amount: `set` it, and say in your reply what you set. You worked it out yourself (such as a share of a plan): ask in words with quick actions (`t3_quick_actions`), and `set` it only after their answer. `go_on` moves the stop of a budget that ran out. `read`: used and left, by agent and app. `threadId`: an agent under you, whose budget you may raise within yours. Your own goes up only on the user's word. Not the gateway's limits (`t3_gateway_budget`).",
+    "A thread's budget: a due date, an amount in US dollars at API list price that its agents share, or both. Most work has none: never set or offer one unasked. The user named the date or the amount: `set` it, and say in your reply what you set. You worked it out yourself (such as a share of a plan): ask in words with quick actions (`t3_quick_actions`), and `set` it only after their answer. `go_on` moves the stop of a budget that ran out. `read`: used and left, by agent and app. `threadId`: an agent under you, whose budget you may raise within yours. Your own goes up only on the user's word, and never if another agent started this thread. Not the gateway's limits (`t3_gateway_budget`).",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["read", "set", "go_on"]),
@@ -44,7 +44,7 @@ const ThreadBudgetTool = Tool.make("t3_thread_budget", {
     hard: Schema.optional(
       Schema.Boolean.annotate({
         description:
-          "set: true only if the user wants it to stop at exactly the amount and the date, whatever happens. Otherwise an amount stops at 25% over.",
+          "set: true only if the user wants it to stop at exactly the amount and the date, whatever happens. Otherwise the work stops a little over the amount (`stopUsd`).",
       }),
     ),
   }),

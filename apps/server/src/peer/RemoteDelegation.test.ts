@@ -59,7 +59,6 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
 import {
-  budgetAgent,
   budgetReading,
   emptyBudgetRead,
   recordingBudgets,
@@ -1586,31 +1585,69 @@ it.effect(
 it.effect("a budget without room here never reaches the box", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const there = recordingBudgets();
       const onBox = ThreadId.make("thread:box");
+      const manager = ThreadId.make("thread:manager");
+      const top = ThreadId.make("thread:top");
+      const boxBudget = {
+        ...budgetReading(onBox, { leftUsd: 97 }),
+        usd: 5,
+        stopUsd: 6,
+        hard: true,
+      };
+      const there = recordingBudgets({
+        read: (threadId) => ({ ...emptyBudgetRead(threadId), budget: boxBudget }),
+      });
       const { thread, a } = yield* setupDelegation({
         budgetsHere: recordingBudgets({
           refuse: () => "dueAfterManager",
           read: (threadId) => ({
             ...emptyBudgetRead(threadId),
-            nearestAbove: budgetReading(parentThreadId, { leftUsd: 4.2 }),
-            agents: [budgetAgent(onBox, 3, box.environmentId)],
+            nearestAbove:
+              threadId === parentThreadId
+                ? budgetReading(manager, { leftUsd: 50 })
+                : threadId === manager
+                  ? budgetReading(top, { leftUsd: 1.2 })
+                  : null,
           }),
         }).layer,
         budgetsThere: there.layer,
       });
       const change = { environmentId: box.environmentId, threadId: onBox };
+      const mayHaveStarted = "An earlier call with this clientRequestId may have started it";
+      const started = yield* a.call("delegate_task", budgeted);
+      expect(JSON.stringify(started)).toContain("Only $4.20 is left above. Nothing was started.");
+      expect(JSON.stringify(started)).not.toContain(mayHaveStarted);
       for (const [tool, args, refusal] of [
-        ["delegate_task", budgeted, "Only $4.20 is left above."],
+        ["delegate_task", { ...budgeted, clientRequestId: "again" }, mayHaveStarted],
         ["t3_thread_budget", { ...change, action: "set", due: "3 hours" }, "Only $4.20"],
-        ["t3_thread_budget", { ...change, action: "set", usd: 9 }, "can go up to $7.20"],
-        ["t3_thread_budget", { ...change, action: "go_on", usd: 9 }, "can go up to $7.20"],
+        ["t3_thread_budget", { ...change, action: "set", usd: 9 }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "set", hard: false }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "go_on", usd: 9 }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "go_on" }, "pass how far it may go"],
       ] as const)
         expect(JSON.stringify(yield* a.call(tool, args))).toContain(refusal);
       expect(yield* Ref.get(thread.launched)).toBeNull();
       expect(there.calls).toEqual([]);
-      yield* a.call("t3_thread_budget", { ...change, action: "set", usd: 7 });
-      expect(there.calls).toMatchObject([{ method: "set", input: { threadId: onBox, usd: 7 } }]);
+      yield* a.call("t3_thread_budget", { ...change, action: "set", usd: 4.5 });
+      expect(there.calls).toMatchObject([{ method: "set", input: { threadId: onBox, usd: 4.5 } }]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a span asked for the box is one moment, read on this clock", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const here = recordingBudgets();
+      const there = recordingBudgets();
+      const { a } = yield* setupDelegation({
+        budgetsHere: here.layer,
+        budgetsThere: there.layer,
+      });
+      const change = { environmentId: box.environmentId, threadId: ThreadId.make("thread:box") };
+      yield* a.call("t3_thread_budget", { ...change, action: "set", due: "3 hours" });
+      const dueHere = here.calls.map(({ input }) => ("dueAt" in input ? input.dueAt : undefined));
+      expect(dueHere[0]).toBeDefined();
+      expect(there.calls).toMatchObject([{ method: "set", input: { dueAt: dueHere[0] } }]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

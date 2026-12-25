@@ -34,7 +34,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
-import { firstBudget } from "../threadBudget/calls.ts";
+import { firstBudget, sentDue } from "../threadBudget/calls.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import { refuseStartOnOutage } from "../../StartRefusal.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -1263,7 +1263,9 @@ export const layer = McpToolAccess.toLayer(
     t3_thread_launch: McpToolAccess.beforeForwarding(
       handlers.t3_thread_launch,
       Effect.fnUntraced(function* (input: LaunchParameters) {
-        yield* firstBudget(budgets, yield* McpInvocationContext.McpInvocationContext, input);
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const budget = yield* firstBudget(budgets, scope, input, "linked");
+        return { ...input, ...sentDue(budget?.dueAt) };
       }),
     ),
   })),

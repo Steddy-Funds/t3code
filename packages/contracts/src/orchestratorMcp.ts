@@ -635,6 +635,7 @@ const OrchestratorMcpThreadBudget = Schema.optional(
   Schema.Struct({
     usd: Schema.NullOr(Schema.Finite),
     usedUsd: Schema.Finite,
+    stopUsd: Schema.optional(Schema.Finite),
     dueAt: Schema.NullOr(IsoDateTime),
     hard: Schema.Boolean,
     startedAt: IsoDateTime,

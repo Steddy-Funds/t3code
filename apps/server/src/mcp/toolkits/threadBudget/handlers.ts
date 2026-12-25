@@ -7,14 +7,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { usdText } from "../../../budget/budgetText.ts";
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, readCaller } from "../../threadAccess.ts";
 import { budgetRefused, requireBudgetCaller } from "./calls.ts";
 import { parseOptionalDue } from "./due.ts";
+import { sentOverLink } from "./linkedBudget.ts";
 import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./tools.ts";
 
 const DEAREST_AGENTS = 10;
@@ -47,8 +46,6 @@ const answer = Effect.fn("threadBudget.answer")(function* (caller: Caller, read:
     now: DateTime.formatIso(yield* DateTime.now),
   };
 });
-
-const leftOf = (budget: ThreadBudgetRead["budget"]) => budget?.leftUsd ?? Infinity;
 
 const targetOf = (caller: Caller, input: Input) => {
   const threadId = input.threadId ?? caller.scope.thread?.threadId;
@@ -107,27 +104,6 @@ export const layer = McpToolAccess.toLayer(
       );
     });
 
-    const fitsHere = Effect.fn("threadBudget.fitsHere")(function* (input: Input) {
-      if (input.action === "read") return;
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const by = yield* requireBudgetCaller(scope);
-      const dueAt = yield* parseOptionalDue(input.due);
-      if (dueAt !== undefined)
-        yield* budgets
-          .first(by, { parentThreadId: by.threadId, dueAt })
-          .pipe(Effect.mapError(budgetRefused));
-      if (input.usd === undefined) return;
-      const { budget, nearestAbove, agents } = yield* budgets
-        .read(by.threadId)
-        .pipe(Effect.mapError(budgetRefused));
-      const roomUsd = Math.max(0, Math.min(leftOf(budget), leftOf(nearestAbove)));
-      const usedUsd = agents.find(({ threadId }) => threadId === input.threadId)?.usedUsd ?? 0;
-      if (input.usd - usedUsd > roomUsd)
-        return yield* invalid(
-          `The budget above has ${usdText(roomUsd)} left, so this can go up to ${usdText(usedUsd + roomUsd)}. Nothing was changed.`,
-        );
-    });
-
     return {
       t3_thread_budget: McpToolAccess.beforeForwarding(
         McpToolAccess.either(
@@ -135,7 +111,7 @@ export const layer = McpToolAccess.toLayer(
           McpToolAccess.reads(read),
           McpToolAccess.writesThreads((input) => [input.threadId], change),
         ),
-        fitsHere,
+        (input, environmentId) => sentOverLink(budgets, input, environmentId),
       ),
     };
   }),

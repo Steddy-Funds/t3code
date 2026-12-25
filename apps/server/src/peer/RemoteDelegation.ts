@@ -51,7 +51,7 @@ import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
-import { firstBudget } from "../mcp/toolkits/threadBudget/calls.ts";
+import { firstBudget, sentDue } from "../mcp/toolkits/threadBudget/calls.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -384,7 +384,7 @@ const make = Effect.gen(function* () {
       );
       const budget = (yield* threads.hasReceipt(commandId))
         ? undefined
-        : yield* firstBudget(budgets, scope, input);
+        : yield* firstBudget(budgets, scope, input, "linked");
       const projectId = yield* resolveRemoteProject(
         scope,
         target.environmentId,
@@ -417,7 +417,7 @@ const make = Effect.gen(function* () {
             ...(input.waitForLimit && { waitForLimit: true }),
           },
           ...(budget && budget.usd !== null && { usd: budget.usd }),
-          ...(budget?.dueAt && { due: DateTime.formatIso(budget.dueAt) }),
+          ...sentDue(budget?.dueAt),
         });
       const launched = yield* launch(input.place).pipe(
         Effect.catchIf(

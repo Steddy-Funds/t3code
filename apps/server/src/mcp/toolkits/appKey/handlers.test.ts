@@ -43,7 +43,7 @@ const byLinkedMachine: McpInvocationContext.McpInvocationScope = {
 };
 
 const layerSecrets = SecretRequests.layer.pipe(
-  Layer.provide(
+  Layer.provideMerge(
     ServerSecretStore.layer.pipe(
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "app-key-test-" })),
     ),
@@ -101,6 +101,15 @@ const fixture = (refusal?: AppKeys.AppKeyRefusedError["reason"]) => {
   return { asked, call, layer };
 };
 
+const keyFiles = Effect.gen(function* () {
+  const files = yield* FileSystem.FileSystem;
+  const { directory } = yield* ServerSecretStore.ServerSecretStore;
+  const folder = `${directory}/files`;
+  return (yield* files.exists(folder))
+    ? (yield* files.readDirectory(folder)).map((name) => `${folder}/${name}`)
+    : [];
+});
+
 const isMade = Schema.is(Schema.Struct({ file: Schema.String, url: Schema.String }));
 
 it.effect("makes a key for the calling thread only, and answers with its file, not the key", () => {
@@ -121,6 +130,7 @@ it.effect("makes a key for the calling thread only, and answers with its file, n
       assert.strictEqual(answer.url, "https://gateway.example");
       assert.strictEqual(yield* files.readFileString(answer.file), keyOf(at + 1));
       assert.strictEqual((yield* files.stat(answer.file)).mode & 0o777, 0o600);
+      assert.include(yield* keyFiles, answer.file);
     }
   }).pipe(Effect.provide(layer));
 });
@@ -154,11 +164,12 @@ it.effect.each([
   ["unreachable", "orchestration_error"],
   ["label_taken", "invalid_request"],
   ["thread_ended", "invalid_request"],
-] as const)("says why there is no key: %s", ([reason, code]) => {
+] as const)("says why there is no key, and writes no file: %s", ([reason, code]) => {
   const { call, layer } = fixture(reason);
   return Effect.gen(function* () {
     const answer = yield* call({ label: "eval" });
     assert.propertyVal(answer, "code", code);
     assert.propertyVal(answer, "message", new AppKeys.AppKeyRefusedError({ reason }).message);
+    assert.lengthOf(yield* keyFiles, 0);
   }).pipe(Effect.provide(layer));
 });

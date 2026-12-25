@@ -823,6 +823,29 @@
           "copyrights": ["Copyright (c) Microsoft Corporation"]
         }
       ]
+    },
+    {
+      "name": "openpgp",
+      "license": "LGPL-3.0-or-later",
+      "sourceUrl": "https://github.com/openpgpjs/openpgpjs",
+      "generatedNotices": [
+        {
+          "licenseId": "LGPL-3.0-or-later",
+          "copyrights": ["Copyright (c) OpenPGP.js contributors"]
+        },
+        {
+          "licenseId": "GPL-3.0-only"
+        }
+      ]
+    },
+    {
+      "name": "eckey-utils",
+      "license": "ISC",
+      "sourceUrl": "https://github.com/tibetty/eckey-utils",
+      "generatedNotice": {
+        "licenseId": "ISC",
+        "copyrights": ["Copyright (c) 2018 tibetty <xihua.duan@gmail.com>"]
+      }
     }
   ]
 }

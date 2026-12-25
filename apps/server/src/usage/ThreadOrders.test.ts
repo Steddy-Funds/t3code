@@ -142,6 +142,12 @@ it.effect("a turn belongs to who opened it, and so do its continuations, also on
       },
     ]);
     expect(
+      yield* orders.timesOf({
+        threadIds: [id(thread)],
+        from: { environmentId: box, threadIds: [id("far")] },
+      }),
+    ).toMatchObject([{ firstAt: minute(5), startedThread: false }]);
+    expect(
       yield* orders.read({
         threadIds: [id(thread)],
         from: { environmentId: attic, threadIds: [id("far")] },

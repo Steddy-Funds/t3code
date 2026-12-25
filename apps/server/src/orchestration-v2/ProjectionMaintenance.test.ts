@@ -695,7 +695,10 @@ it.effect.each([false, true])(
                 ),
         });
         const { largest, ...figures } = yield* service.read({ threadId: root.id });
-        const [budget] = yield* service.readTrees({ threads: [{ threadId: root.id }] });
+        const [budget] = yield* service.readTrees({
+          threads: [{ threadId: root.id }],
+          costOnly: true,
+        });
         return {
           ...figures,
           largest: largest?.map(({ title: _, ...row }) => row),

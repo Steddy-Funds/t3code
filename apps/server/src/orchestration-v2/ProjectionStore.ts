@@ -1071,7 +1071,7 @@ export interface ProjectionStoreV2Shape {
    */
   readonly getThreadUsageRecords: (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone?: boolean },
+    options?: { readonly alone?: boolean; readonly costOnly?: boolean },
   ) => Effect.Effect<ProjectionThreadUsageRecords, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
@@ -13968,11 +13968,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getThreadUsageRecords = Effect.fn("ProjectionStore.getThreadUsageRecords")(function* (
       requested: ReadonlyArray<ThreadId>,
-      options?: { readonly alone?: boolean },
+      options?: { readonly alone?: boolean; readonly costOnly?: boolean },
     ) {
       if (requested.length === 0)
         return { threads: new Map(), providerTurns: [], toolCalls: new Map(), remoteThreads: [] };
       const alone = options?.alone === true;
+      const costOnly = options?.costOnly === true;
       const threads = new Map<ThreadId, ProjectionUsageThread>();
       const moved: ProjectionUsageRemoteThread[] = [];
       const launches = alone
@@ -14087,11 +14088,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT turn.provider_turn_id, turn.thread_id, turn.started_at, turn.completed_at,
             json_extract(turn.payload_json, '$.turnTokenUsage') AS usage_json,
             json_extract(turn.payload_json, '$.tokenUsage.promptCacheTtlMs') AS prompt_cache_ttl_ms,
-            ${PurgedThreadUsage.workedUncounted(sql)} AS worked_uncounted
+            ${costOnly ? sql`0` : PurgedThreadUsage.workedUncounted(sql)} AS worked_uncounted
           FROM orchestration_v2_projection_provider_turns turn
           WHERE turn.thread_id IN ${sql.in(threadIds)}
         `,
-        PurgedThreadUsage.toolCallCounts(sql, threadIds),
+        costOnly ? Effect.succeed([]) : PurgedThreadUsage.toolCallCounts(sql, threadIds),
         PurgedThreadUsage.remoteThreads(sql, threadIds),
       ]);
       return {

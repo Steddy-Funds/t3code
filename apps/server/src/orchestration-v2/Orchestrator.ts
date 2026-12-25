@@ -3066,7 +3066,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.suspend(() => {
       if (queuesBehindWork.has(threadId)) return Effect.void;
       queuesBehindWork.add(threadId);
-      return keepsItsKey(threadId, limited).pipe(
+      return projectionStore.canStartQueuedRun(threadId).pipe(
+        Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
         Effect.orElseSucceed(() => false),
         Effect.delay("5 seconds"),
         Effect.repeat({ while: (isBusy) => isBusy }),

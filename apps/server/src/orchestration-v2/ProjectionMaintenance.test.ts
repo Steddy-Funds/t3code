@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ContextTransferId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -10,6 +11,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -26,6 +28,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -38,6 +41,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 import {
   makeDynamicToolItem,
   makeMessage,
@@ -505,6 +509,181 @@ it.effect("a deleted thread keeps only its tombstone", () =>
     assert.deepEqual(yield* projections.getThreadProjection(live.id), liveProjection);
     assert.equal(yield* maintenance.purgeDeletedThread(deleted.id), 0);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([false, true])(
+  "a thread's usage stays the same when its agents are deleted and purged (offline=%s)",
+  (offline) =>
+    Effect.gen(function* () {
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const at = DateTime.formatIso(now);
+      const here = EnvironmentId.make("environment-here");
+      const box = EnvironmentId.make("environment-box");
+      const root = makeThread(ThreadId.make("thread:usage-root"), now);
+      const agent: OrchestrationV2AppThread = {
+        ...makeThread(ThreadId.make("thread:usage-agent"), now),
+        lineage: {
+          rootThreadId: root.id,
+          parentThreadId: root.id,
+          relationshipToParent: "subagent",
+        },
+      };
+      const launched: OrchestrationV2AppThread = {
+        ...makeThread(ThreadId.make("thread:usage-launched"), now),
+        createdBy: "agent",
+        creationSource: "mcp",
+      };
+      for (const thread of [root, agent, launched]) {
+        const message = messageUpdated(thread.id, now, "secret prompt");
+        yield* sink.write({
+          events: [
+            { ...threadCreated(thread, now), id: EventId.make(`event:usage:${thread.id}`) },
+            {
+              ...message,
+              payload: {
+                ...message.payload,
+                ...(thread === launched ? { senderThreadId: agent.id } : {}),
+              },
+            },
+          ],
+        });
+        for (const outputTokens of [0, 5]) {
+          const turnId = `turn:${thread.id}:${outputTokens}`;
+          const turnTokenUsage = {
+            usageScope: "main_agent",
+            hasSubagents: false,
+            usageStatus: "complete",
+            inputTokens: 0,
+            outputTokens,
+          };
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_turns (
+              provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status,
+              started_at, completed_at, payload_json
+            ) VALUES (${turnId}, ${thread.id}, ${`provider:${thread.id}`}, 'node', ${outputTokens},
+              'completed', ${at}, ${at}, ${JSON.stringify({ turnTokenUsage })})`;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, provider_turn_id, ordinal, type, status, updated_at,
+              payload_json
+            ) VALUES (${`item:${turnId}`}, ${thread.id}, ${turnId}, ${outputTokens},
+              'command_execution', 'completed', ${at}, '{}')`;
+        }
+      }
+      for (const environment of ["box", "offline"]) {
+        const environmentId = `environment-${environment}`;
+        yield* sql`
+          INSERT INTO peer_environment_links (
+            environment_id, secret_name, label, urls_json, access, linked_at, expires_at
+          ) VALUES (${environmentId}, ${environment}, ${`Label of ${environment}`}, '[]', 'full',
+            ${at}, ${at})`;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_subagents (
+            subagent_id, thread_id, parent_node_id, provider, origin, status, updated_at,
+            payload_json
+          ) VALUES (${`task:${environment}`}, ${agent.id}, 'node', 'codex', 'app_owned',
+            'completed', ${at}, ${JSON.stringify({
+              remoteChild: {
+                environmentId,
+                threadId: `thread:on-${environment}`,
+                label: `Label of ${environment}`,
+                title: "secret title",
+              },
+            })})`;
+      }
+      const none = {
+        threads: 1,
+        totals: {
+          uncachedInputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        },
+        costUsd: 0,
+        models: [],
+        providerTurns: 1,
+        unmeasuredTurns: 0,
+        unpricedTurns: 0,
+        toolCalls: 0,
+        activeMs: 0,
+        firstActivityAt: null,
+        lastActivityAt: null,
+      };
+      const usage = Effect.gen(function* () {
+        const service = yield* ThreadUsageService.make({
+          environmentId: here,
+          records: projections.getThreadUsageRecords,
+          corrections: () => Effect.succeed(new Map()),
+          pricer: Effect.succeed({
+            pricing: { status: "fresh", source: "openrouter", fetchedAt: null, knownModels: 1 },
+            price: (_, totals) => totals.outputTokens,
+          }),
+          callPeer: ({ environmentId, success }) =>
+            environmentId === box
+              ? Schema.decodeEffect(success)({
+                  threads: [
+                    {
+                      threadId: "thread:on-box",
+                      title: "Box agent",
+                      delegatedFrom: { environmentId: here, threadId: agent.id },
+                      thread: { ...none, costUsd: 100 },
+                      tree: { ...none, costUsd: 100 },
+                      launched: null,
+                      launchedPartial: false,
+                      largest: [],
+                      uncounted: [],
+                    },
+                  ],
+                }).pipe(Effect.orDie)
+              : Effect.fail(
+                  new OrchestratorMcpFailure({ code: "orchestration_error", message: "offline" }),
+                ),
+        });
+        const { largest, ...figures } = yield* service.read({ threadId: root.id });
+        return { ...figures, largest: largest?.map(({ title: _, ...row }) => row) };
+      });
+
+      const before = yield* usage;
+      assert.deepInclude(before.tree, { costUsd: 110, unmeasuredTurns: 2, toolCalls: 4 });
+      assert.deepInclude(before.launched, { costUsd: 5, unmeasuredTurns: 1, toolCalls: 2 });
+      assert.deepEqual(before.uncounted, [
+        {
+          environmentId: EnvironmentId.make("environment-offline"),
+          label: "Label of offline",
+          threads: 1,
+        },
+      ]);
+
+      yield* deleteThread(agent, now);
+      yield* deleteThread(launched, now);
+      assert.deepEqual(yield* usage, before);
+
+      if (offline) yield* maintenance.pruneEventStore(Effect.void, { offline });
+      // Purged again, a thread keeps what the first purge saved.
+      for (const _ of [1, 2]) {
+        yield* maintenance.purgeDeletedThread(agent.id);
+        yield* maintenance.purgeDeletedThread(launched.id);
+        assert.deepEqual(yield* usage, before);
+      }
+      assert.equal((yield* contentRowCount(agent.id)) + (yield* contentRowCount(launched.id)), 0);
+      const saved = yield* sql`SELECT * FROM purged_thread_usage`;
+      assert.lengthOf(saved, 2);
+      assert.notMatch(JSON.stringify(saved), /secret|Label/);
+
+      // Content whose usage can't be read is purged all the same.
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_subagents (
+          subagent_id, thread_id, parent_node_id, provider, origin, status, updated_at, payload_json
+        ) VALUES ('task:damaged', ${agent.id}, 'node', 'codex', 'app_owned', 'completed', ${at}, '{')`;
+      if (offline) yield* maintenance.pruneEventStore(Effect.void, { offline });
+      yield* maintenance.purgeDeletedThread(agent.id);
+      assert.equal(yield* contentRowCount(agent.id), 0);
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("a deleted run-fork source stays until its last live fork is deleted", () =>

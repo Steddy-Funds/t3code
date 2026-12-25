@@ -135,6 +135,7 @@ import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
+import * as PurgedThreadUsage from "./purgedThreadUsage.ts";
 import { UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -653,20 +654,6 @@ export interface ProjectionRecordFilter {
     readonly omitOlderCompletedRuns?: true;
   };
 }
-
-/** Items only a model's work leaves behind, beside its messages. */
-const AGENT_WORK_ITEM_TYPES = [
-  "reasoning",
-  "proposed_plan",
-  "todo_list",
-  "command_execution",
-  "file_change",
-  "file_search",
-  "web_search",
-  "dynamic_tool",
-  "subagent",
-  "compaction",
-] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
 
 // A fork inherits its source's history before it has messages of its own,
 // unless a portable handoff's budget left none of that history to deliver.
@@ -3042,6 +3029,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     yield* ensureActiveShellIndex(sql).pipe(Effect.orDie);
     yield* ensureProjectSettledIndex(sql).pipe(Effect.orDie);
     yield* ensureMessageSearchTriggers(sql).pipe(Effect.orDie);
+    yield* PurgedThreadUsage.ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
     const CONVERSATION_INDEX_EXCLUDED_TYPES = sql.literal(
@@ -13756,16 +13744,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const launches = alone
         ? []
         : yield* sql<{ readonly thread_id: string; readonly sender: string | null }>`
-        SELECT t.thread_id, (
-          SELECT json_extract(m.payload_json, '$.senderThreadId')
-          FROM orchestration_v2_projection_messages m
-          WHERE m.thread_id = t.thread_id AND m.role = 'user'
-          ORDER BY m.created_at, m.message_id
-          LIMIT 1
-        ) AS sender
+        SELECT t.thread_id, ${PurgedThreadUsage.senderThreadId(sql)} AS sender
         FROM orchestration_v2_projection_threads t
-        WHERE t.deleted_at IS NULL
-          AND ${indexedField("$.lineage.parentThreadId")} IS NULL
+        WHERE ${indexedField("$.lineage.parentThreadId")} IS NULL
           AND ${indexedField("$.createdBy")} = 'agent'
           AND ${indexedField("$.creationSource")} = 'mcp'
       `;
@@ -13860,48 +13841,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT turn.provider_turn_id, turn.thread_id, turn.started_at, turn.completed_at,
             json_extract(turn.payload_json, '$.turnTokenUsage') AS usage_json,
             json_extract(turn.payload_json, '$.tokenUsage.promptCacheTtlMs') AS prompt_cache_ttl_ms,
-            CASE WHEN turn.completed_at IS NOT NULL
-              AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0) = 0
-              AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0) = 0
-            THEN EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_turn_items item
-              WHERE item.thread_id = turn.thread_id
-                AND item.provider_turn_id = turn.provider_turn_id
-                AND (
-                  item.type IN ${sql.in(AGENT_WORK_ITEM_TYPES)}
-                  -- The text of a failed turn is its error, and a local command's its output.
-                  OR (item.type = 'assistant_message' AND turn.status <> 'failed'
-                    AND json_extract(turn.payload_json, '$.turnTokenUsage.localCommand') IS NOT 1)
-                )
-            ) ELSE 0 END AS worked_uncounted
+            ${PurgedThreadUsage.workedUncounted(sql)} AS worked_uncounted
           FROM orchestration_v2_projection_provider_turns turn
           WHERE turn.thread_id IN ${sql.in(threadIds)}
         `,
-        sql<{ readonly thread_id: string; readonly count: number }>`
-          SELECT thread_id, COUNT(*) AS count
-          FROM orchestration_v2_projection_turn_items
-          WHERE thread_id IN ${sql.in(threadIds)}
-            AND type IN ('command_execution', 'dynamic_tool', 'file_change', 'file_search', 'web_search')
-          GROUP BY thread_id
-        `,
-        sql<{
-          readonly thread_id: string;
-          readonly environment_id: string;
-          readonly remote_id: string;
-          readonly label: string;
-          readonly delegated: number;
-        }>`
-          SELECT thread_id,
-            json_extract(payload_json, '$.remoteChild.environmentId') AS environment_id,
-            json_extract(payload_json, '$.remoteChild.threadId') AS remote_id,
-            MAX(json_extract(payload_json, '$.remoteChild.label')) AS label,
-            MAX(json_extract(payload_json, '$.remoteChild.title') IS NOT NULL) AS delegated
-          FROM orchestration_v2_projection_subagents
-          WHERE thread_id IN ${sql.in(threadIds)}
-            AND child_thread_id IS NULL
-            AND json_type(payload_json, '$.remoteChild') = 'object'
-          GROUP BY thread_id, environment_id, remote_id
-        `,
+        PurgedThreadUsage.toolCallCounts(sql, threadIds),
+        PurgedThreadUsage.remoteThreads(sql, threadIds),
       ]);
       return {
         threads,

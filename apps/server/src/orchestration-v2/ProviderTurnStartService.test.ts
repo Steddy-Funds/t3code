@@ -1476,6 +1476,51 @@ effectIt.effect(
     }),
 );
 
+effectIt.effect("a start whose key is gone before its session opens chooses anew", () =>
+  Effect.gen(function* () {
+    let isReadable = true;
+    const checkedFor: Array<GatewayKeyName | undefined> = [];
+    const gatewayKeys = {
+      nameFor: () => Effect.succeed("user" as const),
+      choiceOf: (_instanceId: ProviderInstanceId, name: GatewayKeyName) =>
+        Effect.sync(() =>
+          name === "own" || !isReadable
+            ? ({ name: "own" } as const)
+            : { name, url: "https://gateway.test", key: Redacted.make("their-key") },
+        ),
+    };
+    const harness = makeLocalCommandHarness({
+      text: "Go on",
+      gatewayKeys,
+      launches: {
+        accepted: () => Effect.void,
+        finish: () => Effect.void,
+        isBudgetClosed: (_instanceId, _model, gatewayKey) =>
+          Effect.sync(() => checkedFor.push(gatewayKey)).pipe(Effect.as(false)),
+      },
+    });
+    harness.resolveRuntimePolicy.mockImplementation((input) => {
+      isReadable = false;
+      return Effect.map(
+        RuntimePolicy.sessionsGatewayKey(gatewayKeys, input),
+        (key) => ({ cwd: "/tmp/feature", runtimeMode: "full-access", ...key }) as never,
+      );
+    });
+    yield* Effect.gen(function* () {
+      const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+      const run = harness.projection().runs.at(-1)!;
+      yield* start({
+        threadId: run.threadId,
+        runId: run.id,
+        launchSlot: { capacity: 1, release: Effect.void },
+      });
+    }).pipe(Effect.provide(harness.layerStarting), Effect.exit);
+    expect(checkedFor).toEqual(["user", "own"]);
+    expect(harness.projection().runs.at(-1)?.gatewayKey).toBe("own");
+    expect(harness.open).toHaveBeenCalledTimes(1);
+  }),
+);
+
 effectIt.effect(
   "a waiting start ends with the reason once its model is out, and isn't retried",
   () =>

@@ -288,7 +288,7 @@ function forgetLogin(account: Account) {
   account.outs.clear();
   account.answers.clear();
   account.looks.clear();
-  account.credentialChanges++;
+  account.lookEpoch++;
   delete account.models;
   if (account.pressure.phase !== "probing") account.pressure = { phase: "healthy" };
 }
@@ -420,7 +420,7 @@ interface Account {
   readonly looks: Map<string, number>;
   readonly looking: Map<string, Deferred.Deferred<void>>;
   limitMessage?: string | undefined;
-  credentialChanges: number;
+  lookEpoch: number;
   readonly pending: Set<Job>;
   readonly launches: Map<
     RunAttemptId,
@@ -442,6 +442,10 @@ function launchKey(binding: string, model: string | undefined) {
   const upstream = model.slice(0, model.indexOf("/"));
   return upstream === "opencode" ? binding : `${binding}\0${upstream}`;
 }
+
+type OtherKeyChoice = Exclude<GatewayKeyChoice, { readonly name: "own" }>;
+const isSameKey = (a: OtherKeyChoice, b: OtherKeyChoice) =>
+  a.url === b.url && Redacted.value(a.key) === Redacted.value(b.key);
 
 const OTHER_KEYS = ["user", "spare"] as const satisfies ReadonlyArray<GatewayKeyName>;
 const KEY_NAMES = ["own", ...OTHER_KEYS] as const satisfies ReadonlyArray<GatewayKeyName>;
@@ -621,14 +625,17 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
   return endedForEveryKey;
 }
 
-function askWithNewKey(account: Account, now: number) {
-  const { outs, models } = account;
-  account.credentialChanges++;
-  for (const out of outs.values()) {
+function lookAfresh(account: Account, outs: Iterable<Out>, now: number) {
+  account.lookEpoch++;
+  for (const out of outs) {
     out.nextAt = Math.min(out.nextAt, now);
     out.lookedAt = -Infinity;
   }
-  for (const state of models?.values() ?? []) {
+}
+
+function askWithNewKey(account: Account, now: number) {
+  lookAfresh(account, account.outs.values(), now);
+  for (const state of account.models?.values() ?? []) {
     state.askAt = Math.min(state.askAt, now);
     state.trustedAt = 0;
   }
@@ -806,13 +813,21 @@ const make = Effect.gen(function* () {
       } else if (auth?.status === "authenticated") endpointKeys.delete(key);
     }
   };
-  const otherKeys = new Map<string, Redacted.Redacted<string> | "not read yet">();
+  const otherKeys = new Map<string, OtherKeyChoice | "not read yet">();
   const keyReads = new Map<string, Deferred.Deferred<void>>();
   const keyNews = yield* Queue.sliding<void>(1);
   const otherKeyId = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
     `${instanceId}\0${name}`;
-  const isRead = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
-    name === "own" || Redacted.isRedacted(otherKeys.get(otherKeyId(instanceId, name)));
+  const knownChoice = (
+    instanceId: ProviderInstanceId,
+    name: GatewayKeyName,
+  ): GatewayKeyChoice | undefined => {
+    if (name === "own") return { name };
+    const known = otherKeys.get(otherKeyId(instanceId, name));
+    return known === "not read yet" ? undefined : known;
+  };
+  const canAskFor = ({ instanceId, gatewayKey }: Pick<Ask, "instanceId" | "gatewayKey">) =>
+    knownChoice(instanceId, gatewayKey) !== undefined;
   const noticeKey = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
     Effect.when(
       Queue.offer(keyNews, undefined),
@@ -893,7 +908,7 @@ const make = Effect.gen(function* () {
       answers: new Map(),
       looks: new Map(),
       looking: new Map(),
-      credentialChanges: 0,
+      lookEpoch: 0,
       pending: new Set(),
       launches: new Map(),
       ...(endpointKeys.has(key) && { models: new Map() }),
@@ -1107,7 +1122,7 @@ const make = Effect.gen(function* () {
       }
     for (const { instanceId } of signedIn)
       for (const { account } of accountsOf(sources.get(instanceId)?.key))
-        for (const out of account.outs.values()) out.nextAt = Math.min(out.nextAt, now);
+        lookAfresh(account, account.outs.values(), now);
     yield* signal;
   });
   const accountsOf = (
@@ -1139,14 +1154,9 @@ const make = Effect.gen(function* () {
   const takeOverWhatStopsLogins = (binding: string, gatewayKey: GatewayKeyName, now: number) => {
     const own = accounts.get(binding);
     if (!own) return;
-    const outs = [...own.outs].filter(([, out]) => isOut(out) && stopsEveryKey(out));
-    const isLoginHeld =
-      quotaDeadline(own.quota) > now && [...own.outs.values()].every(stopsEveryKey);
-    if (!outs.length && !isLoginHeld) return;
     const account = accountFor(onKey(binding, gatewayKey));
-    if (isLoginHeld && quotaDeadline(own.quota) > quotaDeadline(account.quota))
-      account.quota = own.quota!;
-    for (const [scope, out] of outs) {
+    for (const [scope, out] of own.outs) {
+      if (!isOut(out) || !stopsEveryKey(out)) continue;
       const known = account.outs.get(scope);
       if (isOut(known) && !stopsEveryKey(known)) continue;
       account.outs.set(scope, {
@@ -1172,9 +1182,8 @@ const make = Effect.gen(function* () {
     if (choice.name === "own") {
       if (!otherKeys.delete(id)) return;
     } else {
-      if (Redacted.isRedacted(before) && Redacted.value(before) === Redacted.value(choice.key))
-        return;
-      otherKeys.set(id, choice.key);
+      if (before !== undefined && before !== "not read yet" && isSameKey(before, choice)) return;
+      otherKeys.set(id, choice);
       const account = accounts.get(onKey(binding, name));
       if (account) askWithNewKey(account, now);
       if (before === undefined) takeOverWhatStopsLogins(binding, name, now);
@@ -1186,8 +1195,11 @@ const make = Effect.gen(function* () {
     model: string | undefined,
     gatewayKey: GatewayKeyName,
   ) {
-    if (!isRead(instanceId, gatewayKey)) yield* learnKey(instanceId, gatewayKey);
-    return yield* placeOf(instanceId, model, gatewayKey);
+    const ask = { instanceId, gatewayKey };
+    if (!canAskFor(ask)) yield* learnKey(instanceId, gatewayKey);
+    const place = yield* placeOf(instanceId, model, gatewayKey);
+    if (!canAskFor(ask)) accounts.get(place.key)?.outs.clear();
+    return place;
   });
   const followThread = Effect.fnUntraced(function* (
     job: Job,
@@ -1380,24 +1392,16 @@ const make = Effect.gen(function* () {
     onOtherKeys(key, ask, (otherKey) => {
       const account = accounts.get(otherKey);
       const out = account && outFor(account, ask.model);
-      if (out && stopsEveryKey(out)) out.nextAt = Math.min(out.nextAt, now);
+      if (out && stopsEveryKey(out)) lookAfresh(account, [out], now);
     });
 
   // Until the endpoint has answered a small request, no start is risked: a refused run would end
   // as failed, and its parent would hear so.
-  const look = Effect.fn("DelegateLaunches.look")(function* (
-    account: Account,
-    key: string,
-    ask: Ask,
+  const askModel = Effect.fn("DelegateLaunches.askModel")(function* (
+    { instanceId, model, options }: Ask,
+    choice: GatewayKeyChoice,
+    startedAt: number,
   ) {
-    const { instanceId, model, options, gatewayKey } = ask;
-    const { credentialChanges } = account;
-    const startedAt = yield* Clock.currentTimeMillis;
-    const choice = yield* gatewayKeys.choiceOf(instanceId, gatewayKey);
-    if (choice.name !== gatewayKey) {
-      noteSilence(account, model, startedAt);
-      return scheduleLook(account, model, startedAt);
-    }
     const instance = yield* instances.getInstance(instanceId);
     const canAnswer =
       instance && (yield* instance.snapshot.getSnapshot).supportsTextGeneration !== false;
@@ -1420,9 +1424,18 @@ const make = Effect.gen(function* () {
             Effect.map(Option.getOrElse((): LookAnswer => ({ type: "silent" }))),
           )
       : { type: "unaskable" };
-    const answer = instance ? yield* explained(heard, instance, choice, model, startedAt) : heard;
-    const now = yield* Clock.currentTimeMillis;
-    if (account.credentialChanges !== credentialChanges) return;
+    return instance ? yield* explained(heard, instance, choice, model, startedAt) : heard;
+  });
+
+  const noteAnswer = (
+    account: Account,
+    key: string,
+    ask: Ask,
+    answer: LookAnswer,
+    startedAt: number,
+    now: number,
+  ) => {
+    const { model } = ask;
     account.looks.set(model, now);
     const out = outFor(account, model);
     if (answer.type === "answered") {
@@ -1445,6 +1458,25 @@ const make = Effect.gen(function* () {
     else if (markRefused(account, key, ask, answer, now) && stopsEveryKey(answer))
       suspectOtherKeys(key, ask, answer, startedAt, now);
     scheduleLook(account, model, now);
+  };
+
+  const look = Effect.fn("DelegateLaunches.look")(function* (
+    account: Account,
+    key: string,
+    ask: Ask,
+  ) {
+    let isOutdated = true;
+    while (isOutdated) {
+      const choice = knownChoice(ask.instanceId, ask.gatewayKey);
+      if (!choice) return;
+      const { lookEpoch } = account;
+      const startedAt = yield* Clock.currentTimeMillis;
+      const answer = yield* askModel(ask, choice, startedAt);
+      const now = yield* Clock.currentTimeMillis;
+      isOutdated = account.lookEpoch !== lookEpoch;
+      if (!isOutdated) noteAnswer(account, key, ask, answer, startedAt, now);
+      else if (!outFor(account, ask.model)) return;
+    }
   });
   const startLook = (account: Account, key: string, ask: Ask) =>
     joined(account.looking, ask.model, lookPermits.withPermits(1)(look(account, key, ask)));
@@ -1650,7 +1682,7 @@ const make = Effect.gen(function* () {
         }
       }
       for (const { nextAt, ask } of account.outs.values())
-        if (isRead(ask.instanceId, ask.gatewayKey)) addDue(nextAt, account, key, ask);
+        if (canAskFor(ask)) addDue(nextAt, account, key, ask);
       for (const job of pending) {
         if (!isPastTheGate(account, job, now)) continue;
         pending.delete(job);
@@ -1668,7 +1700,8 @@ const make = Effect.gen(function* () {
           const scope = account.outs.get(EVERY_MODEL) === ending ? undefined : ending.ask.model;
           const outage = toProviderOutage(ending, scope, now, 0);
           yield* Deferred.fail(job.ready, new DelegateStartRefused({ outage }));
-        } else if (ending) addDue(now, account, key, ask);
+        } else if (!canAskFor(ask)) continue;
+        else if (ending) addDue(now, account, key, ask);
         else if (model && account.models && isHeld(account, model, now))
           addDue(endpointModel(account, model, now).askAt, account, key, ask);
       }
@@ -1894,7 +1927,12 @@ const make = Effect.gen(function* () {
     if (providers && held.some(({ account }) => account.quota || account.modelResets.size))
       looks.push(yield* readUsage(providers, instanceId));
     const askFor = ({ gatewayKey, model }: Ask) => `${gatewayKey}\0${model}`;
-    for (const ask of new Map(asks.toReversed().map((ask) => [askFor(ask), ask])).values()) {
+    for (const ask of new Map(
+      asks
+        .filter(canAskFor)
+        .toReversed()
+        .map((ask) => [askFor(ask), ask]),
+    ).values()) {
       const key = launchKey(onKey(binding, ask.gatewayKey), ask.model);
       const account = accountFor(key);
       const state = account.models?.get(ask.model);

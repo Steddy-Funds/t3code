@@ -1695,8 +1695,12 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      const runsKey = run.gatewayKey ?? "own";
+      const sessionsKey = resolvedRuntimePolicy.gatewayKey === undefined ? "own" : runsKey;
       // The thread returned to its machine meanwhile. Starting there takes that folder's lease.
       if (computeBinding && !resolvedRuntimePolicy.compute)
+        return { worktreeSetup: startWithWorkspaceLease(input) };
+      if (!mayGoOn && sessionsKey !== runsKey)
         return { worktreeSetup: startWithWorkspaceLease(input) };
       if (resolvedRuntimePolicy.compute?.binding.revision !== computeBinding?.revision) {
         yield* blockSandboxStart(
@@ -1812,8 +1816,6 @@ export const layer: Layer.Layer<
         );
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
-      const sessionsKey =
-        resolvedRuntimePolicy.gatewayKey === undefined ? "own" : (run.gatewayKey ?? "own");
       if (mayGoOn && !(yield* mayGoOn(sessionsKey))) return RETRY_ADMISSION;
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,

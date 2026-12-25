@@ -178,18 +178,17 @@ const makeLogin = Effect.fnUntraced(function* (
                 : modelSelection.model;
               asked.push(model);
               if (silent.has(model)) return Effect.never;
-              if (serves.has(model))
-                return Effect.as(Effect.sleep(slow.has(model) ? "5 seconds" : 0), {
-                  title: "Hello",
-                });
               const resetAt = resets.get(model);
-              return Effect.fail(
-                new TextGenerationError({
-                  operation: "generateThreadTitle",
-                  ...(resetAt && { resetAt }),
-                  detail: `Codex CLI command failed: ERROR: ${words.get(model) ?? "API Error: Request rejected (429) · Limit reached."}`,
-                }),
-              );
+              const answer = serves.has(model)
+                ? Effect.succeed({ title: "Hello" })
+                : Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateThreadTitle",
+                      ...(resetAt && { resetAt }),
+                      detail: `Codex CLI command failed: ERROR: ${words.get(model) ?? "API Error: Request rejected (429) · Limit reached."}`,
+                    }),
+                  );
+              return slow.has(model) ? Effect.delay(answer, "5 seconds") : answer;
             }),
         },
       }) as unknown as ProviderInstance,
@@ -493,6 +492,26 @@ it.effect("what a custom endpoint answered releases nothing on the API key that 
       yield* start("one", "second");
       yield* TestClock.adjust("40 seconds");
       assert.deepEqual(started, ["first"]);
+    }).pipe(Effect.provide(login.layer));
+  }),
+);
+
+it.effect("a start right after a new sign-in waits for the look with it", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { started, words, serves, slow, signIn, fail, start } = login;
+    yield* Effect.gen(function* () {
+      words.set("one", signedOut);
+      yield* fail("one", signedOut);
+      yield* settle;
+      yield* signIn({ ...endpoint, status: "unauthenticated" });
+      serves.add("one");
+      slow.add("one");
+      yield* signIn(endpoint);
+      yield* start("one");
+      yield* settle;
+      yield* TestClock.adjust("10 seconds").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
     }).pipe(Effect.provide(login.layer));
   }),
 );
@@ -2059,28 +2078,110 @@ describe("where the user's threads have a gateway key of their own", () => {
     }),
   );
 
-  it.effect("a held start is asked for its key once a minute, also for a key T3 can't read", () =>
+  const loginsAreBack = Effect.fnUntraced(function* () {
+    const launches = yield* DelegateLaunches.DelegateLaunches;
+    yield* TestClock.adjust(1);
+    const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+    const turn = { instanceId: limited, model: "one", startedAt };
+    yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
+  });
+
+  it.effect("once the logins are back on one key, a start on another waits for a new look", () =>
     Effect.gen(function* () {
-      const { layer, words, fail, setKeys } = yield* makeLogin(endpoint, onKeys);
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, asked, started, words, serves, slow, fail, start } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", loginOut).set("one on spare-key", loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        assert.deepEqual(asked, ["one", "one on spare-key"]);
+        serves.add("one").add("one on spare-key");
+        slow.add("one on spare-key");
+        yield* loginsAreBack();
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("10 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a refusal from before the logins came back is asked about again at once", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, serves, slow, outages, fail, check } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", loginOut).set("one on spare-key", loginOut);
+        yield* fail("one", loginOut);
+        yield* after("1 hour");
+        yield* after("2 minutes");
+        slow.add("one on spare-key");
+        yield* check("one", limited, "spare").pipe(Effect.forkScoped);
+        yield* after("1 second");
+        serves.add("one").add("one on spare-key");
+        yield* loginsAreBack();
+        yield* after("10 seconds");
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a vault that locks later on holds up no look on the own key", () =>
+    Effect.gen(function* () {
+      const keys = { user: "user-key", spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, started, words, serves, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on user-key", "one on spare-key"]) words.set(name, usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* start("one");
+        yield* setKeys({ user: LOCKED, spare: LOCKED }, false);
+        yield* after("5 minutes");
+        serves.add("one");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["one"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start on a key that only its folder gives waits for no look nobody can make", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, fail, setKeys } = login;
       yield* Effect.gen(function* () {
         const launches = yield* DelegateLaunches.DelegateLaunches;
-        words.set("one on user-key", keyBudget);
-        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        words.set("one on spare-key", keyBudgetWithoutEnd);
+        yield* fail("one", keyBudgetWithoutEnd, { gatewayKey: "spare" });
         yield* settle;
         yield* setKeys({});
+        const readGatewayKey = Effect.succeed("spare" as const);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const start = yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* after("40 seconds");
+        assert.isDefined(start.pollUnsafe());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a held start is asked for its key once a minute, also for a key T3 can't read", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
         let reads = 0;
         const readGatewayKey = Effect.sync((): GatewayKeyName => {
           reads++;
           return "user";
         });
-        const slot = {
-          capacity: 4,
-          release: Effect.void,
-          waitsForBudgetOnly: true,
-          readGatewayKey,
-        };
+        const slot = { capacity: 0, release: Effect.void, readGatewayKey };
         yield* launches
-          .acquire(limited, threadId, RunAttemptId.make("live"), slot, "one")
+          .acquire(limited, threadId, RunAttemptId.make("held"), slot, "one")
           .pipe(Effect.forkScoped);
         yield* settle;
         assert.isAtMost(reads, 3);
@@ -2242,6 +2343,8 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* fail("one", keyBudget);
         yield* settle;
         assert.lengthOf(outages(), 3);
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        yield* Effect.forkScoped(launches.lookNow(limited));
         yield* start("one");
         serves.add("one");
         yield* after("16 minutes");

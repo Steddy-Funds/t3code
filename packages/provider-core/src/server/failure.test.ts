@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import {
+  isProviderStartFault,
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -307,6 +308,70 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
+});
+
+it("says why a session never opened, and whether the provider is at fault", () => {
+  const driver = ProviderDriverKind.make("antigravity");
+  const providerSessionId = ProviderSessionId.make("provider-session:unopened");
+  const opening = (cause: unknown, signIn?: true) => ({
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver,
+      providerSessionId,
+      cause,
+      ...(signIn && { requiresSignIn: signIn }),
+    }),
+  });
+  const acp = (tag: string, fields: object) => ({ _tag: `Acp${tag}Error`, ...fields });
+  const noBrowser = acp("Request", { code: -32603, errorMessage: "Private agent text" });
+  const signIn = makeProviderFailure({ cause: opening(noBrowser, true) });
+  assert.include(signIn.message, "needs you to sign in");
+  assert.equal(signIn.outage, "sign_in");
+  assert.equal(
+    makeProviderFailure({
+      cause: opening(noBrowser, true),
+      message: knownProviderFailureMessage(opening(noBrowser, true)),
+    }).outage,
+    "sign_in",
+  );
+  for (const [cause, reason, isProvider] of [
+    [
+      acp("Transport", { detail: "session/new timed out waiting for RPC response" }),
+      "session/new timed out waiting for RPC response",
+      true,
+    ],
+    [acp("Spawn", { cause: { _tag: "PlatformError" } }), "its program could not be started", true],
+    [
+      acp("Request", { code: -32603, method: "session/new", errorMessage: "Private agent text" }),
+      "its agent answered `session/new` with error -32603",
+      true,
+    ],
+    [
+      acp("Request", { code: -32602, method: "session/new", errorMessage: "Private agent text" }),
+      "its agent answered `session/new` with error -32602",
+      false,
+    ],
+    [acp("Spawn", { cause: { code: "ENOMEM" } }), "its program could not be started", false],
+  ] as const) {
+    assert.equal(
+      knownProviderFailureMessage(opening(cause)),
+      `The provider session could not be opened: ${reason}. Check that the provider is installed and signed in, then retry the turn.`,
+    );
+    assert.equal(isProviderStartFault(opening(cause)), isProvider, reason);
+  }
+  const sandboxRefusal = opening("This sandbox can’t use that sign-in.", true);
+  assert.isUndefined(makeProviderFailure({ cause: sandboxRefusal }).outage);
+  for (const [cause, isProvider] of [
+    [sandboxRefusal, false],
+    [Cause.interrupt(), false],
+    [opening(acp("ProcessExited", { signal: "SIGKILL" })), false],
+    [opening(acp("ProcessExited", { code: 1, stderr: "JavaScript heap out of memory" })), false],
+    [opening(acp("ProcessExited", { code: 1 })), true],
+    [{ _tag: "ProviderWorkspaceMissingError" }, false],
+    [opening({ _tag: "ProviderSetupError", operation: "start" }), false],
+    [opening({ _tag: "ProviderSetupError", operation: "runtime" }), true],
+  ] as const)
+    assert.equal(isProviderStartFault(cause), isProvider);
 });
 
 it("surfaces Codex managed requirements rejections for simple and compound policy variants", () => {

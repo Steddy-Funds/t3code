@@ -17,6 +17,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
@@ -33,6 +34,7 @@ import {
   threadAutonomy,
   ThreadId,
   type ChatAttachment,
+  type ProviderOutage,
   type ComputeFailure,
   type ComputeFailureCode,
 } from "@t3tools/contracts";
@@ -42,6 +44,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -75,6 +78,8 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
+import { outageSentence } from "./outageWords.ts";
+import { isStartTimeout, makeStartLimits, type ProviderStartTimeoutError } from "./StartLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import { isBufferedProviderNotification, withMessageReferences } from "./NotificationMailbox.ts";
 import {
@@ -116,6 +121,7 @@ import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2M
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
+  isProviderStartFault,
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
@@ -358,7 +364,10 @@ const refusedBeforePrompt = (error: unknown): boolean =>
   (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
 
 // The provider may have acted on a request it never answered, so a retry could duplicate it.
-const OUTCOME_UNKNOWN_TAGS = ["CodexAppServerUnresponsiveError"] as const;
+const OUTCOME_UNKNOWN_TAGS = [
+  "CodexAppServerUnresponsiveError",
+  "ProviderStartTimeoutError",
+] as const;
 
 const outcomeUnknown = (error: unknown): boolean =>
   OUTCOME_UNKNOWN_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
@@ -524,6 +533,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const launches = yield* DelegateLaunches.DelegateLaunches;
+    const startLimits = makeStartLimits();
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -1247,6 +1257,22 @@ export const layer: Layer.Layer<
           ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
           : undefined;
       const providerMessage = unsentResumeMessage ?? message;
+      const providerSessionId = providerThread.providerSessionId;
+      const startLimit = computeBinding ? undefined : startLimits.forAttempt(attempt.id);
+      const withinLimit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        startLimit?.within("load the conversation", effect) ?? effect;
+      const leaveSession = Effect.suspend(() =>
+        providerSessions.detach({
+          providerSessionId,
+          threadId,
+          detail: "The provider did not answer a start in time.",
+        }),
+      ).pipe(
+        Effect.ignoreCause({
+          log: true,
+          message: "Could not leave a session that gave no answer.",
+        }),
+      );
       const settleStartFailure = Effect.fn("ProviderTurnStartService.settleStartFailure")(
         function* (failed: {
           readonly signal: string;
@@ -1255,8 +1281,18 @@ export const layer: Layer.Layer<
           readonly message?: string;
           readonly code?: string;
           readonly class?: "provider_error" | "validation_error";
+          readonly isProviderCall?: boolean;
         }) {
-          yield* writeBeforeStart({
+          const isStartFault =
+            failed.isProviderCall === true && !computeBinding && isProviderStartFault(failed.error);
+          const failure = makeProviderFailure({
+            cause: failed.error,
+            message: failed.message ?? startFailureMessage(failed.error),
+            class: failed.class ?? "provider_error",
+            code: failed.code,
+            isStartFault,
+          });
+          const written = yield* writeBeforeStart({
             run,
             rootNode,
             attempt,
@@ -1269,14 +1305,18 @@ export const layer: Layer.Layer<
             item: {
               type: "error",
               title: failed.title,
-              failure: makeProviderFailure({
-                cause: failed.error,
-                message: failed.message ?? startFailureMessage(failed.error),
-                class: failed.class ?? "provider_error",
-                code: failed.code,
-              }),
+              failure,
             },
           });
+          if (isStartTimeout(failed.error)) yield* leaveSession;
+          if (written === "settled" && isStartFault)
+            yield* launches.startFailed({
+              instanceId: run.providerInstanceId,
+              threadId: run.threadId,
+              model: run.modelSelection.model,
+              options: run.modelSelection.options,
+              failure,
+            });
         },
       );
       if (
@@ -1607,7 +1647,6 @@ export const layer: Layer.Layer<
         return;
       }
       const inheritedBackgroundTurnItems = inheritedBackgroundResult.success;
-      const providerSessionId = providerThread.providerSessionId;
       const runControls = makeRunControls({
         threadId: projection.thread.id,
         runId: run.id,
@@ -1878,6 +1917,7 @@ export const layer: Layer.Layer<
         : undefined;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
+          ...(startLimit && { startLimit }),
           threadId: projection.thread.id,
           providerSessionId,
           modelSelection: run.modelSelection,
@@ -1904,8 +1944,15 @@ export const layer: Layer.Layer<
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
+        if (
+          input.willRetry === true &&
+          !requiresSignIn &&
+          !workspaceMissing &&
+          !isStartTimeout(failure)
+        )
+          return yield* failure;
         yield* settleStartFailure({
+          isProviderCall: true,
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
           error: failure,
@@ -2104,14 +2151,18 @@ export const layer: Layer.Layer<
         }
       }
       const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
-        load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterError>,
+        load: Effect.Effect<
+          OrchestrationV2ProviderThread,
+          ProviderAdapter.ProviderAdapterError | ProviderStartTimeoutError
+        >,
       ) {
-        const loaded = yield* Effect.result(load);
+        const loaded = yield* Effect.result(withinLimit(load));
         if (loaded._tag === "Success") return loaded.success;
         if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
+          isProviderCall: true,
           signal: "provider-thread-load-failure",
           title: "Provider turn failed to start",
           error: loaded.failure,
@@ -2884,22 +2935,26 @@ export const layer: Layer.Layer<
               { messageIds: [sourceRun.userMessageId] },
             )).messages.find((message) => message.id === sourceRun.userMessageId);
             const forked = yield* Effect.result(
-              session.forkThread({
-                sourceProviderThread,
-                sourceProviderTurns: sourceProjection.providerTurns.filter(
-                  (turn) =>
-                    turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId),
-                ),
-                targetThreadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                ...(sourceProviderTurn === undefined
-                  ? {}
-                  : { providerTurnId: sourceProviderTurn.id }),
-                ...(sourceMessage === undefined ? {} : { message: sourceMessage }),
-              }),
+              withinLimit(
+                session.forkThread({
+                  sourceProviderThread,
+                  sourceProviderTurns: sourceProjection.providerTurns.filter(
+                    (turn) =>
+                      turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId),
+                  ),
+                  targetThreadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  ...(sourceProviderTurn === undefined
+                    ? {}
+                    : { providerTurnId: sourceProviderTurn.id }),
+                  ...(sourceMessage === undefined ? {} : { message: sourceMessage }),
+                }),
+              ),
             );
             if (forked._tag === "Success") return forked.success;
+            if (isStartTimeout(forked.failure))
+              return yield* loadFromProvider(Effect.fail(forked.failure));
             if (input.willRetry === true) return yield* forked.failure;
             if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
             // Retries are spent (e.g. the source's native session is gone): start fresh with portable history.
@@ -3202,16 +3257,18 @@ export const layer: Layer.Layer<
                       : "Rejected native history",
                 }),
               )
-            : session.resumeThread({
-                providerThread,
-                threadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                importedNativeSession,
-                ...(run.restartContinuationOfRunId === undefined
-                  ? {}
-                  : { restartContinuationRunId: run.id }),
-              }),
+            : withinLimit(
+                session.resumeThread({
+                  providerThread,
+                  threadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  importedNativeSession,
+                  ...(run.restartContinuationOfRunId === undefined
+                    ? {}
+                    : { restartContinuationRunId: run.id }),
+                }),
+              ),
         );
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {
@@ -3976,6 +4033,7 @@ export const layer: Layer.Layer<
           baseline,
         ),
         recoverLostNativeSession,
+        ...(startLimit && { startLimit, leaveSession }),
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
         relatedThreadIds: routableSubagents.flatMap((subagent) =>
           subagent.childThreadId === null ? [] : [subagent.childThreadId],
@@ -4064,6 +4122,77 @@ export const layer: Layer.Layer<
       },
       Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
     );
+
+    const endStartingRun = Effect.fn("ProviderTurnStartService.endStartingRun")(function* ({
+      threadId,
+      runId,
+      attempt: expected,
+      describe,
+    }: {
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly attempt?: { readonly attemptId: RunAttemptId; readonly rootNodeId: NodeId };
+      readonly describe: (run: OrchestrationV2Run) => Effect.Effect<OrchestrationV2ProviderFailure>;
+    }) {
+      const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
+      const run = projection.runs.find((candidate) => candidate.id === runId);
+      if (
+        run === undefined ||
+        run.status !== "starting" ||
+        (expected &&
+          (run.activeAttemptId !== expected.attemptId || run.rootNodeId !== expected.rootNodeId))
+      )
+        return;
+      const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+      const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+      if (rootNode === undefined || attempt === undefined) {
+        return yield* new ProviderTurnStartRunStateMissingError({ runId });
+      }
+      yield* writeBeforeStart({
+        run,
+        rootNode,
+        attempt,
+        turnItems: projection.turnItems,
+        signal: "provider-turn-start-failure",
+        status: "failed",
+        now: yield* DateTime.now,
+        providerInstanceId: run.providerInstanceId,
+        itemProviderThreadId: run.providerThreadId,
+        item: {
+          type: "error",
+          title: "Turn failed to start",
+          failure: yield* describe(run),
+        },
+      });
+    });
+
+    const refuseWaitingStart = (
+      input: { readonly threadId: ThreadId; readonly runId: RunId },
+      outage: ProviderOutage,
+    ) =>
+      endStartingRun({
+        ...input,
+        describe: Effect.fn("ProviderTurnStartService.describeRefusal")(function* (run) {
+          const providers = Option.isSome(providerRegistry)
+            ? yield* providerRegistry.value.getProviders
+            : [];
+          const provider = providers.find(
+            (candidate) => candidate.instanceId === run.providerInstanceId,
+          );
+          const { kind } = outage;
+          return makeProviderFailure({
+            message: `This start was still waiting when its model went out. ${outageSentence(
+              outage,
+              {
+                instanceId: run.providerInstanceId,
+                auth: provider?.auth,
+              },
+            )} T3 Code won't start it later by itself.`,
+            class: "provider_error",
+            ...(kind !== "usage_limit" && kind !== "not_starting" && { outage: kind }),
+          });
+        }),
+      });
 
     const startWithWorkspaceLease: ProviderTurnStartServiceV2Shape["start"] = Effect.fn(
       "ProviderTurnStartService.start",
@@ -4225,6 +4354,14 @@ export const layer: Layer.Layer<
           }
         }).pipe(
           Effect.scoped,
+          Effect.catchTags({
+            DelegateStartRefused: ({ outage }) => refuseWaitingStart(input, outage),
+          }),
+          Effect.onExit((exit) =>
+            startingRun?.activeAttemptId && !(Exit.isFailure(exit) && input.willRetry)
+              ? startLimits.forget(startingRun.activeAttemptId)
+              : Effect.void,
+          ),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
@@ -4256,37 +4393,12 @@ export const layer: Layer.Layer<
       start: startWithWorkspaceLease,
       failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
         function* ({ threadId, runId, attemptId, rootNodeId, message }) {
-          const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
-          const run = projection.runs.find((candidate) => candidate.id === runId);
-          if (
-            run === undefined ||
-            run.status !== "starting" ||
-            run.activeAttemptId !== attemptId ||
-            run.rootNodeId !== rootNodeId
-          )
-            return;
-          const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
-          const attempt = projection.attempts.find(
-            (candidate) => candidate.id === run.activeAttemptId,
-          );
-          if (rootNode === undefined || attempt === undefined) {
-            return yield* new ProviderTurnStartRunStateMissingError({ runId });
-          }
-          yield* writeBeforeStart({
-            run,
-            rootNode,
-            attempt,
-            turnItems: projection.turnItems,
-            signal: "provider-turn-start-failure",
-            status: "failed",
-            now: yield* DateTime.now,
-            providerInstanceId: run.providerInstanceId,
-            itemProviderThreadId: run.providerThreadId,
-            item: {
-              type: "error",
-              title: "Turn failed to start",
-              failure: makeProviderFailure({ message: message ?? START_GAVE_UP_MESSAGE }),
-            },
+          yield* endStartingRun({
+            threadId,
+            runId,
+            attempt: { attemptId, rootNodeId },
+            describe: () =>
+              Effect.succeed(makeProviderFailure({ message: message ?? START_GAVE_UP_MESSAGE })),
           });
         },
         (effect, { runId }) =>

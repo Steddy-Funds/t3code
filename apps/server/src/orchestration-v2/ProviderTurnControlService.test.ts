@@ -136,6 +136,7 @@ function layerProjectionStore(
   return Layer.mock(ProjectionStore.ProjectionStoreV2)({
     apply: () => Effect.void,
     getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
+    getStandingFailures: () => Effect.die("unused getStandingFailures"),
     getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),
     listRunningThreadIds: () => Effect.die("unused listRunningThreadIds"),
     listSubagentLinks: () => Effect.die("unused listSubagentLinks"),

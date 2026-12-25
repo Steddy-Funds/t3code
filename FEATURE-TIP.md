@@ -180,6 +180,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread's cost covers everything under it on every linked machine, running turns included, priced per model; agents read it with `t3_thread_usage` (builds on #56)                              | #287                                                             | c892b5d |
 | Threads register on TalkTo (`t3_talkto_*`): urgent messages reach them at once, the rest as one block every 5 minutes. On with a `talkto` server in Settings → Tools                             | #288                                                             | 4c3ac49 |
 | A thread's cost matches the providers' own logs: priced per request, and past turns corrected in the background (`turn_usage_corrections`; builds on #287)                                       | #289                                                             | 32c96db |
+| A turn Claude began by itself is timed and counted once (builds on #289)                                                                                                                         | #291                                                             | 0effafb |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

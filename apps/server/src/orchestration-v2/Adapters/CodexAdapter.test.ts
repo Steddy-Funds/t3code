@@ -6630,6 +6630,7 @@ describe("CodexAdapter gateway key", () => {
     const askedWithout: Array<string> = [];
     let isStuck = false;
     let isUnreadable = false;
+    let hasSettings = true;
     let running: ReadonlyArray<{ readonly processId: string }> = [];
     const keyIn = (params: unknown) => {
       const token = configOf(params, TOKEN);
@@ -6662,6 +6663,10 @@ describe("CodexAdapter gateway key", () => {
               return fallback();
             case "thread/backgroundTerminals/list":
               return Effect.succeed({ data: running, nextCursor: null });
+            case "config/read":
+              return hasSettings
+                ? fallback()
+                : Effect.fail(codexRpcError(method, -32600, "settings can't be read"));
             case "thread/unsubscribe":
               if (isStuck) return Effect.succeed({ status: "unsubscribed" });
               loaded.delete(threadId);
@@ -6693,8 +6698,11 @@ describe("CodexAdapter gateway key", () => {
       loaded,
       askedWith,
       askedWithout,
-      keepLoaded: () => {
-        isStuck = true;
+      keepLoaded: (isKept = true) => {
+        isStuck = isKept;
+      },
+      loseSettings: (areLost = true) => {
+        hasSettings = !areLost;
       },
       loseProvider: () => {
         isUnreadable = true;
@@ -6983,6 +6991,34 @@ experimental_bearer_token = "the-login-key"
         2,
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["Codex doesn't let the thread go", "its settings can't be read"] as const)(
+    "tells which key the next turn goes out on when %s",
+    (why) =>
+      Effect.gen(function* () {
+        const { harness, thread, askedWith, keepLoaded, loseSettings } = yield* openWithKeys({});
+        yield* thread.turn("on the login's key");
+        const fail = why.startsWith("Codex") ? keepLoaded : loseSettings;
+        const keyOfNextTurn = Effect.gen(function* () {
+          const asked = yield* harness.session.takeGatewayKey!({
+            threadId: harness.defaultThreadId,
+            providerThread: thread.currentProviderThread(),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...keyed("key-user") },
+            message: { createdBy: "user", creationSource: "web" },
+          }).pipe(Effect.forkScoped);
+          yield* TestClock.adjust("11 seconds");
+          return yield* Fiber.join(asked);
+        });
+        fail(true);
+        assert.equal(yield* keyOfNextTurn, "own");
+        yield* thread.turn("on the old key");
+        fail(false);
+        assert.equal(yield* keyOfNextTurn, ProviderAdapter.gatewayKeyDigest(keyed("key-user")));
+        yield* thread.turn("on the user's key", { runtimePolicy: keyed("key-user") });
+        assert.deepEqual(askedWith, [LOGIN, LOGIN, "key-user"]);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 

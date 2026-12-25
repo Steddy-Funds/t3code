@@ -1878,6 +1878,13 @@ const keyConfigIn = (config: Readonly<Record<string, Schema.Json>>): CodexKeyCon
     ),
   );
 
+const keyConfigDigest = (config: CodexKeyConfig) => {
+  const [key] = Object.values(config);
+  return ProviderAdapter.gatewayKeyDigest(
+    key === undefined ? undefined : { gatewayKey: Redacted.make(key) },
+  );
+};
+
 const isSameKeyConfig = (left: CodexKeyConfig, right: CodexKeyConfig) =>
   JSON.stringify(left) === JSON.stringify(right);
 
@@ -9326,7 +9333,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         const loadOnKey = Effect.fn("CodexAdapter.loadOnKey")(function* (
           nativeThreadId: string,
-          turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+          turnInput: Omit<ProviderAdapter.ProviderAdapterTakeGatewayKeyInput, "message">,
         ) {
           const loaded = loadedConfig.get(nativeThreadId);
           if (loaded === undefined) return;
@@ -10062,6 +10069,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return false;
           }),
           hasLiveCommands,
+          takeGatewayKey: Effect.fn("CodexAdapter.takeGatewayKey")(
+            function* (input) {
+              const nativeThreadId = yield* getNativeThreadId(input.providerThread);
+              yield* loadOnKey(nativeThreadId, input);
+              const loaded = loadedConfig.get(nativeThreadId);
+              return loaded === undefined
+                ? ProviderAdapter.gatewayKeyDigest(input.runtimePolicy)
+                : keyConfigDigest(loaded.keyConfig);
+            },
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Failed to load a thread on its gateway key",
+                  cause,
+                }),
+            ),
+          ),
           // Untraced: the run's event stream calls this once per provider event.
           hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
             const contexts = [

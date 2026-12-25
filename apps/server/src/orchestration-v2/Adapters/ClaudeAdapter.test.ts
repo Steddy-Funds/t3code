@@ -4487,6 +4487,45 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("keeps its key until Claude has answered a command that ended", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const { runtimePolicy: ownPolicy } = yield* h.startTurn("Request 1");
+      const users = { ...ownPolicy, gatewayKey: Redacted.make("made-up-user-key") };
+      const keyOfNextTurn = (startedBy: "user" | "wake" = "user") =>
+        h.runtime.takeGatewayKey!({
+          threadId: h.providerThread.appThreadId!,
+          providerThread: h.providerThread,
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: users,
+          message:
+            startedBy === "wake"
+              ? { createdBy: "agent", creationSource: "provider" }
+              : { createdBy: "user", creationSource: "web" },
+        });
+      const own = h.claude.latestOptions();
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.finishTurn();
+      assert.equal(yield* keyOfNextTurn(), "own");
+      yield* h.claude.emitAndWait(F.bgTasksChanged([]));
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+      assert.equal(yield* keyOfNextTurn(), "own");
+      yield* h.startTurn("Typed before the answer");
+      assert.strictEqual(h.claude.latestOptions(), own);
+      yield* h.finishTurn();
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.awaitContinuation(1);
+      assert.equal(yield* keyOfNextTurn("wake"), "own");
+      yield* h.startWakeTurn();
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.claude.emitAndWait(wakeResult);
+      assert.equal(yield* keyOfNextTurn(), ProviderAdapter.gatewayKeyDigest(users));
+      yield* h.startTurn("And after it", { runtimePolicy: users });
+      assert.equal(h.claude.latestOptions()?.env?.ANTHROPIC_AUTH_TOKEN, "made-up-user-key");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #40477 a changed repository list must not fail as a model/setting change
   it.effect.each(["running", "finished before notification"] as const)(
     "keeps background shell work when the project's repositories change (%s)",

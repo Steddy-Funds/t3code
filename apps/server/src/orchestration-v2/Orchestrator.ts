@@ -3098,7 +3098,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     const limited = latestExecutedRun(runs.filter((run) => run.providerInstanceId === instanceId));
     const failure = latestRootProviderFailure(limited, turnItems);
-    if (limited === null || (failure?.outage !== "key_budget" && failure?.causeUnread !== true))
+    if (
+      limited === null ||
+      limited.keptGatewayKey ||
+      (failure?.outage !== "key_budget" && failure?.causeUnread !== true)
+    )
       return false;
     const wanted = yield* gatewayKeys.nameFor(thread.id);
     if (wanted === (limited.gatewayKey ?? "own")) return false;

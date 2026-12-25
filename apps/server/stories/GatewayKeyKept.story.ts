@@ -1,0 +1,96 @@
+import { assert, describe, it } from "@effect/vitest";
+import type { GatewayKeyName } from "@t3tools/contracts";
+import { gatewayKeyDigest } from "@t3tools/provider-core/server/ProviderAdapter";
+
+import * as Effect from "effect/Effect";
+
+import type { RefusalCause } from "../src/gatewayBudget/GatewayKeyBudget.ts";
+import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+
+const MINUTE_MS = 60_000;
+const refused = {
+  message: "You've hit your usage limit.",
+  class: "usage_limit",
+  resetInMs: 30 * MINUTE_MS,
+} as const;
+const ourBudget: RefusalCause = { by: "keyBudget", opensAt: 30 * MINUTE_MS };
+const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
+const chat = Thread.ref("kept-key-chat");
+
+const keptStory = (name: string, isKept: () => boolean) =>
+  Story.make({
+    name,
+    continueThreadsAfterServerUpdate: false,
+    gatewayCause: () => ourBudget,
+    gatewayKeys: {},
+    providers: {
+      codex: {
+        takeGatewayKey: ({ runtimePolicy }) =>
+          Effect.sync(() => (isKept() ? "the old key" : gatewayKeyDigest(runtimePolicy))),
+      },
+    },
+  });
+
+const keysOfRuns = (keys: ReadonlyArray<GatewayKeyName>) =>
+  Story.projection(chat, ({ runs }) =>
+    assert.deepEqual(
+      runs.map(({ gatewayKey }) => gatewayKey ?? "own"),
+      keys,
+    ),
+  );
+
+const setKept = (change: () => void) => Story.projection(chat, change);
+
+const agentsTurn = [
+  Story.when(Thread.create(chat, byAgent)),
+  Story.when(Thread.send(chat, "Do the work", byAgent)),
+  ...Story.turnStarts(chat, /Do the work/),
+  Story.emit(Provider.turnCompleted(chat)),
+];
+
+describe("Spec: a turn whose session kept its old gateway key", () => {
+  it.effect("has that key's name before it ends, and the next turn the new one's", () => {
+    let isKept = false;
+    return keptStory("kept-key-named", () => isKept)(
+      ...agentsTurn,
+      setKept(() => {
+        isKept = true;
+      }),
+      Story.when(Thread.send(chat, "From a person")),
+      Story.turnStarts(chat, "From a person"),
+      keysOfRuns(["own", "own"]),
+      Story.emit(Provider.turnCompleted(chat)),
+      setKept(() => {
+        isKept = false;
+      }),
+      Story.when(Thread.send(chat, "One more")),
+      Story.turnStarts(chat, "One more"),
+      Story.emit(Provider.turnCompleted(chat)),
+      keysOfRuns(["own", "own", "user"]),
+      Story.projection(chat, ({ runs }) =>
+        assert.deepEqual(
+          runs.map(({ keptGatewayKey }) => keptGatewayKey),
+          [undefined, true, undefined],
+        ),
+      ),
+    );
+  });
+
+  it.effect("keeps the user's queue whole when the old key's budget refuses it", () => {
+    let isKept = false;
+    return keptStory("kept-key-queue", () => isKept)(
+      ...agentsTurn,
+      setKept(() => {
+        isKept = true;
+      }),
+      Story.when(Thread.send(chat, "First from a person")),
+      Story.turnStarts(chat, "First from a person"),
+      Story.when(Thread.queue(chat, "Second from a person")),
+      Story.when(Thread.queue(chat, "Third from a person")),
+      Story.emit(Provider.turnFailed(chat, refused)),
+      Story.runs(chat, ["completed", "failed", "queued", "queued"]),
+      Story.advance("1 minute"),
+      Story.runs(chat, ["completed", "failed", "queued", "queued"]),
+    );
+  });
+});

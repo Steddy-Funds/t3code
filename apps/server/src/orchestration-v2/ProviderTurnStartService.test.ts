@@ -38,6 +38,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -52,6 +53,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1285,6 +1287,53 @@ effectIt.effect.each([
       }
       expect(harness.projection().messages.at(-1)?.text).toBe(text);
     }),
+);
+
+effectIt.effect.each([
+  { keeps: "made-up-spare-key", name: "spare", sent: "made-up-spare-key" },
+  { keeps: "a key no setting has any more", name: "own", sent: undefined },
+  { keeps: undefined, name: "own", sent: undefined },
+  { keeps: "made-up-user-key", name: "user", sent: "made-up-user-key" },
+] as const)("a turn goes on under the key its session kept: $keeps", ({ keeps, name, sent }) =>
+  Effect.gen(function* () {
+    const keyed = (key: string | undefined) =>
+      key === undefined ? {} : { gatewayKey: Redacted.make(key) };
+    const harness = makeLocalCommandHarness({ text: "Go on", promptedTurn: true });
+    const session = yield* harness.open();
+    harness.open.mockImplementation(() =>
+      Effect.succeed({
+        ...(session as object),
+        takeGatewayKey: () => Effect.succeed(ProviderAdapter.gatewayKeyDigest(keyed(keeps))),
+      } as never),
+    );
+    const resolved = harness.resolveRuntimePolicy.getMockImplementation()!;
+    harness.resolveRuntimePolicy.mockImplementation((asked) =>
+      Effect.map(
+        resolved(asked),
+        (policy) => ({ ...(policy as object), ...keyed("made-up-user-key") }) as never,
+      ),
+    );
+    const keys = yield* GatewayKeys.GatewayKeys;
+    yield* harness.start.pipe(
+      Effect.provideService(GatewayKeys.GatewayKeys, {
+        ...keys,
+        nameFor: () => Effect.succeed("user"),
+        choiceOf: (_instanceId, asked) =>
+          Effect.succeed(
+            asked === "own"
+              ? { name: asked }
+              : {
+                  name: asked,
+                  url: "https://gateway.example",
+                  key: Redacted.make(`made-up-${asked}-key`),
+                },
+          ),
+      }),
+    );
+    expect(harness.projection().runs.at(-1)?.gatewayKey).toBe(name);
+    const { gatewayKey } = harness.startTurn.mock.calls[0]![0].runtimePolicy;
+    expect(gatewayKey && Redacted.value(gatewayKey)).toBe(sent);
+  }),
 );
 
 effectIt.effect(

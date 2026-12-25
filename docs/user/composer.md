@@ -131,8 +131,9 @@ above the composer, such as **Merge it** and **Not yet**. They show on web, desk
   this way, what counts is the text on the button.
 - The buttons go away when you send a message or the agent starts another turn. If the agent
   replaced them just before your click, nothing is sent and you see the new ones.
-- They are greyed out while you are offline or while an approval or a question is open. People who can only
-  view the thread don't see them.
+- They are greyed out while a click can't send, such as when you are offline or an approval or a
+  question is open. On web and desktop, point at one to see why. People who can only view the thread
+  don't see them.
 
 ## Review notes from the agent
 

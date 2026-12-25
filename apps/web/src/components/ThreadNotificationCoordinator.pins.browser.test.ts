@@ -234,7 +234,9 @@ const project = (id: string): EnvironmentProject => ({
   scripts: [],
 });
 
-const live = (...threads: ReadonlyArray<ReturnType<typeof threadShell>>) => ({
+type TestShell = ReturnType<typeof threadShell> & { readonly budget?: object };
+
+const live = (...threads: ReadonlyArray<TestShell>) => ({
   status: "live",
   snapshot: Option.some({ threads }),
 });
@@ -365,7 +367,7 @@ function setup() {
     },
     stop: stopOnce,
     /** Resolves once an alert the update raised is out: alerts wait for the loaded texts. */
-    async shells(environmentId: string, ...threads: Array<ReturnType<typeof threadShell>>) {
+    async shells(environmentId: string, ...threads: Array<TestShell>) {
       registry.set(shellAtom(environmentId), live(...threads));
       await getMessages();
     },
@@ -442,6 +444,19 @@ describe("alerts by pin class", () => {
     await raise(app, { pinned: false });
     expect(soundCalls()).toEqual(["input"]);
     expect(sentTitles()).toEqual(["Input needed"]);
+  });
+
+  it.each([
+    ["over", "Over its budget"],
+    ["late", "Past its due date"],
+    ["stopped", "Stopped by its budget"],
+  ])("names a budget alert of the kind %s", async (kind, title) => {
+    await using app = setup();
+    const budget = { alerts: { [kind]: { key: `budget:${kind}`, at: SHELL_NOW } } };
+    await app.shells("one", threadShell("t"));
+    app.start();
+    await app.shells("one", { ...threadShell("t"), budget });
+    expect(sentTitles()).toEqual([title]);
   });
 
   it("alerts a thread of a class its own node's catalog lacks as the plain pin class", async () => {

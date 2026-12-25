@@ -523,6 +523,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const detachedReview = reviewSend !== undefined && detachedOverride !== undefined;
     const refuse = (reason: string, alreadyShown = false): ReviewSendOutcome => {
       if (reviewSend && !alreadyShown) reviewSendNotices.kept(reason, reviewSend);
+      if (quickAction && !alreadyShown)
+        toastManager.add(stackedThreadToast({ type: "warning", title: reason }));
       return { status: "refused", reason };
     };
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -657,7 +659,10 @@ export function useComposerSend(input: ComposerSendInput) {
           }),
         );
       }
-      return refuse(m(msg("Another message is still being sent.")), reviewSend?.keepOutOfDraft);
+      return refuse(
+        m(msg("Another message is still being sent.")),
+        reviewSend?.keepOutOfDraft || quickAction !== undefined,
+      );
     }
     if (needsLoadBalancing) {
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -1882,6 +1887,7 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(quickAction
             ? {
                 quickAction: {
+                  ...quickAction.reading,
                   offer: quickAction.offer,
                   actionId: quickAction.action.id,
                   typed: messageTextForSend,
@@ -2003,8 +2009,14 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       // A restored draft clones its images, so the sent copies are no longer used.
       optimisticBlobPreviews.release(optimisticMessage);
+      const sentWithoutDraft =
+        quickAction !== undefined &&
+        sendSnapshot.draftText === "" &&
+        composerAttachmentsSnapshot.length === 0 &&
+        (outgoingMessageContext?.records ?? []).length === 0;
+      const cameFromComposer = !reviewSend && !sentWithoutDraft;
       if (
-        !reviewSend &&
+        cameFromComposer &&
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
@@ -2112,7 +2124,7 @@ export function useComposerSend(input: ComposerSendInput) {
               : {}),
           }),
         );
-      } else if (!reviewSend) {
+      } else if (cameFromComposer) {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;

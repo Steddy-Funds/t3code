@@ -4212,6 +4212,14 @@
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
   "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
   "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "6ab220a47fc9da98": "Powłoki i inne programy same używają tej nazwy. Wybierz inną.",
+  "7ca8872969111be0": "T3 Code lub agent sam używa tej nazwy. Wybierz inną.",
+  "abbcb5a546445722": "Podaj ścieżkę, która zaczyna się od / i zawiera tylko litery, cyfry oraz . _ ~ / -",
+  "d9cd1defd2829680": "Własny klucz wątku",
+  "05f2a29daf51d07e": "Adres bramy",
+  "d8ba83559e598953": "Pusta wartość",
+  "2ba71d4b421cd138": "T3 Code nie ustawia tej wartości. Użyj klucza, adresu albo pustej wartości.",
+  "ce0698ebfef7e6fb": ["Adres bramy, a po nim ", ["path"]],
   "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
   "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "919ef6f81dd41eb6": "Uśpiony",
@@ -4340,6 +4348,105 @@
   "f5655e9e3559a718": "W toku",
   "8f87dd57633cf866": "Wymaga zatwierdzenia",
   "775c4a4f12684201": "Wymaga Twojej odpowiedzi",
+  "8cd4abe646d0d310": [["amount"], " ponad"],
+  "9d077fd976b240fa": ["zostało ", ["amount"]],
+  "330774e4bcfd5576": ["zostało ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " po terminie"],
+  "503fa95dd2751f9f": "Po terminie",
+  "ed3604c14baa5c2c": "Budżet wyczerpany",
+  "d9484c96fea5e647": "Ponad budżetem",
+  "e953303d60bd8ffe": "Po terminie",
+  "1f952b11dc5bab25": "Zatrzymano przez budżet",
+  "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
+  "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
+  "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
+  "e885333e4a220d54": [
+    "Zatrzymano: wydano ",
+    ["used"],
+    ", o ",
+    ["percent"],
+    "% więcej niż budżet ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Termin: ", ["time"], ". Wtedy się zatrzyma."],
+  "3db58b59e46d5db8": ["Termin: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Termin minął: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Termin minął: ", ["time"], ". Działa dalej do ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " ponad budżet ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " ponad budżet ",
+    ["limit"],
+    ". Zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Zostało ", ["amount"], " z budżetu ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Zostało ",
+    ["amount"],
+    " z budżetu ",
+    ["limit"],
+    ". Zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Wydano już ", ["used"], ", więc ta kwota zatrzyma wątek."],
+  "cb85ab90322ce999": [
+    "Wydano już ",
+    ["used"],
+    ". Z tą kwotą wątek zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "Wątek nadrzędny ma wcześniejszy termin.",
+  "fde783b88a186a93": "Budżet nadrzędny nie ma na to miejsca.",
+  "6d45bb0f3a3c1a51": "Nie możesz zmienić tego budżetu.",
+  "ddd28774da5fe2bd": "Ta maszyna potrzebuje nowszej wersji T3 Code do obsługi budżetów.",
+  "f335eeb33cd25318": [["machine"], " nie odpowiada. Jej wątki zatrzymają się same."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["models"], " nie mają ceny i nie są liczone."],
+        "many": [["models"], " nie mają ceny i nie są liczone."],
+        "one": [["models"], " nie ma ceny i nie jest liczony."],
+        "other": [["models"], " nie mają ceny i nie są liczone."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Zatrzymano przez budżet na innej maszynie",
+  "d997fe276e7293c7": [
+    "Termin wątku ",
+    ["thread"],
+    ": ",
+    ["time"],
+    ". Ten nie może być późniejszy."
+  ],
+  "e8295413471c68ed": ["Zatrzymano przez budżet na ", ["machine"]],
+  "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
+  "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "f7a09b6f55f03b01": ["Zatrzymano przez budżet wątku ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Zatrzymano po terminie (",
+    ["time"],
+    "): wydano ",
+    ["used"],
+    " z budżetu ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Ostrzeżono agenta: ", ["timeLeft"], ", termin: ", ["time"]],
+  "99d1120c54a1331f": ["Ostrzeżono agenta: wydano ", ["used"], " z ", ["limit"]],
+  "27371e681109dcba": [
+    "Ostrzeżono agenta: wydano ",
+    ["used"],
+    " z ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Gotowe",
   "7648cd8201317d85": "Niepowodzenie",
   "cfc3f175863ddf0f": "Zatrzymano",
@@ -8924,6 +9031,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Część jego kosztu nie jest liczona.",
   "4f55be1fe16f685e": "Na innym komputerze, więc agent tego komputera nie może tego odczytać. Usuń to albo przełącz z powrotem na wysyłanie.",
   "5bbac0e5afeec779": "Bieżący wątek",
   "1f5e04895bb5ed00": ["Wątek, ", ["title"]],
@@ -11747,6 +11855,33 @@
   "bc4f9e0dbf9ed78b": ["Odłożono z powrotem: ", ["item"], "."],
   "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
+  "951072bd0d5502f3": "Budżet",
+  "31d9cdd3f3f84140": "Nie zapisano. Spróbuj ponownie.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Zmień."],
+  "b55953735750dab5": "Enter usunie budżet.",
+  "7e179aa0daebe56d": "Enter usunie termin.",
+  "d375955c3cebae80": "Wpisz czas, na przykład 20:00, jutro 9:00 lub 3 godziny.",
+  "612f170cd1d43716": "Ten czas już minął.",
+  "d274ce8ac3d996e9": ["Termin: ", ["time"], ". Enter zapisze."],
+  "e0021368afe3af3a": "Termin",
+  "bedc6cf70e85288b": "Jest po terminie. Enter usunie kwotę i zatrzyma wątek.",
+  "b2b01d5cbb80a81e": "Enter usunie kwotę.",
+  "7acc5cde129bdb38": "Wpisz kwotę, na przykład 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter zapisze."],
+  "ca864f0bf9af0c32": [["warning"], " Enter zapisze."],
+  "de21883e6e2a57a1": "Budżet",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["jeszcze ", ["count"]],
+        "many": ["jeszcze ", ["count"]],
+        "one": ["jeszcze ", ["count"]],
+        "other": ["jeszcze ", ["count"]]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
   "43c5fbd02c6f330a": "Pokaż mniej",
   "28d123ab4d64cf98": [
@@ -12623,6 +12758,7 @@
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez pytań.",
   "176a04cb74bd9045": "Może robić wszystko w swojej piaskownicy. Nie ma dostępu do żadnego komputera.",
   "f3e628efe079a3fc": [["organization"], " ogranicza wątki do trybu ", ["mode"], "."],
+  "71d440181f7ff3a1": "Termin i budżet",
   "d7cb45af5c78b157": "Lokalny checkout lub worktree",
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",
@@ -19852,6 +19988,9 @@
   "cd2acbace965052d": "Jedna lub dwie litery albo cyfry.",
   "fc10b8da35c8560e": "Albo wklej dowolny emoji",
   "4051af9bdf152942": "Zapisz ikonę",
+  "1adf67467381f999": "Zmienne dla aplikacji",
+  "7ac188b474401a46": "Nie udało się zapisać zmiennych",
+  "a8436e3ceab80365": ["Zmień ", ["name"]],
   "b752d257b98e76e8": "Repozytorium gita",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Brak",
@@ -19880,6 +20019,25 @@
   "745ae24b44c20aea": ["Zastąp wartość ", ["name"]],
   "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
   "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "fd7771222f22f843": "Zmień",
+  "a59881f41996f82a": "Usuń",
+  "18b571e9c92a129a": [
+    "Zmienne z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " są wyłączone w tym projekcie."
+  ],
+  "87ffe02f81c711d3": "Dodaj zmienną",
+  "1a7279d9b40bef27": [
+    "Zmień ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Wątki otrzymają ją przy następnym uruchomieniu agenta.",
   "c978eb836bac1834": "Wklej dane logowania lub klucz",
   "9a8be057d0a6aea3": "Dodaj wartość",
   "b7088cd1c566d9c9": "Zastąp",
@@ -19896,6 +20054,8 @@
   "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
   "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
   "5e30f0a44711f04a": "Nazwa",
+  "8927bbb505465027": "Wartość",
+  "5a26ff6ca8c32058": "Ścieżka po adresie (opcjonalnie)",
   "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
   "15acc9e2fc4d0919": ["Reguła grupowania dla ", ["path"], " na ", ["environment"]],
@@ -21072,6 +21232,7 @@
   "388f38e8ab00ab3f": "Zostawiaj wątki z pull requestem",
   "b30df6c651944a20": "Automatyczne dokańczanie scalonych wątków",
   "0b9bf3c26e587da8": "Wznawianie po limitach użycia",
+  "0ba0d1d29225bef5": "Budżety",
   "f969738f6417c716": "Uśpij do resetu limitów",
   "d5110e041bd41b25": "Opcje uśpienia",
   "ce4c1599719b5fd0": "Zawijanie wierszy",
@@ -22703,6 +22864,11 @@
   "ca8b75a7d7d7ce7e": "Duplikuj motyw",
   "f2043e87a10cb831": "Edytuj motyw",
   "595bdeefcdc9bf31": "Eksportuj plik motywu",
+  "309874a62c9b1564": "Wcześniej dowiaduje się tylko jego agent. Agenci pod wątkiem zgłaszają się do tego wątku.",
+  "8cd50474ddc577b4": "Czasu, który dostał.",
+  "3bd3da478ce50303": "Jego agenci zatrzymują się razem z nim. Termin bez kwoty zatrzymuje go o czasie.",
+  "9dc76d2b73ee33f8": "Od 90% budżetu.",
+  "108269e690af714a": [["percent"], "% ponad"],
   "fa7d4ad3c25e571f": "Wybierz, co pokazuje karta szczegółów wątku. Na karcie kliknij prawym przyciskiem, aby otworzyć tę listę, albo przeciągnij element, aby go przenieść.",
   "924e03e2b25540c1": "Zresetuj szczegóły wątku do domyślnych",
   "6376ba05eace0f70": ["Szczegóły wątku: włączone ", ["enabled"], " z ", ["total"]],
@@ -23236,6 +23402,14 @@
   "fab797610f6e1fe3": "Zadania agentów w piaskownicach",
   "cd19901ce59764de": "Liczba minut, przez które zadania agentów czekają na limit użycia",
   "c6228500ba1b2b95": "delegate delegowanie podagent zadanie wątek użycie limit budżet czekanie start reset",
+  "20562fd54d0f30a1": "Powiadom mnie przy",
+  "26c47561417b9d4d": "budżet pieniądze koszt przekroczenie alert powiadomienie kwota",
+  "f36733bd0166dfc1": "Powiadom mnie przy opóźnieniu o",
+  "d5e7ebd97537b21d": "budżet termin opóźnienie alert powiadomienie czas",
+  "a5ff62baaeb2c6e2": "Zatrzymaj wątek przy",
+  "2ebcf98274d4a8c1": "budżet pieniądze koszt przekroczenie limit pauza zatrzymanie kwota",
+  "5e2b7d8dcf10cdfe": "Ostrzegaj agenta co",
+  "086eb917555713fa": "budżet pieniądze koszt termin ostrzeżenie agent",
   "07b88f0e514ec75b": "Schemat kolorów",
   "814fc53dfb629524": "wygląd jasny ciemny systemowy tryb",
   "8892e553d5365d77": "Motywy",
@@ -23405,6 +23579,7 @@
   "2188f8c4a49df39f": "pull request pr prowadzony przegląd przewodnik preferencje gust prompt własne",
   "461a015c5a76d153": "komendy skrypty konfiguracja uruchom serwer dev checkout worktree t3.json import",
   "fa837fdbe5649031": "śledzone foldery multi repo obszar roboczy code-workspace przeskanuj ponownie dodaj folder",
+  "d80a2a9cd65693f8": "model brama klucz adres zmienna środowiskowa eval skrypt koszt wątek t3.json modelEnv",
   "d842bbb512f50220": "piaskownica sekret logowanie klucz token hasło zmienna środowiskowa npm prywatny rejestr",
   "56530cce23d87a06": "Ikona środowiska",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
@@ -26203,6 +26378,30 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Utworzono ", ["count"], " klucze aplikacji"],
+        "many": ["Utworzono ", ["count"], " kluczy aplikacji"],
+        "one": ["Utworzono ", ["count"], " klucz aplikacji"],
+        "other": ["Utworzono ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano utworzyć ", ["count"], " klucze aplikacji"],
+        "many": ["Próbowano utworzyć ", ["count"], " kluczy aplikacji"],
+        "one": ["Próbowano utworzyć ", ["count"], " klucz aplikacji"],
+        "other": ["Próbowano utworzyć ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -26287,6 +26486,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Dla aplikacji, która sama wywołuje modele, na przykład evala lub skryptu. Powłoka agenta otrzymuje te zmienne z własnym kluczem bramy danego wątku, więc wywołania aplikacji liczą się w tym wątku.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -26513,7 +26713,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Ten wątek",
+  "e976825cbf7180e1": ["termin: ", ["time"]],
+  "23e92e3261917fe3": "Wywołania aplikacji",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      "Wydano ",
+      {
+        "i": 2,
+        "v": "v"
+      }
+    ]
+  },
+  "f956e8f432d286ec": "Według agentów",
+  "f0ebd17721c50a75": [
+    "Termin: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Ten wątek i wszystko pod nim, liczba wątków: ", ["threads"]],
   "c6dcb7df47b9a2df": "Cost",
@@ -26638,10 +26870,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Najpierw odpowiedz na pytanie agenta.",
+  "7fea305c127e112d": "Najpierw odpowiedz na oczekującą prośbę o zatwierdzenie.",
+  "dd363128300f4cb9": "Wybrany model nie może teraz przyjąć wiadomości.",
+  "916e8f2b3e934b62": "Najpierw dokończ edycję wiadomości w kolejce.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

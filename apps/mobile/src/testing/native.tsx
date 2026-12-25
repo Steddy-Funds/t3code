@@ -1,5 +1,5 @@
 import type { CSSProperties, ElementType, ReactNode, Ref } from "react";
-import { createContext, useLayoutEffect } from "react";
+import { createContext, useLayoutEffect, useState } from "react";
 
 type AccessibilityState = {
   readonly busy?: boolean;
@@ -59,8 +59,12 @@ export {
   View as FormSheet,
   View as GlassContainer,
   View as GlassView,
+  View as Host,
+  View as HStack,
   View as KeyboardAvoidingView,
   View as MenuView,
+  View as Picker,
+  View as RNHostView,
   View as SafeAreaView,
   View as Screen,
   View as ScreenStack,
@@ -68,6 +72,7 @@ export {
   View as ScrollViewMarker,
   View as Split,
   View as Stack,
+  View as VStack,
   Children as GestureDetector,
   Children as NavigationContainer,
   Children as NavigationIndependentTree,
@@ -82,6 +87,7 @@ export {
   Nothing as RefreshControl,
   Nothing as ScreenStackHeaderConfig,
   Nothing as SearchBar,
+  Nothing as Spacer,
   Nothing as Stop,
   Nothing as Svg,
   Nothing as SvgXml,
@@ -89,6 +95,26 @@ export {
   Nothing as SymbolView,
   Nothing as TextInput,
 };
+
+export function Button(props: { readonly label: string; readonly onPress: () => void }) {
+  return <Pressable accessibilityLabel={props.label} onPress={props.onPress} />;
+}
+
+export const Popover = Object.assign(View, { Trigger: View, Content: View });
+
+export function DatePicker(props: {
+  readonly title: string;
+  readonly selection: Date;
+  readonly onDateChange: (date: Date) => void;
+}) {
+  return (
+    <input
+      aria-label={props.title}
+      defaultValue={props.selection.toISOString()}
+      onInput={(event) => props.onDateChange(new Date(event.currentTarget.value))}
+    />
+  );
+}
 
 export function AnimatedLegendList<Item>(props: {
   readonly data: ReadonlyArray<Item>;
@@ -193,7 +219,7 @@ export const Animated = {
   createAnimatedComponent: (component: ElementType) => component,
 };
 
-export const NavigationContext = createContext(undefined);
+export const NavigationContext = createContext<unknown>(undefined);
 export const NavigationRouteContext = createContext(undefined);
 export const HeaderHeightContext = createContext(0);
 export const DefaultTheme = { colors: {}, fonts: {} };
@@ -212,10 +238,40 @@ const navigation = () => ({
   setOptions: noop,
 });
 export const createNavigationContainerRef = () => ({ isReady: () => false, addListener: listen });
-export const createNativeStackNavigator = () => ({
-  Navigator: Children,
-  Screen: ({ component: Component }: { readonly component: ElementType }) => <Component />,
-});
+type HeaderItem = {
+  readonly type: string;
+  readonly accessibilityLabel?: string;
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+};
+type HeaderOptions = {
+  readonly unstable_headerLeftItems?: () => ReadonlyArray<HeaderItem>;
+  readonly unstable_headerRightItems?: () => ReadonlyArray<HeaderItem>;
+};
+function StackScreen(props: {
+  readonly component?: ElementType;
+  readonly children?: () => ReactNode;
+}) {
+  const [options, setOptions] = useState<HeaderOptions>({});
+  const [screenNavigation] = useState(() => ({
+    ...navigation(),
+    setOptions: (next: HeaderOptions) => setOptions((current) => ({ ...current, ...next })),
+  }));
+  const { component: Component } = props;
+  const buttons = [
+    ...(options.unstable_headerLeftItems?.() ?? []),
+    ...(options.unstable_headerRightItems?.() ?? []),
+  ].filter((item) => item.type === "button");
+  return (
+    <NavigationContext value={screenNavigation}>
+      {buttons.map((button) => (
+        <Pressable key={button.accessibilityLabel} {...button} />
+      ))}
+      {Component === undefined ? props.children?.() : <Component />}
+    </NavigationContext>
+  );
+}
+export const createNativeStackNavigator = () => ({ Navigator: Children, Screen: StackScreen });
 
 export const requireNativeModule = () => ({});
 export const requireNativeView = () => Nothing;
@@ -237,6 +293,16 @@ const defaults: Readonly<Record<string, unknown>> = {
 export const nativeDefault = (source: string) => defaults[source] ?? Nothing;
 
 export {
+  noop as accessibilityHidden,
+  noop as clipped,
+  noop as datePickerStyle,
+  noop as font,
+  noop as foregroundStyle,
+  noop as frame,
+  noop as labelsHidden,
+  noop as padding,
+  noop as pickerStyle,
+  noop as tag,
   animatedStyle as useAnimatedStyle,
   auth as useAuth,
   colorScheme as useColorScheme,

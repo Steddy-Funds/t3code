@@ -68,6 +68,7 @@ import {
   requestInSession,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import type { QuickActionReading } from "../state/quickActions.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
 
 interface CommandMetadata {
@@ -245,7 +246,7 @@ interface StartThreadBootstrap {
   readonly runSetupScript?: boolean;
 }
 
-export interface QuickActionClickInput {
+export interface QuickActionClickInput extends QuickActionReading {
   readonly offer: ThreadQuickActions;
   readonly actionId: string;
   readonly typed: string;
@@ -1123,7 +1124,6 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* sendQuickAction(
       {
         ...input.quickAction,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         commandId,
         creationSource: input.creationSource ?? "web",
         threadId: input.threadId,

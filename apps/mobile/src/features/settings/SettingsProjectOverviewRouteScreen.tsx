@@ -44,6 +44,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ProjectModelEnvSection } from "./ProjectModelEnvSection";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection";
 import { ProjectSavedValuesSection } from "./ProjectSavedValuesSection";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -465,6 +466,22 @@ function ProjectOverviewContent(props: {
               props.members.length === 1
                 ? gt`Repositories`
                 : gt`Repositories · ${{ environment: environment ?? gt`Environment` }}`
+            }
+          />
+        );
+      })}
+      {props.members.map((member) => {
+        const environment = props.environments.find(
+          (entry) => entry.environmentId === member.environmentId,
+        )?.label;
+        return (
+          <ProjectModelEnvSection
+            key={`${member.environmentId}:${member.id}`}
+            member={member}
+            title={
+              props.members.length === 1
+                ? gt`Variables for apps`
+                : gt`Variables for apps · ${{ environment: environment ?? gt`Environment` }}`
             }
           />
         );

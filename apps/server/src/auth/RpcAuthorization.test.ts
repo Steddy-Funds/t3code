@@ -199,12 +199,6 @@ describe("RPC authorization scopes", () => {
     expect(mcpClientScopes("full-access")).not.toContain(AuthTerminalOperateScope);
   });
 
-  it("keeps a click on a quick action, which sends as the user, behind operate scope", () => {
-    expect(requiredScopeForRpcMethod(ORCHESTRATION_V2_WS_METHODS.sendQuickAction)).toBe(
-      AuthOrchestrationOperateScope,
-    );
-  });
-
   it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
     for (const method of [
@@ -252,6 +246,40 @@ describe("RPC scope middleware", () => {
       expect(yield* client[inventory]({}).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
         _tag: "EnvironmentAuthorizationError",
         requiredPermission: AuthComputeAdminScope,
+      });
+    }),
+  );
+
+  it.effect("refuses a click on a quick action to a client that may only read", () =>
+    Effect.gen(function* () {
+      const method = ORCHESTRATION_V2_WS_METHODS.sendQuickAction;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(method, () => Effect.die("the click must not run")),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      const click = {
+        commandId: CommandId.make("click"),
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        creationSource: "web",
+        offer: { runId: RunId.make("run"), actions: [{ id: "merge", label: "Merge it" }] },
+        actionId: "merge",
+        typed: "",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      } as const;
+      expect(yield* client[method](click).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthOrchestrationOperateScope,
       });
     }),
   );

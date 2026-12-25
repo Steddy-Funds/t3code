@@ -155,6 +155,10 @@
       "types": "./src/routineSpan.ts",
       "import": "./src/routineSpan.ts"
     },
+    "./maskAppKeys": {
+      "types": "./src/maskAppKeys.ts",
+      "import": "./src/maskAppKeys.ts"
+    },
     "./observability": {
       "types": "./src/observability.ts",
       "import": "./src/observability.ts"

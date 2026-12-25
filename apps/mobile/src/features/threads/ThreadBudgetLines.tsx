@@ -545,6 +545,13 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
     const picked = DateTime.makeUnsafe(iso);
     const openedWith = dueEditing?.openedWith;
     if (openedWith !== undefined && minuteOf(openedWith) === minuteOf(picked)) return;
+    if (DateTime.toEpochMillis(picked) <= toServerClock(environmentId, Date.now())) {
+      Dialog.alert(
+        gt({ context: "title, when a thread is due" })`Due date`,
+        gt`Choose a date and time in the future.`,
+      );
+      return;
+    }
     void save({ dueAt: picked });
   };
 

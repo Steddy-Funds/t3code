@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { recordServerClock } from "@t3tools/client-runtime/clock";
 import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionCatalogEntry,
@@ -13,7 +14,9 @@ import {
   type OrchestrationV2ThreadShell,
   type ServerConfig,
   type ThreadBudget,
+  type ThreadBudgetAgent,
   ThreadBudgetId,
+  type ThreadBudgetRead,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -61,9 +64,17 @@ const budgetOf = (fields: Partial<ThreadBudget>): ThreadBudget => ({
   ...fields,
 });
 
+const serverClockRuns = (aheadMs: number) =>
+  recordServerClock(environmentId, {
+    serverTimeMs: NOW + aheadMs,
+    requestedAtMs: NOW,
+    receivedAtMs: NOW,
+  });
+
 type Phone = {
   readonly budget: Partial<ThreadBudget>;
   readonly usedUsd?: number;
+  readonly read?: Partial<ThreadBudgetRead>;
   readonly stoppedBy?: string;
   readonly connected?: boolean;
   readonly mayChange?: boolean;
@@ -148,6 +159,21 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
     stopUsd: budget.usd === null ? null : budget.usd * 1.25,
     stopAt: null,
   });
+  holds(
+    threadBudgets.read({ environmentId, input: { threadId } }),
+    AsyncResult.success({
+      threadId,
+      budget: null,
+      nearestAbove: null,
+      ownUsd: usedUsd,
+      agents: [],
+      rest: { agents: 0, usedUsd: 0 },
+      apps: [],
+      unpricedModels: [],
+      uncounted: [],
+      ...phone.read,
+    }),
+  );
 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.setSystemTime(NOW);
@@ -195,9 +221,24 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
     press: (name: string) => act(async () => control(name).click()),
     confirmPrompt,
     type: (text: string) => act(async () => confirmPrompt(text)),
+    openDue: () =>
+      act(async () =>
+        container.querySelector<HTMLElement>('[role="button"][aria-label^="Due "]')!.click(),
+      ),
+    pick: (at: DateTime.Utc) =>
+      act(async () => {
+        const picker = control("Due at") as HTMLInputElement;
+        picker.value = DateTime.formatIso(at);
+        picker.dispatchEvent(new Event("input", { bubbles: true }));
+      }),
+    labels: () =>
+      [...container.querySelectorAll("[aria-label]")].map((each) =>
+        each.getAttribute("aria-label")!,
+      ),
     [Symbol.asyncDispose]: async () => {
       await act(async () => root.unmount());
       registry.dispose();
+      serverClockRuns(0);
       container.remove();
       for (const spy of [set, clear, prompt, alert]) spy.mockRestore();
       vi.useRealTimers();
@@ -206,12 +247,12 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
   };
 }
 
-const lines = (shell: OrchestrationV2ThreadShell) => (
+const lines = (shell: OrchestrationV2ThreadShell, fold: "folded" | "open" = "folded") => (
   <ThreadBudgetLines
     thread={thread}
     budget={shell.budget!}
     isSettled={false}
-    fold="folded"
+    fold={fold}
     onFold={vi.fn()}
     agentsMaxHeight={200}
   />
@@ -283,6 +324,84 @@ it("takes off only the amount when it is left empty, or the budget when that was
   await screen.press("$552 of $600");
   await screen.type("");
   expect(screen.sent).toEqual([{ clear: { environmentId, input: { threadId } } }]);
+});
+
+it("sends the due date picked for this thread, and takes only that off", async () => {
+  await using screen = await open({ budget: { dueAt: inHours(2) } }, lines);
+  await screen.openDue();
+  expect((screen.control("Due at") as HTMLInputElement).value).toBe(DateTime.formatIso(inHours(2)));
+  await screen.press("Save");
+  expect(screen.sent).toEqual([]);
+
+  await screen.openDue();
+  await screen.pick(inHours(5));
+  await screen.press("Save");
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, dueAt: inHours(5) } }]);
+  expect(screen.control("Due at")).toBeNull();
+
+  await screen.openDue();
+  await screen.press("No due date");
+  expect(screen.sent.at(-1)).toEqual({ environmentId, input: { threadId, dueAt: null } });
+});
+
+it("refuses a due date that has passed, by the phone's clock or the server's", async () => {
+  await using screen = await open({ budget: { dueAt: inHours(2) } }, lines);
+  await screen.openDue();
+  await screen.pick(inHours(-1));
+  await screen.press("Save");
+  expect(screen.sent).toEqual([]);
+  expect(screen.text()).toContain("Choose a date and time in the future.");
+
+  serverClockRuns(3 * HOUR_MS);
+  await screen.pick(inHours(1));
+  await screen.press("Save");
+  expect(screen.sent).toEqual([]);
+  expect(screen.alert.mock.lastCall![1]).toBe("Choose a date and time in the future.");
+});
+
+it("sets the first due date again after the thread was let go on", async () => {
+  const budget = { dueAt: inHours(2), wentOnTo: { at: inHours(5) } };
+  await using screen = await open({ budget }, lines);
+  await screen.openDue();
+  await screen.pick(inHours(2));
+  await screen.press("Save");
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, dueAt: inHours(2) } }]);
+});
+
+it("lists what each agent and the app calls cost, which adds up to the amount used", async () => {
+  const agent = (title: string, fields: Partial<ThreadBudgetAgent>): ThreadBudgetAgent => ({
+    environmentId,
+    threadId: ThreadId.make(title),
+    title,
+    usedUsd: 0,
+    usd: null,
+    dueAt: null,
+    isStopped: false,
+    isSettled: false,
+    ...fields,
+  });
+  const read = {
+    ownUsd: 300,
+    agents: [
+      agent("Tests", { usedUsd: 150 }),
+      agent("Docs", { usedUsd: 40, dueAt: inHours(-0.5) }),
+    ],
+    rest: { agents: 2, usedUsd: 20 },
+    apps: [
+      { label: "one", usedUsd: 30, calls: 4 },
+      { label: "two", usedUsd: 12, calls: 3 },
+    ],
+  };
+  await using screen = await open({ budget: {}, read }, (shell) => lines(shell, "open"));
+  const rows = screen.labels().filter((label) => /, \$\d+$/.test(label));
+  expect(rows).toEqual([
+    "This thread, $300",
+    "Docs, 30m late, $40",
+    "Tests, $150",
+    "2 more, $20",
+    "App calls, 7, $42",
+  ]);
+  expect(rows.reduce((sum, row) => sum + Number(row.split("$")[1]), 0)).toBe(552);
 });
 
 it.each([{ connected: false }, { mayChange: false }])(

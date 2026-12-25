@@ -294,7 +294,7 @@ export const make = Effect.gen(function* () {
               level: "warning",
               notice,
             });
-          yield* pauses.stop(at);
+          yield* pauses.stop({ ...at, isAtDueDate: parts.money === null });
         }).pipe(quietly(at.threadId)),
       { discard: true },
     );

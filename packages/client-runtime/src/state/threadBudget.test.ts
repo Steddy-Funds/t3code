@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- A typed due date is read on the calendar of the device.
 import {
   EnvironmentId,
+  ProviderInstanceId,
   type ThreadBudget,
   type ThreadBudgetAgent,
   type ThreadBudgetAmounts,
@@ -31,6 +32,7 @@ import {
 } from "./threadBudget.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { isTopThread, stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
+import type { ThreadRuntimeSummary } from "./models.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
 import {
@@ -285,20 +287,31 @@ describe("a stopped thread", () => {
     expect(stopReason(budget({ ...hard, usedUsd: 600, wentOnTo: { usd: 750 } }))).toBe("pastDue");
   });
 
-  it("has a status of its own, unless one above stopped it", () => {
-    const status = (source: BudgetedThread) =>
+  it("has a status of its own, unless one above stopped it or the user's own turn runs", () => {
+    const status = (source: BudgetedThread, runtime: ThreadRuntimeSummary | null = null) =>
       resolveThreadListStatus({
         hasPendingApprovals: false,
         hasPendingUserInput: false,
         pendingSubagentRequest: null,
         pendingGuestMessageCount: 0,
-        runtime: null,
+        runtime,
         blockedOnThreadWait: false,
         connectionPhase: "connected",
         remoteWorking: false,
         source: { pendingRuntimeRequest: null, ...source },
       });
-    expect(status({ budget: budget(), pause: cause(OWN) })).toBe("stopped");
+    const runtimeOf = (state: ThreadRuntimeSummary["status"]): ThreadRuntimeSummary => ({
+      status: state,
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: null,
+      lastError: null,
+      updatedAt: "2027-01-05T17:30:00Z",
+    });
+    const stopped = { budget: budget(), pause: cause(OWN) };
+    expect(status(stopped)).toBe("stopped");
+    expect(status(stopped, runtimeOf("running"))).toBe("working");
+    expect(status(stopped, runtimeOf("interrupted"))).toBe("stopped");
     expect(status({ budget: budget(), pause: cause(ABOVE) })).toBe("ready");
     expect(status({ budget: budget() })).toBe("ready");
   });

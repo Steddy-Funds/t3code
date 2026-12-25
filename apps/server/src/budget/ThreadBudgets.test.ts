@@ -1224,8 +1224,10 @@ describe("what a due date does", () => {
         assert.isFalse(yield* isStopped(threadId));
         yield* TestClock.adjust("1 minute");
         yield* server.refresh;
-        assert.equal(yield* isStopped(threadId), stops);
-        assert.equal(yield* isStopped(under), stops);
+        for (const id of [threadId, under]) {
+          const [cause] = pauseOf(yield* threadOf(id))?.causes ?? [];
+          assert.equal(cause?.type === "budget" && cause.stoppedAtDueDate, stops);
+        }
       }),
     ),
   );

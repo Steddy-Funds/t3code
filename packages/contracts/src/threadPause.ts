@@ -37,6 +37,7 @@ export const OrchestrationV2BudgetPauseCause = Schema.Struct({
   type: Schema.Literal("budget"),
   id: TrimmedNonEmptyString,
   at: IsoDateTime,
+  stoppedAtDueDate: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2BudgetPauseCause = typeof OrchestrationV2BudgetPauseCause.Type;
 

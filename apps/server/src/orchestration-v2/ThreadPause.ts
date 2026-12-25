@@ -87,15 +87,21 @@ export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
 
 const causeInWords = ({ causes }: Pause) => {
   const isLoad = causes.some(({ type }) => type === "load");
-  const isBudget = causes.some(({ type }) => type === "budget");
+  const budgets = causes.filter((cause) => cause.type === "budget");
+  const isPastDue = budgets.some(({ stoppedAtDueDate }) => stoppedAtDueDate);
+  const isUsedUp = budgets.some(({ stoppedAtDueDate }) => !stoppedAtDueDate);
+  const needs = [
+    ...(isUsedUp ? ["the budget is raised"] : []),
+    ...(isPastDue ? ["the due date is moved"] : []),
+  ].join(" and ");
   return {
     why: [
-      ...(isBudget ? ["a budget is used up"] : []),
+      ...(isUsedUp ? ["a budget is used up"] : []),
+      ...(isPastDue ? ["a due date has passed"] : []),
       ...(isLoad ? ["this machine is under load"] : []),
     ].join(" and "),
-    goesOn: isBudget
-      ? "It goes on when the budget is raised"
-      : "It goes on by itself when the load is gone",
+    goesOn:
+      needs === "" ? "It goes on by itself when the load is gone" : `It goes on when ${needs}`,
   };
 };
 

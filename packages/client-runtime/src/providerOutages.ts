@@ -632,10 +632,9 @@ export function providerOutageForMessage(provider: ServerProvider, route: Messag
   const outages = [
     ...new Set(models.map((model) => providerForMessage(provider, model, route))),
   ].map((runsOn) => ({ tone: providerOutageTone(runsOn), label: providerOutageLabel(runsOn) }));
-  const [first] = outages;
-  return first?.tone && first.label && outages.every(({ tone }) => tone !== null)
-    ? { tone: first.tone, label: first.label }
-    : null;
+  if (outages.some(({ tone }) => tone === null)) return null;
+  const { tone, label } = outages.find((outage) => outage.tone === "act") ?? outages[0]!;
+  return tone && label ? { tone, label } : null;
 }
 
 export const machineNeedsAction = (providers: ReadonlyArray<ServerProvider>): boolean =>

@@ -579,6 +579,9 @@ describe("the instance a user's message runs on", () => {
   it("is the listed one for a model the named instance doesn't offer", () => {
     const offersOne = { ...works, models: works.models.slice(0, 1) };
     expect(marks(provider([limit]), offersOne)).toEqual({ rail: null, models: all.slice(1) });
+    const signedOut = { ...offersOne, outages: [signIn] };
+    expect(marks(provider([limit]), signedOut).rail).toBe("Signed out");
+    expect(marks(provider([signIn]), { ...signedOut, outages: [limit] }).rail).toBe("Signed out");
   });
 });
 

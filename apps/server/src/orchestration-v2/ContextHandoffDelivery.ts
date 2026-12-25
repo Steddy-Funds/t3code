@@ -20,7 +20,7 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
-import { MAIL_REPLY_ID, THEY_SAY } from "../mailbox/mailReplyMessage.ts";
+import { isMailReply, THEY_SAY } from "../mailbox/mailReplyMessage.ts";
 import { isProviderCommand } from "./runOutput.ts";
 
 // The history says that it is no new request. Without an end, models take the message behind it for
@@ -60,9 +60,6 @@ type MessageForProvider = Parameters<typeof withMessageSenderNote>[0] &
     readonly messageId?: string;
   };
 
-const isMailReply = ({ id, messageId }: MessageForProvider) =>
-  (messageId ?? id)?.startsWith(MAIL_REPLY_ID) === true;
-
 const mailReplyForProvider = ({ text, context }: MessageForProvider) => {
   const records = context?.records ?? [];
   const typed = context?.typedLength ?? 0;
@@ -82,7 +79,7 @@ export const messageTextForProvider = (
 ): string => {
   const text = withMessageSenderNote(
     message,
-    isMailReply(message)
+    isMailReply(message.messageId ?? message.id ?? "")
       ? mailReplyForProvider(message)
       : projectComposerContextForProvider(
           { text: message.text, records: message.context?.records ?? [] },

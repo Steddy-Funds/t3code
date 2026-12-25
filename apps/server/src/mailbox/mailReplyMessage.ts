@@ -21,6 +21,7 @@ import { imageCommentSectionId } from "@t3tools/shared/reviewNote";
 import { breakMentions, truncate } from "@t3tools/shared/String";
 
 export const MAIL_REPLY_ID = "mail-reply:";
+export const isMailReply = (messageId: string) => messageId.startsWith(MAIL_REPLY_ID);
 export const THEY_SAY = "They say:";
 
 const AGENT_TEXT_MAX_CHARS = 200;

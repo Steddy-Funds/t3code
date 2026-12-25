@@ -84,6 +84,7 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -4126,6 +4127,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
+      const messageIdOf = (key: string) =>
+        MessageId.make(isMailReply(key) ? key : `${threadId}:message:${key}`);
       const send = (
         key: string,
         createdBy: "user" | "agent",
@@ -4139,7 +4142,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
-          messageId: MessageId.make(`${threadId}:message:${key}`),
+          messageId: messageIdOf(key),
           text: key,
           attachments: [],
           modelSelection,
@@ -4147,9 +4150,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       const runFor = (key: string) =>
         Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
-          const run = runs.find(
-            (candidate) => candidate.userMessageId === MessageId.make(`${threadId}:message:${key}`),
-          );
+          const run = runs.find((candidate) => candidate.userMessageId === messageIdOf(key));
           assert.isDefined(run);
           return run;
         });
@@ -4518,6 +4519,41 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         messageIds.map((id) => [id, "completed"]),
       );
       assert.deepInclude(resent.merged, { status: "cancelled", mergedIntoRunId: first.id });
+    }),
+  );
+
+  it.effect("a restart holds what the user typed in a thread, never their answer to a mail", () =>
+    Effect.gen(function* () {
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const woken = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-woken"));
+      yield* woken.send("mail-reply:woken", "user", true);
+      const typed = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-typed"));
+      yield* typed.send("typed", "user", true);
+      const busy = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-busy"));
+      yield* busy.send("active", "agent", true);
+      yield* busy.send("typed", "user", false);
+      yield* busy.send("mail-reply:behind", "user", false);
+
+      yield* recovery.reconcile("startup");
+      const answer = yield* woken.runFor("mail-reply:woken");
+      assert.equal(answer.status, "starting");
+      const starts = yield* outbox.listByCommandId(
+        CommandId.make(`command:restart-resend:${answer.id}`),
+      );
+      assert.deepEqual(
+        starts.map(({ request }) => request),
+        [{ type: "provider-turn.start", runId: answer.id }],
+      );
+      assert.deepInclude(yield* typed.runFor("typed"), { status: "queued", queueHeld: true });
+
+      yield* busy.send("tick", "agent", true);
+      yield* busy.end("tick", "completed");
+      assert.equal(
+        yield* Queue.take(busy.startedRunIds),
+        (yield* busy.runFor("mail-reply:behind")).id,
+      );
+      assert.deepInclude(yield* busy.runFor("typed"), { status: "queued", queueHeld: true });
     }),
   );
 

@@ -51,6 +51,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -72,6 +73,7 @@ interface Seen {
   readonly clones: ReadonlyArray<SourceControlCloneRepositoryInput>;
   /** Commands dispatched and delegated-task stops, as `<type> <threadId>`. */
   readonly stops: ReadonlyArray<string>;
+  readonly forkKeys: ReadonlyArray<string | undefined>;
 }
 const nothingSeen: Seen = {
   sends: [],
@@ -81,6 +83,7 @@ const nothingSeen: Seen = {
   projects: [],
   clones: [],
   stops: [],
+  forkKeys: [],
 };
 
 const makeRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]): OrchestrationV2Run => ({
@@ -225,6 +228,10 @@ const wrapBoxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
             stops: [
               ...current.stops,
               `${command.type} ${"threadId" in command ? command.threadId : ""}`,
+            ],
+            forkKeys: [
+              ...current.forkKeys,
+              ...(command.type === "thread.fork" ? [command.gatewayKey] : []),
             ],
           })).pipe(
             Effect.andThen(
@@ -424,12 +431,33 @@ const layerNamedProjectsRoot = Layer.effect(
   ),
 );
 
+const layerKeys = Layer.effect(
+  GatewayKeys.GatewayKeys,
+  Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
+    ...keys,
+    nameForStart: (startedBy) =>
+      Effect.succeed(
+        typeof startedBy === "object" &&
+          ("spendsSpareTokens" in startedBy
+            ? startedBy.spendsSpareTokens
+            : startedBy.threadId === "thread:laptop-full")
+          ? "spare"
+          : "own",
+      ),
+  })),
+);
+
 /**
  * The orchestrator and project toolkits on B's real `/mcp`, behind its real
  * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
  * as one that link started.
  */
-const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
+const serveBox = (
+  seen: Ref.Ref<Seen>,
+  linkSession: Ref.Ref<string>,
+  descriptor = box,
+  keys: Layer.Layer<never> = Layer.empty,
+) =>
   Effect.gen(function* () {
     const layerConfig = ServerConfig.layerTest(process.cwd(), {
       prefix: "t3-peer-forwarding-box-",
@@ -444,7 +472,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
     );
     const layerBoxEnv = Layer.succeed(ServerEnvironment.ServerEnvironment, {
       getEnvironmentId: Effect.succeed(box.environmentId),
-      getDescriptor: Effect.succeed(box),
+      getDescriptor: Effect.succeed(descriptor),
     });
     const layerBoxPeerLinks = PeerMcpClient.layer.pipe(
       Layer.provideMerge(PeerLinks.layer),
@@ -467,10 +495,11 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       Layer.provide(wrapBoxProjects(seen)),
       Layer.provide(layerNamedProjectsRoot),
       Layer.provide(layerBoxSupport),
+      Layer.provide(keys),
       Layer.provide(layerBoxCore),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
-    return yield* servePeer(box, tools);
+    return yield* servePeer(descriptor, tools);
   });
 
 const mcpClient = McpSchema.McpServerClient.of({
@@ -533,7 +562,7 @@ const seedLaptopThreads = Layer.effectDiscard(
  * Environment A: its own orchestrator toolkit with forwarding, and a thread
  * caller whose modes the test picks. Its local threads never matter here.
  */
-const makeLaptop = Effect.gen(function* () {
+const makeLaptopWith = Effect.fnUntraced(function* (keys: Layer.Layer<never>) {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const layerLaptopCore = layerOrchestrationCore("peer-forwarding-laptop").pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -551,6 +580,7 @@ const makeLaptop = Effect.gen(function* () {
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(layerLaptopCore),
+    Layer.provide(keys),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-forwarding-laptop-" }).pipe(
         Layer.provide(NodeServices.layer),
@@ -602,6 +632,8 @@ const makeLaptop = Effect.gen(function* () {
     );
   return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient };
 });
+
+const makeLaptop = makeLaptopWith(Layer.empty);
 
 const setupLinked = (access: AuthMcpClientAccess = "auto") =>
   Effect.gen(function* () {
@@ -856,6 +888,50 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       expect((yield* Ref.get(seen)).launches).toHaveLength(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([[true], [false]] as const)(
+  "starts on spare tokens there what a thread on spare tokens launches, when it can: %s",
+  ([spareTokens]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const seen = yield* Ref.make<Seen>(nothingSeen);
+        const b = yield* serveBox(
+          seen,
+          yield* Ref.make(""),
+          descriptorOf("environment-box", "Box", { spareTokens }),
+          layerKeys,
+        );
+        const a = yield* makeLaptopWith(layerKeys);
+        yield* linkTo(a.links, b, "full-access");
+        const launch = (caller: string) =>
+          a.call(caller, "t3_thread_launch", {
+            environmentId: box.environmentId,
+            projectId: boxProject,
+            title: "Work there",
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            message: "Do the work.",
+          });
+        const spare = yield* launch("thread:laptop-full");
+        const other = yield* launch("thread:laptop-plan");
+        const forked = yield* a.call("thread:laptop-full", "t3_thread_transfer", {
+          environmentId: box.environmentId,
+          threadId: boxThread,
+          action: "fork",
+          sideChat: true,
+        });
+        expect(failureOf(forked)).toBeUndefined();
+        const { launches, forkKeys } = yield* Ref.get(seen);
+        expect(forkKeys).toEqual(["spare"]);
+        expect(launches.map(({ gatewayKey }) => gatewayKey)).toEqual(["spare", undefined]);
+        const nextOf = (result: McpSchema.CallToolResult) =>
+          (result.structuredContent as { readonly next?: string }).next;
+        expect(nextOf(spare)?.includes("too old to start this on spare tokens") ?? false).toBe(
+          !spareTokens,
+        );
+        expect(nextOf(other)).toBeUndefined();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("brings a repository to a linked environment, only through full access", () =>

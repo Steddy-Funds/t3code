@@ -1096,6 +1096,7 @@ function makeLocalCommandHarness(input: {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
+          getLastGatewayKey: () => Effect.undefined,
           getInheritedBackgroundTurnItems: () => Effect.succeed([]),
           getThread: () => Effect.succeed(projection.thread),
           hasUnpairedRunInterruptRequest: () => Effect.succeed(false),

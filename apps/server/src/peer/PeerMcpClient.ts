@@ -52,6 +52,7 @@ export class PeerMcpClient extends Context.Service<
       readonly questionCursor?: string | undefined;
       /** The thread here the call is made for, sent as `T3-Sender-Thread`. */
       readonly sender?: OrchestrationV2LinkedSender;
+      readonly spendsSpareTokens?: boolean;
       readonly success: S;
       /** Refuses the call here, with `refused` as the reason, when the peer lacks this capability. */
       readonly requires?: {
@@ -305,6 +306,7 @@ const make = Effect.gen(function* () {
           {
             ...limitHeader,
             ...senderHeader,
+            ...(input.spendsSpareTokens && { [McpInvocationContext.SPARE_TOKENS_HEADER]: "1" }),
             ...(input.questionCursor === undefined
               ? {}
               : { [McpInvocationContext.QUESTION_CURSOR_HEADER]: input.questionCursor }),

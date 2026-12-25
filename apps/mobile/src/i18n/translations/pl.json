@@ -9271,11 +9271,11 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": ["Wydano już ", ["used"], ". Enter zapisze i zatrzyma wątek."],
-  "90256daf8a7509fd": [
+  "a38328ac389e5801": ["Wydano już ", ["used"], ", więc ta kwota zatrzyma wątek."],
+  "cb85ab90322ce999": [
     "Wydano już ",
     ["used"],
-    ". Enter zapisze, a wątek zatrzyma się przy ",
+    ". Z tą kwotą wątek zatrzyma się przy ",
     ["stop"],
     "."
   ],

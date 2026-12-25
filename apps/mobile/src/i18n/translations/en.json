@@ -8325,13 +8325,8 @@
   "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
   "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
   "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
-  "53249900a2492f9a": [["used"], " is spent. Enter saves it and stops the thread."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " is spent. Enter saves it, and the thread stops at ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " is spent, so this stops the thread."],
+  "cb85ab90322ce999": [["used"], " is spent. With this, the thread stops at ", ["stop"], "."],
   "a5950b9316b9269b": "The thread above is due before that.",
   "fde783b88a186a93": "The budget above has no room for that.",
   "6d45bb0f3a3c1a51": "You can't change this budget.",

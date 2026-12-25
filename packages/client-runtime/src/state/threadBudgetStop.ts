@@ -1,4 +1,9 @@
-import type { OrchestrationV2ThreadShell, ThreadBudget } from "@t3tools/contracts";
+import type {
+  OrchestrationV2ThreadShell,
+  ThreadBudget,
+  ThreadBudgetSettings,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 export type BudgetedThread = Pick<OrchestrationV2ThreadShell, "budget" | "budgetsAbove"> & {
   readonly pause?:
@@ -17,6 +22,29 @@ export function budgetStopCause(
   if (above !== undefined) return { by: "above", id: above.id };
   const own = causes[0];
   return own === undefined ? null : { by: "own", id: own.id };
+}
+
+export function threadBudgetDueAt({
+  dueAt,
+  wentOnTo,
+}: Pick<ThreadBudget, "dueAt" | "wentOnTo">): DateTime.Utc | null {
+  return dueAt !== null && wentOnTo.at !== undefined && DateTime.isGreaterThan(wentOnTo.at, dueAt)
+    ? wentOnTo.at
+    : dueAt;
+}
+
+export function threadBudgetStops(
+  budget: Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">,
+  input: Pick<ThreadBudgetSettings, "overPercent"> & { readonly isTopThread: boolean },
+): { readonly usd: number | null; readonly at: DateTime.Utc | null } {
+  const { usd, hard, wentOnTo } = budget;
+  return {
+    usd:
+      usd === null
+        ? null
+        : Math.max(hard ? usd : (usd * (100 + input.overPercent)) / 100, wentOnTo.usd ?? 0),
+    at: hard || (input.isTopThread && usd === null) ? threadBudgetDueAt(budget) : null,
+  };
 }
 
 export type ThreadBudgetStopReason = "outOfBudget" | "pastDue";

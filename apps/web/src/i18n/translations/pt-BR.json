@@ -3703,13 +3703,8 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " já foram gastos. Enter salva e para a thread."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " já foram gastos. Enter salva, e a thread para em ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " já foram gastos, então isso para a thread."],
+  "cb85ab90322ce999": [["used"], " já foram gastos. Com isso, a thread para em ", ["stop"], "."],
   "a5950b9316b9269b": "O prazo da thread acima vence antes disso.",
   "fde783b88a186a93": "O orçamento acima não tem margem para isso.",
   "6d45bb0f3a3c1a51": "Você não pode alterar este orçamento.",
@@ -10835,6 +10830,7 @@
   "b2b01d5cbb80a81e": "Enter remove o valor.",
   "7acc5cde129bdb38": "Digite um valor, como 900.",
   "0f737f3d5049a75a": [["amount"], ". Enter salva."],
+  "ca864f0bf9af0c32": [["warning"], " Enter salva."],
   "de21883e6e2a57a1": "Orçamento",
   "8aa1dcbd0ec99e6d": [
     [

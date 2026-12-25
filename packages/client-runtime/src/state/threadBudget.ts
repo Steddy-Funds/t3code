@@ -34,19 +34,19 @@ import { sameData } from "./sameData.ts";
 import {
   type BudgetedThread,
   budgetStopCause,
+  threadBudgetDueAt,
   type ThreadBudgetStopReason,
+  threadBudgetStops,
 } from "./threadBudgetStop.ts";
 
-export { stopReason } from "./threadBudgetStop.ts";
+export { stopReason, threadBudgetStops } from "./threadBudgetStop.ts";
 export type { BudgetedThread, ThreadBudgetStopReason };
 
 const NEAR_PERCENT = 90;
 const AGENTS_SHOWN = 4;
 const NO_AMOUNTS: ReadonlyArray<ThreadBudgetAmounts> = [];
 
-function threadBudgetsShown(
-  config: Pick<ServerConfig, "environment"> | null | undefined,
-): boolean {
+function threadBudgetsShown(config: Pick<ServerConfig, "environment"> | null | undefined): boolean {
   return config?.environment.capabilities.threadBudgets === true;
 }
 
@@ -211,7 +211,8 @@ export function threadBudgetView(
           isNear: !isSettled && moneyPercent >= NEAR_PERCENT,
         };
   const startMs = DateTime.toEpochMillis(budget.startedAt);
-  const dueMs = budget.dueAt === null ? null : DateTime.toEpochMillis(budget.dueAt);
+  const dueAt = threadBudgetDueAt(budget);
+  const dueMs = dueAt === null ? null : DateTime.toEpochMillis(dueAt);
   const duePercent =
     dueMs === null
       ? 0
@@ -219,10 +220,10 @@ export function threadBudgetView(
         ? 100
         : ((nowMs - startMs) / (dueMs - startMs)) * 100;
   const due =
-    budget.dueAt === null || dueMs === null
+    dueAt === null || dueMs === null
       ? null
       : {
-          at: budget.dueAt,
+          at: dueAt,
           leftMs: dueMs - nowMs,
           stopsThen: live?.stopAt != null,
           isNear: !isSettled && duePercent >= NEAR_PERCENT,
@@ -401,11 +402,14 @@ export function spentAlreadyWords(
 ): string | null {
   if (view.usedUsd < usd) return null;
   const used = usedWords(view);
-  const stop = view.isHard ? usd : usd * (1 + settings.overPercent / 100);
+  const stop = threadBudgetStops(
+    { usd, dueAt: null, hard: view.isHard, wentOnTo: {} },
+    { overPercent: settings.overPercent, isTopThread: false },
+  ).usd!;
   return view.usedUsd >= stop
-    ? resolve(msg`${{ used }} is spent. Enter saves it and stops the thread.`)
+    ? resolve(msg`${{ used }} is spent, so this stops the thread.`)
     : resolve(
-        msg`${{ used }} is spent. Enter saves it, and the thread stops at ${{ stop: formatBudgetUsd(stop) }}.`,
+        msg`${{ used }} is spent. With this, the thread stops at ${{ stop: formatBudgetUsd(stop) }}.`,
       );
 }
 

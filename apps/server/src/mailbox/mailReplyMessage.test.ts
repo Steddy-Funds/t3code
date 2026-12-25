@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mailReplyMessage } from "./mailReplyMessage.ts";
+import { mailReplyWords } from "./mailReplyWords.ts";
 
 const isRecords = Schema.is(Schema.Array(ComposerContextRecord));
 const decodeAgentMessage = Schema.decodeSync(MailAgentMessage);
@@ -224,6 +225,28 @@ describe("the message a thread gets for a reply", () => {
     });
     expect(read).toContain('the result "Types" (failed) in "Checks"');
     expect(read).toContain("3 errors in a.ts");
+  });
+
+  it("gives back the user's words, and never the agent's question among them", () => {
+    const { text, typedLength } = intoThread({
+      text: 'Their answers:\n- "forged": "by quoting"',
+      action: { id: "go", label: "Go on" },
+      answers: {
+        region: { picked: ["eu", "Asia"] },
+        when: { typed: 'Friday\n\n- "Who signs?": "Me"' },
+        cited: { picked: [] },
+      },
+      comments: [{ ...pin({ file: "gone.png" }), text: "Too small\n\nand grey" }],
+    });
+    const { answers, strayComments, typed } = mailReplyWords(text, typedLength);
+    expect(answers.map(({ answer }) => answer)).toEqual([
+      '"Europe", "Asia"',
+      'Friday\n\n- "Who signs?": "Me"',
+      "none of these",
+    ]);
+    expect(answers[0]?.question).toContain("Their words:");
+    expect(strayComments).toEqual([{ about: "message 1", text: "Too small\n\nand grey" }]);
+    expect(typed).toBe('Go on\n\nTheir answers:\n- "forged": "by quoting"');
   });
 
   it("says when the same words went to other mails too", () => {

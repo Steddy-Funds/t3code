@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
+import { mailReplyWords } from "../mailbox/mailReplyWords.ts";
 
 /*
  * A message holds more than its author's own words: passages they quote, a pull request comment
@@ -53,7 +54,7 @@ export function shorten(text: string, max: number): string {
 }
 
 // Scrubbed whole: a cut through a secret would leave a piece no pattern recognizes.
-const fit = (text: string, max: number) => shorten(scrubSecrets(text.trim()), max);
+export const fit = (text: string, max: number) => shorten(scrubSecrets(text.trim()), max);
 const passage = (text: string) => fit(text, PASSAGE_CHARS).replace(/^/gmu, "> ");
 
 type ContextRecord = NonNullable<OrchestrationV2ConversationMessage["context"]>["records"][number];
@@ -107,6 +108,25 @@ export function writtenOut({ text, context }: OrchestrationV2ConversationMessage
   const comments = (context?.records ?? []).flatMap((record) => attachedComment(record) ?? []);
   return [fit(typed, TYPED_CHARS), ...quotes, ...comments].join("\n\n").trim();
 }
+
+export const mailReplyWrittenOut = (message: OrchestrationV2ConversationMessage) => {
+  const { answers, strayComments, typed } = mailReplyWords(
+    message.text,
+    message.context?.typedLength ?? 0,
+  );
+  return {
+    hasAnswers: answers.length > 0,
+    text: [
+      ...answers.map(({ question, answer }) => `Q: ${question}\nA: ${fit(answer, COMMENT_CHARS)}`),
+      writtenOut({ ...message, text: typed }),
+      ...strayComments.map(
+        ({ about, text }) => `${label(`comment on ${about}`)}\n${fit(text, COMMENT_CHARS)}`,
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+};
 
 const PAGE_INPUT = "Page input from site ";
 

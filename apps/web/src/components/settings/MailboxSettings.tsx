@@ -1,6 +1,10 @@
-import { machinesWithAnotherMailbox } from "@t3tools/client-runtime/state/mailbox";
+import { machinesToTell, machinesWithAnotherMailbox } from "@t3tools/client-runtime/state/mailbox";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -12,6 +16,7 @@ import {
   useStuckMail,
 } from "~/state/mailbox";
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { StuckMailNotice } from "../mailbox/StuckMailNotice";
@@ -32,10 +37,20 @@ export function MailboxSettings() {
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
+  const connected = machines.filter((machine) => machine.connected);
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  const operable = useEnvironmentsWithScope(connected, AuthOrchestrationOperateScope);
   const [saving, setSaving] = useState(false);
   if (chosen === null || !canChoose) return null;
 
-  const connected = machines.filter((machine) => machine.connected);
+  const canChange = connected.some(
+    ({ environmentId }) => writable.has(environmentId) && operable.has(environmentId),
+  );
+  const locked = canChange
+    ? undefined
+    : gt`This connection lacks permission to change settings on ${{
+        environments: connected.map(({ label }) => label).join(", "),
+      }}.`;
   const differing = machinesWithAnotherMailbox(connected, chosen);
   const items = machines.map(({ environmentId, label }) => ({ value: environmentId, label }));
   if (!items.some(({ value }) => value === chosen)) {
@@ -47,7 +62,7 @@ export function MailboxSettings() {
   const pickOnEveryMachine = async (environmentId: EnvironmentId) => {
     setSaving(true);
     const results = await Promise.all(
-      machinesWithAnotherMailbox(connected, environmentId).map(async (machine) => ({
+      machinesToTell(connected, environmentId).map(async (machine) => ({
         machine,
         result: await updateSettings({
           environmentId: machine.environmentId,
@@ -72,7 +87,7 @@ export function MailboxSettings() {
     <SettingsSection id={id} title={title}>
       <SettingsRow
         title={<T>Mailbox machine</T>}
-        description={<T>Agents on every machine send your mail here.</T>}
+        managed={locked}
         control={
           <Select
             items={items}
@@ -100,6 +115,7 @@ export function MailboxSettings() {
           title={gt`Mail from ${{
             machines: differing.map(({ label }) => label).join(", "),
           }} goes somewhere else`}
+          managed={locked}
           control={
             <Button
               size="sm"

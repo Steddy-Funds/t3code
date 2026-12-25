@@ -208,8 +208,7 @@ export interface LaunchSlot {
   /** Hears until when a provider's limit holds the start, and null once it no longer does. */
   readonly setLimitedUntil?: (until: number | null) => Effect.Effect<void>;
   readonly waitsForBudgetOnly?: boolean;
-  /** The key it would run on now, read again while it waits. */
-  readonly gatewayKey?: Effect.Effect<GatewayKeyName>;
+  readonly readGatewayKey?: Effect.Effect<GatewayKeyName>;
 }
 
 interface Job {
@@ -289,7 +288,7 @@ function forgetLogin(account: Account) {
   account.outs.clear();
   account.answers.clear();
   account.looks.clear();
-  account.loginSwitches++;
+  account.credentialChanges++;
   delete account.models;
   if (account.pressure.phase !== "probing") account.pressure = { phase: "healthy" };
 }
@@ -421,7 +420,7 @@ interface Account {
   readonly looks: Map<string, number>;
   readonly looking: Map<string, Deferred.Deferred<void>>;
   limitMessage?: string | undefined;
-  loginSwitches: number;
+  credentialChanges: number;
   readonly pending: Set<Job>;
   readonly launches: Map<
     RunAttemptId,
@@ -622,9 +621,9 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
   return endedForEveryKey;
 }
 
-function keyReplaced(account: Account, now: number) {
+function askWithNewKey(account: Account, now: number) {
   const { outs, models } = account;
-  account.loginSwitches++;
+  account.credentialChanges++;
   for (const out of outs.values()) out.nextAt = Math.min(out.nextAt, now);
   for (const state of models?.values() ?? []) {
     state.askAt = Math.min(state.askAt, now);
@@ -703,7 +702,7 @@ export class DelegateLaunches extends Context.Service<
       options?: ModelSelection["options"],
     ) => Effect.Effect<
       {
-        valid: Effect.Effect<boolean>;
+        valid: (sessionsKey: GatewayKeyName) => Effect.Effect<boolean>;
         retry: Effect.Effect<void, EffectOutboxError | DelegateStartRefused>;
       },
       EffectOutboxError | DelegateStartRefused,
@@ -804,12 +803,18 @@ const make = Effect.gen(function* () {
       } else if (auth?.status === "authenticated") endpointKeys.delete(key);
     }
   };
-  // The keys beside an instance's own, as last read. One that is expected and not read yet is null.
-  const otherKeys = new Map<string, Redacted.Redacted<string> | null>();
-  const everApart = new Set<string>();
+  const otherKeys = new Map<string, Redacted.Redacted<string> | "not read yet">();
+  const keyReads = new Map<string, Deferred.Deferred<void>>();
   const keyNews = yield* Queue.sliding<void>(1);
   const otherKeyId = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
     `${instanceId}\0${name}`;
+  const isRead = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
+    name === "own" || Redacted.isRedacted(otherKeys.get(otherKeyId(instanceId, name)));
+  const noticeKey = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
+    Effect.when(
+      Queue.offer(keyNews, undefined),
+      Effect.sync(() => name !== "own" && !otherKeys.has(otherKeyId(instanceId, name))),
+    );
   const namesByKey = (instanceId: ProviderInstanceId) =>
     Map.groupBy(KEY_NAMES, (name) => (otherKeys.has(otherKeyId(instanceId, name)) ? name : "own"));
   const accountKey = Effect.fn("DelegateLaunches.accountKey")(function* (
@@ -885,7 +890,7 @@ const make = Effect.gen(function* () {
       answers: new Map(),
       looks: new Map(),
       looking: new Map(),
-      loginSwitches: 0,
+      credentialChanges: 0,
       pending: new Set(),
       launches: new Map(),
       ...(endpointKeys.has(key) && { models: new Map() }),
@@ -894,16 +899,19 @@ const make = Effect.gen(function* () {
     return account;
   };
 
-  const accountAt = Effect.fnUntraced(function* (
+  const placeOf = Effect.fnUntraced(function* (
     instanceId: ProviderInstanceId,
     model: string | undefined,
-    gatewayKey: GatewayKeyName = "own",
+    gatewayKey: GatewayKeyName,
   ) {
-    if (gatewayKey !== "own" && !otherKeys.has(otherKeyId(instanceId, gatewayKey)))
-      yield* Queue.offer(keyNews, undefined);
     const { key: binding, provider } = yield* accountKey(instanceId);
     return { binding, provider, key: launchKey(onKey(binding, gatewayKey), model) };
   });
+  const accountAt = (
+    instanceId: ProviderInstanceId,
+    model: string | undefined,
+    gatewayKey: GatewayKeyName = "own",
+  ) => Effect.andThen(noticeKey(instanceId, gatewayKey), placeOf(instanceId, model, gatewayKey));
 
   // The driver can see a new login before the registry publishes it. Move older
   // waiters before granting a new arrival the checkout under the new login.
@@ -924,21 +932,6 @@ const make = Effect.gen(function* () {
       }
     }
   };
-  const moveToTheirKeys = Effect.fnUntraced(function* () {
-    let haveMoved = false;
-    for (const job of [...accounts.values()].flatMap(({ pending }) => [...pending])) {
-      const { slot, instanceId, model } = job;
-      if (!slot.gatewayKey || (otherKeys.size === 0 && job.gatewayKey === "own")) continue;
-      const gatewayKey = yield* slot.gatewayKey;
-      const { key } = yield* accountAt(instanceId, model, gatewayKey);
-      if (!job.account.pending.has(job)) continue;
-      haveMoved ||= job.gatewayKey !== gatewayKey;
-      job.gatewayKey = gatewayKey;
-      moveJob(job, key);
-    }
-    return haveMoved;
-  });
-
   const accountSnapshots = Effect.fn("DelegateLaunches.accountSnapshots")(function* (
     snapshots: readonly ServerProvider[],
   ) {
@@ -1140,8 +1133,7 @@ const make = Effect.gen(function* () {
       Effect.forkScoped,
     );
 
-  // Until now the name led to the own key, so what stops its logins held those starts too.
-  const takeOver = (binding: string, gatewayKey: GatewayKeyName, now: number) => {
+  const takeOverWhatStopsLogins = (binding: string, gatewayKey: GatewayKeyName, now: number) => {
     const own = accounts.get(binding);
     if (!own) return;
     const outs = [...own.outs].filter(([, out]) => isOut(out) && stopsEveryKey(out));
@@ -1149,8 +1141,11 @@ const make = Effect.gen(function* () {
       quotaDeadline(own.quota) > now && [...own.outs.values()].every(stopsEveryKey);
     if (!outs.length && !isLoginHeld) return;
     const account = accountFor(onKey(binding, gatewayKey));
-    if (isLoginHeld && own.quota) account.quota = own.quota;
-    for (const [scope, out] of outs)
+    if (isLoginHeld && quotaDeadline(own.quota) > quotaDeadline(account.quota))
+      account.quota = own.quota!;
+    for (const [scope, out] of outs) {
+      const known = account.outs.get(scope);
+      if (isOut(known) && !stopsEveryKey(known)) continue;
       account.outs.set(scope, {
         ...out,
         standing: "restored",
@@ -1159,48 +1154,47 @@ const make = Effect.gen(function* () {
         trialAt: 0,
         ask: { ...out.ask, gatewayKey },
       });
+    }
   };
-  const learnKeys = Effect.fnUntraced(function* () {
-    let isNews = false;
-    for (const { instanceId } of yield* instances.listInstances)
-      for (const name of OTHER_KEYS) {
-        const id = otherKeyId(instanceId, name);
-        const choice = yield* gatewayKeys.choiceOf(instanceId, name);
-        // A key that can't be read may come back, so what is known about it stays.
-        if (choice.name === "own") {
-          isNews = otherKeys.delete(id) || isNews;
-          continue;
-        }
-        const before = otherKeys.get(id);
-        if (before && Redacted.value(before) === Redacted.value(choice.key)) continue;
-        const { key: binding } = yield* accountKey(instanceId);
-        const now = yield* Clock.currentTimeMillis;
-        const account = accounts.get(onKey(binding, name));
-        otherKeys.set(id, choice.key);
-        if (!everApart.has(id)) takeOver(binding, name, now);
-        else if (account) keyReplaced(account, now);
-        everApart.add(id);
-        isNews = true;
-      }
-    return isNews;
+  const learnKey = Effect.fnUntraced(function* (
+    instanceId: ProviderInstanceId,
+    name: GatewayKeyName,
+  ) {
+    const choice = yield* gatewayKeys.choiceOf(instanceId, name);
+    const { key: binding } = yield* accountKey(instanceId);
+    const now = yield* Clock.currentTimeMillis;
+    const id = otherKeyId(instanceId, name);
+    const before = otherKeys.get(id);
+    if (choice.name === "own") {
+      if (!otherKeys.delete(id)) return;
+    } else {
+      if (Redacted.isRedacted(before) && Redacted.value(before) === Redacted.value(choice.key))
+        return;
+      otherKeys.set(id, choice.key);
+      const account = accounts.get(onKey(binding, name));
+      if (account && before !== "not read yet") askWithNewKey(account, now);
+      if (before === undefined) takeOverWhatStopsLogins(binding, name, now);
+    }
+    yield* Queue.offer(keyNews, undefined);
   });
-  // Reading a key can wait for a vault, so the loop that grants starts never does it.
-  const followKeys = Effect.gen(function* () {
-    yield* Effect.gen(function* () {
-      const isNews = yield* learnKeys();
-      const haveMoved = yield* moveToTheirKeys();
-      if (isNews || haveMoved) yield* signal;
-    }).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Could not follow the gateway keys.", cause)),
-    );
-    const isWaiting = accounts.values().some(({ pending }) => pending.size > 0);
-    const news = Queue.take(keyNews);
-    yield* isWaiting ? Effect.timeoutOption(news, KEYS_ASKED_AGAIN_MS) : news;
+  const accountForStart = Effect.fnUntraced(function* (
+    instanceId: ProviderInstanceId,
+    model: string | undefined,
+    gatewayKey: GatewayKeyName,
+  ) {
+    if (!isRead(instanceId, gatewayKey)) yield* learnKey(instanceId, gatewayKey);
+    return yield* placeOf(instanceId, model, gatewayKey);
   });
-  yield* gatewayKeys.changes.pipe(
-    Stream.runForEach(() => Queue.offer(keyNews, undefined)),
-    Effect.forkScoped,
-  );
+  const followThread = Effect.fnUntraced(function* (
+    job: Job,
+    readGatewayKey: Effect.Effect<GatewayKeyName>,
+  ) {
+    const gatewayKey = yield* readGatewayKey;
+    const { key } = yield* accountForStart(job.instanceId, job.model, gatewayKey);
+    if (!job.account.pending.has(job)) return;
+    job.gatewayKey = gatewayKey;
+    moveJob(job, key);
+  });
 
   const holdWaitMs = Effect.map(
     settings
@@ -1241,6 +1235,24 @@ const make = Effect.gen(function* () {
     );
     return done;
   });
+
+  const followKeys = Effect.gen(function* () {
+    for (const { instanceId } of yield* instances.listInstances)
+      for (const name of OTHER_KEYS)
+        yield* joined(keyReads, otherKeyId(instanceId, name), learnKey(instanceId, name));
+    const waiting = [...accounts.values()].flatMap(({ pending }) => [...pending]);
+    for (const job of waiting) {
+      const { readGatewayKey } = job.slot;
+      if (!readGatewayKey || (otherKeys.size === 0 && job.gatewayKey === "own")) continue;
+      yield* joined(keyReads, job.attemptId, followThread(job, readGatewayKey));
+    }
+    const news = Queue.take(keyNews);
+    yield* waiting.length ? Effect.timeoutOption(news, KEYS_ASKED_AGAIN_MS) : news;
+  });
+  yield* gatewayKeys.changes.pipe(
+    Stream.runForEach(() => Queue.offer(keyNews, undefined)),
+    Effect.forkScoped,
+  );
 
   const markRefused = (
     account: Account,
@@ -1376,7 +1388,7 @@ const make = Effect.gen(function* () {
     ask: Ask,
   ) {
     const { instanceId, model, options, gatewayKey } = ask;
-    const { loginSwitches } = account;
+    const { credentialChanges } = account;
     const startedAt = yield* Clock.currentTimeMillis;
     const choice = yield* gatewayKeys.choiceOf(instanceId, gatewayKey);
     if (choice.name !== gatewayKey) {
@@ -1407,7 +1419,7 @@ const make = Effect.gen(function* () {
       : { type: "unaskable" };
     const answer = instance ? yield* explained(heard, instance, choice, model, startedAt) : heard;
     const now = yield* Clock.currentTimeMillis;
-    if (account.loginSwitches !== loginSwitches) return;
+    if (account.credentialChanges !== credentialChanges) return;
     account.looks.set(model, now);
     const out = outFor(account, model);
     if (answer.type === "answered") {
@@ -1516,24 +1528,25 @@ const make = Effect.gen(function* () {
     const instance = yield* instances.getInstance(instanceId);
     const stuck = startFailures.get(instanceId);
     const byKey = namesByKey(instanceId);
-    const outages = accountsOf(key).flatMap(({ account, gatewayKey }) => {
-      const names = byKey.get(gatewayKey);
-      if (!names) return [];
-      const only = byKey.size > 1 ? names : undefined;
-      return [...account.outs].flatMap(([model, out]) =>
-        isOut(out) && !isOverLimit(out, now)
-          ? [toProviderOutage(out, model, now, waitMs, only)]
-          : [],
-      );
-    });
+    const namesOn = (gatewayKey: GatewayKeyName) =>
+      byKey.size > 1 ? byKey.get(gatewayKey) : undefined;
+    const outages = accountsOf(key).flatMap(({ account, gatewayKey }) =>
+      byKey.has(gatewayKey)
+        ? [...account.outs].flatMap(([model, out]) =>
+            isOut(out) && !isOverLimit(out, now)
+              ? [toProviderOutage(out, model, now, waitMs, namesOn(gatewayKey))]
+              : [],
+          )
+        : [],
+    );
     const limits = limitsOf(
       provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined),
       key,
       now,
     );
     const isListed = (limited: string | undefined) =>
-      outages.some(
-        ({ kind, model }) => kind === "usage_limit" && (model === undefined || model === limited),
+      outagesOnKey(outages, "own").some(
+        ({ kind, model }) => isLimit(kind) && (model === undefined || model === limited),
       );
     return [
       ...(isOut(stuck) ? [toProviderOutage(stuck, undefined, now, waitMs)] : []),
@@ -1541,7 +1554,15 @@ const make = Effect.gen(function* () {
       ...limits.flatMap(([model, limited]) =>
         isListed(model)
           ? []
-          : [toProviderOutage({ kind: "usage_limit", ...limited }, model, now, waitMs)],
+          : [
+              toProviderOutage(
+                { kind: "usage_limit", ...limited },
+                model,
+                now,
+                waitMs,
+                namesOn("own"),
+              ),
+            ],
       ),
     ];
   });
@@ -1625,7 +1646,8 @@ const make = Effect.gen(function* () {
           limit(account, now);
         }
       }
-      for (const out of account.outs.values()) addDue(out.nextAt, account, key, out.ask);
+      for (const { nextAt, ask } of account.outs.values())
+        if (isRead(ask.instanceId, ask.gatewayKey)) addDue(nextAt, account, key, ask);
       for (const job of pending) {
         if (!isPastTheGate(account, job, now)) continue;
         pending.delete(job);
@@ -1766,8 +1788,8 @@ const make = Effect.gen(function* () {
     model: string | undefined,
     gatewayKey: GatewayKeyName,
   ) {
-    // Only an instance's own sign-in can be a plan.
-    if (gatewayKey !== "own") return undefined;
+    const mayBePlansSignIn = gatewayKey === "own";
+    if (!mayBePlansSignIn) return undefined;
     const { key, provider } = yield* accountKey(instanceId);
     const now = yield* Clock.currentTimeMillis;
     const instance = yield* instances.getInstance(instanceId);
@@ -1812,7 +1834,7 @@ const make = Effect.gen(function* () {
         ? undefined
         : toProviderOutage(stuck, undefined, now, yield* holdWaitMs);
     const model = yield* canonicalModel(instanceId, requested);
-    const { key } = yield* accountAt(instanceId, model, gatewayKey);
+    const { key } = yield* accountForStart(instanceId, model, gatewayKey);
     const account = accounts.get(key);
     if (!account) return undefined;
     const ask = { instanceId, model, options, gatewayKey };
@@ -1850,24 +1872,23 @@ const make = Effect.gen(function* () {
     const looks: Array<Deferred.Deferred<void>> = [];
     const stuck = startFailures.get(instanceId);
     const own = <T extends Ask>(ask: T): Ask => ({ ...ask, instanceId });
-    const users = namesByKey(instanceId).has("user") ? "user" : "own";
+    const byKey = namesByKey(instanceId);
+    const users = byKey.has("user") ? "user" : "own";
+    const held = accountsOf(binding).filter(({ gatewayKey }) => byKey.has(gatewayKey));
     const asks: ReadonlyArray<Ask> = model
       ? [{ instanceId, model, options: undefined, gatewayKey: users }]
       : [
-          ...accountsOf(binding).flatMap(({ account, gatewayKey }) => [
+          ...held.flatMap(({ account, gatewayKey }) => [
             ...account.outs.values().map(({ ask }) => own(ask)),
-            ...[...(account.models?.keys() ?? [])].flatMap((held) =>
-              isHeld(account, held, startedAt)
-                ? [{ instanceId, model: held, options: undefined, gatewayKey }]
+            ...[...(account.models?.keys() ?? [])].flatMap((asked) =>
+              isHeld(account, asked, startedAt)
+                ? [{ instanceId, model: asked, options: undefined, gatewayKey }]
                 : [],
             ),
           ]),
           ...(stuck ? [own(stuck.ask)] : []),
         ];
-    if (
-      providers &&
-      accountsOf(binding).some(({ account }) => account.quota || account.modelResets.size)
-    )
+    if (providers && held.some(({ account }) => account.quota || account.modelResets.size))
       looks.push(yield* readUsage(providers, instanceId));
     const askFor = ({ gatewayKey, model }: Ask) => `${gatewayKey}\0${model}`;
     for (const ask of new Map(asks.toReversed().map((ask) => [askFor(ask), ask])).values()) {
@@ -2003,11 +2024,10 @@ const make = Effect.gen(function* () {
     const isPooled = scope === undefined && kind === "usage_limit" && isOpenCode(binding);
     const { gatewayKeys: names } = outage;
     const gatewayKey = names?.[0] ?? "own";
-    for (const name of names ? OTHER_KEYS : []) {
-      if (gatewayKey === "own" && names?.includes(name)) continue;
-      otherKeys.set(otherKeyId(instanceId, name), null);
-      everApart.add(otherKeyId(instanceId, name));
-    }
+    const apart = names?.includes("own")
+      ? OTHER_KEYS.filter((name) => !names.includes(name))
+      : (names ?? []);
+    for (const name of apart) otherKeys.set(otherKeyId(instanceId, name), "not read yet");
     for (const model of isPooled ? listed : [asked])
       yield* noteFailure({ instanceId, model, gatewayKey }, (account, key, ask) => {
         const isUnconfirmed = !account.login && !isOpenCode(key);
@@ -2105,8 +2125,9 @@ const make = Effect.gen(function* () {
         const model = yield* canonicalModel(instanceId, requested);
         const ready = yield* Deferred.make<void, DelegateStartRefused>();
         const limits = yield* Queue.sliding<number | null>(1);
-        const gatewayKey = yield* slot.gatewayKey ?? Effect.succeed("own" as const);
-        const { binding, key, provider } = yield* accountAt(instanceId, model, gatewayKey);
+        const readGatewayKey = slot.readGatewayKey ?? Effect.succeed("own" as const);
+        const gatewayKey = yield* readGatewayKey;
+        const { binding, key, provider } = yield* accountForStart(instanceId, model, gatewayKey);
         const job = yield* Effect.acquireRelease(
           Effect.sync(() => {
             movePending((id) => (id === instanceId ? binding : undefined));
@@ -2143,8 +2164,8 @@ const make = Effect.gen(function* () {
               yield* signal;
             }),
         );
-        if (slot.gatewayKey) yield* Queue.offer(keyNews, undefined);
         const wait = Effect.gen(function* () {
+          if (slot.readGatewayKey) yield* Queue.offer(keyNews, undefined);
           if (slot.setResendWaiting) yield* slot.setResendWaiting(true);
           yield* slot.release;
           yield* signal;
@@ -2166,8 +2187,8 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.scoped);
         yield* wait;
         const retry = Effect.gen(function* () {
-          const gatewayKey = yield* slot.gatewayKey ?? Effect.succeed("own" as const);
-          const current = yield* accountAt(instanceId, model, gatewayKey);
+          const gatewayKey = yield* readGatewayKey;
+          const current = yield* accountForStart(instanceId, model, gatewayKey);
           // Transfer the grant back into the queue without a gap for a younger sibling.
           job.account.launches.delete(attemptId);
           movePending((id) => (id === instanceId ? current.binding : undefined));
@@ -2178,9 +2199,8 @@ const make = Effect.gen(function* () {
           job.account.pending.add(job);
           yield* wait;
         });
-        const valid = Effect.gen(function* () {
-          const gatewayKey = yield* slot.gatewayKey ?? Effect.succeed("own" as const);
-          const current = yield* accountAt(instanceId, model, gatewayKey);
+        const valid = Effect.fnUntraced(function* (sessionsKey: GatewayKeyName) {
+          const current = yield* accountAt(instanceId, model, sessionsKey);
           const { account } = job;
           if (accounts.get(current.key) !== account) return false;
           if (current.provider) updateLogin(account, current.provider);
@@ -2266,6 +2286,7 @@ const make = Effect.gen(function* () {
       const { latest, sources } = yield* accountSnapshots(snapshots);
       const source = sources.get(instanceId) ?? (yield* accountKey(instanceId));
       const gatewayKey = (restoring ? item.gatewayKey : context?.gatewayKey) ?? "own";
+      yield* noticeKey(instanceId, gatewayKey);
       const key = launchKey(onKey(source.key, gatewayKey), model);
       const current = latest.get(launchKey(source.key, model));
       const account = accountFor(key);

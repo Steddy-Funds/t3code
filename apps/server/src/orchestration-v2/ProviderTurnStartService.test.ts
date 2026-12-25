@@ -1388,8 +1388,8 @@ effectIt.effect("a start that waits takes the gateway key its thread has by then
         finish: () => Effect.void,
         isBudgetClosed: (_instanceId, _model, gatewayKey) =>
           Effect.sync(() => closedFor.push(gatewayKey)).pipe(Effect.as(true)),
-        acquire: (_instanceId, _parent, _attemptId, { gatewayKey }) =>
-          Deferred.succeed(held, gatewayKey!).pipe(Effect.andThen(Effect.never)),
+        acquire: (_instanceId, _parent, _attemptId, { readGatewayKey }) =>
+          Deferred.succeed(held, readGatewayKey!).pipe(Effect.andThen(Effect.never)),
       },
     });
     yield* Effect.gen(function* () {
@@ -1410,6 +1410,69 @@ effectIt.effect("a start that waits takes the gateway key its thread has by then
     expect(closedFor).toEqual(["own"]);
     expect([...folders]).toEqual(["/worktrees/feature"]);
   }),
+);
+
+effectIt.effect(
+  "a start goes on only with the key its session gets, and chooses again otherwise",
+  () =>
+    Effect.gen(function* () {
+      let isReadable = true;
+      const asked: Array<{ readonly granted: GatewayKeyName; readonly sessions: GatewayKeyName }> =
+        [];
+      const gatewayKeys = {
+        nameFor: () => Effect.succeed("user" as const),
+        choiceOf: (_instanceId: ProviderInstanceId, name: GatewayKeyName) =>
+          Effect.sync(() =>
+            name === "own" || !isReadable
+              ? ({ name: "own" } as const)
+              : { name, url: "https://gateway.test", key: Redacted.make("their-key") },
+          ),
+      };
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        createdBy: "agent",
+        delegatedFrom: true,
+        gatewayKeys,
+        launches: {
+          accepted: () => Effect.void,
+          finish: () => Effect.void,
+          acquire: (_instanceId, _parent, _attemptId, { readGatewayKey }) =>
+            Effect.gen(function* () {
+              let granted = yield* readGatewayKey!;
+              isReadable = false;
+              return {
+                valid: (sessions: GatewayKeyName) =>
+                  Effect.sync(() => {
+                    asked.push({ granted, sessions });
+                    return sessions === granted;
+                  }),
+                retry: Effect.map(readGatewayKey!, (name) => void (granted = name)),
+              };
+            }),
+        },
+      });
+      harness.resolveRuntimePolicy.mockImplementation((input) =>
+        Effect.map(
+          RuntimePolicy.sessionsGatewayKey(gatewayKeys, input),
+          (key) => ({ cwd: "/tmp/feature", runtimeMode: "full-access", ...key }) as never,
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        const run = harness.projection().runs.at(-1)!;
+        yield* start({
+          threadId: run.threadId,
+          runId: run.id,
+          launchSlot: { capacity: 1, release: Effect.void },
+        });
+      }).pipe(Effect.provide(harness.layerStarting), Effect.exit);
+      expect(asked).toEqual([
+        { granted: "user", sessions: "own" },
+        { granted: "own", sessions: "own" },
+      ]);
+      expect(harness.projection().runs.at(-1)?.gatewayKey).toBe("own");
+      expect(harness.open).toHaveBeenCalledTimes(1);
+    }),
 );
 
 effectIt.effect(

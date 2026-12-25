@@ -174,7 +174,6 @@ export class ProviderRegistry extends Context.Service<
       outages: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>,
     ) => Effect.Effect<void>;
 
-    /** Every key's outages, where an instance has several. Providers carry those of the user's. */
     readonly outagesByKey: Effect.Effect<
       ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>
     >;

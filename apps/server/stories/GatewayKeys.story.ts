@@ -22,14 +22,18 @@ const keyStory = (
   name: string,
   {
     isBusy = () => false,
-    managingThreadId,
-  }: { isBusy?: () => boolean; managingThreadId?: ThreadId } = {},
+    ...gatewayKeys
+  }: {
+    isBusy?: () => boolean;
+    areReadable?: () => boolean;
+    managingThreadId?: ThreadId;
+  } = {},
 ) =>
   Story.make({
     name,
     continueThreadsAfterServerUpdate: false,
     gatewayCause: () => ourBudget,
-    gatewayKeys: managingThreadId === undefined ? {} : { managingThreadId },
+    gatewayKeys,
     providers: {
       codex: {
         capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
@@ -153,6 +157,24 @@ describe("Spec: the gateway key of a thread", () => {
         keysOfRuns(chat, [key]),
       ),
   );
+
+  it.effect("is the one a turn really ran on, also once the user's can't be read any more", () => {
+    let areReadable = true;
+    return keyStory("keys-unreadable", { isBusy: () => true, areReadable: () => areReadable })(
+      Story.when(Thread.create(chat)),
+      Story.when(Thread.send(chat, "From a person")),
+      Story.turnStarts(chat, "From a person"),
+      Story.emit(Provider.turnCompleted(chat)),
+      Story.projection(chat, () => {
+        areReadable = false;
+      }),
+      Story.advance("6 seconds"),
+      Story.when(Thread.send(chat, "One more")),
+      Story.turnStarts(chat, "One more"),
+      Story.emit(Provider.turnCompleted(chat)),
+      keysOfRuns(chat, ["user", "own"]),
+    );
+  });
 
   it.effect("keeps the user's queue whole when the old key's budget is closed behind work", () => {
     let isBusy = true;

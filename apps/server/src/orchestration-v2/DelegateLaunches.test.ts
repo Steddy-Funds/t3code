@@ -338,18 +338,15 @@ const makeLogin = Effect.fnUntraced(function* (
         Effect.sync(() => void heldUntil.push([model, until]));
       const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
       const attempt = RunAttemptId.make(id);
+      const readGatewayKey = Effect.map(choiceOf(limited, wantedKey), ({ name }) => name);
       const { valid } = yield* launches.acquire(
         limited,
         threadId,
         attempt,
-        {
-          ...slot,
-          waitsForBudgetOnly: isRoots,
-          gatewayKey: Effect.map(choiceOf(limited, wantedKey), ({ name }) => name),
-        },
+        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey },
         model,
       );
-      assert.isTrue(yield* valid);
+      assert.isTrue(yield* valid(yield* readGatewayKey));
       started.push(id);
       if (isAccepted) yield* launches.accepted(attempt);
       return yield* Effect.never;
@@ -1727,6 +1724,8 @@ describe("where the user's threads have a gateway key of their own", () => {
   const after = (time: `${number} ${"second" | "seconds" | "minute" | "minutes" | "hour"}`) =>
     settle.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(settle));
   const onKeys = { otherKeys: { user: "user-key" }, known: { limited: [] } };
+  const ends = { since: "1970-01-01T00:00:00.000Z", resetsAt: "1970-01-01T04:00:00.000Z" } as const;
+  const closed = { kind: "key_budget", model: "one", ...ends } as const satisfies ProviderOutage;
   const heard = (outages: ReadonlyArray<ProviderOutage>) =>
     outages.map(({ kind, model, gatewayKeys }) => [kind, model, gatewayKeys]);
 
@@ -1891,6 +1890,191 @@ describe("where the user's threads have a gateway key of their own", () => {
     }),
   );
 
+  it.effect("a key that comes back frees no start while the logins are out", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });
+      const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        yield* settle;
+        yield* setKeys({});
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("1 second");
+        assert.deepEqual([started, asked], [[], ["one"]]);
+        yield* setKeys({ spare: "spare-key" });
+        yield* after("50 seconds");
+        assert.deepEqual([started, asked], [[], ["one", "one on spare-key"]]);
+        assert.deepEqual(heard(outages()), [
+          ["usage_limit", "one", ["own", "user"]],
+          ["usage_limit", "one", ["spare"]],
+        ]);
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that comes back while the logins are out still has the budget it had", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });
+      const { layer, started, words, silent, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "spare" });
+        yield* settle;
+        yield* setKeys({});
+        yield* fail("one", usedUp);
+        yield* settle;
+        silent.add("one on spare-key");
+        yield* setKeys({ spare: "spare-key" });
+        yield* start("one", "user's", true, true, "spare");
+        yield* after("30 seconds");
+        assert.isEmpty(started);
+        assert.deepEqual(heard(outages()), [
+          ["usage_limit", "one", ["own", "user"]],
+          ["key_budget", "one", ["spare"]],
+        ]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start that brings a key nobody has read yet waits while the logins are out", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, asked, started, words, serves, fail, check, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* setKeys({ spare: "spare-key" }, false);
+        assert.propertyVal(yield* check("one", limited, "spare"), "kind", "usage_limit");
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("50 seconds");
+        assert.include(asked, "one on spare-key");
+        assert.isEmpty(started);
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a run that fails on a key nobody announced has T3 read that key", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, words, outages, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        yield* settle;
+        yield* setKeys({ user: "user-key" }, false);
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a limit of the instance's own sign-in is none of the user's key", () =>
+    Effect.gen(function* () {
+      const { layer, outages, publish, refuse } = yield* makeLogin(plan, onKeys);
+      yield* Effect.gen(function* () {
+        const resetsAt = "1970-01-01T04:00:00.000Z";
+        yield* publish(100, resetsAt);
+        yield* refuse("one", resetsAt);
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["usage_limit", undefined, ["own", "spare"]]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a held start is asked for its key once a minute, also for a key T3 can't read", () =>
+    Effect.gen(function* () {
+      const { layer, words, fail, setKeys } = yield* makeLogin(endpoint, onKeys);
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        yield* setKeys({});
+        let reads = 0;
+        const readGatewayKey = Effect.sync((): GatewayKeyName => {
+          reads++;
+          return "user";
+        });
+        const slot = {
+          capacity: 4,
+          release: Effect.void,
+          waitsForBudgetOnly: true,
+          readGatewayKey,
+        };
+        yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("live"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* settle;
+        assert.isAtMost(reads, 3);
+        const before = reads;
+        yield* after("50 seconds");
+        assert.strictEqual(reads, before);
+        yield* after("10 seconds");
+        assert.strictEqual(reads, before + 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that waits for its vault holds up no start that changes to another key", () =>
+    Effect.gen(function* () {
+      const keys = { user: LOCKED, spare: "spare-key" } as const;
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, serves, fail } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        serves.add("one on spare-key");
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        let wanted: GatewayKeyName = "own";
+        let isStarted = false;
+        const readGatewayKey = Effect.sync(() => wanted);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        yield* launches.acquire(limited, threadId, RunAttemptId.make("held"), slot, "one").pipe(
+          Effect.tap(() => Effect.sync(() => void (isStarted = true))),
+          Effect.forkScoped,
+        );
+        yield* after("1 second");
+        wanted = "spare";
+        yield* after("40 seconds");
+        assert.isFalse(isStarted);
+        yield* after("40 seconds");
+        assert.isTrue(isStarted);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a granted start goes only with the key it was granted on", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* makeLogin(endpoint, onKeys);
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        let wanted: GatewayKeyName = "own";
+        const readGatewayKey = Effect.sync(() => wanted);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const attempt = RunAttemptId.make("one");
+        const { valid, retry } = yield* launches.acquire(limited, threadId, attempt, slot, "one");
+        assert.isFalse(yield* valid("user"));
+        assert.isTrue(yield* valid("own"));
+        wanted = "user";
+        yield* retry;
+        assert.isFalse(yield* valid("own"));
+        assert.isTrue(yield* valid("user"));
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }),
+  );
+
   it.effect("a start waits on its own key within a minute, though nobody announced the key", () =>
     Effect.gen(function* () {
       const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
@@ -1980,13 +2164,17 @@ describe("where the user's threads have a gateway key of their own", () => {
 
   it.effect("a vault that waits for its owner holds up nobody's start on the own key", () =>
     Effect.gen(function* () {
-      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { user: LOCKED } });
+      const users = ["one", "two"].map((model) => ({ ...closed, model, gatewayKeys: ["user"] }));
+      const login = yield* makeLogin(endpoint, {
+        known: { limited: users as unknown as ReadonlyArray<ProviderOutage> },
+        otherKeys: { user: LOCKED },
+      });
       const { layer, started, words, serves, outages, fail, start } = login;
       yield* Effect.gen(function* () {
         words.set("one", keyBudget);
         yield* fail("one", keyBudget);
         yield* settle;
-        assert.lengthOf(outages(), 1);
+        assert.lengthOf(outages(), 3);
         yield* start("one");
         serves.add("one");
         yield* after("16 minutes");
@@ -2032,8 +2220,6 @@ describe("where the user's threads have a gateway key of their own", () => {
     }),
   );
 
-  const ends = { since: "1970-01-01T00:00:00.000Z", resetsAt: "1970-01-01T04:00:00.000Z" } as const;
-  const closed = { kind: "key_budget", model: "one", ...ends } as const satisfies ProviderOutage;
   const dead = { kind: "no_usable_login", model: "one", since: ends.since } as const;
   it.effect.each<[string, ReadonlyArray<ProviderOutage>, OtherKeys, ReadonlyArray<string>]>([
     ["of the agents' key", [{ ...closed, gatewayKeys: ["own"] }], { user: "user-key" }, ["one"]],

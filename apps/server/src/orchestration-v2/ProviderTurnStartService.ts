@@ -13,6 +13,7 @@ import {
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
   type CheckpointId,
+  type GatewayKeyName,
   type MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
@@ -1023,7 +1024,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
-      admissionValid: Effect.Effect<boolean> | undefined,
+      mayGoOn: ((sessionsKey: GatewayKeyName) => Effect.Effect<boolean>) | undefined,
     ) {
       const { runId, threadId } = input;
       yield* compute.settled(threadId);
@@ -1811,7 +1812,9 @@ export const layer: Layer.Layer<
         );
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
-      if (admissionValid && !(yield* admissionValid)) return RETRY_ADMISSION;
+      const sessionsKey =
+        resolvedRuntimePolicy.gatewayKey === undefined ? "own" : (run.gatewayKey ?? "own");
+      if (mayGoOn && !(yield* mayGoOn(sessionsKey))) return RETRY_ADMISSION;
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,
         run,
@@ -4151,11 +4154,20 @@ export const layer: Layer.Layer<
         projectionStore.getThreadRecords(run.threadId, ["runs"], { runIds: [run.id] }),
         ({ runs }) => runs[0],
       );
-      const wanted = yield* gatewayKeys.nameFor(run.threadId);
-      const { name } = yield* gatewayKeys.choiceOf(run.providerInstanceId, wanted, cwd);
+      const usableNow = (name: GatewayKeyName) =>
+        Effect.map(
+          gatewayKeys.choiceOf(run.providerInstanceId, name, cwd),
+          (choice) => choice.name,
+        );
+      const name = yield* usableNow(yield* gatewayKeys.nameFor(run.threadId));
       const last = yield* projectionStore.getLastGatewayKey(run);
       const gatewayKey =
-        last !== undefined && last !== name && (yield* keepsLiveSession(run)) ? last : name;
+        last !== undefined &&
+        last !== name &&
+        (yield* usableNow(last)) === last &&
+        (yield* keepsLiveSession(run))
+          ? last
+          : name;
       const current = yield* readRun;
       if (
         current === undefined ||
@@ -4318,10 +4330,9 @@ export const layer: Layer.Layer<
               )
             ) {
               const { activeAttemptId } = run;
-              // Its shown wait and its key are two writes to one run.
-              const writes = yield* Semaphore.make(1);
+              const writesToRun = yield* Semaphore.make(1);
               const readGatewayKey = chooseGatewayKey(run, cwd).pipe(
-                writes.withPermits(1),
+                writesToRun.withPermits(1),
                 Effect.tap((name) => Effect.sync(() => void (gatewayKey = name))),
                 Effect.catchCause((cause) =>
                   Effect.logWarning("Could not read the gateway key of a held start.", cause).pipe(
@@ -4379,7 +4390,7 @@ export const layer: Layer.Layer<
                   });
                   shownUntil = until ?? undefined;
                 },
-                writes.withPermits(1),
+                writesToRun.withPermits(1),
                 // The start goes on although its wait can't be shown.
                 Effect.ignoreCause({ log: true, message: "Could not show a held start." }),
               );
@@ -4391,7 +4402,7 @@ export const layer: Layer.Layer<
                   ...input.launchSlot,
                   setLimitedUntil,
                   waitsForBudgetOnly: !isDelegated,
-                  gatewayKey: readGatewayKey,
+                  readGatewayKey,
                 },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null

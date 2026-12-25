@@ -9831,6 +9831,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !(
             command.restartContinuationOfRunId !== undefined &&
             dispatchMode.type === "start_immediately"
+          ) &&
+          !(
+            command.creationSource === "server" &&
+            command.notification.source.kind === "system" &&
+            dispatchMode.type === "steer_active"
           )))
     ) {
       return yield* new OrchestratorDispatchError({

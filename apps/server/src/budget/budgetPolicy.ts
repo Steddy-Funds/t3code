@@ -166,11 +166,12 @@ export const alertsStillOn = (
   if (alerts === undefined) return undefined;
   const reached = kindsReached(budget, standing, settings);
   const { over, late, stopped } = alerts;
-  return {
+  const on = {
     ...(over && reached.over && { over }),
     ...(late && reached.late && { late }),
     ...(stopped && reached.stopped && { stopped }),
   };
+  return Object.keys(on).length === 0 ? undefined : on;
 };
 
 export const managerWakeOf = (

@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
+import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
@@ -82,6 +82,7 @@ const ensureIndexes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
   yield* ensureIndexes(sql).pipe(Effect.orDie);
 
   const field = (path: string) =>

@@ -417,7 +417,11 @@ export async function verifyRosterEntrySignature(
   if (packetInfo.created === undefined) {
     return { ok: false, reason: "Roster entry signature lacks creation timestamp." };
   }
-  if (Math.abs(packetInfo.created.getTime() - entryDateMs) > maxSkewMs) {
+  const packetCreatedMs = packetInfo.created.getTime();
+  if (options?.nowMs !== undefined && packetCreatedMs > options.nowMs + maxSkewMs) {
+    return { ok: false, reason: "Roster entry signature date is in the future." };
+  }
+  if (Math.abs(packetCreatedMs - entryDateMs) > maxSkewMs) {
     return {
       ok: false,
       reason: "Roster entry timestamp does not match signature creation time.",
@@ -430,7 +434,7 @@ export async function verifyRosterEntrySignature(
       message,
       signature,
       verificationKeys: signerCached.key,
-      date: DateTime.toDateUtc(DateTime.makeUnsafe(entryDateMs)),
+      date: packetInfo.created,
     });
     const first = result.signatures[0];
     if (first === undefined) {
@@ -475,10 +479,140 @@ function buildRosterSnapshot(
   };
 }
 
-export async function computeRosterFromLog(
+interface RosterReplayState {
+  readonly keysByFp: Map<string, RosterKey>;
+  readonly accepted: RosterEntry[];
+  readonly seenContentHashes: Set<string>;
+  readonly seenSigHashes: Set<string>;
+  pinnedCount: number;
+}
+
+function createEmptyReplayState(): RosterReplayState {
+  return {
+    keysByFp: new Map<string, RosterKey>(),
+    accepted: [],
+    seenContentHashes: new Set<string>(),
+    seenSigHashes: new Set<string>(),
+    pinnedCount: 0,
+  };
+}
+
+type ApplyEntryOutcome =
+  | { readonly status: "accepted" }
+  | { readonly status: "duplicate" }
+  | { readonly status: "rejected"; readonly reason: string };
+
+async function applyRosterEntryToState(
+  state: RosterReplayState,
+  entry: RosterEntry,
+  options?: VerifyRosterEntryOptions,
+): Promise<ApplyEntryOutcome> {
+  if (isoToEpochMs(entry.createdAt) === null) {
+    return { status: "rejected", reason: "Invalid createdAt timestamp." };
+  }
+
+  const contentHash = rosterEntryContentHash(entry);
+  if (state.seenContentHashes.has(contentHash)) {
+    return { status: "duplicate" };
+  }
+
+  if (isPinnedEntry(entry)) {
+    const parsed = await inspectPublicKey(entry.publicKey);
+    if (parsed === null || !parsed.canSign) {
+      return { status: "rejected", reason: "Pinned public key is invalid or cannot sign." };
+    }
+    state.seenContentHashes.add(contentHash);
+    state.pinnedCount += 1;
+    state.keysByFp.set(parsed.fingerprint, {
+      fingerprint: parsed.fingerprint,
+      person: entry.person,
+      github: [...entry.github],
+      role: entry.role,
+      publicKey: entry.publicKey,
+      pinnedAt: entry.createdAt,
+      manuallyPinned: true,
+    });
+    state.accepted.push(entry);
+    return { status: "accepted" };
+  }
+
+  const sigHash = rosterEntrySignatureHash(entry.armored);
+  if (sigHash === null) {
+    return { status: "rejected", reason: "Malformed signature armor." };
+  }
+  if (state.seenSigHashes.has(sigHash)) {
+    return { status: "rejected", reason: "Replayed roster signature." };
+  }
+
+  const signerFp = normalizeFingerprint(entry.signedBy);
+  const signer = state.keysByFp.get(signerFp);
+  if (signer === undefined || signer.removedAt !== undefined) {
+    return { status: "rejected", reason: "Signer key is not currently pinned in roster." };
+  }
+  if (signer.role !== "person") {
+    return { status: "rejected", reason: "Only a person-role key may sign roster entries." };
+  }
+  if (compareIsoInstants(entry.createdAt, signer.pinnedAt) < 0) {
+    return { status: "rejected", reason: "Entry is dated before signer key was pinned." };
+  }
+
+  const verified = await verifyRosterEntrySignature(entry, signer.publicKey, options);
+  if (!verified.ok) {
+    return { status: "rejected", reason: verified.reason };
+  }
+
+  const targetFp = verified.targetKey.fingerprint;
+  const existingTarget = state.keysByFp.get(targetFp);
+
+  if (entry.kind === "key-add") {
+    if (
+      existingTarget?.removedAt !== undefined &&
+      compareIsoInstants(entry.createdAt, existingTarget.removedAt) <= 0
+    ) {
+      return {
+        status: "rejected",
+        reason: "Cannot re-add a removed key with an entry dated at or before its removal.",
+      };
+    }
+    state.keysByFp.set(targetFp, {
+      fingerprint: targetFp,
+      person: entry.person,
+      github: [...entry.github],
+      role: entry.role,
+      publicKey: entry.publicKey,
+      pinnedAt: entry.createdAt,
+      manuallyPinned: false,
+      signedBy: signer.fingerprint,
+    });
+    state.seenContentHashes.add(contentHash);
+    state.seenSigHashes.add(sigHash);
+    state.accepted.push(entry);
+    return { status: "accepted" };
+  }
+
+  if (existingTarget === undefined || existingTarget.removedAt !== undefined) {
+    return { status: "rejected", reason: "Cannot remove a key that is not currently active." };
+  }
+  if (compareIsoInstants(entry.createdAt, existingTarget.pinnedAt) < 0) {
+    return { status: "rejected", reason: "Removal entry is dated before target key was pinned." };
+  }
+  state.keysByFp.set(targetFp, {
+    ...existingTarget,
+    removedAt: entry.createdAt,
+  });
+  state.seenContentHashes.add(contentHash);
+  state.seenSigHashes.add(sigHash);
+  state.accepted.push(entry);
+  return { status: "accepted" };
+}
+
+async function replayEntries(
   entries: ReadonlyArray<RosterEntry>,
   options?: VerifyRosterEntryOptions,
-): Promise<ComputedRosterResult> {
+): Promise<{
+  readonly state: RosterReplayState;
+  readonly rejected: ReadonlyArray<{ readonly entry: RosterEntry; readonly reason: string }>;
+}> {
   const validDated: RosterEntry[] = [];
   const rejected: Array<{ readonly entry: RosterEntry; readonly reason: string }> = [];
   for (const entry of entries) {
@@ -490,117 +624,28 @@ export async function computeRosterFromLog(
   }
 
   const sorted = [...validDated].sort(compareRosterEntriesDeterministic);
-  const keysByFp = new Map<string, RosterKey>();
-  const accepted: RosterEntry[] = [];
-  const seenContentHashes = new Set<string>();
-  const seenSigHashes = new Set<string>();
-  let pinnedCount = 0;
+  const state = createEmptyReplayState();
 
   for (const entry of sorted) {
-    const contentHash = rosterEntryContentHash(entry);
-    if (seenContentHashes.has(contentHash)) {
+    const outcome = await applyRosterEntryToState(state, entry, options);
+    if (outcome.status === "duplicate") {
       rejected.push({ entry, reason: "Duplicate roster entry." });
-      continue;
+    } else if (outcome.status === "rejected") {
+      rejected.push({ entry, reason: outcome.reason });
     }
-
-    if (isPinnedEntry(entry)) {
-      const parsed = await inspectPublicKey(entry.publicKey);
-      if (parsed === null || !parsed.canSign) {
-        rejected.push({ entry, reason: "Pinned public key is invalid or cannot sign." });
-        continue;
-      }
-      seenContentHashes.add(contentHash);
-      pinnedCount += 1;
-      keysByFp.set(parsed.fingerprint, {
-        fingerprint: parsed.fingerprint,
-        person: entry.person,
-        github: [...entry.github],
-        role: entry.role,
-        publicKey: entry.publicKey,
-        pinnedAt: entry.createdAt,
-        manuallyPinned: true,
-      });
-      accepted.push(entry);
-      continue;
-    }
-
-    const sigHash = rosterEntrySignatureHash(entry.armored);
-    if (sigHash === null) {
-      rejected.push({ entry, reason: "Malformed signature armor." });
-      continue;
-    }
-    if (seenSigHashes.has(sigHash)) {
-      rejected.push({ entry, reason: "Replayed roster signature." });
-      continue;
-    }
-
-    const signerFp = normalizeFingerprint(entry.signedBy);
-    const signer = keysByFp.get(signerFp);
-    if (signer === undefined || signer.removedAt !== undefined) {
-      rejected.push({ entry, reason: "Signer key is not currently pinned in roster." });
-      continue;
-    }
-    if (compareIsoInstants(entry.createdAt, signer.pinnedAt) < 0) {
-      rejected.push({ entry, reason: "Entry is dated before signer key was pinned." });
-      continue;
-    }
-
-    const verified = await verifyRosterEntrySignature(entry, signer.publicKey, options);
-    if (!verified.ok) {
-      rejected.push({ entry, reason: verified.reason });
-      continue;
-    }
-
-    const targetFp = verified.targetKey.fingerprint;
-    const existingTarget = keysByFp.get(targetFp);
-
-    if (entry.kind === "key-add") {
-      if (
-        existingTarget?.removedAt !== undefined &&
-        compareIsoInstants(entry.createdAt, existingTarget.removedAt) <= 0
-      ) {
-        rejected.push({
-          entry,
-          reason: "Cannot re-add a removed key with an entry dated at or before its removal.",
-        });
-        continue;
-      }
-      keysByFp.set(targetFp, {
-        fingerprint: targetFp,
-        person: entry.person,
-        github: [...entry.github],
-        role: entry.role,
-        publicKey: entry.publicKey,
-        pinnedAt: entry.createdAt,
-        manuallyPinned: false,
-        signedBy: signer.fingerprint,
-      });
-      seenContentHashes.add(contentHash);
-      seenSigHashes.add(sigHash);
-      accepted.push(entry);
-      continue;
-    }
-
-    if (existingTarget === undefined || existingTarget.removedAt !== undefined) {
-      rejected.push({ entry, reason: "Cannot remove a key that is not currently active." });
-      continue;
-    }
-    if (compareIsoInstants(entry.createdAt, existingTarget.pinnedAt) < 0) {
-      rejected.push({ entry, reason: "Removal entry is dated before target key was pinned." });
-      continue;
-    }
-    keysByFp.set(targetFp, {
-      ...existingTarget,
-      removedAt: entry.createdAt,
-    });
-    seenContentHashes.add(contentHash);
-    seenSigHashes.add(sigHash);
-    accepted.push(entry);
   }
 
+  return { state, rejected };
+}
+
+export async function computeRosterFromLog(
+  entries: ReadonlyArray<RosterEntry>,
+  options?: VerifyRosterEntryOptions,
+): Promise<ComputedRosterResult> {
+  const { state, rejected } = await replayEntries(entries, options);
   return {
-    snapshot: buildRosterSnapshot(keysByFp, accepted, pinnedCount),
-    accepted,
+    snapshot: buildRosterSnapshot(state.keysByFp, state.accepted, state.pinnedCount),
+    accepted: state.accepted,
     rejected,
   };
 }
@@ -610,24 +655,10 @@ export async function validateRosterAdmission(
   incoming: ReadonlyArray<SignedRosterEntry>,
   options?: VerifyRosterEntryOptions,
 ): Promise<ValidateRosterAdmissionResult> {
-  const baseComputed = await computeRosterFromLog(existingLog, options);
-  const keysByFp = new Map<string, RosterKey>();
-  const removedAtByFp = new Map<string, IsoDateTime>();
-  for (const key of baseComputed.snapshot.keys) {
-    keysByFp.set(key.fingerprint, key);
-    if (key.removedAt !== undefined) {
-      removedAtByFp.set(key.fingerprint, key.removedAt);
-    }
-  }
-
-  const seenContentHashes = new Set<string>(baseComputed.accepted.map(rosterEntryContentHash));
-  const seenSigHashes = new Set<string>();
-  for (const entry of baseComputed.accepted) {
-    if (!isPinnedEntry(entry)) {
-      const hash = rosterEntrySignatureHash(entry.armored);
-      if (hash !== null) seenSigHashes.add(hash);
-    }
-  }
+  const replayOptions: VerifyRosterEntryOptions | undefined =
+    options?.maxClockSkewMs !== undefined ? { maxClockSkewMs: options.maxClockSkewMs } : undefined;
+  const base = await replayEntries(existingLog, replayOptions);
+  const baseAccepted = [...base.state.accepted];
 
   const validIncoming: SignedRosterEntry[] = [];
   const rejected: Array<{ readonly entry: SignedRosterEntry; readonly reason: string }> = [];
@@ -645,90 +676,14 @@ export async function validateRosterAdmission(
   const added: SignedRosterEntry[] = [];
 
   for (const entry of sortedIncoming) {
-    const contentHash = rosterEntryContentHash(entry);
-    if (seenContentHashes.has(contentHash)) {
+    const outcome = await applyRosterEntryToState(base.state, entry, options);
+    if (outcome.status === "duplicate") {
       duplicates += 1;
-      continue;
-    }
-    const sigHash = rosterEntrySignatureHash(entry.armored);
-    if (sigHash === null) {
-      rejected.push({ entry, reason: "Malformed signature armor." });
-      continue;
-    }
-    if (seenSigHashes.has(sigHash)) {
-      rejected.push({ entry, reason: "Replayed roster signature." });
-      continue;
-    }
-
-    const signerFp = normalizeFingerprint(entry.signedBy);
-    if (removedAtByFp.has(signerFp)) {
-      rejected.push({
-        entry,
-        reason: "Signer key was already removed and cannot sign new entries.",
-      });
-      continue;
-    }
-
-    const signer = keysByFp.get(signerFp);
-    if (signer === undefined || signer.removedAt !== undefined) {
-      rejected.push({ entry, reason: "Signer key is not currently pinned in roster." });
-      continue;
-    }
-    if (compareIsoInstants(entry.createdAt, signer.pinnedAt) < 0) {
-      rejected.push({ entry, reason: "Entry is dated before signer key was pinned." });
-      continue;
-    }
-
-    const verified = await verifyRosterEntrySignature(entry, signer.publicKey, options);
-    if (!verified.ok) {
-      rejected.push({ entry, reason: verified.reason });
-      continue;
-    }
-
-    const targetFp = verified.targetKey.fingerprint;
-    const existingTarget = keysByFp.get(targetFp);
-    const priorRemoval = removedAtByFp.get(targetFp);
-
-    if (entry.kind === "key-add") {
-      if (priorRemoval !== undefined && compareIsoInstants(entry.createdAt, priorRemoval) <= 0) {
-        rejected.push({
-          entry,
-          reason: "Cannot re-add a removed key with an entry dated at or before its removal.",
-        });
-        continue;
-      }
-      keysByFp.set(targetFp, {
-        fingerprint: targetFp,
-        person: entry.person,
-        github: [...entry.github],
-        role: entry.role,
-        publicKey: entry.publicKey,
-        pinnedAt: entry.createdAt,
-        manuallyPinned: false,
-        signedBy: signer.fingerprint,
-      });
-      seenContentHashes.add(contentHash);
-      seenSigHashes.add(sigHash);
+    } else if (outcome.status === "rejected") {
+      rejected.push({ entry, reason: outcome.reason });
+    } else {
       added.push(entry);
-      continue;
     }
-
-    if (existingTarget === undefined || existingTarget.removedAt !== undefined) {
-      rejected.push({ entry, reason: "Cannot remove a key that is not currently active." });
-      continue;
-    }
-    if (compareIsoInstants(entry.createdAt, existingTarget.pinnedAt) < 0) {
-      rejected.push({ entry, reason: "Removal entry is dated before target key was pinned." });
-      continue;
-    }
-    keysByFp.set(targetFp, {
-      ...existingTarget,
-      removedAt: entry.createdAt,
-    });
-    removedAtByFp.set(targetFp, entry.createdAt);
-    seenContentHashes.add(contentHash);
-    seenSigHashes.add(sigHash);
-    added.push(entry);
   }
 
   if (added.length === 0) {
@@ -736,16 +691,41 @@ export async function validateRosterAdmission(
       added,
       duplicates,
       rejected,
-      snapshot: baseComputed.snapshot,
+      snapshot: buildRosterSnapshot(
+        base.state.keysByFp,
+        base.state.accepted,
+        base.state.pinnedCount,
+      ),
     };
   }
 
-  const finalComputed = await computeRosterFromLog([...baseComputed.accepted, ...added], options);
+  const final = await replayEntries([...baseAccepted, ...added], replayOptions);
+  const survivingAdded: SignedRosterEntry[] = [];
+  const rejectedReasons = new Map<string, string>();
+  for (const item of final.rejected) {
+    rejectedReasons.set(rosterEntryContentHash(item.entry), item.reason);
+  }
+  for (const entry of added) {
+    const hash = rosterEntryContentHash(entry);
+    if (final.state.seenContentHashes.has(hash)) {
+      survivingAdded.push(entry);
+    } else {
+      rejected.push({
+        entry,
+        reason: rejectedReasons.get(hash) ?? "Entry invalidated by roster replay.",
+      });
+    }
+  }
+
   return {
-    added,
+    added: survivingAdded,
     duplicates,
     rejected,
-    snapshot: finalComputed.snapshot,
+    snapshot: buildRosterSnapshot(
+      final.state.keysByFp,
+      final.state.accepted,
+      final.state.pinnedCount,
+    ),
   };
 }
 

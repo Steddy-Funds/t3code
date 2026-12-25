@@ -83,9 +83,10 @@ async function signBytesWithOpenPgp(
 async function signRosterEntry(
   input: Omit<SignedRosterEntry, "armored" | "pinned">,
   signerPrivateKey: string,
+  signDateIso: string = input.createdAt,
 ): Promise<SignedRosterEntry> {
   const bytes = buildRosterEntrySignedBytes(input);
-  const armored = await signBytesWithOpenPgp(bytes, signerPrivateKey, input.createdAt);
+  const armored = await signBytesWithOpenPgp(bytes, signerPrivateKey, signDateIso);
   return { ...input, pinned: false, armored };
 }
 
@@ -283,6 +284,399 @@ describe("signatureVerify public key inspection & roster computation", () => {
     expect(admission.snapshot.keys.find((k) => k.fingerprint === keyA.fingerprint)?.removedAt).toBe(
       "2026-12-25T14:00:00.000Z",
     );
+  });
+
+  it("accepts roster entries signed 1s and 60s after createdAt and refuses beyond skew or future nowMs", async () => {
+    const keyA = await generateThrowawayKey("Alice", "alice@example.test", "2026-12-25T10:00:00Z");
+    const keyB = await generateThrowawayKey("Bob", "bob@example.test", "2026-12-25T10:00:00Z");
+    const keyC = await generateThrowawayKey("Carol", "carol@example.test", "2026-12-25T10:00:00Z");
+    const keyD = await generateThrowawayKey("Dave", "dave@example.test", "2026-12-25T10:00:00Z");
+    const keyE = await generateThrowawayKey("Eve", "eve@example.test", "2026-12-25T10:00:00Z");
+
+    const pinA: PinnedRosterEntry = {
+      kind: "key-add",
+      pinned: true,
+      person: "Alice",
+      github: ["alice"],
+      role: "person",
+      publicKey: keyA.publicKey,
+      signedBy: null,
+      armored: null,
+      createdAt: "2026-12-25T11:00:00.000Z",
+    };
+
+    const addB1sLater = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:00:00.700Z",
+      },
+      keyA.privateKey,
+      "2026-12-25T12:00:01.700Z",
+    );
+
+    const addC60sLater = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Carol",
+        github: ["carol"],
+        role: "person",
+        publicKey: keyC.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:02:00.700Z",
+      },
+      keyA.privateKey,
+      "2026-12-25T12:03:00.700Z",
+    );
+
+    const addDBeyondSkew = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Dave",
+        github: ["dave"],
+        role: "person",
+        publicKey: keyD.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:04:00.700Z",
+      },
+      keyA.privateKey,
+      "2026-12-25T12:10:01.000Z",
+    );
+
+    const addEFuture = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Eve",
+        github: ["eve"],
+        role: "person",
+        publicKey: keyE.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T13:00:00.000Z",
+      },
+      keyA.privateKey,
+      "2026-12-25T13:00:01.000Z",
+    );
+
+    const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-25T12:05:00.000Z"));
+    const admission = await validateRosterAdmission(
+      [pinA],
+      [addB1sLater, addC60sLater, addDBeyondSkew, addEFuture],
+      { nowMs },
+    );
+
+    expect(admission.added).toHaveLength(2);
+    expect(admission.rejected).toHaveLength(2);
+    expect(admission.snapshot.keys.map((k) => k.fingerprint)).toEqual(
+      expect.arrayContaining([keyA.fingerprint, keyB.fingerprint, keyC.fingerprint]),
+    );
+    expect(admission.snapshot.keys.find((k) => k.fingerprint === keyD.fingerprint)).toBeUndefined();
+    expect(admission.snapshot.keys.find((k) => k.fingerprint === keyE.fingerprint)).toBeUndefined();
+  });
+
+  it("refuses agent and swarm role keys from signing key-add or key-remove entries", async () => {
+    const keyPerson = await generateThrowawayKey(
+      "Alice",
+      "alice@example.test",
+      "2026-12-25T10:00:00Z",
+    );
+    const keyAgent = await generateThrowawayKey("Bot", "bot@example.test", "2026-12-25T10:00:00Z");
+    const keySwarm = await generateThrowawayKey(
+      "Swarm",
+      "swarm@example.test",
+      "2026-12-25T10:00:00Z",
+    );
+    const keyTarget = await generateThrowawayKey(
+      "Target",
+      "target@example.test",
+      "2026-12-25T10:00:00Z",
+    );
+
+    const baseLog: RosterEntry[] = [
+      {
+        kind: "key-add",
+        pinned: true,
+        person: "Alice",
+        github: ["alice"],
+        role: "person",
+        publicKey: keyPerson.publicKey,
+        signedBy: null,
+        armored: null,
+        createdAt: "2026-12-25T11:00:00.000Z",
+      },
+      {
+        kind: "key-add",
+        pinned: true,
+        person: "Bot",
+        github: ["bot-gh"],
+        role: "agent",
+        publicKey: keyAgent.publicKey,
+        signedBy: null,
+        armored: null,
+        createdAt: "2026-12-25T11:01:00.000Z",
+      },
+      {
+        kind: "key-add",
+        pinned: true,
+        person: "Swarm",
+        github: ["swarm-gh"],
+        role: "swarm",
+        publicKey: keySwarm.publicKey,
+        signedBy: null,
+        armored: null,
+        createdAt: "2026-12-25T11:02:00.000Z",
+      },
+    ];
+
+    const agentAddPerson = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Target",
+        github: ["target"],
+        role: "person",
+        publicKey: keyTarget.publicKey,
+        signedBy: keyAgent.fingerprint,
+        createdAt: "2026-12-25T12:00:00.000Z",
+      },
+      keyAgent.privateKey,
+    );
+    const agentRemovePerson = await signRosterEntry(
+      {
+        kind: "key-remove",
+        person: "Alice",
+        github: ["alice"],
+        role: "person",
+        publicKey: keyPerson.publicKey,
+        signedBy: keyAgent.fingerprint,
+        createdAt: "2026-12-25T12:01:00.000Z",
+      },
+      keyAgent.privateKey,
+    );
+    const swarmAddPerson = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Target",
+        github: ["target"],
+        role: "person",
+        publicKey: keyTarget.publicKey,
+        signedBy: keySwarm.fingerprint,
+        createdAt: "2026-12-25T12:02:00.000Z",
+      },
+      keySwarm.privateKey,
+    );
+    const swarmRemovePerson = await signRosterEntry(
+      {
+        kind: "key-remove",
+        person: "Alice",
+        github: ["alice"],
+        role: "person",
+        publicKey: keyPerson.publicKey,
+        signedBy: keySwarm.fingerprint,
+        createdAt: "2026-12-25T12:03:00.000Z",
+      },
+      keySwarm.privateKey,
+    );
+
+    const attempted = [agentAddPerson, agentRemovePerson, swarmAddPerson, swarmRemovePerson];
+    const admission = await validateRosterAdmission(baseLog, attempted);
+    expect(admission.added).toHaveLength(0);
+    expect(admission.rejected).toHaveLength(4);
+    expect(
+      admission.snapshot.keys.find((k) => k.fingerprint === keyTarget.fingerprint),
+    ).toBeUndefined();
+    expect(
+      admission.snapshot.keys.find((k) => k.fingerprint === keyPerson.fingerprint)?.removedAt,
+    ).toBeUndefined();
+
+    const fullReplay = await computeRosterFromLog([...baseLog, ...attempted]);
+    expect(fullReplay.rejected).toHaveLength(4);
+    expect(fullReplay.snapshot).toEqual(admission.snapshot);
+  });
+
+  it("produces the same roster for [remove B, re-add B, C added by B] sent whole or entry by entry", async () => {
+    const keyA = await generateThrowawayKey("Alice", "alice@example.test", "2026-12-25T10:00:00Z");
+    const keyB = await generateThrowawayKey("Bob", "bob@example.test", "2026-12-25T10:00:00Z");
+    const keyC = await generateThrowawayKey("Carol", "carol@example.test", "2026-12-25T10:00:00Z");
+
+    const pinA: PinnedRosterEntry = {
+      kind: "key-add",
+      pinned: true,
+      person: "Alice",
+      github: ["alice"],
+      role: "person",
+      publicKey: keyA.publicKey,
+      signedBy: null,
+      armored: null,
+      createdAt: "2026-12-25T11:00:00.000Z",
+    };
+    const addB = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:00:00.000Z",
+      },
+      keyA.privateKey,
+    );
+    const removeB = await signRosterEntry(
+      {
+        kind: "key-remove",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T13:00:00.000Z",
+      },
+      keyA.privateKey,
+    );
+    const reAddB = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T14:00:00.000Z",
+      },
+      keyA.privateKey,
+    );
+    const addCByB = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Carol",
+        github: ["carol"],
+        role: "person",
+        publicKey: keyC.publicKey,
+        signedBy: keyB.fingerprint,
+        createdAt: "2026-12-25T15:00:00.000Z",
+      },
+      keyB.privateKey,
+    );
+
+    const wholeBatch = await validateRosterAdmission([pinA], [addB, removeB, reAddB, addCByB]);
+    expect(wholeBatch.added).toHaveLength(4);
+    expect(wholeBatch.rejected).toHaveLength(0);
+    expect(wholeBatch.snapshot.keys.find((k) => k.fingerprint === keyC.fingerprint)).toBeDefined();
+    expect(
+      wholeBatch.snapshot.keys.find((k) => k.fingerprint === keyB.fingerprint)?.removedAt,
+    ).toBeUndefined();
+
+    const incrementalLog: RosterEntry[] = [pinA];
+    let incrementalSnapshot = (await computeRosterFromLog(incrementalLog)).snapshot;
+    for (const entry of [addB, removeB, reAddB, addCByB]) {
+      const step = await validateRosterAdmission(incrementalLog, [entry]);
+      expect(step.added).toHaveLength(1);
+      expect(step.rejected).toHaveLength(0);
+      incrementalLog.push(...step.added);
+      incrementalSnapshot = step.snapshot;
+    }
+
+    expect(incrementalSnapshot).toEqual(wholeBatch.snapshot);
+  });
+
+  it("drops C on replay when a late removal of B is dated before B added C, and respects arrival order for post-removal late entries", async () => {
+    const keyA = await generateThrowawayKey("Alice", "alice@example.test", "2026-12-25T10:00:00Z");
+    const keyB = await generateThrowawayKey("Bob", "bob@example.test", "2026-12-25T10:00:00Z");
+    const keyC = await generateThrowawayKey("Carol", "carol@example.test", "2026-12-25T10:00:00Z");
+
+    const pinA: PinnedRosterEntry = {
+      kind: "key-add",
+      pinned: true,
+      person: "Alice",
+      github: ["alice"],
+      role: "person",
+      publicKey: keyA.publicKey,
+      signedBy: null,
+      armored: null,
+      createdAt: "2026-12-25T11:00:00.000Z",
+    };
+    const addB = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:00:00.000Z",
+      },
+      keyA.privateKey,
+    );
+    const addCAt13 = await signRosterEntry(
+      {
+        kind: "key-add",
+        person: "Carol",
+        github: ["carol"],
+        role: "person",
+        publicKey: keyC.publicKey,
+        signedBy: keyB.fingerprint,
+        createdAt: "2026-12-25T13:00:00.000Z",
+      },
+      keyB.privateKey,
+    );
+    const removeBAt1230 = await signRosterEntry(
+      {
+        kind: "key-remove",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T12:30:00.000Z",
+      },
+      keyA.privateKey,
+    );
+    const removeBAt14 = await signRosterEntry(
+      {
+        kind: "key-remove",
+        person: "Bob",
+        github: ["bob"],
+        role: "person",
+        publicKey: keyB.publicKey,
+        signedBy: keyA.fingerprint,
+        createdAt: "2026-12-25T14:00:00.000Z",
+      },
+      keyA.privateKey,
+    );
+
+    const lateEarlierRemoval = await validateRosterAdmission(
+      [pinA, addB, addCAt13],
+      [removeBAt1230],
+    );
+    expect(lateEarlierRemoval.added).toHaveLength(1);
+    expect(
+      lateEarlierRemoval.snapshot.keys.find((k) => k.fingerprint === keyC.fingerprint),
+    ).toBeUndefined();
+    expect(
+      lateEarlierRemoval.snapshot.keys.find((k) => k.fingerprint === keyB.fingerprint)?.removedAt,
+    ).toBe("2026-12-25T12:30:00.000Z");
+
+    const removalFirst = await validateRosterAdmission([pinA, addB, removeBAt14], [addCAt13]);
+    expect(removalFirst.added).toHaveLength(0);
+    expect(removalFirst.rejected).toHaveLength(1);
+    expect(
+      removalFirst.snapshot.keys.find((k) => k.fingerprint === keyC.fingerprint),
+    ).toBeUndefined();
+
+    const addFirstThenRemoval = await validateRosterAdmission(
+      [pinA, addB, addCAt13],
+      [removeBAt14],
+    );
+    expect(addFirstThenRemoval.added).toHaveLength(1);
+    expect(
+      addFirstThenRemoval.snapshot.keys.find((k) => k.fingerprint === keyC.fingerprint),
+    ).toBeDefined();
+    expect(
+      addFirstThenRemoval.snapshot.keys.find((k) => k.fingerprint === keyB.fingerprint)?.removedAt,
+    ).toBe("2026-12-25T14:00:00.000Z");
   });
 
   it("checks multi-signer statements and never treats agent or swarm role keys as person", async () => {

@@ -11035,6 +11035,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "2e1faaa18f472048": "Appels d'apps",
+  "a4fe0feb7507cc1c": ["Appels d'apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Autres appels d'apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -11065,6 +11068,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Les appels d'apps à ", ["model"], " n'ont pas de tarif"],
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],
@@ -12931,8 +12935,15 @@
   "fa38c677c3af4f00": "Ce projet n’a aucun checkout dans les environnements connectés sélectionnés. Modifiez le filtre ci-dessus.",
   "4614a422f1430cd7": "Nom",
   "89c5ab924f851b78": "Supprimer le checkout",
+  "923433741e1c10a2": "Connecté",
   "e127a4080352792f": "Connectez-vous pour charger les modèles",
   "4a5edce8eacf5f5a": "Supprimer la connexion incomplète",
+  "df97f92a03d0354e": "Déconnecter ?",
+  "d9713e074eda1c8e": [
+    "Les fils en cours qui utilisent cette connexion sur ",
+    ["environment"],
+    " s’arrêteront. L’historique des fils est conservé."
+  ],
   "76a590ec14e574b9": "Impossible d’ouvrir la documentation du fournisseur.",
   "59c47b8b26ebf553": ["Options du compte ", ["provider"]],
   "0f76020eb2fe072e": ["Se connecter à ", ["provider"]],

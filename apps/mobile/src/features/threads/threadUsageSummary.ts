@@ -1,14 +1,18 @@
 import { plural, part as gtPart } from "gt-react-native";
 import type { ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
 import { formatCompactUsd, formatCount, formatTokens } from "@t3tools/shared/usageFormat";
-import { threadUsageGaps } from "@t3tools/shared/threadUsageCopy";
+import {
+  isThreadUsagePriced,
+  threadUsageAppRows,
+  threadUsageGaps,
+} from "@t3tools/shared/threadUsageCopy";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
 
 export interface ThreadUsageSummary {
-  /** The figures, then a line for each thing the cost leaves out. */
+  /** The figures, a line for each kind of app call, then one for each thing the cost leaves out. */
   readonly line: string;
   readonly threads: number;
   readonly priced: boolean;
@@ -32,8 +36,7 @@ const costGaps = (scope: ThreadUsageScope, usage: ThreadUsage) =>
   threadUsageGaps(scope, scope === usage.tree ? usage.uncounted : []);
 
 function formatScopeCost(scope: ThreadUsageScope, usage: ThreadUsage): string | null {
-  const measured = scope.providerTurns - scope.unmeasuredTurns;
-  if (usage.pricing.status === "unavailable" || measured <= scope.unpricedTurns) return null;
+  if (!isThreadUsagePriced(usage, scope)) return null;
   return `${formatCompactUsd(scope.costUsd)}${costGaps(scope, usage).length > 0 ? "+" : ""}`;
 }
 
@@ -63,6 +66,9 @@ export function formatThreadUsageSummary(
   return {
     line: [
       `${cost} · ${tokens} · ${turns} · ${active}`,
+      ...threadUsageAppRows(scope).map(
+        (app) => `${resolve(app.label)} · ${formatCompactUsd(app.costUsd)}`,
+      ),
       ...costGaps(scope, usage).map((gap) => resolve(gap)),
     ].join("\n"),
     threads: scope.threads,

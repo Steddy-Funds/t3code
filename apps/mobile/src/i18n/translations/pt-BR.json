@@ -10961,6 +10961,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread não está mais disponível",
   "fa3ff3772d3cb1ba": "Thread em outra máquina",
+  "2e1faaa18f472048": "Chamadas de apps",
+  "a4fe0feb7507cc1c": ["Chamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Outras chamadas de apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -10991,6 +10994,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["As chamadas de apps a ", ["model"], " não têm preço"],
   "2a69e5a7c987613a": "Uso do computador",
   "cade4b3919fbf44c": "Executar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -12837,8 +12841,15 @@
   "fa38c677c3af4f00": "Este projeto não tem checkout nos ambientes conectados selecionados. Altere o filtro acima.",
   "4614a422f1430cd7": "Nome",
   "89c5ab924f851b78": "Remover checkout",
+  "923433741e1c10a2": "Conectado",
   "e127a4080352792f": "Conecte para carregar os modelos",
   "4a5edce8eacf5f5a": "Remover conexão incompleta",
+  "df97f92a03d0354e": "Desconectar?",
+  "d9713e074eda1c8e": [
+    "As threads em execução que usam esta conexão em ",
+    ["environment"],
+    " serão interrompidas. O histórico das threads é mantido."
+  ],
   "76a590ec14e574b9": "Não foi possível abrir a documentação do provedor.",
   "59c47b8b26ebf553": ["Opções da conta do ", ["provider"]],
   "0f76020eb2fe072e": ["Entrar no ", ["provider"]],

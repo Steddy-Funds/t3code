@@ -71,6 +71,7 @@ let declare: <P, A, E, R>(
  */
 type RemoteCheck<P> = (
   params: P,
+  target: EnvironmentId,
 ) => Effect.Effect<unknown, OrchestratorMcpFailure, Effect.Services<typeof writingCaller>>;
 let remoteCheckOf: <Handler>(declaration: Declaration<Handler>) => RemoteCheck<never> | undefined;
 
@@ -368,7 +369,7 @@ export const unlessPaused = <P, A, E, R>(
     (params: P) => refuseWhilePaused.pipe(Effect.andThen(checkedHandler(declaration)(params))),
     remote === undefined
       ? undefined
-      : (params: P) => refuseWhilePaused.pipe(Effect.andThen(remote(params))),
+      : (params: P, target) => refuseWhilePaused.pipe(Effect.andThen(remote(params, target))),
     forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
   );
 };
@@ -385,8 +386,8 @@ export const either = <P, A, E, R, A2, E2, R2>(
   return declare(
     (params: P): Effect.Effect<A | A2, E | E2, R | R2> =>
       useFirst(params) ? checkedHandler(first)(params) : checkedHandler(second)(params),
-    (params) =>
-      remotes[useFirst(params) ? 0 : 1]?.(params) ??
+    (params, target) =>
+      remotes[useFirst(params) ? 0 : 1]?.(params, target) ??
       Effect.fail(
         new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -409,6 +410,34 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
     remoteCheckOf(declaration) as RemoteCheck<P> | undefined,
     forwarded,
   );
+
+class Outgoing {
+  readonly params: object;
+  constructor(params: object) {
+    this.params = params;
+  }
+}
+
+/** `declaration`, for whose call to a linked environment `prepare` checks here and gives what is sent. */
+export const beforeForwarding = <P extends object, A, E, R>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+  prepare: (
+    ...call: Parameters<RemoteCheck<P>>
+  ) => Effect.Effect<P, OrchestratorMcpFailure, Effect.Services<ReturnType<RemoteCheck<P>>>>,
+) => {
+  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
+  return declare(
+    checkedHandler(declaration),
+    remote === undefined
+      ? undefined
+      : (params, target) =>
+          remote(params, target).pipe(
+            Effect.andThen(prepare(params, target)),
+            Effect.map((sent) => new Outgoing(sent)),
+          ),
+    forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
+  );
+};
 
 const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
@@ -561,11 +590,13 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           if (name === "t3_thread_organize") return yield* PeerForwarding.boundToItsThread;
           if (isOwnRecordTool(name)) return yield* PeerForwarding.boundToItsRecord;
         }
-        yield* (remote as RemoteCheck<typeof params>)(params);
+        const checked = yield* (remote as RemoteCheck<typeof params>)(params, target);
         if (usesMachine && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         // RemoteDelegation stamps delegatedFrom on its own forward; an agent's never carries one.
-        const { delegatedFrom: _delegatedFrom, ...sent } = params as {
+        const { delegatedFrom: _delegatedFrom, ...sent } = (
+          checked instanceof Outgoing ? checked.params : params
+        ) as {
           readonly delegatedFrom?: unknown;
         };
         const result = yield* forwarding.value.call(scope, tool, target, {

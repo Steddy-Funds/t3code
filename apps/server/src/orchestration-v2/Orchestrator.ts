@@ -2498,7 +2498,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ): OrchestrationV2DelegatedCompletionCohort => {
     const { joiningWake, ...rest } = cohort;
     if (joiningWake === undefined || joiningWake.messageId !== wake.messageId) {
-      return { ...cohort, delivery: next };
+      return next === null
+        ? { ...rest, delivery: joiningWake ?? null }
+        : { ...cohort, delivery: next };
     }
     return next === null ? rest : { ...rest, joiningWake: next };
   };
@@ -4878,6 +4880,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const deliveryProjection = { messages, runs };
     const remainingTaskIds = delivery.taskIds.filter((taskId) => taskId !== task.id);
     const deliveryRun = completionDeliveryRun(deliveryProjection, delivery);
+    const wasSteered =
+      deliveryRun !== undefined &&
+      deliveryRun.status !== "queued" &&
+      deliveryRun.userMessageId !== delivery.messageId;
+    if (remainingTaskIds.length === 0 && wasSteered) {
+      const { thread, subagents } = yield* loadProjectionForCommand(command, ["subagents"], {
+        subagentRunIds: [parentRun.id],
+      });
+      const landedForRunId = yield* acceptDelegatedCompletionDelivery({
+        command,
+        events,
+        projection: {
+          thread,
+          runs: [parentRun],
+          messages,
+          subagents: subagents.map((candidate) =>
+            candidate.id === updatedTask.id ? updatedTask : candidate,
+          ),
+        },
+        messageId: delivery.messageId,
+        now,
+      });
+      if (landedForRunId !== undefined) return landedForRunId;
+    }
     const clearDelivery =
       remainingTaskIds.length === 0 &&
       (deliveryRun === undefined || deliveryRun.status === "queued");
@@ -19261,6 +19287,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       now,
       ...(reopenedForRetry && retryPlan !== undefined ? { retryDelayMs: retryPlan.delayMs } : {}),
     });
+    const failureCancelledItsSteers = deliveryRun.status === "failed";
+    if (failureCancelledItsSteers && landed.remaining.delivery !== null) {
+      yield* offerDelegatedCompletionDelivery(threadId, parentRun.id);
+    }
   });
 
   const deliverSiblingsToRunningWake = Effect.fn("Orchestrator.deliverSiblingsToRunningWake")(
@@ -20625,10 +20655,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.threadId));
     }
+    const reservedWakeForSiblings =
+      (command.type === "delegated_task.completion-delivery.acknowledge" ||
+        command.type === "delegated_task.completion-delivery.dispose") &&
+      committed.storedEvents.some(
+        ({ event }) =>
+          event.type === "subagent.updated" &&
+          event.payload.completionDelivery?.state === "claimed",
+      );
     if (
       command.type === "delegated_task.wake-policy" ||
       command.type === "delegated_task.remote.complete" ||
-      isUnobservedAcknowledgement(command)
+      isUnobservedAcknowledgement(command) ||
+      reservedWakeForSiblings
     ) {
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.parentThreadId));
     }

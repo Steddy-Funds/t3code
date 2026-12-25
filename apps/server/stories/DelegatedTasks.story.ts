@@ -416,6 +416,100 @@ describe("Spec: Delegated Completion Delivery", () => {
     },
   );
 
+  it.effect("a result already read on its way into a failing turn doesn't block the next", () => {
+    const parent = Thread.ref("read-early-parent");
+    const first = Thread.ref("read-early-first");
+    const second = Thread.ref("read-early-second");
+    const third = Thread.ref("read-early-third");
+    return story(
+      wokenByFirst(parent, [first, second, third]),
+      finishes(first, "RESULT_ONE"),
+      Story.turnStarts(parent, /RESULT_ONE/),
+      finishes(second, "RESULT_TWO"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+      Story.when(Thread.acknowledgeDelegated(parent, second)),
+      Story.emit(Provider.turnFailed(parent, { message: "Connection lost" })),
+      Story.advance("1 second"),
+
+      finishes(third, "RESULT_THREE"),
+      Story.turnStarts(parent, /RESULT_THREE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.runs(parent, ["completed", "failed", "completed"]),
+      deliveryStates(parent, ["delivered", "acknowledged", "delivered"]),
+      deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO", "RESULT_THREE"]),
+    );
+  });
+
+  it.effect("a result already read when its steer is declined starts no turn of its own", () => {
+    const parent = Thread.ref("read-declined-parent");
+    const first = Thread.ref("read-declined-first");
+    const second = Thread.ref("read-declined-second");
+    const third = Thread.ref("read-declined-third");
+    return story(
+      wokenByFirst(parent, [first, second, third]),
+      finishes(first, "RESULT_ONE"),
+      Story.turnStarts(parent, /RESULT_ONE/),
+      finishes(second, "RESULT_TWO"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+      finishes(third, "RESULT_THREE"),
+      deliveryStates(parent, ["claimed", "claimed", "pending"]),
+      Story.when(Thread.acknowledgeDelegated(parent, second)),
+      deliveryStates(parent, ["claimed", "acknowledged", "claimed"]),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.advance("1 second"),
+
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_THREE/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.runs(parent, ["completed", "completed"]),
+      deliveryStates(parent, ["delivered", "acknowledged", "delivered"]),
+      deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO", "RESULT_THREE"]),
+    );
+  });
+
+  it.effect(
+    "a result cut off by a failing turn moves on though saving that turn's end fails",
+    () => {
+      const parent = Thread.ref("lost-end-parent");
+      const first = Thread.ref("lost-end-first");
+      const second = Thread.ref("lost-end-second");
+      let failuresLeft = 2;
+      const failingEndStory = Story.make({
+        name: "delegated-failing-turn-end",
+        wrapProjectionStore: (store) => ({
+          ...store,
+          getCheckpointRefresh: (threadId, runId) => {
+            if (failuresLeft > 0 && runId.endsWith("ordinal:2")) {
+              failuresLeft -= 1;
+              return Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }));
+            }
+            return store.getCheckpointRefresh(threadId, runId);
+          },
+        }),
+      });
+      return failingEndStory(
+        wokenByFirst(parent, [first, second]),
+        finishes(first, "RESULT_ONE"),
+        Story.turnStarts(parent, /RESULT_ONE/),
+        finishes(second, "RESULT_TWO"),
+        Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+        Story.emit(Provider.turnFailed(parent, { message: "Connection lost" })),
+        Story.runs(parent, ["completed", "failed", "starting"]),
+        Story.advance("1 second"),
+        Story.advance("1 second"),
+
+        Story.turnStarts(parent, /RESULT_TWO/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "failed", "completed"]),
+        deliveryStates(parent, ["delivered", "delivered"]),
+        deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
+      );
+    },
+  );
+
   it.effect("a settled_only result waits for the turn's end while others keep joining it", () => {
     const parent = Thread.ref("mixed-parent");
     const first = Thread.ref("mixed-first");

@@ -1,5 +1,6 @@
 import {
   ModelSelection,
+  OrchestrationV2ProviderThread,
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
   ThreadId,
@@ -24,6 +25,11 @@ export interface ProviderSwitchPlanV2 {
   readonly transition: ProviderSessionTransition;
 }
 
+export interface ConversationMoveV2 {
+  readonly conversations: ReadonlyArray<OrchestrationV2ProviderThread>;
+  readonly releaseProviderSessionIds: ReadonlyArray<ProviderSessionId>;
+}
+
 export class ProviderSwitchPlanError extends Schema.TaggedError<ProviderSwitchPlanError>()(
   "ProviderSwitchPlanError",
   {
@@ -41,6 +47,9 @@ export interface ProviderSwitchServiceV2Shape {
     >;
     readonly targetModelSelection: ModelSelection;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
+  readonly planConversationMove: (
+    input: Parameters<ProviderSwitchServiceV2Shape["plan"]>[0],
+  ) => Effect.Effect<ConversationMoveV2, ProviderSwitchPlanError>;
 }
 
 export class ProviderSwitchServiceV2 extends Context.Service<
@@ -60,7 +69,7 @@ export const layer: Layer.Layer<
   ProviderSwitchServiceV2,
   Effect.gen(function* () {
     const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-    return ProviderSwitchServiceV2.of({
+    const service: ProviderSwitchServiceV2Shape = ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
         function* ({ projection, targetModelSelection }) {
           const current = projection.thread.modelSelection;
@@ -191,6 +200,56 @@ export const layer: Layer.Layer<
             ),
           ),
       ),
+      planConversationMove: Effect.fn("ProviderSwitchService.planConversationMove")(function* ({
+        projection,
+        targetModelSelection,
+      }) {
+        const target = yield* adapters.get(targetModelSelection.instanceId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderSwitchPlanError({
+                threadId: projection.thread.id,
+                targetProviderInstanceId: targetModelSelection.instanceId,
+                cause,
+              }),
+          ),
+        );
+        const conversations: Array<OrchestrationV2ProviderThread> = [];
+        const releaseProviderSessionIds = new Set<ProviderSessionId>();
+        for (const conversation of projection.providerThreads) {
+          if (
+            conversation.ownerNodeId !== null ||
+            conversation.providerInstanceId === targetModelSelection.instanceId ||
+            conversation.nativeThreadRef?.driver !== target.driver
+          ) {
+            continue;
+          }
+          const plan = yield* service.plan({
+            projection: {
+              ...projection,
+              thread: {
+                ...projection.thread,
+                activeProviderThreadId: conversation.id,
+                modelSelection: {
+                  ...projection.thread.modelSelection,
+                  instanceId: conversation.providerInstanceId,
+                },
+              },
+            },
+            targetModelSelection,
+          });
+          if (plan.transition.type !== "restart_and_resume") continue;
+          conversations.push(conversation);
+          for (const sessionId of plan.releaseProviderSessionIds) {
+            releaseProviderSessionIds.add(sessionId);
+          }
+          if (conversation.providerSessionId !== null) {
+            releaseProviderSessionIds.add(conversation.providerSessionId);
+          }
+        }
+        return { conversations, releaseProviderSessionIds: [...releaseProviderSessionIds] };
+      }),
     });
+    return service;
   }),
 );

@@ -13,6 +13,7 @@ const SHORTEST_SPAN_MS = 60_000;
 const GO_ON_ROUNDING_MS = 5 * 60_000;
 const USD_PER_CENT = 0.01;
 const MINUTE_MS = 60_000;
+const LONGEST_LATE_MS = 24 * 60 * MINUTE_MS;
 
 const roundUp = (value: number, to: number) => {
   const perUnit = 1 / to;
@@ -221,7 +222,9 @@ export const goOnTargetOf = (
   const from = stopAt === null ? 0 : stopAt.epochMilliseconds;
   const onTime = dueAt === null ? 0 : from + spanMs(budget, dueAt) * share;
   const isStillAhead = onTime > now.epochMilliseconds;
-  const afterNow = dueAt === null ? 0 : now.epochMilliseconds + spanMs(budget, dueAt) * share;
+  const lateMs = Math.min(now.epochMilliseconds - from, LONGEST_LATE_MS);
+  const afterNow =
+    dueAt === null ? 0 : now.epochMilliseconds + Math.max(spanMs(budget, dueAt), lateMs) * share;
   const nextAt = DateTime.makeUnsafe(
     isStillAhead ? roundUp(onTime, MINUTE_MS) : roundUp(afterNow, GO_ON_ROUNDING_MS),
   );
@@ -233,7 +236,7 @@ export const goOnTargetOf = (
   };
 };
 
-export const steadyTarget = (
+const steadyTarget = (
   offered: ThreadBudgetStop | undefined,
   fresh: ThreadBudgetStop,
   now: DateTime.Utc,
@@ -244,6 +247,20 @@ export const steadyTarget = (
   const freshMs = fresh.at.epochMilliseconds - now.epochMilliseconds;
   return leftMs <= freshMs && leftMs * 2 >= freshMs ? offered : fresh;
 };
+
+export const goOnToOf = (
+  budget: ThreadBudget,
+  standing: BudgetStanding,
+  now: DateTime.Utc,
+  settings: ThreadBudgetSettings,
+  dueAbove: DateTime.Utc | null,
+): ThreadBudgetStop | undefined =>
+  standing.isOutOfMoney || standing.isOutOfTime
+    ? steadyTarget(budget.goOnTo, goOnTargetOf(budget, standing, now, settings, dueAbove), now)
+    : undefined;
+
+export const isSameStop = (a: ThreadBudgetStop | undefined, b: ThreadBudgetStop | undefined) =>
+  (a === undefined) === (b === undefined) && a?.usd === b?.usd && sameTime(a?.at, b?.at);
 
 export type BudgetFigures = Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">;
 
@@ -256,7 +273,7 @@ export const sameTime = (a: DateTime.Utc | null | undefined, b: DateTime.Utc | n
 
 const NO_FIGURES: BudgetFigures = { usd: null, dueAt: null, hard: false, wentOnTo: {} };
 
-export const figuresNamedIn = (
+const figuresNamedIn = (
   { usd, dueAt, hard, wentOnTo }: BudgetFigures,
   named: BudgetFiguresInput,
 ): BudgetFigures => ({
@@ -281,8 +298,7 @@ export const isSameFigures = (a: BudgetFigures, b: BudgetFigures) =>
   a.usd === b.usd &&
   sameTime(a.dueAt, b.dueAt) &&
   a.hard === b.hard &&
-  a.wentOnTo.usd === b.wentOnTo.usd &&
-  sameTime(a.wentOnTo.at, b.wentOnTo.at);
+  isSameStop(a.wentOnTo, b.wentOnTo);
 
 const isLooserNumber = (before: number | null, after: number | null) =>
   before !== null && (after === null || after > before);

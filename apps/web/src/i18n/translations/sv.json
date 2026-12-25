@@ -1432,6 +1432,8 @@
   "6783923ca6581fcb": "Försökte läsa TalkTo",
   "75d7bfffbbe16453": "Lämnade TalkTo",
   "519f58bd17a2e607": "Försökte lämna TalkTo",
+  "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
+  "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3048,6 +3050,7 @@
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
+  "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",

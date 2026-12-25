@@ -17,6 +17,8 @@ import {
   WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2SendQuickActionInput,
+  type OrchestrationV2SendQuickActionResult,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
   type ProjectMutation,
@@ -42,13 +44,14 @@ import {
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import { isLostTransportCause } from "../rpc/client.ts";
+import { isLostTransportCause, RpcPermissionGuard } from "../rpc/client.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
   forkSideChat,
   interruptThreadTurn,
+  isQuickActionStale,
   pinThread,
   promoteQueuedRun,
   revertThreadCheckpoint,
@@ -501,6 +504,73 @@ describe("V2 environment commands", () => {
         ["message.dispatch", "command-lost-ack"],
       ]);
       expect(Exit.isSuccess(exit)).toBe(true);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("a click whose answer got lost is the same click again, never a plain message", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const clicks: OrchestrationV2SendQuickActionInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const healthySession = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
+      const firstAttemptLost = yield* Deferred.make<void>();
+      const answering = (answer: Effect.Effect<OrchestrationV2SendQuickActionResult>) =>
+        Option.some({
+          ...healthySession,
+          client: {
+            ...healthySession.client,
+            [ORCHESTRATION_V2_WS_METHODS.sendQuickAction]: (
+              click: OrchestrationV2SendQuickActionInput,
+            ) => Effect.sync(() => clicks.push(click)).pipe(Effect.andThen(answer)),
+          } as unknown as WsRpcProtocolClient,
+        });
+      yield* SubscriptionRef.set(
+        supervisor.session,
+        answering(
+          SubscriptionRef.set(supervisor.session, Option.none()).pipe(
+            Effect.andThen(Deferred.succeed(firstAttemptLost, undefined)),
+            Effect.andThen(Effect.failCause(Cause.interrupt())),
+          ),
+        ),
+      );
+      const offer = {
+        runId: RunId.make("run-offer"),
+        actions: [{ id: "merge", label: "Merge it" }],
+      };
+
+      const sendFiber = yield* startThreadTurn({
+        commandId: CommandId.make("command-click"),
+        threadId: v2ThreadId,
+        message: {
+          messageId: MessageId.make("message-click"),
+          role: "user",
+          text: "after lunch",
+          attachments: [],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        quickAction: { offer, actionId: "merge", typed: "after lunch" },
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(firstAttemptLost);
+      yield* SubscriptionRef.set(supervisor.session, answering(Effect.succeed({ type: "stale" })));
+
+      expect(isQuickActionStale(yield* Fiber.join(sendFiber))).toBe(true);
+      expect(clicks).toHaveLength(2);
+      expect(clicks[1]).toEqual(clicks[0]);
+      expect(clicks[0]).toMatchObject({
+        commandId: "command-click",
+        messageId: "message-click",
+        offer,
+        actionId: "merge",
+        typed: "after lunch",
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      expect(commands).toEqual([]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

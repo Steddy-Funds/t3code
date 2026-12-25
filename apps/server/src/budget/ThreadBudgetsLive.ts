@@ -2,6 +2,7 @@ import {
   type ThreadBudget,
   type ThreadBudgetAgent,
   ThreadBudgetError,
+  type ThreadBudgetId,
   type ThreadBudgetRead,
   type ThreadBudgetReading,
   type ThreadBudgetSettings,
@@ -10,7 +11,9 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -20,12 +23,13 @@ import { type BudgetChangeAt, firstBudget, withFigures, withStopMoved } from "./
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
+import * as BudgetPauses from "./BudgetPauses.ts";
 import {
   type BudgetAbove,
   type BudgetActor,
   dueOf,
   figuresAfter,
-  goOnTargetOf,
+  goOnToOf,
   isAhead,
   isRaise,
   isSameFigures,
@@ -86,8 +90,10 @@ export const make = Effect.gen(function* () {
   const counting = yield* BudgetCounting.BudgetCounting;
   const figures = yield* BudgetFigures.BudgetFigures;
   const messages = yield* BudgetMessages.BudgetMessages;
+  const pauses = yield* BudgetPauses.BudgetPauses;
   const worker = yield* ThreadBudgetWorker;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const scope = yield* Effect.scope;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const write = writeBudgetWith(yield* Orchestrator.OrchestratorV2);
 
@@ -123,9 +129,10 @@ export const make = Effect.gen(function* () {
 
   const usedOf = Effect.fn("ThreadBudgets.usedOf")(function* (
     threads: ReadonlyArray<BudgetThread>,
+    readCounts: typeof counting.readAll,
   ) {
     const budgets = threads.flatMap(({ id, budget }) => (budget === null ? [] : [{ id, budget }]));
-    const counts = yield* counting.readAll(
+    const counts = yield* readCounts(
       budgets.map(({ id, budget }) => ({ threadId: id, since: budget.startedAt })),
     );
     const uses = new Map(
@@ -177,7 +184,7 @@ export const make = Effect.gen(function* () {
     const { place, isMore, settings } = input;
     const { thread, managers, tree, actor, isTop } = place;
     const needsRoom = actor === "above" && isMore;
-    const { used } = yield* usedOf(needsRoom ? managers : []);
+    const { used } = yield* usedOf(needsRoom ? managers : [], counting.readSoon);
     const userWroteSinceChange =
       actor === "self" &&
       isTop &&
@@ -196,7 +203,8 @@ export const make = Effect.gen(function* () {
   });
 
   const changeAt = Effect.fnUntraced(function* (place: Place, settings: ThreadBudgetSettings) {
-    const use = (yield* usedOf([place.thread])).uses.get(place.thread.id);
+    const { uses } = yield* usedOf([place.thread], counting.readSoon);
+    const use = uses.get(place.thread.id);
     return {
       now: yield* DateTime.now,
       usedUsd: use?.usedUsd ?? 0,
@@ -208,7 +216,7 @@ export const make = Effect.gen(function* () {
 
   const countedSinceNow = (threadId: ThreadId, now: DateTime.Utc) =>
     counting
-      .readAll([{ threadId, since: now }])
+      .readSoon([{ threadId, since: now }])
       .pipe(Effect.map((counts) => counts.get(threadId) ?? NO_COUNT));
 
   const tellAgent = Effect.fnUntraced(function* (
@@ -255,19 +263,20 @@ export const make = Effect.gen(function* () {
     };
   };
 
-  const read = Effect.fn("ThreadBudgets.read")(function* (
+  const readWith = Effect.fn("ThreadBudgets.readWith")(function* (
     threadId: ThreadId,
+    readCounts: typeof counting.readAll,
   ): Effect.fn.Return<ThreadBudgetRead, ThreadBudgetError> {
     const settings = yield* settingsNow;
     const { tree, thread, managers } = yield* placeOf({ type: "user" }, threadId);
     const under = threadsUnder(childrenOf(tree), threadId).filter(({ isDeleted }) => !isDeleted);
     const budgeted = [thread, ...managers, ...under].filter(({ budget }) => budget !== null);
-    const { used, counts } = yield* usedOf(budgeted);
+    const { used, counts } = yield* usedOf(budgeted, readCounts);
     const now = yield* DateTime.now;
     const since = thread.budget?.startedAt ?? null;
     const count =
       since === null
-        ? ((yield* counting.readAll([{ threadId, since }])).get(threadId) ?? NO_COUNT)
+        ? ((yield* readCounts([{ threadId, since }])).get(threadId) ?? NO_COUNT)
         : (counts.get(threadId) ?? NO_COUNT);
     const readingOf = (one: BudgetThread | undefined) =>
       one === undefined || one.budget === null
@@ -304,6 +313,40 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const isOutAt = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { thread, isTop } = yield* placeOf({ type: "user" }, threadId);
+    const { budget } = thread;
+    if (budget === null) return false;
+    const { isOutOfMoney, isOutOfTime } = standingOf(budget, {
+      now: yield* DateTime.now,
+      usedUsd: yield* figures.usedUsd(budget),
+      isTop,
+      settings: yield* settingsNow,
+    });
+    return isOutOfMoney || isOutOfTime;
+  });
+
+  const endStop = Effect.fn("ThreadBudgets.endStop")(function* (
+    threadId: ThreadId,
+    changedId: ThreadBudgetId,
+  ) {
+    if (yield* isOutAt(threadId)) return;
+    const held = (yield* pauses.stopped).filter(({ budgetId }) => budgetId === changedId);
+    yield* Effect.forEach(held, pauses.goOn, { discard: true });
+  });
+
+  const afterChange = Effect.fn("ThreadBudgets.afterChange")(function* (
+    threadId: ThreadId,
+    changedId: ThreadBudgetId | null,
+  ) {
+    const looking = yield* worker.refresh.pipe(Effect.forkIn(scope));
+    const looked = yield* Fiber.join(looking).pipe(
+      Effect.timeoutOption(BudgetCounting.LONGEST_WAIT),
+    );
+    if (Option.isNone(looked) && changedId !== null) yield* endStop(threadId, changedId);
+    return yield* readWith(threadId, counting.readSoon);
+  });
+
   const changing = <A>(effect: Effect.Effect<A, ThreadBudgetError>) =>
     Effect.retry(effect, { times: 2, while: ({ reason }) => reason === "budgetChanged" });
 
@@ -316,10 +359,10 @@ export const make = Effect.gen(function* () {
     const current = place.thread.budget;
     const next = figuresAfter(current, input);
     if (current === null && next === null) {
-      if (input.usd === null || input.dueAt === null) return;
+      if (input.usd === null || input.dueAt === null) return null;
       return yield* nothingToSet();
     }
-    if (current !== null && next !== null && isSameFigures(current, next)) return;
+    if (current !== null && next !== null && isSameFigures(current, next)) return current.id;
     const at = yield* changeAt(place, settings);
     yield* assertMayChange({
       place,
@@ -342,6 +385,7 @@ export const make = Effect.gen(function* () {
           : withFigures({ ...current, linked: at.linked }, next, at);
     yield* write(place.thread.id, current, budget);
     yield* tellAgent(by, place, budget, at.now);
+    return (current ?? budget)?.id ?? null;
   });
 
   const set = Effect.fn("ThreadBudgets.set")(function* (
@@ -350,9 +394,7 @@ export const make = Effect.gen(function* () {
   ) {
     if (input.usd === undefined && input.dueAt === undefined && input.hard === undefined)
       return yield* nothingToSet();
-    yield* change(by, input).pipe(changing);
-    yield* worker.refresh;
-    return yield* read(input.threadId);
+    return yield* afterChange(input.threadId, yield* change(by, input).pipe(changing));
   });
 
   const first = Effect.fn("ThreadBudgets.first")(function* (
@@ -400,7 +442,7 @@ export const make = Effect.gen(function* () {
     const dueAbove = dueAboveOf(place.tree, place.thread);
     const asked: ThreadBudgetStop =
       usd === undefined && at === undefined
-        ? goOnTargetOf(current, standing, now.now, settings, dueAbove)
+        ? (goOnToOf(current, standing, now.now, settings, dueAbove) ?? {})
         : { ...(usd !== undefined && { usd }), ...(at !== undefined && { at }) };
     const to: ThreadBudgetStop = {
       ...(asked.usd !== undefined &&
@@ -410,7 +452,7 @@ export const make = Effect.gen(function* () {
         current.dueAt !== null &&
         DateTime.isGreaterThan(asked.at, dueOf(current) ?? asked.at) && { at: asked.at }),
     };
-    if (to.usd === undefined && to.at === undefined) return;
+    if (to.usd === undefined && to.at === undefined) return current.id;
     yield* assertMayChange({
       place,
       isMore: true,
@@ -421,18 +463,23 @@ export const make = Effect.gen(function* () {
     });
     const next = withStopMoved({ ...current, linked: now.linked }, to, now);
     yield* write(threadId, current, next);
+    return current.id;
   });
 
   const goOn = Effect.fn("ThreadBudgets.goOn")(function* (
     by: ThreadBudgetBy,
     input: ThreadBudgetGoOn,
   ) {
-    yield* moveStop(by, input).pipe(changing);
-    yield* worker.refresh;
-    return yield* read(input.threadId);
+    return yield* afterChange(input.threadId, yield* moveStop(by, input).pipe(changing));
   });
 
-  return ThreadBudgets.of({ read, set, first, goOn, changes: figures.changes });
+  return ThreadBudgets.of({
+    read: Effect.fn("ThreadBudgets.read")((threadId) => readWith(threadId, counting.readAll)),
+    set,
+    first,
+    goOn,
+    changes: figures.changes,
+  });
 });
 
 export const layer = Layer.effect(ThreadBudgets, make);

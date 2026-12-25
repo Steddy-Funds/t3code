@@ -1636,6 +1636,8 @@
   "6783923ca6581fcb": "Próbowano odczytać TalkTo",
   "75d7bfffbbe16453": "Opuszczono TalkTo",
   "519f58bd17a2e607": "Próbowano opuścić TalkTo",
+  "e4a7f1518d581cbb": "Zaproponowano szybkie działania",
+  "bc2470c18eff3d91": "Próbowano zaproponować szybkie działania",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3713,6 +3715,7 @@
   "65dacd78e64ee408": "Ta przeglądarka nie może dekodować strumienia tego urządzenia (WebCodecs niedostępne).",
   "d3136d981487784d": "Twoje DNS lub zapora sieciowa może blokować T3 Connect. Spróbuj innej sieci, na przykład innego Wi-Fi lub danych komórkowych.",
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
+  "8926458a96d123cb": "To szybkie działanie nie jest już proponowane. Nic nie wysłano.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Adres URL gita",
   "6e7f53f8debf9323": "URL",

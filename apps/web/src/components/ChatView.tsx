@@ -76,7 +76,7 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type { ComposerAction, UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -337,7 +337,11 @@ import {
 } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
+import {
+  FORK_UNAVAILABLE,
+  resolveComposerDispatchMode,
+} from "@t3tools/client-runtime/state/composer-dispatch";
+import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import {
   resolveProviderMentionSkillsForCwd,
@@ -441,7 +445,7 @@ import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
-import { ComposerActionRow, type ComposerActionRowProps } from "./chat/ComposerActionRow";
+import { ComposerActionRow } from "./chat/ComposerActionRow";
 import { DockableChatComposer, useComposerDock } from "./chat/ComposerDock";
 import { ComposerDockResizeHandle } from "./chat/ComposerDockResizeHandle";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -543,7 +547,6 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
-      actionRow?: ComposerActionRowProps | undefined;
       routeKind: "server";
       draftId?: never;
     }
@@ -554,7 +557,6 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
-      actionRow?: never;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -3914,6 +3916,44 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const sendDisabledReason = !canOperateThread
+    ? gt`This connection cannot change threads.`
+    : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+      threadHandoffSendBlockReason(activeThreadShell, messages) ??
+      (isEnvironmentChanging
+        ? gt`Preparing machine`
+        : isRevertingCheckpoint
+          ? gt`Rewinding conversation`
+          : feedbackUploading
+            ? gt`Sending feedback`
+            : threadDetailLoading
+              ? gt`Messages loading`
+              : worktreeSetupBlocksSend
+                ? gt`Preparing worktree`
+                : projectCloneSendBlockReason));
+  const quickActions = canOperateThread ? offeredQuickActions(serverProjection) : null;
+  const quickActionsDisabled =
+    sendDisabledReason !== null ||
+    activeEnvironmentUnavailable ||
+    isSendBusy ||
+    queuedRunEdit.isEditing ||
+    pendingApprovals.length > 0 ||
+    pendingUserInputs.length > 0;
+  const onQuickAction = useStableCallback((action: ComposerAction) => {
+    if (quickActions === null) return;
+    const dispatchMode = resolveComposerDispatchMode({
+      running: phase === "running" || phase === "connecting",
+      alternateModifier: false,
+      activeTurnDefault: settings.followUpBehavior,
+      canSteer,
+    });
+    void onSend(undefined, dispatchMode, "foreground", {
+      kind: "quick-action",
+      offer: quickActions,
+      action,
+    });
+    if (!isCoarsePointer) focusComposerStable();
+  });
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4680,7 +4720,13 @@ export default function ChatView(props: ChatViewProps) {
                       data-chat-composer-above="true"
                       className="mb-2 flex flex-col gap-2 empty:hidden"
                     >
-                      {props.actionRow ? <ComposerActionRow {...props.actionRow} /> : null}
+                      {quickActions ? (
+                        <ComposerActionRow
+                          actions={quickActions.actions}
+                          onAction={onQuickAction}
+                          disabled={quickActionsDisabled}
+                        />
+                      ) : null}
                     </div>
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
@@ -4757,25 +4803,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
-                                sendDisabledReason={
-                                  !canOperateThread
-                                    ? gt`This connection cannot change threads.`
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
-                                        ? gt`Workspace folder missing`
-                                        : null) ??
-                                      threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      (isEnvironmentChanging
-                                        ? gt`Preparing machine`
-                                        : isRevertingCheckpoint
-                                          ? gt`Rewinding conversation`
-                                          : feedbackUploading
-                                            ? gt`Sending feedback`
-                                            : threadDetailLoading
-                                              ? gt`Messages loading`
-                                              : worktreeSetupBlocksSend
-                                                ? gt`Preparing worktree`
-                                                : projectCloneSendBlockReason))
-                                }
+                                sendDisabledReason={sendDisabledReason}
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={

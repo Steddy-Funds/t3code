@@ -90,6 +90,9 @@ const saidParameters = {
         group: Schema.optional(MailFile.fields.group.schema).annotate({
           description: "Its heading.",
         }),
+        mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
+          description: "Its phone version's `name`, also in `files`.",
+        }),
       }),
     ),
   ).annotate({ description: "Pictures too, of any size." }),

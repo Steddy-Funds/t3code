@@ -31,6 +31,7 @@ import {
   unavailable,
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -107,6 +108,9 @@ export const boundToItsRecord = new OrchestratorMcpFailure({
     "In a sandbox a thread reads no record of another machine. Leave out environmentId for this thread's own.",
 });
 
+const NO_SPARE_TOKENS_THERE =
+  "The T3 Code there is too old to start this on spare tokens, so it runs on the agents' budget. Update it.";
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const linkStorageFailure = (error: PeerLinkError) =>
@@ -164,6 +168,30 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+
+  const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
+    (toolName === "t3_thread_launch" ||
+      toolName === "orchestrator_capabilities" ||
+      (toolName === "t3_thread_transfer" && args.action === "fork")) &&
+    scope.thread !== undefined
+      ? Effect.map(
+          gatewayKeys.nameForStart({ threadId: scope.thread.threadId }),
+          (name) => name === "spare",
+        )
+      : Effect.succeed(false);
+
+  const withSpareTokensWord = Effect.fnUntraced(function* <A>(
+    environmentId: EnvironmentId,
+    launched: A,
+  ) {
+    const { capabilities } = yield* links
+      .resolve(environmentId)
+      .pipe(Effect.orElseSucceed(() => ({ capabilities: { spareTokens: true } })));
+    if (capabilities.spareTokens === true) return launched;
+    const { next } = launched as { readonly next?: string };
+    return { ...launched, next: [next, NO_SPARE_TOKENS_THERE].filter(Boolean).join(" ") };
+  });
 
   /**
    * The peer sees only the link's credential, so a caller that may not control threads here is
@@ -245,16 +273,21 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
-    return yield* peers.call({
+    const spendsSpareTokens = yield* isForSpareTokens(toolName, args, scope);
+    const answer = yield* peers.call({
       environmentId,
       tool: toolName,
       questionCursor,
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
+      spendsSpareTokens,
       success: success as Schema.Decoder<A>,
       ...requiredCapability(toolName, args),
     });
+    return spendsSpareTokens && toolName === "t3_thread_launch"
+      ? yield* withSpareTokensWord(environmentId, answer)
+      : answer;
   });
 
   const readThread: PeerForwarding["Service"]["readThread"] = (scope, environmentId, input) =>

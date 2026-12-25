@@ -1,4 +1,8 @@
-import { machinesToTell, machinesWithAnotherMailbox } from "@t3tools/client-runtime/state/mailbox";
+import {
+  machinesToTell,
+  machinesWithAnotherMailbox,
+  type StuckMail,
+} from "@t3tools/client-runtime/state/mailbox";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
@@ -6,6 +10,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -19,7 +24,7 @@ import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { StuckMailNotice } from "../mailbox/StuckMailNotice";
+import { useStuckMailWords } from "../mailbox/StuckMailNotice";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
@@ -128,13 +133,27 @@ export function MailboxSettings() {
           }
         />
       ) : null}
-      {stuck.length > 0 ? (
-        <div className="px-3 py-2.5 sm:px-4">
-          {stuck.map((entry) => (
-            <StuckMailNotice key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
-          ))}
-        </div>
-      ) : null}
+      {stuck.map((entry) => (
+        <StuckMailRow
+          key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}
+          stuck={entry}
+        />
+      ))}
     </SettingsSection>
+  );
+}
+
+function StuckMailRow({ stuck }: { stuck: StuckMail }) {
+  const { what, why } = useStuckMailWords(stuck);
+  return (
+    <SettingsRow
+      title={
+        <span className="flex items-center gap-2">
+          <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+          {what}
+        </span>
+      }
+      description={why}
+    />
   );
 }

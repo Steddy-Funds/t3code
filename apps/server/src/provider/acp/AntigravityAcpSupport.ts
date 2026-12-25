@@ -165,9 +165,14 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...withoutProfileMcp(input),
-      authMethodId: (initializeResult) =>
-        antigravityAuthMethodId(input.authMethod ?? "oauth-personal", initializeResult),
-      authenticateEagerly: true,
+      // agy takes a gateway from its environment and profile, and refuses `authenticate` for it.
+      ...(input.authMethod === "gateway"
+        ? { authenticateOnAuthRequired: false }
+        : {
+            authMethodId: (initializeResult) =>
+              antigravityAuthMethodId(input.authMethod ?? "oauth-personal", initializeResult),
+            authenticateEagerly: true,
+          }),
       resumeMethod: "resume",
       cancelBehavior: "wait-for-prompt",
       // agy 1.5.22 advertises no mcpCapabilities but accepts the user's HTTP MCP servers.
@@ -335,6 +340,7 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
     >;
     readonly model: string | null | undefined;
     readonly defaultModel?: string | undefined;
+    readonly gateway?: boolean | undefined;
     readonly mapError: (cause: EffectAcpErrors.AcpError) => E;
   }): Effect.fn.Return<string | undefined, E> {
     const configOptions = yield* input.runtime.getConfigOptions;
@@ -361,7 +367,9 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
       return yield* Effect.fail(
         input.mapError(
           EffectAcpErrors.AcpRequestError.invalidParams(
-            `Antigravity model '${resolved}' is unavailable for this Google account. Select an available model.`,
+            input.gateway
+              ? `The gateway does not offer the Antigravity model '${resolved}'. Select an available model.`
+              : `Antigravity model '${resolved}' is unavailable for this Google account. Select an available model.`,
           ),
         ),
       );

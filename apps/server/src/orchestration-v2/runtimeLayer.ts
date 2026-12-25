@@ -79,6 +79,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
+import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
@@ -95,6 +96,7 @@ const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
   Layer.provide(AgentSourceControlEnvironment.layer),
   Layer.provide(ProjectStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(T3ProjectFileLoader.layer),
 );
 
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
@@ -471,7 +473,9 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   BudgetPauseNotices.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, DelegateLaunches.layer)),
+    Layer.provide(
+      Layer.mergeAll(layerOrchestratorProvided, DelegateLaunches.layer, ProjectStore.layer),
+    ),
   ),
   LimitCauseReads.layer.pipe(
     Layer.provide(Layer.mergeAll(layerOrchestratorProvided, layerEventSink, IdAllocator.layer)),

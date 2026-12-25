@@ -211,6 +211,11 @@ describe("closing a mail with Done", () => {
     ["a mail with an action", [agent(1, { actions: [action] })], false],
     ["a mail with a question", [agent(1, { questions: [question] })], false],
     [
+      "new actions after the user pushed back",
+      [agent(1, { actions: [action] }), user(2, "Too much"), agent(3, { actions: [action] })],
+      false,
+    ],
+    [
       "an action the user already answered",
       [agent(1, { actions: [action] }), user(2, "Not yet"), agent(3)],
       true,

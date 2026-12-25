@@ -125,6 +125,7 @@ export function GatewayBudgetSection({
   const [rejectedUrl, setRejectedUrl] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckState>(null);
   const settingsVersion = useRef(0);
+  const lastSaveSucceeded = useRef(Promise.resolve(true));
   const keySaved = saved.key !== "";
   const checked =
     check === null || check === "pending"
@@ -138,15 +139,22 @@ export function GatewayBudgetSection({
   const save = (patch: GatewayBudgetPatch) => {
     settingsVersion.current += 1;
     setCheck(null);
-    updateSettings({ gatewayBudget: patch });
+    lastSaveSucceeded.current = new Promise((resolve) => {
+      updateSettings(
+        { gatewayBudget: patch },
+        { onSaved: () => resolve(true), onFailed: () => resolve(false) },
+      );
+    });
   };
 
   const runCheck = async () => {
     const askedAbout = settingsVersion.current;
     setCheck("pending");
-    const response = await checkGatewayBudget({ environmentId, input: {} });
+    const response = (await lastSaveSucceeded.current)
+      ? await checkGatewayBudget({ environmentId, input: {} })
+      : null;
     if (askedAbout !== settingsVersion.current) return;
-    setCheck(response._tag === "Success" ? response.value : null);
+    setCheck(response?._tag === "Success" ? response.value : null);
   };
 
   return (

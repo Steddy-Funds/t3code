@@ -142,6 +142,7 @@ const refusals: ReadonlyArray<{
   { reason: "empty", file: "no byte", put: writeKeyFile("") },
   { reason: "empty", file: "a line break alone", put: writeKeyFile("\n") },
   { reason: "not_a_key", file: "two lines", put: writeKeyFile(`${FAKE_MANAGER_KEY}\nsecond-line`) },
+  { reason: "not_a_key", file: "a key too long to send", put: writeKeyFile("k".repeat(513)) },
 ];
 
 describe("GatewayBudgetKeyFile", () => {

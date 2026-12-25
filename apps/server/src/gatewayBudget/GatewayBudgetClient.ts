@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import {
   GatewayBudgetChangeAnswer,
@@ -17,7 +17,7 @@ import {
 } from "./GatewayBudgetApi.ts";
 
 const ANSWER_TIMEOUT = "5 seconds";
-const HEADER_SAFE_KEY = /^[\x21-\x7e]{1,512}$/;
+export const GATEWAY_KEY = /^[\x21-\x7e]{1,512}$/;
 const MAX_REFUSAL_MESSAGE = 500;
 const MAX_REFUSAL_CODE = 64;
 
@@ -117,10 +117,11 @@ const readChange = readAnswer(GatewayBudgetChangeAnswer);
 const readRefusal = readAnswer(GatewayBudgetErrorAnswer);
 
 const isSuccess = (status: number) => status >= 200 && status < 300;
+const isRedirect = (status: number) => status >= 300 && status < 400;
 
 const statusFailure = (status: number) => {
   if (status === 401 || status === 403) return unavailable("key_rejected");
-  if (status === 404 || status === 405) return unavailable("no_budgets");
+  if (status === 404 || status === 405 || isRedirect(status)) return unavailable("no_budgets");
   if (status >= 500) return unavailable("unreachable");
   return unavailable("unexpected_answer");
 };
@@ -137,7 +138,7 @@ const make = Effect.gen(function* () {
   ) {
     const budgetsUrl = gatewayBudgetsUrl(gateway.url);
     const key = Redacted.value(gateway.key).trim();
-    if (Option.isNone(budgetsUrl) || !HEADER_SAFE_KEY.test(key)) {
+    if (Option.isNone(budgetsUrl) || !GATEWAY_KEY.test(key)) {
       return yield* unavailable("invalid_access");
     }
     return yield* HttpClient.withScope(httpClient)
@@ -156,6 +157,7 @@ const make = Effect.gen(function* () {
           ),
         ),
         Effect.scoped,
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.withTracerEnabled(false),
         Effect.timeoutOrElse({
           duration: ANSWER_TIMEOUT,

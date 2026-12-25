@@ -38,7 +38,7 @@ const PROMPT =
   "Ask one subagent to read note.txt. If it fails, reply with exactly: the subagent failed";
 const TURN_END = "result:after-refusal";
 
-const queueLaunchDuringRefusedTurn = Effect.fn("queueLaunchDuringRefusedTurn")(
+const launchDuringRefusedTurn = Effect.fn("launchDuringRefusedTurn")(
   function* <Transcript extends ProviderReplayTranscript, Error>(
     harness: ProviderReplayHarness.OrchestratorV2ProviderReplayHarness<Transcript, Error>,
     modelSelection: ModelSelection,
@@ -85,7 +85,7 @@ const queueLaunchDuringRefusedTurn = Effect.fn("queueLaunchDuringRefusedTurn")(
         .acquire(
           modelSelection.instanceId,
           ThreadId.make("thread:other-parent"),
-          RunAttemptId.make("attempt:queued-launch"),
+          RunAttemptId.make("attempt:next-launch"),
           { capacity: 4, release: Effect.void },
           modelSelection.model,
         )
@@ -153,16 +153,16 @@ function assertTurnEndedAndLaunchStarted({
 }
 
 describe("a subagent refused for its budget inside a turn that ends normally", () => {
-  it.effect("lets the instance's next queued launch start on Claude", () =>
-    queueLaunchDuringRefusedTurn(
+  it.effect("doesn't hold the instance's next launch on Claude", () =>
+    launchDuringRefusedTurn(
       ClaudeOrchestratorReplayHarness,
       CLAUDE_MODEL_SELECTION,
       "claude_transcript.ndjson",
     ).pipe(Effect.map(assertTurnEndedAndLaunchStarted)),
   );
 
-  it.effect("lets the instance's next queued launch start on Codex", () =>
-    queueLaunchDuringRefusedTurn(
+  it.effect("doesn't hold the instance's next launch on Codex", () =>
+    launchDuringRefusedTurn(
       CodexOrchestratorReplayHarness,
       CODEX_MODEL_SELECTION,
       "codex_transcript.ndjson",

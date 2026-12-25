@@ -16,6 +16,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { GATEWAY_KEY } from "./GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 
 /** @public */
@@ -35,6 +36,7 @@ export class GatewayBudgetKeyFile extends Context.Service<
 
 const refusalInWords: Record<GatewayBudgetKeyFileRefusal, string> = {
   no_address: "no gateway address is saved yet",
+  settings_unreadable: "the server's settings could not be read",
   symlink: "it is a symbolic link",
   not_a_file: "it is not a regular file",
   wrong_owner: "it belongs to another user than the server's",
@@ -95,9 +97,7 @@ const readKey = (path: string, serverUserId: number): KeyFileContent => {
     if (opened !== null) return refused(opened);
     const key = NodeFS.readFileSync(file, "utf8").trim();
     if (key === "") return refused("empty");
-    return /^[\x21-\x7e]+$/.test(key)
-      ? { _tag: "Key", key: Redacted.make(key) }
-      : refused("not_a_key");
+    return GATEWAY_KEY.test(key) ? { _tag: "Key", key: Redacted.make(key) } : refused("not_a_key");
   } finally {
     NodeFS.closeSync(file);
   }
@@ -175,8 +175,9 @@ const make = Effect.gen(function* () {
 
     const address = yield* settings.getSettings.pipe(
       Effect.map(({ gatewayBudget }) => gatewayBudget.url),
-      Effect.orElseSucceed(() => ""),
+      Effect.orElseSucceed(() => null),
     );
+    if (address === null) return yield* refuse(identity, "settings_unreadable");
     if (address === "") return yield* refuse(identity, "no_address");
 
     const content = yield* attempt(() => readKey(path, serverUserId), refused("unreadable"));

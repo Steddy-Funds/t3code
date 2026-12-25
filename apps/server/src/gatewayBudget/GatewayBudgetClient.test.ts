@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Tracer from "effect/Tracer";
+import { FetchHttpClient } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import { describe } from "vite-plus/test";
 
@@ -242,6 +243,21 @@ describe("GatewayBudgetClient", () => {
         }),
       ),
   );
+
+  it.effect("doesn't follow a redirect, which would drop the key and blame it", () => {
+    const redirectingFetch: typeof globalThis.fetch = async (_url, init) =>
+      init?.redirect === "manual"
+        ? new Response(null, { status: 308, headers: { location: "https://gateway.example.test" } })
+        : new Response("{}", { status: 401 });
+    return Effect.gen(function* () {
+      const client = yield* GatewayBudgetClient.GatewayBudgetClient;
+      const error = yield* Effect.flip(client.status(access()));
+      assert.equal(error.reason, "no_budgets");
+    }).pipe(
+      Effect.provide(GatewayBudgetClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+      Effect.provideService(FetchHttpClient.Fetch, redirectingFetch),
+    );
+  });
 
   it.effect("reads the forecast for the hours asked", () =>
     withGateway((client, gateway) =>

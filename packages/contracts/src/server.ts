@@ -815,6 +815,7 @@ export type BrowserRunCheckResult = typeof BrowserRunCheckResult.Type;
 
 export const GatewayBudgetKeyFileRefusal = Schema.Literals([
   "no_address",
+  "settings_unreadable",
   "symlink",
   "not_a_file",
   "wrong_owner",

@@ -17945,41 +17945,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " jest wyłączone, więc agenci nie mogą tu uruchamiać kolejnych."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " już nie istnieje, więc Twoje wiadomości pozostają na ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " już nie istnieje, więc agenci nie mogą tu uruchamiać kolejnych."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " nie oferuje: ",
-    ["models"],
-    ". Wiadomości z modelem, którego nie oferuje, pozostają na ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Agenci uruchomieni tutaj działają na",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " nie jest zainstalowane lub zalogowane, więc Twoje wiadomości pozostają na ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " jest wyłączone, więc Twoje wiadomości pozostają na ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "Nie udało się zainstalować t3",
   "53d25c6a8148e181": "Nie udało się usunąć t3",
   "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",
@@ -19670,7 +19635,6 @@
       "c": "Więcej informacji"
     }
   ],
-  "e2f95efd342f60f1": "Twoje wiadomości tutaj działają na",
   "b98758fde5f1896b": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",

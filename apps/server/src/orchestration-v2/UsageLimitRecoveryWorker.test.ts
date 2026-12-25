@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -16,29 +18,50 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
+  type ProviderOutage,
 } from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  FAKE_GATEWAY_URL,
+  FAKE_READER_KEY,
+  makeFakeBudgetGateway,
+} from "../../testkit/FakeBudgetGateway.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ServerConfig from "../config.ts";
+import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { resolveProviderStatusCachePath } from "../provider/providerStatusCache.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -49,9 +72,11 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import { readChildAtFailure } from "./QueueBehindFailure.ts";
 import { WAKE_CUT_SHORT_NOTE } from "./RestartBackgroundNote.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
+  makeMessage,
   makeRun,
   makeThread,
   runEvent,
@@ -217,7 +242,14 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
     readonly name: string;
     readonly settings: { readonly autoResumeLimitedThreads: boolean };
     readonly runEffectWorker?: boolean;
-    readonly endpointRefusesWith?: string;
+    readonly endpointRefusesWith?: () => string;
+    readonly gateway?: {
+      readonly access: GatewayAccess;
+      readonly layerKeyBudget: Layer.Layer<never>;
+      readonly makeRegistry: (
+        endpoint: ProviderInstance,
+      ) => Effect.Effect<ProviderRegistry.ProviderRegistry["Service"], never, Scope.Scope>;
+    };
   } & Pick<
     Parameters<typeof McpToolkitSupport.makeScriptedProviderAdapter>[0],
     "onInterrupt" | "onOpen" | "onStart"
@@ -226,7 +258,7 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
   const cwd = yield* checkpointWorkspace(options.name);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
   const looks: Array<string> = [];
-  const { endpointRefusesWith } = options;
+  const { endpointRefusesWith, gateway } = options;
   const endpoint = {
     instanceId,
     driverKind: driver,
@@ -241,9 +273,17 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
           endpoint: "https://gateway.example",
         },
         checkedAt: "1970-01-01T00:00:00.000Z",
-        models: [],
+        models: [{ slug: modelSelection.model }],
+        enabled: true,
+        installed: true,
+        version: "test",
+        status: "ready",
+        slashCommands: [],
+        skills: [],
       }),
+      streamChanges: Stream.empty,
     },
+    ...(gateway && { gatewayAccess: Effect.succeed(gateway.access) }),
     textGeneration: {
       generateThreadTitle: ({ modelSelection: { model } }: { modelSelection: { model: string } }) =>
         Effect.suspend(() => {
@@ -251,7 +291,7 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
           return Effect.fail(
             new TextGenerationError({
               operation: "generateThreadTitle",
-              detail: `Claude CLI command failed: ${endpointRefusesWith}`,
+              detail: `Claude CLI command failed: ${endpointRefusesWith?.()}`,
             }),
           );
         }),
@@ -268,38 +308,46 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
     ...(options.onOpen && { onOpen: options.onOpen }),
     ...(options.onStart && { onStart: options.onStart }),
   });
+  const layerRealRegistry =
+    gateway &&
+    Layer.succeed(ProviderRegistry.ProviderRegistry, yield* gateway.makeRegistry(endpoint));
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provideMerge(
       McpToolkitSupport.makeMcpTestBaseLayer({
         prefix: `t3-${options.name}-`,
         name: options.name,
         adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-        providerRegistry: ProviderRegistryMock.layer([
-          {
-            instanceId,
-            driver,
-            enabled: true,
-            installed: true,
-            version: "test",
-            status: "ready",
-            auth: { status: "authenticated" },
-            checkedAt: "1970-01-01T00:00:00.000Z",
-            models: [
-              {
-                slug: modelSelection.model,
-                name: modelSelection.model,
-                isCustom: false,
-                capabilities: null,
-              },
-            ],
-            slashCommands: [],
-            skills: [],
-          },
-        ]),
+        providerRegistry:
+          layerRealRegistry ??
+          ProviderRegistryMock.layer([
+            {
+              instanceId,
+              driver,
+              enabled: true,
+              installed: true,
+              version: "test",
+              status: "ready",
+              auth: { status: "authenticated" },
+              checkedAt: "1970-01-01T00:00:00.000Z",
+              models: [
+                {
+                  slug: modelSelection.model,
+                  name: modelSelection.model,
+                  isCustom: false,
+                  capabilities: null,
+                },
+              ],
+              slashCommands: [],
+              skills: [],
+            },
+          ]),
         settings: options.settings,
         runEffectWorker: options.runEffectWorker ?? false,
         ...(endpointRefusesWith !== undefined && {
-          providerInstances: { getInstance: () => Effect.succeed(endpoint) },
+          providerInstances: {
+            getInstance: () => Effect.succeed(endpoint),
+            listInstances: Effect.succeed([endpoint]),
+          },
         }),
         environmentDescriptor: descriptorOf(
           EnvironmentId.make(`environment:${options.name}`),
@@ -307,6 +355,8 @@ const makeDelegationLayer = Effect.fnUntraced(function* (
         ),
       }),
     ),
+    Layer.provide(layerRealRegistry ?? Layer.empty),
+    Layer.provide(gateway?.layerKeyBudget ?? Layer.empty),
   );
   return { cwd, turns, looks, layer };
 });
@@ -653,6 +703,51 @@ describe("limitRecoveryCommand arming", () => {
           );
         }).pipe(Effect.provide(layerTest));
       }),
+  );
+});
+
+describe("a child that stopped on a failure with a start in its queue", () => {
+  it.effect.each([
+    { failed: "provider_error", start: "made way for a wake", unread: undefined },
+    { failed: "usage_limit", start: "made way for a wake", unread: undefined },
+    { failed: "provider_error", start: "is held", unread: 1 },
+    { failed: "usage_limit", start: "waits for the limit", unread: 1 },
+  ] as const)("counts a start that $start as unread after $failed: $unread", (expected) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:child");
+      const thread = makeThread(threadId, now);
+      const person = makeRun(threadId, RunId.make("run:person"), now, { status: "failed" });
+      const start = makeRun(threadId, RunId.make("run:start"), now, {
+        ordinal: 2,
+        status: "queued",
+        ...(expected.start === "made way for a wake" && { yieldedToWake: true }),
+        ...(expected.start === "is held" && { queueHeld: true }),
+      });
+      const message = makeMessage(threadId, start.userMessageId, now, {
+        role: "user",
+        createdBy: "agent",
+        runId: start.id,
+      });
+      const failure = makeProviderFailureTurnItem({
+        id: TurnItemId.make("failure"),
+        driver,
+        threadId,
+        runId: person.id,
+        nodeId: person.rootNodeId,
+        providerThreadId: ProviderThreadId.make("provider-thread:child"),
+        providerTurnId: ProviderTurnId.make("provider-turn:person"),
+        itemOrdinal: 1,
+        failure: makeProviderFailure({ message: "It broke.", class: expected.failed }),
+        occurredAt: now,
+      });
+      const { child, stopped } = yield* readChildAtFailure(
+        { thread, runs: [person, start], messages: [], subagents: [], providerThreads: [] },
+        () => Effect.succeed({ thread, messages: [message], turnItems: [failure] }),
+      );
+      assert.equal(stopped?.messageCount, expected.unread);
+      assert.lengthOf(child.runs, expected.unread === undefined ? 2 : 1);
+    }),
   );
 });
 
@@ -1195,7 +1290,7 @@ describe("what a run tells the launch gate", () => {
         name: "answered-turn",
         settings: { autoResumeLimitedThreads: false },
         runEffectWorker: true,
-        endpointRefusesWith: loginOut,
+        endpointRefusesWith: () => loginOut,
       });
       yield* Effect.gen(function* () {
         const steps = yield* toolSteps(harness);
@@ -1256,7 +1351,7 @@ describe("what a run tells the launch gate", () => {
         name: "refused-subagent",
         settings: { autoResumeLimitedThreads: false },
         runEffectWorker: true,
-        endpointRefusesWith: refusal,
+        endpointRefusesWith: () => refusal,
       });
       yield* Effect.gen(function* () {
         const steps = yield* toolSteps(harness);
@@ -1299,6 +1394,137 @@ describe("what a run tells the launch gate", () => {
         assert.deepEqual(harness.looks, [modelSelection.model]);
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect(
+    "no stored failure and no saved outage holds the key that a gateway's 401 repeats",
+    () =>
+      Effect.gen(function* () {
+        const loginOut =
+          "auth_unavailable: no auth available (providers=claude, model=claude-test)";
+        let refusal = "unexpected status 429 Too Many Requests: You've hit your usage limit.";
+        const gateway = makeFakeBudgetGateway();
+        gateway.fault = { _tag: "Answers", status: 401, body: `{"error":"${FAKE_READER_KEY}"}` };
+        const services = yield* Layer.build(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-key-in-files-" }).pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        );
+        let registry: ProviderRegistry.ProviderRegistry["Service"] | undefined;
+        const harness = yield* makeDelegationLayer({
+          name: "key-in-files",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+          endpointRefusesWith: () => refusal,
+          gateway: {
+            access: { url: `${FAKE_GATEWAY_URL}/v1`, key: Redacted.make(FAKE_READER_KEY) },
+            layerKeyBudget: GatewayKeyBudget.layer.pipe(
+              Layer.provide(GatewayBudgetClient.layer),
+              Layer.provide(gateway.layer),
+            ),
+            makeRegistry: Effect.fnUntraced(function* (endpoint) {
+              const layerInstances = Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  getInstance: () => Effect.succeed(endpoint),
+                  listInstances: Effect.succeed([endpoint]),
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+              const layerMutator = Layer.effect(
+                ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
+                Effect.map(
+                  ProviderInstanceRegistry.makeProviderInstanceRegistry<never>({
+                    drivers: [],
+                    configMap: {},
+                  }),
+                  ({ mutator }) => mutator,
+                ),
+              ).pipe(
+                Layer.provide(
+                  SecretResolver.layer({ drivers: [], secretProviders: Effect.succeed({}) }),
+                ),
+              );
+              const built = yield* Layer.build(
+                ProviderRegistry.layer.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      layerInstances,
+                      layerMutator,
+                      ServerSettings.layerTest(),
+                      ProviderLatestVersions.layer,
+                      ModelManifest.layerTest,
+                    ),
+                  ),
+                  Layer.provide(makeFakeBudgetGateway().layer),
+                  Layer.provide(Layer.succeedContext(services)),
+                  Layer.orDie,
+                ),
+              );
+              registry = Context.get(built, ProviderRegistry.ProviderRegistry);
+              return registry;
+            }),
+          },
+        });
+        const joinSoon = <A, E>(fiber: Fiber.Fiber<A, E>, step: Duration.Input) =>
+          Effect.gen(function* () {
+            while (!fiber.pollUnsafe()) yield* TestClock.adjust(step);
+            return yield* Fiber.join(fiber);
+          });
+        const savedOnce = (kind: ProviderOutage["kind"]) =>
+          Effect.gen(function* () {
+            yield* registry!.streamChanges.pipe(
+              Stream.filter((providers) =>
+                providers.some(({ outages }) => outages?.some((outage) => outage.kind === kind)),
+              ),
+              Stream.runHead,
+            );
+            const { providerStatusCacheDir: cacheDir } = yield* ServerConfig.ServerConfig;
+            const fs = yield* FileSystem.FileSystem;
+            return yield* fs.readFileString(
+              yield* resolveProviderStatusCachePath({ cacheDir, instanceId }),
+            );
+          }).pipe(Effect.provide(services), Effect.forkScoped({ startImmediately: true }));
+        yield* Effect.gen(function* () {
+          const steps = yield* toolSteps(harness);
+          yield* steps.delegate("First");
+          const first = yield* steps.started("First");
+          const limitSaved = yield* savedOnce("usage_limit");
+          const resetAt = DateTime.add(yield* DateTime.now, { minutes: 10 });
+          yield* endTurn(first, usageLimit(resetAt));
+          const refused = yield* steps.failed("First");
+          const limitFile = yield* joinSoon(limitSaved, 1);
+          assert.include(limitFile, '"usage_limit"');
+          assert.deepEqual(
+            gateway.requests.map(({ path, key }) => [path, key]),
+            [["/v1/budgets", FAKE_READER_KEY]],
+          );
+
+          const { childThreadId } = yield* steps.delegate("Second");
+          yield* steps.seen(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId === childThreadId &&
+              event.payload.limitedUntil !== undefined,
+          );
+          refusal = loginOut;
+          const loginSaved = yield* savedOnce("no_usable_login");
+          const ended = yield* Effect.forkScoped(steps.failed("Second"));
+          const waited = yield* joinSoon(ended, "5 seconds");
+          const loginFile = yield* joinSoon(loginSaved, 1);
+          assert.include(loginFile, '"no_usable_login"');
+
+          const storedFailure = ({ turnItems }: typeof waited) =>
+            turnItems
+              .flatMap((item) => (item.type === "error" ? [item.failure.message] : []))
+              .at(-1);
+          assert.include(storedFailure(refused), "usage limit");
+          assert.include(storedFailure(waited), "still waiting when its model went out");
+          const stored = [refused, waited].map((child) => JSON.stringify(child));
+          for (const text of [...stored, limitFile, loginFile])
+            assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 });
 

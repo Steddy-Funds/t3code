@@ -71,10 +71,10 @@ it.effect.each([
 );
 
 it.effect.each([
-  ["own", undefined],
-  ["own", "spare"],
-  ["user", "user"],
-] as const)("asks why a run was refused with the %s key when its thread uses %s", ([asks, uses]) =>
+  { ranOn: undefined, asks: ["own"] },
+  { ranOn: "user", asks: ["user"] },
+  { ranOn: "spare", asks: [] },
+] as const)("asks why a run on $ranOn was refused with that key only: $asks", ({ ranOn, asks }) =>
   Effect.gen(function* () {
     const asked: string[] = [];
     const instance = {
@@ -99,9 +99,9 @@ it.effect.each([
               : { name: "own" },
           ),
       },
-      { providerInstanceId: ProviderInstanceId.make("codex"), model: "one", gatewayKey: uses },
+      { providerInstanceId: ProviderInstanceId.make("codex"), model: "one", gatewayKey: ranOn },
       0,
     );
-    assert.deepEqual(asked, [asks]);
+    assert.deepEqual(asked, [...asks]);
   }).pipe(Effect.provide(ProviderInstanceRegistry.layerEmpty)),
 );

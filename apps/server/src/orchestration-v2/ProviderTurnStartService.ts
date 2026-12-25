@@ -61,6 +61,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -81,7 +82,12 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import { outageSentence } from "./outageWords.ts";
 import { isStartTimeout, makeStartLimits, type ProviderStartTimeoutError } from "./StartLimit.ts";
 import * as EventSink from "./EventSink.ts";
-import { isStartedByAgent, withMessageReferences } from "./NotificationMailbox.ts";
+import {
+  isBufferedProviderNotification,
+  isStartedByAgent,
+  withMessageReferences,
+} from "./NotificationMailbox.ts";
+import { sessionIsBusy } from "./ProviderSessionBusy.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -555,6 +561,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -1314,7 +1321,7 @@ export const layer: Layer.Layer<
               threadId: run.threadId,
               model: run.modelSelection.model,
               options: run.modelSelection.options,
-              runKey: { gatewayKey: run.gatewayKey },
+              gatewayKey: run.gatewayKey,
               failure,
             });
         },
@@ -1662,6 +1669,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          gatewayKey: run.gatewayKey ?? "own",
           openSandbox: true,
         })
         .pipe(Effect.result);
@@ -4123,6 +4131,63 @@ export const layer: Layer.Layer<
       Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
     );
 
+    const keepsLiveSession = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+      const projection = yield* projectionStore.getThreadRecords(
+        run.threadId,
+        ["providerSessions", "providerThreads", "messages"],
+        { messageIds: [run.userMessageId] },
+      );
+      const sessionId = projection.providerThreads.find(
+        ({ id }) => id === run.providerThreadId,
+      )?.providerSessionId;
+      const session = projection.providerSessions.find(({ id }) => id === sessionId);
+      return (
+        projection.messages.some(isBufferedProviderNotification) ||
+        (session !== undefined &&
+          (yield* sessionIsBusy(providerSessions, session, projection.providerThreads)))
+      );
+    });
+
+    const chooseGatewayKey = Effect.fn("ProviderTurnStartService.chooseGatewayKey")(function* (
+      run: OrchestrationV2Run,
+      cwd: string | undefined,
+    ) {
+      const readRun = Effect.map(
+        projectionStore.getThreadRecords(run.threadId, ["runs"], { runIds: [run.id] }),
+        ({ runs }) => runs[0],
+      );
+      const wanted = yield* gatewayKeys.nameFor(run.threadId);
+      const { name } = yield* gatewayKeys.choiceOf(run.providerInstanceId, wanted, cwd);
+      const last = yield* projectionStore.getLastGatewayKey(run);
+      const gatewayKey =
+        last !== undefined && last !== name && (yield* keepsLiveSession(run)) ? last : name;
+      const current = yield* readRun;
+      if (
+        current === undefined ||
+        run.activeAttemptId === null ||
+        gatewayKey === (current.gatewayKey ?? "own")
+      )
+        return gatewayKey;
+      yield* eventSink.writeIfRunCurrent({
+        threadId: run.threadId,
+        runId: run.id,
+        activeAttemptId: run.activeAttemptId,
+        expectedStatus: "starting",
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId: run.threadId }),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...current, gatewayKey },
+          },
+        ],
+      });
+      return gatewayKey;
+    });
+
     const endStartingRun = Effect.fn("ProviderTurnStartService.endStartingRun")(function* ({
       threadId,
       runId,
@@ -4216,16 +4281,17 @@ export const layer: Layer.Layer<
           // What an agent asked for is in the timeline as the message it goes on with.
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
-          let admission;
-          const isDelegated = isDelegatedAppThread(thread);
-          const [starting] = runs;
           const cwd = sandboxed
             ? undefined
             : (thread.worktreePath ??
               (yield* projects
                 .get(thread.projectId, { includeDeleted: true })
                 .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
-          const runKey = { gatewayKey: starting?.gatewayKey, cwd };
+          const [starting] = runs;
+          let gatewayKey =
+            starting?.status === "starting" ? yield* chooseGatewayKey(starting, cwd) : "own";
+          let admission;
+          const isDelegated = isDelegatedAppThread(thread);
           if (
             input.launchSlot &&
             (isDelegated ||
@@ -4233,7 +4299,7 @@ export const layer: Layer.Layer<
                 (yield* launches.isBudgetClosed(
                   starting.providerInstanceId,
                   starting.modelSelection.model,
-                  runKey,
+                  gatewayKey,
                 ))))
           ) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
@@ -4257,6 +4323,17 @@ export const layer: Layer.Layer<
               )
             ) {
               const { activeAttemptId } = run;
+              // Its shown wait and its key are two writes to one run.
+              const writes = yield* Semaphore.make(1);
+              const readGatewayKey = chooseGatewayKey(run, cwd).pipe(
+                writes.withPermits(1),
+                Effect.tap((name) => Effect.sync(() => void (gatewayKey = name))),
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not read the gateway key of a held start.", cause).pipe(
+                    Effect.map(() => gatewayKey),
+                  ),
+                ),
+              );
               let shownUntil = run.limitedUntil && DateTime.toEpochMillis(run.limitedUntil);
               const setLimitedUntil = Effect.fn(
                 "orchestrationV2.providerTurnStart.setLimitedUntil",
@@ -4281,7 +4358,7 @@ export const layer: Layer.Layer<
                     (yield* launches.isBudgetClosed(
                       run.providerInstanceId,
                       run.modelSelection.model,
-                      runKey,
+                      gatewayKey,
                     ));
                   const occurredAt = yield* DateTime.now;
                   yield* eventSink.writeIfRunCurrent({
@@ -4307,6 +4384,7 @@ export const layer: Layer.Layer<
                   });
                   shownUntil = until ?? undefined;
                 },
+                writes.withPermits(1),
                 // The start goes on although its wait can't be shown.
                 Effect.ignoreCause({ log: true, message: "Could not show a held start." }),
               );
@@ -4314,7 +4392,12 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated, runKey },
+                {
+                  ...input.launchSlot,
+                  setLimitedUntil,
+                  waitsForBudgetOnly: !isDelegated,
+                  gatewayKey: readGatewayKey,
+                },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined

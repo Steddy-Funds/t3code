@@ -29,7 +29,7 @@ export const limitCauseOf = Effect.fn("GatewayBudget.limitCauseOf")(function* (
   const instance = yield* instances.getInstance(providerInstanceId);
   if (instance === undefined) return { by: "unknown" } satisfies RefusalCause;
   const choice = yield* gatewayKeys.choiceOf(providerInstanceId, gatewayKey);
-  const access = yield* accessOnKey(instance, choice);
+  const access = choice.name === gatewayKey ? yield* accessOnKey(instance, choice) : undefined;
   if (access === undefined) return { by: "unknown" } satisfies RefusalCause;
   const { models } = yield* instance.snapshot.getSnapshot;
   const slug = models.find(({ aliases }) => aliases?.includes(model))?.slug ?? model;

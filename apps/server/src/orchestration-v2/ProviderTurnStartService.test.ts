@@ -33,7 +33,10 @@ import {
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as Redacted from "effect/Redacted";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -53,6 +56,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -86,7 +90,10 @@ const layerWorktreeLocation = (
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly launches?: Partial<DelegateLaunches.DelegateLaunches["Service"]>;
-  readonly gatewayKey?: GatewayKeyName;
+  readonly gatewayKeys?: Pick<
+    Effect.Success<typeof GatewayKeys.GatewayKeys>,
+    "nameFor" | "choiceOf"
+  >;
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
   readonly computeStore?: Layer.Layer<ComputeStore>;
@@ -186,7 +193,6 @@ function makeLocalCommandHarness(input: {
     rootNodeId,
     activeAttemptId: attemptId,
     status: "starting",
-    ...(input.gatewayKey && { gatewayKey: input.gatewayKey }),
     requestedAt: now,
     startedAt: null,
     completedAt: null,
@@ -1089,6 +1095,13 @@ function makeLocalCommandHarness(input: {
         input.launches
           ? Layer.mock(DelegateLaunches.DelegateLaunches)(input.launches)
           : DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        input.gatewayKeys
+          ? Layer.succeed(GatewayKeys.GatewayKeys, {
+              nameForStart: () => Effect.succeed("own"),
+              changes: Stream.empty,
+              ...input.gatewayKeys,
+            })
+          : Layer.empty,
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           get: () =>
@@ -1099,6 +1112,7 @@ function makeLocalCommandHarness(input: {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
+          getLastGatewayKey: () => Effect.undefined,
           getInheritedBackgroundTurnItems: () => Effect.succeed([]),
           getThread: () => Effect.succeed(projection.thread),
           hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
@@ -1350,34 +1364,51 @@ effectIt.effect(
     }),
 );
 
-effectIt.effect("the gate hears which gateway key a start runs on, and in which folder", () =>
+effectIt.effect("a start that waits takes the gateway key its thread has by then", () =>
   Effect.gen(function* () {
-    const heard: unknown[] = [];
+    let wanted: GatewayKeyName = "own";
+    const folders = new Set<string | undefined>();
+    const closedFor: unknown[] = [];
+    const held = yield* Deferred.make<Effect.Effect<GatewayKeyName>>();
     const harness = makeLocalCommandHarness({
       text: "Go on",
       createdBy: "agent",
-      gatewayKey: "user",
       worktreePath: "/worktrees/feature",
+      gatewayKeys: {
+        nameFor: () => Effect.sync(() => wanted),
+        choiceOf: (_instanceId, name, cwd) =>
+          Effect.sync(() => {
+            folders.add(cwd);
+            return name === "own"
+              ? { name }
+              : { name, url: "https://gateway.test", key: Redacted.make("their-key") };
+          }),
+      },
       launches: {
         finish: () => Effect.void,
-        isBudgetClosed: (_instanceId, _model, runKey) =>
-          Effect.sync(() => heard.push(runKey)).pipe(Effect.as(true)),
-        acquire: (_instanceId, _parent, _attemptId, { runKey }) =>
-          Effect.sync(() => heard.push(runKey)).pipe(Effect.andThen(Effect.never)),
+        isBudgetClosed: (_instanceId, _model, gatewayKey) =>
+          Effect.sync(() => closedFor.push(gatewayKey)).pipe(Effect.as(true)),
+        acquire: (_instanceId, _parent, _attemptId, { gatewayKey }) =>
+          Deferred.succeed(held, gatewayKey!).pipe(Effect.andThen(Effect.never)),
       },
     });
     yield* Effect.gen(function* () {
       const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
-      const run = harness.projection().runs.at(-1)!;
+      const run = () => harness.projection().runs.at(-1)!;
       yield* start({
-        threadId: run.threadId,
-        runId: run.id,
+        threadId: run().threadId,
+        runId: run().id,
         launchSlot: { capacity: 1, release: Effect.void },
       }).pipe(Effect.forkScoped);
-      yield* TestClock.adjust("1 second");
+      const readKey = yield* Deferred.await(held);
+      for (const name of ["user", "own"] as const) {
+        wanted = name;
+        expect(yield* readKey).toBe(name);
+        expect(run().gatewayKey).toBe(name);
+      }
     }).pipe(Effect.provide(harness.layerStarting), Effect.scoped);
-    const runKey = { gatewayKey: "user", cwd: "/worktrees/feature" };
-    expect(heard).toEqual([runKey, runKey]);
+    expect(closedFor).toEqual(["own"]);
+    expect([...folders]).toEqual(["/worktrees/feature"]);
   }),
 );
 

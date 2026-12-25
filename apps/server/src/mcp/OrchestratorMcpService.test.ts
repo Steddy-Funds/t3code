@@ -4328,13 +4328,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           );
           const refused = yield* service.delegateTask(scope, task).pipe(Effect.flip);
           assert.include(refused.message, `other models of ${codexInstanceId}`);
-          assert.deepEqual(keys, [{ gatewayKey: "own" }]);
+          assert.deepEqual(keys, ["own"]);
         }).pipe(
           Effect.provide(
             layerOut({
               name: "mcp-out-by-key",
-              checkStart: (instanceId, model, _options, runKey) => {
-                keys.push(runKey);
+              checkStart: (instanceId, model, _options, gatewayKey) => {
+                keys.push(gatewayKey);
                 return checkStart(instanceId, model);
               },
               shown: {

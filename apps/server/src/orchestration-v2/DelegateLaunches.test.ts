@@ -286,7 +286,7 @@ const makeLogin = Effect.fnUntraced(function* (
       readonly isRetrying?: boolean;
       readonly code?: string;
       readonly isProviderSubagent?: boolean;
-      readonly runKey?: DelegateLaunches.RunKey;
+      readonly gatewayKey?: GatewayKeyName;
     } = {},
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
@@ -319,10 +319,10 @@ const makeLogin = Effect.fnUntraced(function* (
   const check = Effect.fnUntraced(function* (
     model: string,
     id: string = limited,
-    runKey?: DelegateLaunches.RunKey,
+    gatewayKey?: GatewayKeyName,
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
-    return yield* launches.check(ProviderInstanceId.make(id), model, undefined, runKey);
+    return yield* launches.check(ProviderInstanceId.make(id), model, undefined, gatewayKey);
   });
   /** The start of a sub-agent. One that is not accepted keeps the login in use. */
   const start = (
@@ -330,7 +330,7 @@ const makeLogin = Effect.fnUntraced(function* (
     id = model,
     isAccepted = true,
     isRoots = false,
-    runKey?: DelegateLaunches.RunKey,
+    wantedKey: GatewayKeyName = "own",
   ) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
@@ -342,7 +342,11 @@ const makeLogin = Effect.fnUntraced(function* (
         limited,
         threadId,
         attempt,
-        { ...slot, waitsForBudgetOnly: isRoots, ...(runKey && { runKey }) },
+        {
+          ...slot,
+          waitsForBudgetOnly: isRoots,
+          gatewayKey: Effect.map(choiceOf(limited, wantedKey), ({ name }) => name),
+        },
         model,
       );
       assert.isTrue(yield* valid);
@@ -351,11 +355,11 @@ const makeLogin = Effect.fnUntraced(function* (
       return yield* Effect.never;
     }).pipe(Effect.scoped, Effect.forkScoped);
   /** A turn of a top-level thread that starts now and is answered. */
-  const answer = Effect.fnUntraced(function* (model: string, runKey?: DelegateLaunches.RunKey) {
+  const answer = Effect.fnUntraced(function* (model: string, gatewayKey?: GatewayKeyName) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     yield* TestClock.adjust(1);
     const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-    const turn = { instanceId: limited, model, startedAt, ...(runKey && { runKey }) };
+    const turn = { instanceId: limited, model, startedAt, gatewayKey };
     yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
     yield* TestClock.adjust("40 seconds");
   });
@@ -1722,8 +1726,6 @@ it.effect.each([
 describe("where the user's threads have a gateway key of their own", () => {
   const after = (time: `${number} ${"second" | "seconds" | "minute" | "minutes" | "hour"}`) =>
     settle.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(settle));
-  const users = { gatewayKey: "user" } as const;
-  const spare = { gatewayKey: "spare" } as const;
   const onKeys = { otherKeys: { user: "user-key" }, known: { limited: [] } };
   const heard = (outages: ReadonlyArray<ProviderOutage>) =>
     outages.map(({ kind, model, gatewayKeys }) => [kind, model, gatewayKeys]);
@@ -1739,10 +1741,9 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* settle;
         assert.deepEqual(heard(outages()), [["key_budget", "one", ["own", "spare"]]]);
         assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
-        assert.isTrue(yield* launches.isBudgetClosed(limited, "one", spare));
-        assert.isFalse(yield* launches.isBudgetClosed(limited, "one", users));
+        assert.isFalse(yield* launches.isBudgetClosed(limited, "one", "user"));
         assert.propertyVal(yield* check("one"), "kind", "key_budget");
-        assert.isUndefined(yield* check("one", limited, users));
+        assert.isUndefined(yield* check("one", limited, "user"));
         assert.isEmpty(yield* launches.lookNow(limited, "two").pipe(Effect.provide(layer)));
         assert.deepEqual(yield* launches.quotaBlocks, [
           [limited, null, "own"],
@@ -1753,10 +1754,10 @@ describe("where the user's threads have a gateway key of their own", () => {
           [limited, "one", "spare"],
         ]);
         yield* start("one", "agent's");
-        yield* start("one", "user's", true, true, users);
+        yield* start("one", "user's", true, true, "user");
         yield* after("1 second");
         assert.deepEqual(started, ["user's"]);
-        yield* answer("one", users);
+        yield* answer("one", "user");
         assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
         assert.deepEqual(started, ["user's"]);
         assert.notInclude(asked, "one on user-key");
@@ -1776,7 +1777,7 @@ describe("where the user's threads have a gateway key of their own", () => {
       yield* Effect.gen(function* () {
         const launches = yield* DelegateLaunches.DelegateLaunches;
         words.set("one on user-key", keyBudget);
-        yield* fail("one", keyBudget, { runKey: users });
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
         yield* settle;
         assert.deepEqual(asked, ["one on user-key"]);
         assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
@@ -1837,11 +1838,10 @@ describe("where the user's threads have a gateway key of their own", () => {
       const login = yield* makeLogin(endpoint, onKeys);
       const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
       yield* Effect.gen(function* () {
-        const launches = yield* DelegateLaunches.DelegateLaunches;
         words.set("one on user-key", keyBudget);
-        yield* fail("one", keyBudget, { runKey: users });
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
         yield* settle;
-        yield* start("one", "first", true, true, users);
+        yield* start("one", "first", true, true, "user");
         yield* after("1 second");
         assert.isEmpty(started);
         serves.add("one on new-key");
@@ -1853,15 +1853,14 @@ describe("where the user's threads have a gateway key of their own", () => {
 
         serves.clear();
         words.set("one on new-key", keyBudget);
-        yield* fail("one", keyBudget, { runKey: users });
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
         yield* settle;
-        yield* start("one", "second", true, true, users);
+        yield* start("one", "second", true, true, "user");
         yield* after("1 second");
         assert.deepEqual(started, ["first"]);
         yield* setKeys({});
         yield* after("40 seconds");
         assert.deepEqual([started, outages()], [["first", "second"], []]);
-        assert.isFalse(yield* launches.isBudgetClosed(limited, "one", users));
       }).pipe(Effect.provide(layer));
     }),
   );
@@ -1874,7 +1873,7 @@ describe("where the user's threads have a gateway key of their own", () => {
         const launches = yield* DelegateLaunches.DelegateLaunches;
         serves.add("one");
         words.set("one on user-key", keyBudget);
-        yield* fail("one", keyBudget, { runKey: users });
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
         yield* settle;
         yield* setKeys({});
         assert.isEmpty(outages());
@@ -1884,7 +1883,7 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* setKeys({ user: "user-key" });
         yield* settle;
         assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
-        yield* start("one", "user's", true, true, users);
+        yield* start("one", "user's", true, true, "user");
         yield* after("1 second");
         assert.isEmpty(started);
         assert.deepEqual(yield* launches.budgetBlocks, [[limited, "one", "user"]]);
@@ -1902,7 +1901,7 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* fail("one", keyBudget);
         yield* settle;
         yield* start("one", "agent's");
-        yield* start("one", "user's", true, true, users);
+        yield* start("one", "user's", true, true, "user");
         yield* after("1 second");
         yield* setKeys({ user: "user-key" }, false);
         yield* after("30 seconds");
@@ -1922,7 +1921,7 @@ describe("where the user's threads have a gateway key of their own", () => {
         words.set("one", usedUp);
         yield* fail("one", usedUp);
         yield* settle;
-        yield* start("one", "spare", true, false, spare);
+        yield* start("one", "spare", true, false, "spare");
         yield* after("1 second");
         assert.isEmpty(started);
         silent.add("one on spare-key");
@@ -1949,9 +1948,9 @@ describe("where the user's threads have a gateway key of their own", () => {
       const { layer, asked, started, words, serves, silent, fail, start, setKeys } = login;
       yield* Effect.gen(function* () {
         words.set("one on user-key", keyBudget);
-        yield* fail("one", keyBudget, { runKey: users });
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
         yield* settle;
-        yield* start("one", "user's", true, true, users);
+        yield* start("one", "user's", true, true, "user");
         silent.add("one on user-key");
         yield* after("61 seconds");
         assert.lengthOf(asked, 2);
@@ -2022,7 +2021,7 @@ describe("where the user's threads have a gateway key of their own", () => {
       });
       yield* Effect.gen(function* () {
         words.set(`one on ${FAKE_READER_KEY}`, usedUpWithoutEnd);
-        yield* fail("one", usedUpWithoutEnd, { runKey: users });
+        yield* fail("one", usedUpWithoutEnd, { gatewayKey: "user" });
         yield* settle;
         assert.deepEqual(
           gateway.requests.map(({ key }) => key),
@@ -2043,6 +2042,12 @@ describe("where the user's threads have a gateway key of their own", () => {
       [{ ...closed, gatewayKeys: ["user"] }],
       { user: "user-key" },
       ["one on user-key"],
+    ],
+    [
+      "of the logins, found with the agents' key alone",
+      [{ ...dead, gatewayKeys: ["own", "spare"] }],
+      { user: "user-key" },
+      ["one"],
     ],
     ["of a key that is gone", [{ ...closed, gatewayKeys: ["user"] }], {}, []],
     ["of the only key there was", [closed], { user: "user-key" }, ["one"]],

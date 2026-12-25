@@ -98,6 +98,10 @@ it.effect(
       assert.isTrue(params.experimentalRawEvents);
       assert.deepEqual(params.environments, []);
       assert.isFalse("cwd" in params);
+      assert.isFalse("config" in params);
+      assert.deepEqual(ComputeCodex.startParams("fixture", [], { key: "made-up" }).config, {
+        key: "made-up",
+      });
       assert.isFalse("selectedCapabilityRoots" in params);
       const ack = {
         isolatedDynamicTools: true,

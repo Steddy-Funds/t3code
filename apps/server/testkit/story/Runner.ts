@@ -36,8 +36,12 @@ import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/Prov
 import * as UsageLimitRecoveryWorker from "../../src/orchestration-v2/UsageLimitRecoveryWorker.ts";
 import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/GatewayKeyBudget.ts";
 import * as BudgetPauseNotices from "../../src/gatewayBudget/BudgetPauseNotices.ts";
+import * as GatewayKeys from "../../src/gatewayBudget/GatewayKeys.ts";
+import * as ProjectionStore from "../../src/orchestration-v2/ProjectionStore.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
 import * as Redacted from "effect/Redacted";
@@ -48,7 +52,8 @@ import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
 import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
 import { describeStep, renderReport, StepFailed, type StepReport, StoryFailure } from "./Report.ts";
-import { emit, type Step, type Steps, turnStarts } from "./Step.ts";
+import { steerDeclined } from "./ProviderOps.ts";
+import { anyProvider, call, emit, fail, type Step, type Steps, turnStarts } from "./Step.ts";
 import * as StubAdapter from "./StubAdapter.ts";
 import { type CommandContext, projectionOf } from "./ThreadCommands.ts";
 
@@ -59,6 +64,7 @@ const STEP_TIMEOUT = "5 seconds";
  * after this many scheduler turns pass with no new work.
  */
 const QUIET_TURNS = 16;
+const STORY_GATEWAY = "https://gateway.example";
 
 export interface StoryOptions extends Pick<
   ProviderReplayHarness.ProviderReplayLayerOptions,
@@ -74,10 +80,17 @@ export interface StoryOptions extends Pick<
     readonly autoResumeLimitedThreads?: boolean;
     readonly snoozeLimitedThreads?: boolean;
   };
-  /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
+  /**
+   * What the gateway says a refused call failed on, a budget being that of the instance's own key.
+   * With it, `advance` also runs due recoveries.
+   */
   readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
   /** Instances that sign in to their provider itself, so T3 has no gateway key to ask with. */
   readonly withoutGateway?: ReadonlyArray<string>;
+  readonly gatewayKeys?: {
+    readonly managingThreadId?: ThreadId;
+    readonly standingThreadIds?: ReadonlyArray<ThreadId>;
+  };
 }
 
 export interface StoryRunner<Key extends string> {
@@ -103,6 +116,7 @@ const run = Effect.fn("Story.run")(function* (
     settings,
     gatewayCause,
     withoutGateway = [],
+    gatewayKeys,
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -155,9 +169,9 @@ const run = Effect.fn("Story.run")(function* (
         }),
       },
       textGeneration: {
-        generateThreadTitle: () =>
+        generateThreadTitle: ({ gatewayKey }: ThreadTitleGenerationInput) =>
           Effect.flatMap(causeNow(instanceId), (cause) =>
-            cause.by === "keyBudget" || cause.by === "usedUpLogins"
+            (cause.by === "keyBudget" && gatewayKey === undefined) || cause.by === "usedUpLogins"
               ? Effect.fail(
                   new TextGenerationError({
                     operation: "generateThreadTitle",
@@ -222,6 +236,41 @@ const run = Effect.fn("Story.run")(function* (
             ),
           causeOf: ({ url }) => causeNow(instanceAt(url)),
         });
+  const layerKeys =
+    gatewayKeys === undefined
+      ? Layer.empty
+      : GatewayKeys.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ServerSettings.layerTest({
+                gatewayBudget: {
+                  url: STORY_GATEWAY,
+                  userKey: "made-up-user-key",
+                  spareKey: "made-up-spare-key",
+                  ...gatewayKeys,
+                },
+              }),
+              Layer.succeed(SecretResolver.SecretResolver, {
+                read: (references) => Effect.succeed(references.map(() => undefined)),
+                invalidate: () => Effect.void,
+                label: (provider) => Effect.succeed(provider),
+              }),
+              Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  getInstance: () =>
+                    Effect.succeed({
+                      apiAddress: () => Effect.succeed(STORY_GATEWAY),
+                    } as unknown as ProviderInstance),
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+              ProjectionStore.layer.pipe(
+                Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layer)),
+              ),
+            ),
+          ),
+        );
   const runtime = yield* Layer.build(
     Layer.merge(
       layerDatabase,
@@ -250,6 +299,7 @@ const run = Effect.fn("Story.run")(function* (
       ),
     ).pipe(
       Layer.provide(layerGateway),
+      Layer.provide(layerKeys),
       Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker)),
     ),
   ).pipe(Effect.orDie);
@@ -440,6 +490,12 @@ const run = Effect.fn("Story.run")(function* (
       }
       case "RunTurns": {
         for (;;) {
+          const steer = calls.pending().find(({ op }) => op === "steerTurn");
+          if (steer !== undefined) {
+            yield* execute(call(anyProvider.steerTurn), index);
+            yield* execute(fail(anyProvider.steerTurn, steerDeclined()), index);
+            continue;
+          }
           const next = calls.pending().find(({ op, checked }) => op === "startTurn" && !checked);
           if (next?.op !== "startTurn") return;
           const { threadId: startedId, text } = next.view;

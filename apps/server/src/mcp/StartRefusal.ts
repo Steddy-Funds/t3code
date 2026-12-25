@@ -52,7 +52,7 @@ export const refuseStartOnOutage = Effect.fn("mcp.refuseStartOnOutage")(function
 ): Effect.fn.Return<ProviderOutage | undefined, OrchestratorMcpFailure> {
   const { gatewayKey } = start;
   const { instanceId, model, options } = start.modelSelection;
-  const outage = yield* services.launches.check(instanceId, model, options, { gatewayKey });
+  const outage = yield* services.launches.check(instanceId, model, options, gatewayKey);
   if (outage === undefined) return undefined;
   if (
     isLimit(outage) &&

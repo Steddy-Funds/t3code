@@ -80,9 +80,13 @@ const makeSweep = Effect.gen(function* () {
     )
       return false;
     const { instanceId, model, options } = parent.modelSelection;
-    const runKey = { gatewayKey: yield* gatewayKeys.nameFor(parentThreadId) };
-    if (yield* launches.isBudgetClosed(instanceId, model, runKey)) return false;
-    return (yield* launches.check(instanceId, model, options, runKey)) === undefined;
+    const { name: gatewayKey } = yield* gatewayKeys.choiceOf(
+      instanceId,
+      yield* gatewayKeys.nameFor(parentThreadId),
+      parent.worktreePath ?? undefined,
+    );
+    if (yield* launches.isBudgetClosed(instanceId, model, gatewayKey)) return false;
+    return (yield* launches.check(instanceId, model, options, gatewayKey)) === undefined;
   });
 
   const lookAt = Effect.fn("BudgetPauseNotices.lookAt")(function* (

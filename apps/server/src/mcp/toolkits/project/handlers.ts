@@ -1,3 +1,4 @@
+import { markOfStart } from "../../../gatewayBudget/spareStart.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -774,8 +775,11 @@ const launchesThread = McpToolAccess.startsThreads(
         input.delegatedFrom && Struct.omit(input.delegatedFrom, ["waitForLimit"]);
       const isRemoteDelegate = linkOrigin !== undefined && delegatedFrom !== undefined;
       const registry = yield* ProviderRegistry.ProviderRegistry;
-      const gatewayKey = yield* (yield* GatewayKeys).nameForStart(
-        caller ? { threadId: caller.id } : "server",
+      const gatewayKeys = yield* GatewayKeys;
+      const wantedKey = yield* gatewayKeys.nameForStart(
+        caller
+          ? { threadId: caller.id }
+          : { spendsSpareTokens: scope.client?.spendsSpareTokens === true },
       );
       const heldBy =
         replaying ||
@@ -787,13 +791,14 @@ const launchesThread = McpToolAccess.startsThreads(
                 launches: yield* DelegateLaunches.DelegateLaunches,
                 threads: context.threads,
                 getProviders: Effect.flatMap(registry.getProviders, (providers) =>
-                  providersOnKey(registry, providers, gatewayKey),
+                  providersOnKey(registry, providers, wantedKey),
                 ),
               },
               {
                 projectId,
                 modelSelection,
-                gatewayKey,
+                gatewayKey: (yield* gatewayKeys.choiceOf(modelSelection.instanceId, wantedKey))
+                  .name,
                 limitWait: !isRemoteDelegate
                   ? "never"
                   : input.delegatedFrom?.waitForLimit
@@ -897,6 +902,10 @@ const launchesThread = McpToolAccess.startsThreads(
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...workflowRun,
+        ...(yield* markOfStart({
+          callerId: caller?.id,
+          spendsSpareTokensThere: scope.client?.spendsSpareTokens,
+        })),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {

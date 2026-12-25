@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console -- drives a server and CLIs from outside
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console, effecttsgo/global-fetch -- drives a server and CLIs from outside
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
+
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 
 import {
   CAUSES,
@@ -21,7 +24,9 @@ const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <c
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult. The last two stop single threads and check what the thread above
+pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysBehindWork.
+The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
+queuedMessage and unreadResult stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
 A server from before the fix told of queuedMessage under --cause error too, so skip that pair.
 
@@ -35,6 +40,9 @@ twice and checks that the count shows it.`;
 
 const OWN_KEY = "scenario-key";
 const SHARED_KEY = "shared-key";
+const USER_KEY = "scenario-user-key";
+const SPARE_KEY = "scenario-spare-key";
+const OTHER_INSTANCES_KEY = "scenario-other-instances-key";
 const CODEX_KEYS = ["env", "login", "loginAndHeader"] as const;
 const FORECAST_MS = 62_000;
 const WATCH_MS = 75_000;
@@ -90,6 +98,7 @@ class Machine {
   readonly home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-budget-"));
   readonly options: Options;
   readonly startedAt = Date.now();
+  hasOtherInstance = false;
   #server: NodeChildProcess.ChildProcess | undefined;
   #app: string;
 
@@ -124,6 +133,7 @@ class Machine {
 
   async prepare() {
     const url = await this.gateway.listen();
+    this.gateway.url = url;
     this.gateway.piecesFile = NodePath.join(this.home, "pieces.log");
     NodeFS.writeFileSync(this.gateway.piecesFile, "");
     if (this.options.keepBodies) this.gateway.bodiesFile = NodePath.join(this.home, "bodies.jsonl");
@@ -181,14 +191,36 @@ class Machine {
             { name: "ANTHROPIC_BASE_URL", value: url },
             { name: "ANTHROPIC_AUTH_TOKEN", value: OWN_KEY },
           ];
+    const otherShadow = NodePath.join(own, "codex-other-shadow");
+    if (this.hasOtherInstance && provider === "codex") {
+      NodeFS.mkdirSync(otherShadow, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(otherShadow, "auth.json"),
+        JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: OTHER_INSTANCES_KEY }),
+      );
+    }
+    const otherInstance = {
+      driver: provider,
+      enabled: true,
+      displayName: "Other",
+      ...(provider === "codex"
+        ? { config: { homePath: config, shadowHomePath: otherShadow } }
+        : {
+            environment: [
+              { name: "ANTHROPIC_BASE_URL", value: url },
+              { name: "ANTHROPIC_AUTH_TOKEN", value: OTHER_INSTANCES_KEY },
+            ],
+          }),
+    };
     const others = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
     NodeFS.writeFileSync(
       NodePath.join(this.home, "t3/userdata/settings.json"),
       JSON.stringify({
         autoResumeLimitedThreads: autoResume,
         defaultModelSelection: { instanceId: provider, model: this.model },
-        providerInstances: Object.fromEntries(
-          others.map((driver) => [
+        providerInstances: Object.fromEntries([
+          ...(this.hasOtherInstance ? [["other", otherInstance]] : []),
+          ...others.map((driver) => [
             driver,
             driver === provider
               ? {
@@ -202,7 +234,7 @@ class Machine {
                 }
               : { driver, enabled: false },
           ]),
-        ),
+        ]),
       }),
     );
   }
@@ -257,11 +289,88 @@ class Machine {
     );
   }
 
+  get #state() {
+    return NodePath.join(this.home, "t3/userdata");
+  }
+
+  async useKeys(gatewayBudget: { readonly managingThreadId?: string }) {
+    const file = NodePath.join(this.#state, "settings.json");
+    const settings = JSON.parse(NodeFS.readFileSync(file, "utf8"));
+    const budget = { ...settings.gatewayBudget, url: this.gateway.url, ...gatewayBudget };
+    NodeFS.writeFileSync(file, JSON.stringify({ ...settings, gatewayBudget: budget }));
+    await NodeTimersPromises.setTimeout(1500);
+  }
+
+  async putKeyFiles() {
+    const files = { "gateway-user.key": USER_KEY, "gateway-spare.key": SPARE_KEY };
+    for (const [name, key] of Object.entries(files))
+      NodeFS.writeFileSync(NodePath.join(this.#state, name), `${key}\n`, { mode: 0o600 });
+    await until("the server took the key files", () =>
+      Object.keys(files).every((name) => !NodeFS.existsSync(NodePath.join(this.#state, name))),
+    );
+  }
+
+  filesWith(key: string) {
+    const found = NodeChildProcess.spawnSync("grep", ["-rlaF", key, this.home], {
+      encoding: "utf8",
+    });
+    return found.stdout.split("\n").filter(Boolean);
+  }
+
+  async type(threadId: string, text: string) {
+    await this.dispatch({
+      type: "message.dispatch",
+      threadId,
+      messageId: `message:${NodeCrypto.randomUUID()}`,
+      text,
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+  }
+
+  async dispatch(command: Record<string, unknown>) {
+    const token = (await this.cli("auth", "session", "issue", "--token-only")).trim();
+    const { origin } = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(this.#state, "server-runtime.json"), "utf8"),
+    );
+    const issued = await fetch(`${origin}/api/auth/websocket-ticket`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const { ticket } = (await issued.json()) as { readonly ticket: string };
+    const socket = new WebSocket(
+      `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`,
+    );
+    const answer = Promise.withResolvers<unknown>();
+    socket.addEventListener("error", () => answer.reject(new Error("The socket failed")));
+    socket.addEventListener("open", () =>
+      socket.send(
+        JSON.stringify({
+          _tag: "Request",
+          id: "1",
+          tag: "orchestration.dispatchCommand",
+          payload: { commandId: `command:${NodeCrypto.randomUUID()}`, ...command },
+          headers: [],
+        }),
+      ),
+    );
+    socket.addEventListener("message", ({ data }) => {
+      for (const message of [JSON.parse(String(data))].flat()) {
+        if (message._tag !== "Exit") continue;
+        if (message.exit._tag === "Success") answer.resolve(message.exit.value);
+        else answer.reject(new Error(JSON.stringify(message.exit).slice(0, 600)));
+      }
+    });
+    await answer.promise.finally(() => socket.close());
+  }
+
   close(forecastMs = FORECAST_MS) {
     this.gateway.close(forecastMs, this.options.cause);
   }
 
-  async startRoot() {
+  async startRoot(instance: string = this.options.provider) {
     const project = NodePath.join(this.home, "project");
     await this.cli("project", "add", project, "--title", "demo");
     for (let tries = 0; ; tries++) {
@@ -274,7 +383,7 @@ class Machine {
           "--title",
           "R",
           "--provider",
-          this.options.provider,
+          instance,
           "--model",
           this.model,
           "--json",
@@ -612,6 +721,163 @@ const piecesOnce = async (
 };
 
 const cases: Record<string, (machine: Machine) => Promise<void>> = {
+  keys: async (machine) => {
+    const { gateway } = machine;
+    const own = OWN_KEY;
+    let seen = 0;
+    const turnCalls = (role: string) =>
+      gateway
+        .callsOf(role)
+        .filter(({ at, answered }) => at > seen && !answered.includes("Fake title"));
+    const turn = async (what: string, key: string, role: string, answer: string) => {
+      await until(what, () => turnCalls(role).some(({ answered }) => answered.includes(answer)));
+      const keys = new Set(turnCalls(role).map((call) => call.key));
+      machine.check(`${what}: ${[...keys].join(", ")}`, keys.size === 1 && keys.has(key));
+      await until(`${what} has ended`, () =>
+        machine.runs().every(({ status }) => !["starting", "running", "queued"].includes(status)),
+      );
+      seen = Date.now();
+    };
+    const byAgent = (threadId: string, text: string) =>
+      machine.cli("thread", "send", threadId, text);
+    gateway.closedKey = own;
+    gateway.play("R", [say("first answer")]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot();
+    await turn("an agent's thread, first turn", own, "R", "first answer");
+    const root = machine.threadOf("R");
+    await machine.restart();
+    await byAgent(root, "More work.");
+    await turn("resumed after a restart", own, "R", "nothing left");
+
+    machine.close();
+    await byAgent(root, "Work while the budget is closed.");
+    await until("the budget stopped it", () => machine.runs().at(-1)?.failure != null);
+    seen = Date.now();
+    await machine.type(root, "A person types.");
+    await turn("the user's first line, at once", USER_KEY, "R", "nothing left");
+    machine.check(
+      "in the same conversation",
+      [...(gateway.heard.get("R") ?? [])].some((text) => text.includes("More work.")),
+    );
+    machine.gateway.open();
+
+    gateway.play("R", [
+      say("first answer"),
+      { do: "native", role: "N" },
+      delegate("C"),
+      say("both at work"),
+    ]);
+    gateway.play("N", [say("helped")]);
+    gateway.play("C", [say("built")]);
+    await machine.type(root, "Get help.");
+    const isCodex = machine.options.provider === "codex";
+    const nativeThreads = () =>
+      new Set(
+        gateway.callsOf("R").flatMap(({ at, nativeThread }) => (at > seen ? [nativeThread] : [])),
+      );
+    await until("the native helper asked", () =>
+      isCodex ? nativeThreads().size === 2 : gateway.callsOf("N").length > 0,
+    );
+    await until("the child asked", () => gateway.callsOf("C").length > 0);
+    const keysOf = (role: string) => [...new Set(gateway.callsOf(role).map(({ key }) => key))];
+    await turn("the thread with a native helper and a child", USER_KEY, "R", "both at work");
+    if (!isCodex)
+      machine.check(`its native helper: ${keysOf("N").join()}`, keysOf("N").join() === USER_KEY);
+    machine.check(`its child: ${keysOf("C").join()}`, keysOf("C").join() === own);
+
+    await machine.type(root, "/compact");
+    await until("it compacted", () => machine.runs().at(-1)?.text.includes("/compact") === true);
+    await turn("compaction", USER_KEY, "R", "say");
+
+    gateway.play("F", []);
+    const fork = `thread:${NodeCrypto.randomUUID()}`;
+    await machine.dispatch({
+      type: "thread.fork",
+      sourceThreadId: root,
+      targetThreadId: fork,
+      sourcePoint: { type: "latest_stable" },
+      title: "Fork",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    await machine.type(fork, `${roleMark("F")} Go another way.`);
+    await turn("the user's fork", USER_KEY, isCodex ? "R" : "F", "say");
+
+    await machine.useKeys({ managingThreadId: root });
+    gateway.play("R", [delegate("B1"), { do: "launch", role: "L" }, say("long work started")]);
+    gateway.play("L", [say("a thread of its own")]);
+    gateway.play("B1", [say("built slowly")]);
+    await machine.type(root, `${roleMark("R")} Start the long work.`);
+    await until("the long work asked", () => gateway.callsOf("B1").length > 0);
+    await turn("the managing thread", USER_KEY, "R", "long work started");
+    machine.check(`its child: ${keysOf("B1").join()}`, keysOf("B1").join() === SPARE_KEY);
+    await until("the thread it launched asked", () => gateway.callsOf("L").length > 0);
+    machine.check(`a thread it launched: ${keysOf("L").join()}`, keysOf("L").join() === SPARE_KEY);
+    seen = Date.now();
+    await machine.type(machine.threadOf("B1"), "A person types here.");
+    await turn("a line of the user in the long work", SPARE_KEY, "B1", "nothing left");
+
+    for (const key of [USER_KEY, SPARE_KEY]) {
+      const files = machine.filesWith(key).map((file) => NodePath.relative(machine.home, file));
+      console.log(`files with ${key}:`, files);
+      machine.check(
+        `${key} is in the secret store alone`,
+        files.every((file) => file.includes("secrets/")),
+      );
+    }
+  },
+  keysMoved: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [say("first answer")]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot("other");
+    await until("the first turn ended", () => ended(machine, "R", 1));
+    const root = machine.threadOf("R");
+    const last = () => gateway.callsOf("R").findLast(({ answered }) => !answered.includes("Fake"));
+    machine.check(`on the other instance: ${last()?.key}`, last()?.key === OTHER_INSTANCES_KEY);
+    const home = ["--provider", machine.options.provider, "--model", machine.model];
+    await machine.cli("thread", "configure", root, ...home);
+    await machine.type(root, "A person types after the move.");
+    await until("the second turn ended", () => ended(machine, "R", 2));
+    machine.check(`after the move: ${last()?.key}`, last()?.key === USER_KEY);
+    machine.check(
+      `in its own conversation: ${last()?.answered}`,
+      last()?.answered.includes("nothing left") === true,
+    );
+    const heard = [...(gateway.heard.get("R") ?? [])].join("\n");
+    machine.check("not from a summary", !/handed? ?off|summary|earlier in this/iu.test(heard));
+  },
+  keysBehindWork: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [
+      { do: "background", name: "slow", seconds: 25 },
+      say("it runs in the background"),
+    ]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot();
+    await until("turn 1 ended", () => ended(machine, "R", 1));
+    const root = machine.threadOf("R");
+    const lastKey = () => gateway.callsOf("R").at(-1)?.key;
+    await machine.type(root, "A person types.");
+    await until("turn 2 ended", () => ended(machine, "R", 2));
+    machine.check(`beside the running command: ${lastKey()}`, lastKey() === OWN_KEY);
+    await until("the command ended", () => machine.timesOf("end").get("slow") === 1, 60_000);
+    await NodeTimersPromises.setTimeout(6_000);
+    await until("all is quiet", () => machine.runs().every(({ status }) => status === "completed"));
+    await machine.type(root, "And again.");
+    await until(
+      "the last turn ended",
+      () =>
+        machine.runs().at(-1)?.text.includes("And again") === true &&
+        machine.runs().at(-1)?.status === "completed",
+    );
+    machine.check(`after it: ${lastKey()}`, lastKey() === USER_KEY);
+    machine.check("the command ran once, to its end", machine.timesOf("start").get("slow") === 1);
+  },
   midTurn: async (machine) => {
     allWorking(machine.gateway);
     await machine.startRoot();
@@ -855,6 +1121,7 @@ if (args.length === 0 || args.some((name) => cases[name] === undefined)) {
 }
 for (const name of args) {
   const machine = new Machine(options);
+  machine.hasOtherInstance = name === "keysMoved";
   console.log(
     `\n=== ${name} ${options.provider} ${options.cause}${options.autoResume ? " auto-resume" : ""} ${machine.home}`,
   );

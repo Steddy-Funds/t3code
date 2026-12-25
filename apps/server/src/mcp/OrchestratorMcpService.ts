@@ -1,3 +1,4 @@
+import { markOfStart } from "../gatewayBudget/spareStart.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
@@ -2076,9 +2077,9 @@ const make = Effect.gen(function* () {
     limitWait: LimitWait | "nothing-starts",
   ) {
     const refusedInstances = new Set<ProviderInstanceId>();
-    const gatewayKey = yield* gatewayKeys.nameForStart({ threadId: input.parent.thread.id });
+    const wantedKey = yield* gatewayKeys.nameForStart({ threadId: input.parent.thread.id });
     const onItsKey = (providers: ReadonlyArray<ServerProvider>) =>
-      providersOnKey(providerRegistry, providers, gatewayKey);
+      providersOnKey(providerRegistry, providers, wantedKey);
     let providers = yield* onItsKey(input.providers);
     while (true) {
       const target = yield* resolveTargetRechecking({ ...input, providers, refusedInstances });
@@ -2102,7 +2103,7 @@ const make = Effect.gen(function* () {
         {
           projectId: input.parent.thread.projectId,
           modelSelection: target.modelSelection,
-          gatewayKey,
+          gatewayKey: (yield* gatewayKeys.choiceOf(instanceId, wantedKey, input.cwd)).name,
           limitWait,
         },
       ).pipe(Effect.result);
@@ -4462,6 +4463,7 @@ const make = Effect.gen(function* () {
                   ...(initialMessage === undefined
                     ? {}
                     : { initialMessage: { ...initialMessage, ...sandboxStart } }),
+                  ...(yield* markOfStart({ callerId: scope.thread.threadId })),
                 })
                 .pipe(
                   Effect.mapError((error) =>

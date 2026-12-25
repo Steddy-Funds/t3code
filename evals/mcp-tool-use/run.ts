@@ -4188,6 +4188,7 @@ export const startResults = Effect.fn("evaluateMcpToolUse.startResults")(functio
         fs.writeFileString(file, lines.map((line) => `${line}\n`).join(""), { flag: "a" }),
       ),
       oneWriter.withPermits(1),
+      Effect.uninterruptible,
     );
 });
 
@@ -4633,21 +4634,21 @@ const main = Effect.gen(function* () {
     ordered,
     (testCase) =>
       runCase(testCase).pipe(
-        Effect.tap((caseRows) =>
+        Effect.flatMap((caseRows) =>
           saveRows(caseRows).pipe(
-            Effect.andThen(Effect.sync(() => rows.push(...caseRows))),
             Effect.orDie,
+            Effect.flatMap(() => {
+              rows.push(...caseRows);
+              // A case whose samples all errored has no rate, so it is no regression either.
+              if (!stopEarly || !passedBefore(testCase.id) || !(passRate(caseRows) <= 0.5)) {
+                return Effect.void;
+              }
+              regressions.push(testCase.id);
+              return regressions.length > budget ? Effect.fail(testCase.id) : Effect.void;
+            }),
             Effect.uninterruptible,
           ),
         ),
-        Effect.flatMap((caseRows) => {
-          // A case whose samples all errored has no rate, so it is no regression either.
-          if (!stopEarly || !passedBefore(testCase.id) || !(passRate(caseRows) <= 0.5)) {
-            return Effect.void;
-          }
-          regressions.push(testCase.id);
-          return regressions.length > budget ? Effect.fail(testCase.id) : Effect.void;
-        }),
       ),
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);

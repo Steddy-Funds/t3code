@@ -15149,6 +15149,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste trådens budget ", ["count"], " gång"],
+        "other": ["Läste trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa trådens budget ", ["count"], " gång"],
+        "other": ["Försökte läsa trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Angav trådens budget ", ["count"], " gång"],
+        "other": ["Angav trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ange trådens budget ", ["count"], " gång"],
+        "other": ["Försökte ange trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

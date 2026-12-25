@@ -15041,6 +15041,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the thread budget ", ["count"], " time"],
+        "other": ["Read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the thread budget ", ["count"], " time"],
+        "other": ["Tried to read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set the thread budget ", ["count"], " time"],
+        "other": ["Set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set the thread budget ", ["count"], " time"],
+        "other": ["Tried to set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

@@ -15298,6 +15298,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu o orçamento da thread ", ["count"], " vez"],
+        "other": ["Leu o orçamento da thread ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler o orçamento da thread ", ["count"], " vez"],
+        "other": ["Tentou ler o orçamento da thread ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Definiu o orçamento da thread ", ["count"], " vez"],
+        "other": ["Definiu o orçamento da thread ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou definir o orçamento da thread ", ["count"], " vez"],
+        "other": ["Tentou definir o orçamento da thread ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

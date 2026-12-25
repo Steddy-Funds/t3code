@@ -15361,6 +15361,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Thread-Budget ", ["count"], "-mal gelesen"],
+        "other": ["Thread-Budget ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Thread-Budget ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Thread-Budget ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Thread-Budget ", ["count"], "-mal festgelegt"],
+        "other": ["Thread-Budget ", ["count"], "-mal festgelegt"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Thread-Budget ", ["count"], "-mal festzulegen"],
+        "other": ["Versucht, das Thread-Budget ", ["count"], "-mal festzulegen"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

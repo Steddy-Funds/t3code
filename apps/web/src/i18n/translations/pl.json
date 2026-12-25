@@ -26086,6 +26086,54 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odczytano budżet wątku ", ["count"], " razy"],
+        "many": ["Odczytano budżet wątku ", ["count"], " razy"],
+        "one": ["Odczytano budżet wątku ", ["count"], " raz"],
+        "other": ["Odczytano budżet wątku ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano odczytać budżet wątku ", ["count"], " razy"],
+        "many": ["Próbowano odczytać budżet wątku ", ["count"], " razy"],
+        "one": ["Próbowano odczytać budżet wątku ", ["count"], " raz"],
+        "other": ["Próbowano odczytać budżet wątku ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Ustawiono budżet wątku ", ["count"], " razy"],
+        "many": ["Ustawiono budżet wątku ", ["count"], " razy"],
+        "one": ["Ustawiono budżet wątku ", ["count"], " raz"],
+        "other": ["Ustawiono budżet wątku ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano ustawić budżet wątku ", ["count"], " razy"],
+        "many": ["Próbowano ustawić budżet wątku ", ["count"], " razy"],
+        "one": ["Próbowano ustawić budżet wątku ", ["count"], " raz"],
+        "other": ["Próbowano ustawić budżet wątku ", ["count"], " razy"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

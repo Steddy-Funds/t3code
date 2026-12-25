@@ -1,0 +1,406 @@
+import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import {
+  EnvironmentId,
+  MailDetail,
+  MailFile,
+  MailId,
+  type MailReply,
+  mailReplyProblem,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { assetEnvironment } from "~/state/assets";
+import { environmentSession } from "~/state/session";
+
+import { render } from "../../../../test/render";
+import { MailCommentStrip } from "../MailCommentStrip";
+import { MailPinsProvider } from "../MailPins";
+import { MailText } from "../MailText";
+import { MailTextCommentsProvider } from "../MailTextComments";
+import { MailCardWorkspaceView } from "./MailCardFullView";
+import { MailCardsProvider } from "./MailCardsContext";
+
+const environmentId = EnvironmentId.make("mail-env");
+const mailId = MailId.make("3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f");
+
+const pictureUrl = (fill: string) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 240;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = fill;
+  context.fillRect(0, 0, 400, 240);
+  return canvas.toDataURL("image/png");
+};
+
+const hash = (digit: string) => MailFile.fields.sha256.make(digit.repeat(64));
+const hashes = {
+  screenA: hash("a"),
+  screenB: hash("b"),
+  beforeImg: hash("c"),
+  afterImg: hash("d"),
+  specDoc: hash("e"),
+};
+
+const mail = Schema.decodeSync(MailDetail)({
+  id: mailId,
+  revision: 1,
+  kind: "decision",
+  title: "Release v1.11.1 to staging?",
+  originalTitle: "Release v1.11.1 to staging?",
+  sentAt: "2026-12-25T20:00:00.000Z",
+  status: { state: "open" },
+  opened: true,
+  questionCount: 0,
+  fileCount: 5,
+  origin: {
+    arrivedOver: { via: "this_machine", machine: "Laptop" },
+    claimed: {
+      environmentId,
+      machine: "Laptop",
+      origin: "internal",
+      thread: { threadId: "thread:release", title: "Release" },
+    },
+  },
+  written: {
+    title: "Release v1.11.1 to staging?",
+    message:
+      "Verified [14 contract checks](card:checks), [2 checkout screens](card:screens), [before and after](card:diff), [invoice export spec](card:spec), and [missing card](card:unknown).",
+    writtenBy: "gemini-4-neon",
+    previews: {
+      checks: [
+        "Retries (6): duplicate Stripe events deduped.",
+        "Idempotency (5): bursts write 1 row.",
+      ],
+    },
+  },
+  messages: [
+    {
+      id: "4f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f",
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: "Original body",
+      cards: {
+        checks: {
+          title: "14 contract checks",
+          preview: {
+            show: "bullets",
+            bullets: ["Agent bullet"],
+            badge: "13 / 14 passed",
+            note: "v1.11.1 · staging snapshot",
+          },
+          full: {
+            preset: "results",
+            rows: [
+              {
+                id: "retry",
+                title: "Out-of-order retry after partial write",
+                state: "failed",
+                group: "Retries",
+                note: "38 ms",
+                detail: "dedupe_key = evt_994a",
+              },
+              {
+                id: "burst",
+                title: "Concurrent webhook burst",
+                state: "passed",
+                group: "Idempotency",
+                note: "52 ms",
+              },
+            ],
+          },
+        },
+        screens: {
+          title: "Checkout screens",
+          preview: {
+            show: "pictures",
+            pictures: ["screen-a.png", "screen-b.png"],
+            note: "Empty state and pay sheet",
+          },
+          full: {
+            preset: "gallery",
+            pictures: ["screen-a.png", "screen-b.png"],
+          },
+        },
+        diff: {
+          title: "Checkout before and after",
+          preview: {
+            show: "pictures",
+            pictures: ["before.png", "after.png"],
+          },
+          full: {
+            preset: "before_after",
+            pairs: [{ title: "Cart header", before: "before.png", after: "after.png" }],
+          },
+        },
+        spec: {
+          title: "Invoice export spec",
+          preview: {
+            show: "bullets",
+            bullets: ["UTF-8 BOM and RFC 4180 quoting."],
+          },
+          full: {
+            preset: "document",
+            file: "spec.md",
+          },
+        },
+      },
+      files: [
+        {
+          sha256: hashes.screenA,
+          name: "screen-a.png",
+          caption: "Checkout empty",
+          mimeType: "image/png",
+          bytes: 10,
+          state: "here",
+        },
+        {
+          sha256: hashes.screenB,
+          name: "screen-b.png",
+          caption: "Mobile pay sheet",
+          mimeType: "image/png",
+          bytes: 10,
+          state: "here",
+        },
+        {
+          sha256: hashes.beforeImg,
+          name: "before.png",
+          caption: "Before cart",
+          mimeType: "image/png",
+          bytes: 10,
+          state: "here",
+        },
+        {
+          sha256: hashes.afterImg,
+          name: "after.png",
+          caption: "After cart",
+          mimeType: "image/png",
+          bytes: 10,
+          state: "here",
+        },
+        {
+          sha256: hashes.specDoc,
+          name: "spec.md",
+          mimeType: "text/markdown",
+          bytes: 40,
+          state: "here",
+        },
+      ],
+    },
+  ],
+  questions: [],
+  combined: [],
+  actions: [],
+  panel: null,
+  predictions: {},
+  draft: null,
+  about: [],
+  closing: null,
+});
+
+function stubAssets() {
+  const imgA = Atom.make(
+    AsyncResult.success({ relativeUrl: pictureUrl("#dbeafe"), expiresAt: 4_000_000_000_000 }),
+  );
+  const imgB = Atom.make(
+    AsyncResult.success({ relativeUrl: pictureUrl("#dcfce7"), expiresAt: 4_000_000_000_000 }),
+  );
+  const docAtom = Atom.make(
+    AsyncResult.success({
+      relativeUrl: `data:text/markdown;charset=utf-8,${encodeURIComponent("## 1. Encoding Rules\n\nPrepend UTF-8 BOM for Excel.")}`,
+      expiresAt: 4_000_000_000_000,
+    }),
+  );
+  const connection = Atom.make(
+    Option.some({
+      environmentId,
+      label: "Mail",
+      httpBaseUrl: location.origin,
+      socketUrl: "",
+      httpAuthorization: null,
+      target: new PrimaryConnectionTarget({
+        environmentId,
+        label: "Mail",
+        httpBaseUrl: location.origin,
+        wsBaseUrl: location.origin,
+      }),
+    }),
+  );
+  const spyConn = vi
+    .spyOn(environmentSession, "preparedConnectionValueAtom")
+    .mockReturnValue(connection);
+  const spyAsset = vi
+    .spyOn(assetEnvironment, "createUrl")
+    .mockImplementation(({ input: { resource } }) => {
+      if (resource._tag === "mail-file" && resource.sha256 === hashes.specDoc) return docAtom;
+      if (resource._tag === "mail-file" && resource.sha256 === hashes.screenB) return imgB;
+      return imgA;
+    });
+  return {
+    [Symbol.dispose]() {
+      spyAsset.mockRestore();
+      spyConn.mockRestore();
+    },
+  };
+}
+
+function Subject({
+  onReply,
+  workspaceCardId,
+}: {
+  readonly onReply: (reply: MailReply) => void;
+  readonly workspaceCardId?: string;
+}) {
+  const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+  onReply(reply);
+  const first = mail.messages[0];
+  if (first.by !== "agent") return null;
+  const update = (change: (current: MailReply) => MailReply) => {
+    setReply(change);
+    return true;
+  };
+  return (
+    <MailPinsProvider
+      mailRef={{ environmentId, mailId }}
+      machine="Laptop"
+      messages={mail.messages}
+      comments={reply.comments}
+      canComment
+      onChange={update}
+    >
+      <MailTextCommentsProvider
+        environmentId={environmentId}
+        mailId={mailId}
+        messages={mail.messages}
+        comments={reply.comments}
+        canComment
+        onChange={(change) => void update(change)}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId, mailId }}
+          machine="Laptop"
+          messages={mail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={update}
+        >
+          {workspaceCardId !== undefined ? (
+            <MailCardWorkspaceView
+              mail={mail}
+              message={first}
+              cardId={workspaceCardId}
+              card={first.cards?.[workspaceCardId]}
+            />
+          ) : (
+            <>
+              <MailText
+                environmentId={environmentId}
+                message={first}
+                text={mail.written?.message ?? first.body}
+              />
+              <MailCommentStrip />
+            </>
+          )}
+        </MailCardsProvider>
+      </MailTextCommentsProvider>
+    </MailPinsProvider>
+  );
+}
+
+it("previews cards on hover, opens modal results, gallery screen, before/after pins, and workspace route", async () => {
+  await page.viewport(1280, 800);
+  using _assets = stubAssets();
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  await using screen = await render(<Subject onReply={onReply} />, {
+    router: `/mailbox/${mailId}`,
+  });
+
+  await expect.element(screen.getByText("missing card")).toBeVisible();
+  expect(screen.container.querySelector('[data-mail-card-link="unknown"]')).toBeNull();
+
+  const checksLink = screen.getByRole("button", { name: "14 contract checks" });
+  await checksLink.hover();
+  await expect
+    .element(page.getByText("Retries (6): duplicate Stripe events deduped."))
+    .toBeVisible();
+  await expect.element(page.getByText("13 / 14 passed")).toBeVisible();
+
+  const specLink = screen.getByRole("button", { name: "invoice export spec" });
+  await specLink.element().focus();
+  await expect.element(page.getByText("UTF-8 BOM and RFC 4180 quoting.")).toBeVisible();
+
+  await checksLink.click();
+  await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
+  await page.getByRole("button", { name: "Failed 1" }).click();
+  await expect.element(page.getByText("Concurrent webhook burst")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: /Out-of-order retry after partial write/ }).click();
+  await expect.element(page.getByText("dedupe_key = evt_994a")).toBeVisible();
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByRole("textbox").fill("Extend dedupe window to 72h");
+  await page.getByRole("button", { name: "Save comment", exact: true }).click();
+  await expect.element(page.getByText("1 comment queued for reply")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "14 contract checks" }))
+    .not.toBeInTheDocument();
+
+  const replyAfterResults = onReply.mock.lastCall?.[0];
+  expect(replyAfterResults?.comments).toMatchObject([
+    {
+      seq: 1,
+      text: "Extend dedupe window to 72h",
+      on: { what: "result", card: "checks", row: "retry" },
+    },
+  ]);
+  expect(mailReplyProblem(mail.messages, replyAfterResults!)).toBeNull();
+
+  await screen.getByText("Extend dedupe window to 72h").click();
+  await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
+  await expect.element(page.getByText("dedupe_key = evt_994a")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(page.getByRole("dialog", { name: "14 contract checks" }))
+    .not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "2 checkout screens" }).click();
+  await expect.element(page.getByRole("img", { name: "Checkout empty" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("img", { name: "Checkout empty" })).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "before and after" }).click();
+  await expect.element(page.getByText("Cart header")).toBeVisible();
+  await page.getByRole("img", { name: "After cart" }).click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Tighten spacing here");
+  await page.getByRole("button", { name: "Save comment", exact: true }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  expect(onReply.mock.lastCall?.[0].comments).toHaveLength(2);
+  expect(onReply.mock.lastCall?.[0].comments[1]).toMatchObject({
+    text: "Tighten spacing here",
+    on: { what: "picture", file: "after.png" },
+  });
+
+  await screen.getByRole("button", { name: "invoice export spec" }).click();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe(`/mailbox/${mailId}/1/spec`);
+});
+
+it("renders a workspace document card with back navigation to the mail", async () => {
+  await page.viewport(1280, 800);
+  using _assets = stubAssets();
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  await using screen = await render(<Subject onReply={onReply} workspaceCardId="spec" />, {
+    router: `/mailbox/${mailId}/1/spec`,
+  });
+
+  await expect.element(screen.getByText("1. Encoding Rules")).toBeVisible();
+  await expect.element(screen.getByText("Prepend UTF-8 BOM for Excel.")).toBeVisible();
+  await screen.getByRole("link", { name: "Release v1.11.1 to staging?" }).click();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe(`/mailbox/${mailId}`);
+});

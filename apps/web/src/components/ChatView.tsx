@@ -3081,6 +3081,12 @@ export default function ChatView(props: ChatViewProps) {
     void copyActiveReference(target, { notifySuccess: true });
   };
   const copyActiveThreadReferenceStable = useStableCallback(copyActiveThreadReference);
+  const openThreadDetailsStable = useStableCallback(() => {
+    if (activeThreadRef === null) return;
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
+  });
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -4454,6 +4460,7 @@ export default function ChatView(props: ChatViewProps) {
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
+              onOpenThreadDetails={openThreadDetailsStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}

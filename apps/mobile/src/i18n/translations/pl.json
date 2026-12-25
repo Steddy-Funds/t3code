@@ -9241,6 +9241,105 @@
   "f5655e9e3559a718": "Pracuje",
   "8f87dd57633cf866": "Wymaga zatwierdzenia",
   "775c4a4f12684201": "Wymaga Twojego wkładu",
+  "8cd4abe646d0d310": [["amount"], " ponad"],
+  "9d077fd976b240fa": ["zostało ", ["amount"]],
+  "330774e4bcfd5576": ["zostało ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " po terminie"],
+  "503fa95dd2751f9f": "Po terminie",
+  "ed3604c14baa5c2c": "Budżet wyczerpany",
+  "d9484c96fea5e647": "Ponad budżetem",
+  "e953303d60bd8ffe": "Po terminie",
+  "1f952b11dc5bab25": "Zatrzymano przez budżet",
+  "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
+  "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
+  "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
+  "e885333e4a220d54": [
+    "Zatrzymano: wydano ",
+    ["used"],
+    ", o ",
+    ["percent"],
+    "% więcej niż budżet ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Termin: ", ["time"], ". Wtedy się zatrzyma."],
+  "3db58b59e46d5db8": ["Termin: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Termin minął: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Termin minął: ", ["time"], ". Działa dalej do ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " ponad budżet ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " ponad budżet ",
+    ["limit"],
+    ". Zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Zostało ", ["amount"], " z budżetu ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Zostało ",
+    ["amount"],
+    " z budżetu ",
+    ["limit"],
+    ". Zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Wydano już ", ["used"], ", więc ta kwota zatrzyma wątek."],
+  "cb85ab90322ce999": [
+    "Wydano już ",
+    ["used"],
+    ". Z tą kwotą wątek zatrzyma się przy ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "Wątek nadrzędny ma wcześniejszy termin.",
+  "fde783b88a186a93": "Budżet nadrzędny nie ma na to miejsca.",
+  "6d45bb0f3a3c1a51": "Nie możesz zmienić tego budżetu.",
+  "ddd28774da5fe2bd": "Ta maszyna potrzebuje nowszej wersji T3 Code do obsługi budżetów.",
+  "f335eeb33cd25318": [["machine"], " nie odpowiada. Jej wątki zatrzymają się same."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["models"], " nie mają ceny i nie są liczone."],
+        "many": [["models"], " nie mają ceny i nie są liczone."],
+        "one": [["models"], " nie ma ceny i nie jest liczony."],
+        "other": [["models"], " nie mają ceny i nie są liczone."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Zatrzymano przez budżet na innej maszynie",
+  "d997fe276e7293c7": [
+    "Termin wątku ",
+    ["thread"],
+    ": ",
+    ["time"],
+    ". Ten nie może być późniejszy."
+  ],
+  "e8295413471c68ed": ["Zatrzymano przez budżet na ", ["machine"]],
+  "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
+  "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "f7a09b6f55f03b01": ["Zatrzymano przez budżet wątku ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Zatrzymano po terminie (",
+    ["time"],
+    "): wydano ",
+    ["used"],
+    " z budżetu ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Ostrzeżono agenta: ", ["timeLeft"], ", termin: ", ["time"]],
+  "99d1120c54a1331f": ["Ostrzeżono agenta: wydano ", ["used"], " z ", ["limit"]],
+  "27371e681109dcba": [
+    "Ostrzeżono agenta: wydano ",
+    ["used"],
+    " z ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
+  ],
   "7648cd8201317d85": "Nieudane",
   "cfc3f175863ddf0f": "Zatrzymane",
   "914c456caa0095e0": ["Wczytywanie wtyczek ", ["provider"]],

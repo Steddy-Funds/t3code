@@ -5,6 +5,7 @@ import {
   type PinTagDefinition,
   RunId,
   RuntimeRequestId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -284,6 +285,41 @@ describe("resolvePinChips", () => {
         working: [key("paused"), key("checking")],
         attention: [key("stopped")],
         owed: [key("stopped")],
+      });
+    });
+
+    it("owes a budget alert while the thread works on, until it is opened", () => {
+      const startedAt = at("2026-06-20T00:00:00.000Z");
+      const over = (visited: string) =>
+        shell("over", {
+          activity: "working",
+          visited,
+          overrides: {
+            budget: {
+              id: ThreadBudgetId.make("budget"),
+              startedAt,
+              changedAt: startedAt,
+              offsetUsd: 0,
+              usd: 10,
+              dueAt: null,
+              hard: false,
+              wentOnTo: {},
+              usedUsd: 11,
+              warnedPercent: { usd: 100, due: 0 },
+              linked: [],
+              alerts: { over: { key: "budget:over", at: at("2026-06-20T03:00:00.000Z") } },
+            },
+          },
+        });
+      expect(chipOf(resolve([over("2026-06-20T02:00:00.000Z")]), "pin")).toMatchObject({
+        working: [],
+        attention: [key("over")],
+        owed: [key("over")],
+      });
+      expect(chipOf(resolve([over("2026-06-20T03:00:00.000Z")]), "pin")).toMatchObject({
+        working: [key("over")],
+        attention: [],
+        owed: [],
       });
     });
 

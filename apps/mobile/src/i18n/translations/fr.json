@@ -8544,6 +8544,102 @@
   "f5655e9e3559a718": "En cours",
   "8f87dd57633cf866": "Approbation requise",
   "775c4a4f12684201": "Attend votre réponse",
+  "8cd4abe646d0d310": [["amount"], " en trop"],
+  "9d077fd976b240fa": ["reste ", ["amount"]],
+  "330774e4bcfd5576": ["reste ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retard"],
+  "503fa95dd2751f9f": "Délai dépassé",
+  "ed3604c14baa5c2c": "Budget épuisé",
+  "d9484c96fea5e647": "Budget dépassé",
+  "e953303d60bd8ffe": "Échéance dépassée",
+  "1f952b11dc5bab25": "Arrêté par son budget",
+  "b1214a64d0cb4cde": ["Arrêté à l’échéance : ", ["time"]],
+  "48e23fa68262519e": "Arrêté avec le fil au-dessus.",
+  "477f02c1490be56c": ["Arrêté avec ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Arrêté : ", ["used"], " dépensés sur un budget de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Arrêté : ",
+    ["used"],
+    " dépensés, ",
+    ["percent"],
+    " % de plus que le budget de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Échéance : ", ["time"], ". S’arrête à ce moment-là."],
+  "3db58b59e46d5db8": ["Échéance : ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Échéance passée : ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Échéance passée : ", ["time"], ". Continue jusqu’à ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " de plus que le budget de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " de plus que le budget de ",
+    ["limit"],
+    ". S’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Reste ", ["amount"], " sur un budget de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Reste ",
+    ["amount"],
+    " sur un budget de ",
+    ["limit"],
+    ". S’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " sont dépensés : le fil s’arrête avec ce montant."],
+  "cb85ab90322ce999": [
+    ["used"],
+    " sont dépensés. Avec ce montant, le fil s’arrête à ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "Le fil au-dessus a une échéance plus proche.",
+  "fde783b88a186a93": "Le budget au-dessus n’a pas assez de marge.",
+  "6d45bb0f3a3c1a51": "Vous ne pouvez pas modifier ce budget.",
+  "ddd28774da5fe2bd": "Sa machine a besoin d’une version plus récente de T3 Code pour les budgets.",
+  "f335eeb33cd25318": [["machine"], " ne répond pas. Ses fils s’arrêtent d’eux-mêmes."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " n’ont pas de prix et ne sont pas comptés."],
+        "one": [["models"], " n’a pas de prix et n’est pas compté."],
+        "other": [["models"], " n’ont pas de prix et ne sont pas comptés."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Arrêté par un budget sur une autre machine",
+  "d997fe276e7293c7": [
+    ["thread"],
+    " a pour échéance ",
+    ["time"],
+    ". Ceci ne peut pas être plus tard."
+  ],
+  "e8295413471c68ed": ["Arrêté par un budget sur ", ["machine"]],
+  "559611604b2ed4d5": ["Arrêté avec ", ["thread"], ", dont le délai est dépassé"],
+  "5f4dc8c011839e40": ["Arrêté avec ", ["thread"], ", dont le budget est épuisé"],
+  "f7a09b6f55f03b01": ["Arrêté par le budget de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Arrêté après l’échéance (",
+    ["time"],
+    ") : ",
+    ["used"],
+    " dépensés sur un budget de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agent prévenu : ", ["timeLeft"], ", échéance : ", ["time"]],
+  "99d1120c54a1331f": ["Agent prévenu : ", ["used"], " dépensés sur ", ["limit"]],
+  "27371e681109dcba": [
+    "Agent prévenu : ",
+    ["used"],
+    " dépensés sur ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
+  ],
   "7648cd8201317d85": "Échec",
   "cfc3f175863ddf0f": "Arrêté",
   "914c456caa0095e0": ["Chargement des plugins de ", ["provider"]],

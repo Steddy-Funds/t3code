@@ -370,6 +370,17 @@ describe("resolveComposerProviderSelection", () => {
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 
+  it("asks for the gateway, not a sign-in, when Antigravity runs on one", () => {
+    const unconnected = entry("antigravity", "antigravity", {
+      status: "warning",
+      auth: { status: "unauthenticated", type: "gateway" },
+      models: [],
+    });
+    expect(getAntigravitySendBlockReason(unconnected.snapshot, "gemini-4-neon")).toBe(
+      "Connect Antigravity to the gateway in provider settings before sending.",
+    );
+  });
+
   it("does not continue an existing Antigravity thread in another profile after deletion", () => {
     const missingInstanceId = ProviderInstanceId.make("google_work");
     const selection = resolveComposerProviderSelection({

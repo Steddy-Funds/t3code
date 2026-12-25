@@ -74,10 +74,12 @@ export function makeSubagentChildThread(input: {
     delegatedFrom: _delegatedFrom,
     handoff: _handoff,
     group: _group,
+    gatewayKey,
     ...inherited
   } = input.parentThread;
   return {
     ...inherited,
+    ...(gatewayKey === "spare" && { gatewayKey }),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

@@ -81,9 +81,11 @@ export function ProviderAuthenticationSection({
     !signedIn &&
     (provider.setup?.canAuthenticate === false ||
       (provider.driver === "acpRegistry" && auth?.methods?.length === 0));
+  const usesGateway = provider.driver === "antigravity" && provider.auth.type === "gateway";
   const usesCredentials =
-    provider.driver === "antigravity" &&
-    (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+    usesGateway ||
+    (provider.driver === "antigravity" &&
+      (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform"));
   const accountDescription = active
     ? auth?.phase === "starting"
       ? (auth.message ?? (usesCredentials ? gt`Connecting…` : gt`Starting sign-in…`))
@@ -97,7 +99,9 @@ export function ProviderAuthenticationSection({
             ? gt`Enter your credentials below.`
             : gt`Finish signing in in your browser.`
     : signedIn
-      ? gt`Signed in.`
+      ? usesGateway
+        ? gt`Connected.`
+        : gt`Signed in.`
       : isDiscovering
         ? gt`Discovering sign-in methods…`
         : needsExternalSetup
@@ -325,7 +329,9 @@ export function ProviderAuthenticationSection({
                 }
               >
                 {signedIn
-                  ? gt`Change account`
+                  ? usesGateway
+                    ? gt`Reconnect`
+                    : gt`Change account`
                   : auth?.phase === "failed" || auth?.phase === "cancelled"
                     ? usesCredentials
                       ? gt`Retry connection`
@@ -343,14 +349,16 @@ export function ProviderAuthenticationSection({
                 onClick={() => {
                   void ensureLocalApi()
                     .dialogs.confirm(
-                      gt`Sign out of ${{ provider: provider.displayName ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
+                      usesGateway
+                        ? gt`Disconnect ${{ provider: provider.displayName ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that use this connection. Thread history is kept.`
+                        : gt`Sign out of ${{ provider: provider.displayName ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
                     )
                     .then((confirmed) => {
                       if (confirmed) void run(() => logout(target));
                     });
                 }}
               >
-                <T>Sign out</T>
+                {usesGateway ? <T>Disconnect</T> : <T>Sign out</T>}
               </Button>
             ) : null}
           </>

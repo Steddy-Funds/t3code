@@ -302,7 +302,7 @@ function readEntries(
 
 const maxChars = (kind: RecordEntry["kind"], other: number) => {
   // Its parts have their own limits.
-  if (kind === "user" || kind === "user answered") return BATCH_CHARS;
+  if (kind === "user" || kind === "user answered" || kind === "page comments") return BATCH_CHARS;
   return kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
 };
 

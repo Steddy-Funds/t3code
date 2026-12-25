@@ -447,6 +447,30 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("takes the thread's quick actions away, and is no click of one", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.startTurn();
+        const { getThreadProjection } = world.orchestrator;
+        const { runs } = yield* getThreadProjection(threadId);
+        yield* world.orchestrator.dispatch({
+          type: "thread.quick-actions.set",
+          commandId: CommandId.make("command:test:offer"),
+          threadId,
+          runId: runs.at(-1)!.id,
+          actions: [{ id: "blue", label: "Blue" }],
+        });
+        assert.isNotNull((yield* getThreadProjection(threadId)).thread.quickActions);
+        yield* sayingBlue(world);
+        const { thread, messages } = yield* getThreadProjection(threadId);
+        assert.isNull(thread.quickActions);
+        const answer = messages.find(({ id }) => id.startsWith("mail-reply:"));
+        assert.isDefined(answer?.context);
+        assert.isUndefined(answer?.context?.quickAction);
+      }),
+    ),
+  );
+
   it.effect("waits behind a running turn that takes no steering", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

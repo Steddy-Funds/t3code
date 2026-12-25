@@ -14,6 +14,7 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import { GatewayKeyBudget } from "./GatewayKeyBudget.ts";
+import { GatewayKeys } from "./GatewayKeys.ts";
 import { limitCauseOf, withBudgetReset, withLimitCause } from "./limitCause.ts";
 
 const READ_EVERY_MS = 15_000;
@@ -26,6 +27,7 @@ const makeSweep = Effect.gen(function* () {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const keyBudget = yield* GatewayKeyBudget;
+  const gatewayKeys = yield* GatewayKeys;
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -74,7 +76,12 @@ const makeSweep = Effect.gen(function* () {
     const cause = yield* limitCauseOf(
       instances,
       keyBudget,
-      { providerInstanceId: run.providerInstanceId, model: run.modelSelection.model },
+      gatewayKeys,
+      {
+        providerInstanceId: run.providerInstanceId,
+        model: run.modelSelection.model,
+        gatewayKey: run.gatewayKey,
+      },
       failedAt,
     );
     if (cause.by !== "unread") yield* settle(item.threadId, unread, cause);

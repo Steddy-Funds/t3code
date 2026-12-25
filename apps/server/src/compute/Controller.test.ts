@@ -282,6 +282,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     onMachine: { head: null, uncommitted: 0, ahead: null, pack: null } as MachineCommits,
     pushed: [] as string[],
     savedValues: [] as ComputeSavedValue[],
+    appVariables: {} as Record<string, string>,
     foreign: false,
     orphaned: false,
     pushFails: false,
@@ -608,6 +609,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       keptHere: (id) => Effect.succeed(`/kept/${id}`),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       savedValues: () => Effect.sync(() => state.savedValues),
+      appVariables: (_threadId, from) =>
+        Effect.sync(() => (from === "a-sandbox" ? state.appVariables : {})),
       withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: (access, source) =>
         state.fail
@@ -6012,6 +6015,58 @@ it.effect("runs a terminal, a service and three commands at once in a 2-CPU sand
       ["succeeded", "succeeded", "succeeded"],
     );
     assert.lengthOf(yield* store.holds.active(), 0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("gives every command in a sandbox the thread's app variables, and shows no key", () =>
+  Effect.gen(function* () {
+    const machine = yield* realWorker;
+    const { store, service, state } = yield* fixture([docker], machine);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const context = yield* service.session(owner, { threadId });
+    if (!context) return assert.fail("a bound thread needs a session");
+    const run = { threadId, runId: RunId.make("run") };
+    yield* admitRun(store, {
+      attempt: { id: RunAttemptId.make("attempt"), runId: run.runId },
+      binding: context.binding,
+      context,
+      ...admission,
+    });
+    const key = `sk-t3c-${"5f".repeat(16)}`;
+    state.appVariables = { OPENAI_API_KEY: key, OPENAI_BASE_URL: "https://gateway.example/v1" };
+    const result = yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "app-variables",
+      operation: {
+        kind: "exec",
+        command: 'printf "%s %s %s" "${#OPENAI_API_KEY}" "$OPENAI_API_KEY" "$OPENAI_BASE_URL"',
+        cwd: machine.root,
+      },
+    });
+    assert.equal(
+      result.kind === "job" && result.output?.stdout,
+      `${key.length} sk-t3c-[hidden] https://gateway.example/v1`,
+    );
+    const shown = yield* service.hideSavedValues(threadId, { rows: [`printed ${key}`] });
+    assert.deepEqual(shown, { rows: ["printed sk-t3c-[hidden]"] });
+    for (const [name, content] of [
+      ["text", `printed ${key}`],
+      ["bytes", Buffer.concat([Buffer.from([0, 255]), Buffer.from(key)])],
+    ] as const) {
+      yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(machine.root, name), content));
+      const found = yield* service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `read-${name}`,
+        operation: { kind: "read", path: NodePath.join(machine.root, name) },
+      });
+      if (found.kind !== "content") return assert.fail("a read answers with content");
+      const read = Buffer.from(found.content, found.encoding).toString("latin1");
+      assert.include(read, "sk-t3c-[hidden]");
+      assert.notInclude(read, key);
+    }
+    assert.isUndefined((yield* service.run(owner, run)).attempts[0]?.savedValues);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

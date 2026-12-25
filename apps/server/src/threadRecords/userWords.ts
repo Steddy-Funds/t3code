@@ -88,12 +88,21 @@ function attachedComment(record: ContextRecord): string | null {
  * its own limit, so a long message pushes none of them out.
  */
 export function writtenOut({ text, context }: OrchestrationV2ConversationMessage): string {
-  const quotes: Array<string> = [];
+  const clicked = context?.quickAction;
+  const buttonLabel = clicked === undefined ? [] : [clicked.label];
+  const quotes: Array<string> =
+    clicked?.says === undefined
+      ? []
+      : [`${label("the message its button sent, in the agent's words")}\n${passage(clicked.says)}`];
+  const passagesBefore = quotes.length;
   let typed = "";
   let end = 0;
-  const source = stripAttachmentOnlyBootstrapPrompt(text);
+  const source =
+    clicked === undefined
+      ? stripAttachmentOnlyBootstrapPrompt(text)
+      : text.slice(text.length - (context?.typedLength ?? 0));
   for (const { citation, start, end: next } of collectAssistantCitations(source)) {
-    const name = label(`passage ${quotes.length + 1}`);
+    const name = label(`passage ${quotes.length - passagesBefore + 1}`);
     const comment =
       citation.comment === undefined ? "" : `\n${fit(citation.comment, COMMENT_CHARS)}`;
     quotes.push(`${name}\n${passage(citation.text)}${comment}`);
@@ -106,7 +115,7 @@ export function writtenOut({ text, context }: OrchestrationV2ConversationMessage
       : label(reference.label),
   );
   const comments = (context?.records ?? []).flatMap((record) => attachedComment(record) ?? []);
-  return [fit(typed, TYPED_CHARS), ...quotes, ...comments].join("\n\n").trim();
+  return [...buttonLabel, fit(typed, TYPED_CHARS), ...quotes, ...comments].join("\n\n").trim();
 }
 
 export const mailReplyWrittenOut = (message: OrchestrationV2ConversationMessage) => {

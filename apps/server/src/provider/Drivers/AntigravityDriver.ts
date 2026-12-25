@@ -1312,10 +1312,11 @@ export const AntigravityDriver: ProviderDriver<
             defaultModel,
             gateway: auth.authMethod === "gateway",
             withProcess: authFlow.withProcess,
-            makeRuntime: (cwd) =>
+            makeRuntime: (cwd, gatewayKey) =>
               makeRuntime({
                 cwd,
                 mcpServers: [],
+                gatewayKey,
               }),
           }),
         ),
@@ -1421,6 +1422,11 @@ export const AntigravityDriver: ProviderDriver<
       textGeneration,
       auth: authFlow.controller,
       apiAddress: () => Effect.succeed(gatewayAddress),
+      gatewayAccess: Effect.succeed(
+        gatewayAddress && auth.gatewayKey
+          ? { url: gatewayAddress, key: Redacted.make(auth.gatewayKey) }
+          : undefined,
+      ),
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,
     } satisfies ProviderInstance;

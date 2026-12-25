@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import type { StartBlock } from "./DelegateLaunches.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
@@ -327,8 +328,8 @@ const isEffectOutboxError = Schema.is(EffectOutboxError);
 
 export interface ClaimOptions {
   readonly lane?: EffectLane;
-  readonly delegateFilter?: "foreground" | readonly [string, string | null][] | undefined;
-  readonly budgetBlocks?: readonly [string, string | null][] | undefined;
+  readonly delegateFilter?: "foreground" | ReadonlyArray<StartBlock> | undefined;
+  readonly budgetBlocks?: ReadonlyArray<StartBlock> | undefined;
 }
 
 export interface EffectOutboxV2Shape {
@@ -514,9 +515,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                         SELECT 1 FROM json_each(${JSON.stringify(delegateFilter)}) block
                         WHERE block.value ->> 0 = r.provider_instance_id
                           AND (block.value ->> 1 IS NULL OR block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model'))
+                          AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
                       )
-                        OR (r.provider_instance_id, json_extract(r.payload_json, '$.modelSelection.model')) IN (
-                        SELECT busy.provider_instance_id, json_extract(busy.payload_json, '$.modelSelection.model')
+                        OR (r.provider_instance_id, json_extract(r.payload_json, '$.modelSelection.model'), COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own')) IN (
+                        SELECT busy.provider_instance_id, json_extract(busy.payload_json, '$.modelSelection.model'), COALESCE(json_extract(busy.payload_json, '$.gatewayKey'), 'own')
                         FROM orchestration_v2_effect_outbox running
                         JOIN orchestration_v2_projection_runs busy ON busy.run_id = json_extract(running.payload_json, '$.runId')
                         WHERE running.status = 'running' AND running.effect_type IN ('provider-turn.start', 'provider-turn.restart')
@@ -534,6 +536,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                       SELECT 1 FROM json_each(${JSON.stringify(budgetBlocks)}) block
                       WHERE block.value ->> 0 = r.provider_instance_id
                         AND block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model')
+                        AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
                     ))
               )`
             : sql`1 = 1`

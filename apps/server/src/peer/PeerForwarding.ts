@@ -170,12 +170,9 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
 
-  const startsOnSpareTokens = (
-    toolName: string,
-    args: { readonly action?: unknown },
-    scope: Scope,
-  ) =>
+  const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
     (toolName === "t3_thread_launch" ||
+      toolName === "orchestrator_capabilities" ||
       (toolName === "t3_thread_transfer" && args.action === "fork")) &&
     scope.thread !== undefined
       ? Effect.map(
@@ -276,7 +273,7 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
-    const spendsSpareTokens = yield* startsOnSpareTokens(toolName, args, scope);
+    const spendsSpareTokens = yield* isForSpareTokens(toolName, args, scope);
     const answer = yield* peers.call({
       environmentId,
       tool: toolName,

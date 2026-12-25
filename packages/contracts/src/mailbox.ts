@@ -24,7 +24,10 @@ import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "
 import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
 import {
   type MailAnswer,
+  MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_COMMENTS,
+  MAIL_REPLY_MAX_FILES,
   type MailComment,
   MailQuestionId,
   MailReply,
@@ -563,6 +566,7 @@ type SaidInMail<Question extends AskedQuestion> =
 
 type MailTalk<Question extends AskedQuestion> = ReadonlyArray<SaidInMail<Question>>;
 
+/** @public */
 export const mailAnsweredQuestions = (
   messages: ReadonlyArray<{ readonly by: "agent" } | Pick<MailUserMessage, "by" | "reply">>,
 ): ReadonlySet<string> =>
@@ -582,6 +586,7 @@ export const mailOpenAsks = <Question extends AskedQuestion>(
   };
 };
 
+/** @public */
 export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
   action !== undefined || Object.keys(answers).length > 0;
 
@@ -639,8 +644,18 @@ export const mailReplyProblem = (
   ) {
     return "there is nothing in it";
   }
+  if (comments.length > MAIL_REPLY_MAX_COMMENTS) {
+    return `it has ${comments.length} comments, and ${MAIL_REPLY_MAX_COMMENTS} is the most: send it in two`;
+  }
+  if (files.length > MAIL_REPLY_MAX_FILES) {
+    return `it has ${files.length} files, and ${MAIL_REPLY_MAX_FILES} is the most: send it in two`;
+  }
   const typed = Object.values(answers).map((answer) => ("typed" in answer ? answer.typed : ""));
-  const words = [text, ...typed, ...comments.map((comment) => comment.text)].join("");
+  const single = [...typed, ...comments.map((comment) => comment.text)];
+  if (single.some(({ length }) => length > MAIL_COMMENT_MAX_CHARS)) {
+    return `a comment or an answer has more than ${MAIL_COMMENT_MAX_CHARS} characters, the most for one`;
+  }
+  const words = [text, ...single].join("");
   if (words.length > MAIL_REPLY_MAX_CHARS) {
     return `it has ${words.length} characters, and ${MAIL_REPLY_MAX_CHARS} is the most: send it in two`;
   }
@@ -756,6 +771,7 @@ export const MailMessageView = Schema.Union([
     body: MailBody,
     questions: Schema.optionalKey(Schema.Array(OpenMailQuestion)),
     combined: MailSaid.fields.combined,
+    ...offered,
     ...attached,
     files: Schema.Array(MailFileView),
   }),
@@ -775,7 +791,7 @@ export const MailDetail = Schema.Struct({
   questions: Schema.Array(OpenMailQuestion),
   combined: Schema.Array(MailCombinedAnswer),
   actions: Schema.Array(ComposerAction),
-  panel: Schema.NullOr(MailPanel),
+  panel: Schema.NullOr(Schema.Struct({ ...MailPanel.fields, seq: MailSeq })),
   predictions: Schema.Record(MailQuestionId, MailChoice),
   draft: Schema.NullOr(MailReplyDraft),
   messages: Schema.NonEmptyArray(MailMessageView),
@@ -869,12 +885,21 @@ export const MailReplyInput = Schema.Struct({
       lastSeen: MailSeq,
       reply: MailReply,
     }),
+  ).check(
+    Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {
+      const twice = repeated(mails.map(({ mailId }) => mailId));
+      return twice === undefined || `mail ${twice} is in here twice`;
+    }),
   ),
   surface: MailSurface,
 });
 export type MailReplyInput = typeof MailReplyInput.Type;
 
-export const MailSaveDraftInput = Schema.Struct({ mailId: MailId, reply: MailReply });
+export const MailSaveDraftInput = Schema.Struct({
+  mailId: MailId,
+  newest: MailSeq,
+  reply: MailReply,
+});
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
 
 export const MailDelayInput = Schema.Struct({

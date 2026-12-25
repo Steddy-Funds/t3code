@@ -14,11 +14,13 @@ import { MailFile, MailFileName } from "./mailFile.ts";
 import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 
 export const MAIL_REPLY_MAX_CHARS = 50_000;
-const MAIL_REPLY_MAX_COMMENTS = 100;
+export const MAIL_REPLY_MAX_COMMENTS = 100;
+export const MAIL_REPLY_MAX_FILES = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
+export const MAIL_COMMENT_MAX_CHARS = COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS;
 
 export const MailQuestionId = OrchestrationV2UserInputQuestion.fields.id;
 
-const Words = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS));
+const Words = Schema.String.check(Schema.isMaxLength(MAIL_COMMENT_MAX_CHARS));
 const Quote = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS));
 const Beside = Schema.String.check(Schema.isMaxLength(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS));
 
@@ -82,7 +84,7 @@ export const MailReply = Schema.Struct({
   ),
   answers: MailAnswers,
   comments: Schema.Array(MailComment).check(Schema.isMaxLength(MAIL_REPLY_MAX_COMMENTS)),
-  files: Schema.Array(MailFile).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
+  files: Schema.Array(MailFile).check(Schema.isMaxLength(MAIL_REPLY_MAX_FILES)),
 });
 export type MailReply = typeof MailReply.Type;
 

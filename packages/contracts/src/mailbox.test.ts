@@ -6,6 +6,7 @@ import {
   MailboxSnapshot,
   MailDetail,
   MailDraft,
+  MailMessageView,
   type MailQuestion,
   mailAsks,
   mailOpenAsks,
@@ -16,7 +17,12 @@ import {
   mailWriteBackProblem,
   withoutPrediction,
 } from "./mailbox.ts";
-import { MAIL_REPLY_MAX_CHARS, type MailReply } from "./mailReply.ts";
+import {
+  MAIL_COMMENT_MAX_CHARS,
+  MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_COMMENTS,
+  type MailReply,
+} from "./mailReply.ts";
 
 const option = (label: string) => ({ label });
 const question = (fields: Partial<MailQuestion> = {}): MailQuestion => ({
@@ -272,10 +278,56 @@ describe("the user's reply", () => {
       },
       "is the most",
     ],
+    [
+      "a comment longer than one may be",
+      reply({
+        comments: [{ id: "c", text: "a".repeat(MAIL_COMMENT_MAX_CHARS + 1), seq: 1, on: pin }],
+      }),
+      "a comment",
+    ],
+    [
+      "an answer longer than one may be",
+      reply({ answers: { own: { typed: "a".repeat(MAIL_COMMENT_MAX_CHARS + 1) } } }),
+      "characters",
+    ],
+    [
+      "more comments than it may hold",
+      reply({
+        comments: Array.from({ length: MAIL_REPLY_MAX_COMMENTS + 1 }, (_, index) => ({
+          id: `c${index}`,
+          text: "",
+          seq: 1,
+          on: pin,
+        })),
+      }),
+      "comments",
+    ],
   ])("is refused with %s", (_name, sent, problem) => {
     expect(mailReplyProblem([asked, { by: "user", reply: reply({ text: "Hi" }) }], sent)).toContain(
       problem,
     );
+  });
+
+  it("reads the same on a client, from the messages it gets", () => {
+    const shown = decodeView({
+      ...asked,
+      id: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e3f",
+      at: "2026-12-25T00:00:00.000Z",
+      body: "",
+      files: asked.files.map((each) => ({ ...each, state: "here" })),
+    });
+    expect(mailReplyProblem([shown], reply({ action: { id: "go", label: "Go on" } }))).toBeNull();
+  });
+
+  it("answers a mail once in one send", () => {
+    const one = {
+      mailId: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e3f",
+      messageId: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e40",
+      lastSeen: 1,
+      reply: reply({ text: "Hi" }),
+    };
+    const again = { ...one, messageId: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e41" };
+    expect(() => decodeReply({ surface: "web", mails: [one, again] })).toThrow("twice");
   });
 
   it("closes the questions it answers, and every combined answer that names one", () => {
@@ -304,6 +356,7 @@ describe("the user's reply", () => {
   });
 });
 
+const decodeView = Schema.decodeUnknownSync(MailMessageView);
 const decodeReply = Schema.decodeUnknownSync(MailReplyInput);
 const snapshot = Schema.decodeUnknownSync(MailboxSnapshot);
 

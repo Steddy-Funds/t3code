@@ -24084,6 +24084,11 @@
   "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " n’est pas en ligne dans T3 Code."],
   "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
+  "308cc6f4ce992c57": [
+    "L’ancienne association est toujours sur ",
+    ["label"],
+    ". Révoquez-la là-bas dans Paramètres → Partage et accès."
+  ],
   "fa895ba7c209a3e5": [
     "Votre session sur ",
     {

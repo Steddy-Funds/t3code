@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import { NodeHttpServer } from "@effect/platform-node";
 import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -5,18 +7,23 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { Tool, Toolkit } from "effect/ai";
 import {
   FetchHttpClient,
   HttpClient,
+  HttpRouter,
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
@@ -76,8 +83,8 @@ const probeHandlers = McpToolAccess.toLayer(ProbeToolkit, {
   ),
 });
 
-const serveB = (descriptor: ExecutionEnvironmentDescriptor) =>
-  servePeer(descriptor, McpHttpServer.toolkitRegistration(ProbeToolkit, probeHandlers));
+const serveB = (descriptor: ExecutionEnvironmentDescriptor, routes?: OAuthRecorder["layer"]) =>
+  servePeer(descriptor, McpHttpServer.toolkitRegistration(ProbeToolkit, probeHandlers), routes);
 
 /** Environment A, which links to B. */
 const makeA = (
@@ -112,9 +119,9 @@ const probe = (
 const linkedSessions = (b: ServedPeer) => b.linkedSessions;
 
 /** Another environment on a socket of its own, answering as `descriptor`. */
-const serveApart = (descriptor: ExecutionEnvironmentDescriptor) =>
+const serveApart = (descriptor: ExecutionEnvironmentDescriptor, routes?: OAuthRecorder["layer"]) =>
   Layer.build(Layer.fresh(NodeHttpServer.layerTest)).pipe(
-    Effect.flatMap((server) => serveB(descriptor).pipe(Effect.provideContext(server))),
+    Effect.flatMap((server) => serveB(descriptor, routes).pipe(Effect.provideContext(server))),
   );
 
 it.effect("links with a pairing code, and the peer holds its agents to the limits they carry", () =>
@@ -162,21 +169,19 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       const notFound = yield* probe(a, undefined, "refuse").pipe(Effect.flip);
       expect(notFound).toMatchObject({ code: "thread_not_found", message: "No such thread." });
 
-      // Linking again ends the session it replaces on B, also once B has another address.
+      // Linking again ends the session it replaces on B.
       const linkId = Effect.map(
         a.links.current!(box.environmentId),
         (found) => found?.incarnation ?? "",
       );
       const first = yield* linkId;
       const [replaced] = yield* linkedSessions(b);
-      yield* a.sql`UPDATE peer_environment_links SET urls_json = '["http://127.0.0.1:1"]'`;
       const again = yield* b.auth.issuePairingCredential({
         access: "read-only",
         purpose: "peer-link",
       });
       yield* a.links.link({
         url: b.url,
-        expectedEnvironmentId: box.environmentId,
         pairingCode: again.credential,
         access: "read-only",
       });
@@ -223,6 +228,188 @@ it.effect("the peer names a linked environment by its current name after it is r
 
       renamable.label = "Desk";
       expect((yield* probe(a)).caller).toBe("T3 Code · Desk");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "a machine linked again at a new address keeps the old link, and the answer says so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const a = yield* makeA(laptop);
+        const link = b.auth.issuePairingCredential().pipe(
+          Effect.flatMap(({ credential }) =>
+            a.links.link({
+              url: b.url,
+              expectedEnvironmentId: box.environmentId,
+              pairingCode: credential,
+              access: "auto",
+            }),
+          ),
+        );
+        const other = yield* serveApart(descriptorOf("environment-other", "Other"));
+        const before = JSON.stringify([other.url]);
+        const moved = a.sql`UPDATE peer_environment_links SET urls_json = ${before}`;
+        expect((yield* link).oldLinkLeftThere).toBeUndefined();
+        const [first] = yield* linkedSessions(b);
+
+        yield* moved;
+        expect((yield* link).oldLinkLeftThere).toBe(true);
+        const both = yield* linkedSessions(b);
+        expect(both).toHaveLength(2);
+        const second = both.find(({ sessionId }) => sessionId !== first!.sessionId);
+        expect(yield* replacedLinkSessions(b.sql, second!.sessionId)).toEqual([]);
+
+        yield* a.sql`UPDATE peer_environment_links
+          SET urls_json = ${before}, expires_at = '1970-01-01T00:00:00.000Z'`;
+        expect((yield* link).oldLinkLeftThere).toBeUndefined();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+/** Keeps what a peer's OAuth routes are sent, and leaves those in `cut` unanswered. */
+const recordOAuth = () => {
+  const sent: Array<{ readonly path: string; readonly body: string }> = [];
+  const cut = new Set<string>();
+  const layer = HttpRouter.middleware(
+    (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (!request.url.startsWith("/oauth/")) return yield* httpEffect;
+        sent.push({ path: request.url, body: yield* request.text.pipe(Effect.orDie) });
+        return cut.has(request.url) ? HttpServerResponse.empty({ status: 503 }) : yield* httpEffect;
+      }),
+    { global: true },
+  );
+  return {
+    layer,
+    cut,
+    pathsWith: (secret: string) =>
+      sent.filter(({ body }) => body.includes(secret)).map(({ path }) => path),
+  };
+};
+type OAuthRecorder = ReturnType<typeof recordOAuth>;
+
+/** Everything an effect's logs and spans show. */
+const watched = () => {
+  const shown: Array<string> = [];
+  const show = (value: unknown) => {
+    shown.push(
+      NodeUtil.inspect(value, { depth: null, maxArrayLength: null, maxStringLength: null }),
+    );
+  };
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options);
+      const end = span.end.bind(span);
+      span.end = (endTime, exit) => {
+        end(endTime, exit);
+        show([span.name, [...span.attributes], span.events, Exit.isFailure(exit) && exit.cause]);
+      };
+      return span;
+    },
+  });
+  const layerLog = Logger.layer([Logger.make(({ message, cause }) => show([message, cause]))], {
+    mergeWithExisting: false,
+  });
+  return {
+    show,
+    showing: (secret: string) => {
+      const bytes = [...new TextEncoder().encode(secret)].join(", ");
+      return shown.filter(
+        (text) => text.includes(secret) || text.replace(/\s+/g, " ").includes(bytes),
+      );
+    },
+    watch: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.withTracer(tracer),
+        Effect.provide(layerLog),
+        Effect.provideService(References.MinimumLogLevel, "Trace"),
+      ),
+  };
+};
+
+it.effect("an old link's token goes only where that link went, and shows nowhere", () => {
+  const { show, showing, watch } = watched();
+  return Effect.gen(function* () {
+    const toBox = recordOAuth();
+    const toImpostor = recordOAuth();
+    const b = yield* serveB(box, toBox.layer);
+    const a = yield* makeA(laptop);
+    const linkAt = (peer: ServedPeer) =>
+      peer.auth.issuePairingCredential().pipe(
+        Effect.flatMap(({ credential }) =>
+          a.links.link({
+            url: peer.url,
+            expectedEnvironmentId: box.environmentId,
+            pairingCode: credential,
+            access: "auto",
+          }),
+        ),
+      );
+    yield* linkAt(b);
+    yield* probe(a);
+    const old = (yield* Ref.get(b.bearers)).at(-1)!.replace("Bearer ", "");
+    expect(yield* linkedSessions(b)).toHaveLength(1);
+
+    toBox.cut.add("/oauth/mcp/token");
+    show(yield* linkAt(b).pipe(Effect.flip));
+    toBox.cut.clear();
+    expect(toBox.pathsWith(old)).toEqual(["/oauth/mcp/token"]);
+
+    const impostor = yield* serveApart(box, toImpostor.layer);
+    expect((yield* linkAt(impostor)).oldLinkLeftThere).toBeUndefined();
+    expect(toImpostor.pathsWith(old)).toEqual([]);
+    expect(yield* Ref.get(impostor.bearers)).not.toContain(`Bearer ${old}`);
+    expect(toBox.pathsWith(old)).toEqual(["/oauth/mcp/token", "/oauth/mcp/revoke"]);
+    expect(yield* linkedSessions(b)).toEqual([]);
+    const [stranger] = yield* linkedSessions(impostor);
+    expect(yield* replacedLinkSessions(impostor.sql, stranger!.sessionId)).toEqual([]);
+
+    expect(showing(old)).toEqual([]);
+    expect(showing("PeerLinks.signIn")).not.toEqual([]);
+  }).pipe(Effect.scoped, watch, Effect.provide(NodeHttpServer.layerTest));
+});
+
+it.effect("an old link's token proves only which link a new one replaces", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const issue = (previousLinkToken?: string, peerLink = true) =>
+        b.auth.issueMcpClientSession({
+          label: "Laptop",
+          access: "auto",
+          peerLink,
+          client: { deviceType: "bot" },
+          previousLinkToken,
+        });
+      const replacedBy = (previousLinkToken: string, peerLink?: boolean) =>
+        issue(previousLinkToken, peerLink).pipe(
+          Effect.flatMap(({ sessionId }) => replacedLinkSessions(b.sql, sessionId)),
+          Effect.map((sessions) => sessions.map(({ sessionId }) => sessionId)),
+        );
+      const link = yield* issue();
+      const revoked = yield* issue();
+      const agent = yield* issue(undefined, false);
+      yield* b.auth.revokeSession(revoked.sessionId);
+
+      expect(yield* replacedBy(link.token)).toEqual([link.sessionId]);
+      expect(yield* replacedBy(revoked.token)).toEqual([]);
+      expect(yield* replacedBy(agent.token)).toEqual([]);
+      expect(yield* replacedBy(`${link.token}x`)).toEqual([]);
+      expect(yield* replacedBy(link.token, false)).toEqual([]);
+
+      yield* TestClock.adjust(Duration.days(31));
+      expect(yield* replacedBy(link.token)).toEqual([link.sessionId]);
+      const request = new Request(`${b.url}/mcp`, {
+        headers: { authorization: `Bearer ${link.token}` },
+      });
+      const refused = yield* b.auth
+        .authenticateMcpClient(HttpServerRequest.fromWeb(request))
+        .pipe(Effect.flip);
+      expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

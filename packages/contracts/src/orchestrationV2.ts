@@ -2310,6 +2310,7 @@ const OrchestrationV2LinkRequestFields = {
   linkedEnvironmentId: Schema.optional(EnvironmentId),
   linkedLabel: Schema.optional(Schema.String),
   linkedAccess: Schema.optional(AuthMcpClientAccess),
+  oldLinkLeftThere: Schema.optional(Schema.Boolean),
   failure: Schema.optional(Schema.String),
 } as const;
 
@@ -4763,6 +4764,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     linkedEnvironmentId: Schema.optional(EnvironmentId),
     linkedLabel: Schema.optional(Schema.String),
     linkedAccess: Schema.optional(AuthMcpClientAccess),
+    oldLinkLeftThere: Schema.optional(Schema.Boolean),
     failure: Schema.optional(Schema.String),
     /**
      * Cards still being answered when this one linked. Their own answers end

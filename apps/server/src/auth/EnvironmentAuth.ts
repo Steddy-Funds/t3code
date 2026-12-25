@@ -1761,9 +1761,7 @@ export const make = Effect.gen(function* () {
       Effect.map((session) => (session.peerLink === true ? session.sessionId : null)),
       Effect.catchIf(SessionStore.isSessionCredentialInvalidError, (error) =>
         Effect.succeed(
-          (error._tag === "SessionTokenExpiredError" ||
-            error._tag === "SessionTokenRevokedError") &&
-            error.peerLink === true
+          error._tag === "SessionTokenExpiredError" && error.peerLink === true
             ? error.sessionId
             : null,
         ),

@@ -153,7 +153,6 @@ export class SessionTokenRevokedError extends Schema.TaggedError<SessionTokenRev
   {
     sessionId: AuthSessionId,
     revokedAt: Schema.DateTimeUtc,
-    peerLink: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -922,7 +921,6 @@ const make = Effect.gen(function* () {
         return yield* new SessionTokenRevokedError({
           sessionId: claims.sid,
           revokedAt: row.value.revokedAt,
-          ...(claims.plk === 1 && { peerLink: true as const }),
         });
       }
       if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {

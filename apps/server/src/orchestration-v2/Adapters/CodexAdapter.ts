@@ -9259,13 +9259,32 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           );
         });
 
+        const hasLiveCommands = Effect.fn("CodexAdapter.hasLiveCommands")(
+          function* ({ nativeThreadRef }: OrchestrationV2ProviderThread) {
+            const threadId = nativeThreadRef?.nativeId;
+            if (threadId == null || !loadedConfig.has(threadId)) return false;
+            const response = yield* client.raw.request("thread/backgroundTerminals/list", {
+              threadId,
+            });
+            return (yield* decodeCodexBackgroundTerminalsListResponse(response)).data.length > 0;
+          },
+          Effect.timeout("10 seconds"),
+          Effect.catch((cause) =>
+            Effect.logDebug("Codex didn't list a thread's running commands", { cause }).pipe(
+              Effect.as(false),
+            ),
+          ),
+        );
+
         const isProviderThreadBusy = Effect.fnUntraced(function* (
           providerThread: OrchestrationV2ProviderThread,
         ) {
           for (const context of (yield* Ref.get(activeTurns)).values())
             if (context.providerThread.id === providerThread.id) return true;
-          return yield* (
-            runtime.hasPendingBackgroundWorkForThread?.(providerThread) ?? Effect.succeed(false)
+          return (
+            (yield* (
+              runtime.hasPendingBackgroundWorkForThread?.(providerThread) ?? Effect.succeed(false)
+            )) || (yield* hasLiveCommands(providerThread))
           );
         });
 
@@ -10042,6 +10061,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             return false;
           }),
+          hasLiveCommands,
           // Untraced: the run's event stream calls this once per provider event.
           hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
             const contexts = [
@@ -11694,6 +11714,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* Effect.forkScoped(ComputeCodex.keepLog(client, log));
         return isolatedRuntime(runtime, compute, {
           modelSelection: input.modelSelection,
+          gatewayKey: ProviderAdapter.gatewayKeyDigest(input.runtimePolicy),
           signedInUntilMs: isolated.signedInUntilMs,
           log,
         });

@@ -11,6 +11,9 @@ import {
 import {
   CheckpointId,
   CodexSettings,
+  type ComputeBinding,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -32,6 +35,7 @@ import {
   TurnItemId,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { NodeHttpServer } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -43,6 +47,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -665,6 +670,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   options: {
     readonly scenario?: string;
     readonly client?: FakeCodexClientOptions;
+    readonly homePath?: string;
     readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
     readonly onUsageLimits?: CodexAdapter.CodexAdapterOptions["onUsageLimits"];
@@ -693,7 +699,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   let servedThreads: (() => ReadonlyArray<ThreadId>) | undefined;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
     instanceId: CODEX_DEFAULT_INSTANCE_ID,
-    settings: DEFAULT_CODEX_SETTINGS,
+    settings: { ...DEFAULT_CODEX_SETTINGS, homePath: options.homePath ?? "" },
     environment: {},
     clientFactory: {
       open: (input) => {
@@ -6624,6 +6630,7 @@ describe("CodexAdapter gateway key", () => {
     const askedWithout: Array<string> = [];
     let isStuck = false;
     let isUnreadable = false;
+    let running: ReadonlyArray<{ readonly processId: string }> = [];
     const keyIn = (params: unknown) => {
       const token = configOf(params, TOKEN);
       return typeof token === "string" ? token : LOGIN;
@@ -6653,6 +6660,8 @@ describe("CodexAdapter gateway key", () => {
             case "thread/resume":
               if (!loaded.has(threadId)) loaded.set(threadId, keyIn(params));
               return fallback();
+            case "thread/backgroundTerminals/list":
+              return Effect.succeed({ data: running, nextCursor: null });
             case "thread/unsubscribe":
               if (isStuck) return Effect.succeed({ status: "unsubscribed" });
               loaded.delete(threadId);
@@ -6689,6 +6698,9 @@ describe("CodexAdapter gateway key", () => {
       },
       loseProvider: () => {
         isUnreadable = true;
+      },
+      setRunning: (processIds: ReadonlyArray<string>) => {
+        running = processIds.map((processId) => ({ processId }));
       },
     };
   });
@@ -6778,6 +6790,45 @@ describe("CodexAdapter gateway key", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("waits for a command that a refused turn left running", () =>
+    Effect.gen(function* () {
+      const { harness, thread, askedWith, setRunning, hasPendingBackgroundWork } =
+        yield* openWithKeys(
+          {},
+          {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              turnId === "fake-codex-turn-1"
+                ? controller
+                    .emitCommand({
+                      threadId,
+                      turnId,
+                      id: "slow",
+                      command: "sleep 40",
+                      processId: "4242",
+                      status: "inProgress",
+                    })
+                    .pipe(
+                      Effect.andThen(
+                        controller.completeTurn({ threadId, turnId, status: "failed" }),
+                      ),
+                    )
+                : controller.emitTextTurn({ threadId, turnId, text: "Done" }),
+          },
+        );
+      const hasLiveCommands = () =>
+        harness.session.hasLiveCommands!(thread.currentProviderThread());
+      setRunning(["4242"]);
+      yield* thread.turn("on the login's key");
+      assert.isFalse(yield* hasPendingBackgroundWork);
+      assert.isTrue(yield* hasLiveCommands());
+      yield* thread.turn("beside the command", { runtimePolicy: keyed("key-user") });
+      setRunning([]);
+      assert.isFalse(yield* hasLiveCommands());
+      yield* thread.turn("after it", { runtimePolicy: keyed("key-user") });
+      assert.deepEqual(askedWith, [LOGIN, LOGIN, "key-user"]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("changes for a compaction too, which can be the user's first line", () =>
     Effect.gen(function* () {
       const { thread, askedWith } = yield* openWithKeys({});
@@ -6786,6 +6837,116 @@ describe("CodexAdapter gateway key", () => {
       yield* thread.compact("/compact", { runtimePolicy: keyed("key-user") });
       assert.deepEqual(askedWith, [LOGIN, "key-user"]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("is the thread's in a sandbox too, and another one needs a new session", () =>
+    Effect.gen(function* () {
+      yield* HttpServer.serveEffect(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const { id, method } = (yield* request.json) as {
+            readonly id?: number;
+            readonly method: string;
+          };
+          if (id === undefined) return HttpServerResponse.empty({ status: 202 });
+          const result =
+            method === "initialize"
+              ? {
+                  protocolVersion: "2025-06-18",
+                  capabilities: { tools: {} },
+                  serverInfo: { name: "t3-code", version: "1" },
+                }
+              : { tools: [{ name: "compute_read", inputSchema: { type: "object" } }] };
+          return yield* HttpServerResponse.json({ jsonrpc: "2.0", id, result });
+        }),
+      );
+      const { address } = yield* HttpServer.HttpServer;
+      assert(address._tag === "InetAddressV4");
+      const threadId = ThreadId.make("thread-sandbox-key");
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-own"),
+        threadId,
+        providerSessionId: "mcp-sandbox-key",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: `http://127.0.0.1:${address.port}/mcp`,
+        authorizationHeader: "Bearer made-up",
+        browserToolsAvailable: false,
+      });
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-codex-key-" });
+      yield* fileSystem.writeFileString(
+        `${homePath}/config.toml`,
+        `model_provider = "gw"
+[model_providers.gw]
+name = "Gateway"
+base_url = "http://127.0.0.1:1/v1"
+experimental_bearer_token = "the-login-key"
+`,
+      );
+      const binding: ComputeBinding = {
+        threadId,
+        revision: 1,
+        state: "bound",
+        provider: "sbx",
+        environmentId: EnvironmentId.make("adapter-host"),
+        target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots: ["/guest"],
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      };
+      const runtimePolicy = {
+        ...CODEX_TEST_RUNTIME_POLICY,
+        cwd: null,
+        compute: { binding, grants: [], instructions: "", skillIndex: "" },
+        ...keyed("made-up-spare-key"),
+      };
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "sandbox-key",
+        homePath,
+        keyProvider: Effect.succeed("gw"),
+        runtimePolicy,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "thread/start"
+              ? fallback().pipe(
+                  Effect.map((response) => {
+                    const started = response as { readonly thread: object };
+                    const thread = {
+                      ...started.thread,
+                      cliVersion: "0.179.0",
+                      ephemeral: true,
+                      modelProvider: "gw",
+                      path: null,
+                      projectId: null,
+                      sessionId: "native-sandbox",
+                      source: "vscode",
+                      status: { type: "idle" },
+                    };
+                    return {
+                      ...started,
+                      approvalsReviewer: "user",
+                      isolatedDynamicTools: true,
+                      thread,
+                    };
+                  }),
+                )
+              : fallback(),
+        },
+      });
+      const started = controller.requests().find(({ method }) => method === "thread/start");
+      assert.equal(configOf(started?.params, TOKEN), "made-up-spare-key");
+      const continues = (key: object) =>
+        harness.session.continuesCompute!({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: { ...runtimePolicy, ...key },
+        });
+      assert.isTrue(yield* continues({}));
+      assert.isFalse(yield* continues(keyed("made-up-user-key")));
+      assert.isFalse(yield* continues({ gatewayKey: undefined }));
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerAdapterTest, NodeHttpServer.layerTest))),
   );
 
   it.effect("starts no turn on another key when the provider can't be read", () =>

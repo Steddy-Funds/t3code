@@ -22,9 +22,12 @@ export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(func
     runtime.hasPendingBackgroundWork !== undefined
       ? [runtime.hasPendingBackgroundWork]
       : providerThreads.flatMap((providerThread) =>
-          providerThread.providerSessionId === session.id &&
-          runtime.hasPendingBackgroundWorkForThread !== undefined
-            ? [runtime.hasPendingBackgroundWorkForThread(providerThread)]
+          providerThread.providerSessionId === session.id
+            ? [
+                runtime.hasPendingBackgroundWorkForThread?.(providerThread) ??
+                  Effect.succeed(false),
+                runtime.hasLiveCommands?.(providerThread) ?? Effect.succeed(false),
+              ]
             : [],
         );
   for (const probe of probes) {

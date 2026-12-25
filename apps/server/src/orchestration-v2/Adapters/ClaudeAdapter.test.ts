@@ -11672,7 +11672,15 @@ describe("ClaudeAdapter sandbox threads", () => {
 
   const startBound = Effect.fn(function* (
     surface: Surface,
-    { version = "2.1.290", modelSelection = CLAUDE_TEST_MODEL_SELECTION } = {},
+    {
+      version = "2.1.290",
+      modelSelection = CLAUDE_TEST_MODEL_SELECTION,
+      gatewayKey,
+    }: {
+      readonly version?: string;
+      readonly modelSelection?: typeof CLAUDE_TEST_MODEL_SELECTION;
+      readonly gatewayKey?: string;
+    } = {},
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
@@ -11742,6 +11750,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       interactionMode: "default",
       cwd: null,
       compute,
+      ...(gatewayKey !== undefined && { gatewayKey: Redacted.make(gatewayKey) }),
     });
     const session = {
       threadId,
@@ -11950,6 +11959,24 @@ describe("ClaudeAdapter sandbox threads", () => {
         .pipe(Effect.flip);
       yield* TestClock.adjust("55 minutes");
       assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("runs on the thread's gateway key, and needs a new session for another one", () =>
+    Effect.gen(function* () {
+      const { runtime, input, session, opened } = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        { gatewayKey: "made-up-spare-key" },
+      );
+      yield* runtime.startTurn(input);
+      assert.equal(opened[0]!.env?.ANTHROPIC_AUTH_TOKEN, "made-up-spare-key");
+      assert.isTrue(yield* runtime.continuesCompute!(session));
+      const { gatewayKey: _key, ...ownKey } = session.runtimePolicy;
+      for (const runtimePolicy of [
+        ownKey,
+        { ...ownKey, gatewayKey: Redacted.make("made-up-user-key") },
+      ])
+        assert.isFalse(yield* runtime.continuesCompute!({ ...session, runtimePolicy }));
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

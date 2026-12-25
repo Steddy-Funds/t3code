@@ -191,6 +191,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | T3 tells the managing thread when spare tokens open or close, a pot runs low or something needs the user, once each (builds on #298)                                                             | #300                                                             | 00c6439 |
 | Agents read the gateway's budgets, and only the managing thread changes them (`t3_gateway_budget`; builds on #298)                                                                               | #301                                                             | 9702b5a |
 | What the user types in a thread of theirs runs on the instance another one names (`userInstanceId`; builds on #297)                                                                              | #302                                                             | d38c0f1 |
+| The budget tool's amounts are plain numbers to a model (builds on #301)                                                                                                                          | #303                                                             | 8da076e |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

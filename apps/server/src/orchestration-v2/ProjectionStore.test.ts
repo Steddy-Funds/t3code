@@ -2589,6 +2589,7 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       threadId: departed.threadId,
       label: "Box",
       relation: "moved",
+      isOver: false,
     },
   ]);
   const alone = yield* store.getThreadUsageRecords([active.id], { alone: true });

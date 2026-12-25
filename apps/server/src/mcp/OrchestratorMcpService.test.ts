@@ -2548,6 +2548,62 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         }),
     );
 
+    it.effect("caps Codex and Claude catalogs that a gateway fills, and says how to search", () =>
+      Effect.gen(function* () {
+        const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+        const gatewayModels = Array.from({ length: 60 }, (_, index) =>
+          model(`gateway-model-${index + 1}`),
+        );
+        const codexCurrent = ["gpt-astra", "gpt-sol", "gpt-terra", "gpt-luna"];
+        const claudeCurrent = [
+          "claude-opus-new",
+          "claude-sonnet-new",
+          "claude-opus-previous",
+          "claude-sonnet-previous",
+          "claude-fable-new",
+          "claude-haiku-new",
+        ];
+        const [codex] = catalog;
+        const providers = [
+          {
+            ...codex!,
+            models: [...codexCurrent.map((slug) => model(slug)), ...gatewayModels, model("gpt-3")],
+          },
+          {
+            ...providerSnapshot({
+              instanceId: claudeInstanceId,
+              driver: ProviderDriverKind.make("claudeAgent"),
+            }),
+            models: [...claudeCurrent.map((slug) => model(slug)), ...gatewayModels],
+          },
+        ];
+        const gatewaySlugs = gatewayModels.map(({ slug }) => slug);
+        const capabilities = yield* capabilitiesWith(undefined, providers);
+        assert.deepEqual(listing(capabilities), [
+          {
+            id: codexInstanceId,
+            models: [...codexCurrent, ...gatewaySlugs.slice(0, 4), "gpt-3"],
+            omitted: 56,
+          },
+          {
+            id: claudeInstanceId,
+            models: [...claudeCurrent, ...gatewaySlugs.slice(0, 2)],
+            omitted: 58,
+          },
+        ]);
+        assert.include(capabilities.modelsNote, "`search`");
+
+        const found = yield* capabilitiesWith("gateway-model-60", providers);
+        assert.deepEqual(
+          listing(found).map(({ models, omitted }) => ({ models, omitted })),
+          [
+            { models: ["gateway-model-60"], omitted: 0 },
+            { models: ["gateway-model-60"], omitted: 0 },
+          ],
+        );
+      }),
+    );
+
     it.effect("search matches every word and caps each provider's matches", () =>
       Effect.gen(function* () {
         assert.deepEqual(listing(yield* capabilitiesWith("GPT 5")), [

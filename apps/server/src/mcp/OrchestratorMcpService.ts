@@ -398,11 +398,11 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
 
 /**
  * Large catalogs (OpenCode, Cursor, Pi) can list hundreds of models, so agents
- * get a short list by default and search for the rest. These providers have
- * small official catalogs, so all their current models are listed.
+ * get a short list by default and search for the rest.
  */
-const FULL_CATALOG_DRIVERS: ReadonlySet<string> = new Set(["codex", "claudeAgent", "muse"]);
 const LISTED_MODEL_LIMIT = 8;
+const MODELS_NOTE =
+  "`models` is a short list and `omittedModels` counts the rest. `search` with part of a model's id or label finds them.";
 
 type ModelPreferences =
   | { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> }
@@ -455,11 +455,7 @@ function listCapabilityModels(input: {
     return { listed, omitted: matches.length - listed.length };
   }
   const current = visible.filter((model) => !model.isLegacy);
-  const shown = new Set(
-    FULL_CATALOG_DRIVERS.has(input.provider.driver)
-      ? current
-      : current.slice(0, LISTED_MODEL_LIMIT),
-  );
+  const shown = new Set(current.slice(0, LISTED_MODEL_LIMIT));
   const listed = visible.filter((model) => input.isPinned(model) || shown.has(model));
   return { listed, omitted: visible.length - listed.length };
 }
@@ -3673,6 +3669,7 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        modelsNote: MODELS_NOTE,
         providers: entries.map(({ listed: entry, provider, refusals }) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const constraints = [

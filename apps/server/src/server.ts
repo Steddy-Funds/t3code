@@ -1300,7 +1300,11 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerThreadRelay.layer,
       PeerMachineRelay.layer,
       PeerClientPairing.layer,
-    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
+    ).pipe(
+      Layer.provideMerge(Identity.QuoteResolver.layer),
+      Layer.provideMerge(PeerMcpClient.layer),
+      Layer.provideMerge(PeerLinks.layer),
+    ),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(

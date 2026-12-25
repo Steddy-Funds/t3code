@@ -2,6 +2,8 @@ import {
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   OrchestratorMcpFailure,
+  type PeerAttestedQuote,
+  type PeerAttestedQuoteAnswer,
   type PeerLinkError,
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
@@ -52,6 +54,8 @@ export class PeerMcpClient extends Context.Service<
       readonly questionCursor?: string | undefined;
       /** The thread here the call is made for, sent as `T3-Sender-Thread`. */
       readonly sender?: OrchestrationV2LinkedSender;
+      readonly peerAttestedQuotes?: ReadonlyArray<PeerAttestedQuote>;
+      readonly peerQuoteAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>;
       readonly spendsSpareTokens?: boolean;
       readonly success: S;
       /** Refuses the call here, with `refused` as the reason, when the peer lacks this capability. */
@@ -286,12 +290,21 @@ const make = Effect.gen(function* () {
                 .map((part) => encodeURIComponent(part.toWellFormed()))
                 .join("/"),
             };
-      // The peer keeps the name this environment paired with; this one follows a rename.
+      const descriptor = yield* environment.getDescriptor;
       const labelHeader = {
         [McpInvocationContext.LINK_LABEL_HEADER]: encodeURIComponent(
-          `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${(yield* environment.getDescriptor).label}`.toWellFormed(),
+          `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${descriptor.label}`.toWellFormed(),
         ),
+        [McpInvocationContext.LINK_ENVIRONMENT_HEADER]: descriptor.environmentId,
       };
+      const metaEntries: Record<string, unknown> = {};
+      if (input.peerAttestedQuotes !== undefined && input.peerAttestedQuotes.length > 0) {
+        metaEntries[McpInvocationContext.PEER_ATTESTED_QUOTES_META_KEY] = input.peerAttestedQuotes;
+      }
+      if (input.peerQuoteAnswers !== undefined && input.peerQuoteAnswers.length > 0) {
+        metaEntries[McpInvocationContext.PEER_QUOTE_ANSWERS_META_KEY] = input.peerQuoteAnswers;
+      }
+      const hasMeta = Object.keys(metaEntries).length > 0;
       const sessionKey = `${input.environmentId} ${resolved.url}`;
       const callOnce = (sessionId: string) =>
         post(
@@ -301,7 +314,11 @@ const make = Effect.gen(function* () {
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
-            params: { name: input.tool, arguments: input.arguments },
+            params: {
+              name: input.tool,
+              arguments: input.arguments,
+              ...(hasMeta ? { _meta: metaEntries } : {}),
+            },
           },
           {
             ...limitHeader,

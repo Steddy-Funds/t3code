@@ -4,17 +4,22 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   isRuntimeModeAbove,
   CommandId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+  EnvironmentId,
+  type IdentityRosterSnapshot,
   ProviderDriverKind,
   type ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
   MessageId,
+  messageStanding,
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   orchestratorMcpHeldTaskNext,
   TurnItemId,
+  type OrchestrationMessageContext,
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
@@ -24,6 +29,8 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  type QuoteContextRecord,
+  type QuoteRequest,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -118,6 +125,9 @@ import * as Stream from "effect/Stream";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
+import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { providersOnKey } from "../provider/outagesOnKey.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1514,6 +1524,8 @@ function timelineItem(input: {
   readonly maxChars: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
+  readonly roster?: IdentityRosterSnapshot;
+  readonly signedBlockByItemId?: ReadonlyMap<TurnItemId, string>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
   const itemText = turnItemText(item);
@@ -1539,6 +1551,18 @@ function timelineItem(input: {
       ? withoutWebhookUrlToken(activity.description)
       : undefined;
   const descriptionEnd = textPageEnd(description ?? null, 0, input.maxChars);
+  const standing =
+    message === undefined
+      ? undefined
+      : messageStanding(message, input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT);
+  const signers = message?.signature?.statement.signers;
+  const signedBlock = input.signedBlockByItemId?.get(input.row.sourceItemId);
+  const quotes =
+    message?.context?.records.flatMap((record) =>
+      record.kind === "quote" && "quote" in record && record.quote !== undefined
+        ? [record.quote]
+        : [],
+    ) ?? [];
   return {
     position: input.row.position,
     visibility: input.row.visibility,
@@ -1567,6 +1591,10 @@ function timelineItem(input: {
       : {}),
     textTruncated,
     ...(textTruncated ? { nextTextOffset: end } : {}),
+    ...(standing === undefined ? {} : { standing }),
+    ...(signers === undefined || signers.length === 0 ? {} : { signers }),
+    ...(signedBlock === undefined ? {} : { signedBlock }),
+    ...(quotes.length === 0 ? {} : { quotes }),
     updatedAt: DateTime.formatIso(input.row.item.updatedAt),
   };
 }
@@ -1682,6 +1710,68 @@ const make = Effect.gen(function* () {
   const launches = yield* DelegateLaunches.DelegateLaunches;
   const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
+  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const identityRosterOpt = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
+
+  const resolveOutgoingQuotes = Effect.fn("OrchestratorMcpService.resolveOutgoingQuotes")(
+    function* (
+      scope: McpInvocationScope,
+      text: string,
+      requestedQuotes: ReadonlyArray<QuoteRequest> | undefined,
+    ): Effect.fn.Return<
+      { readonly text: string; readonly context: OrchestrationMessageContext | undefined },
+      OrchestratorMcpFailure
+    > {
+      const peerAttested =
+        scope.client?.linked === true && scope.thread === undefined
+          ? scope.client.peerAttestedQuotes
+          : undefined;
+      const hasRequested = requestedQuotes !== undefined && requestedQuotes.length > 0;
+      const hasPeerAttested = peerAttested !== undefined && peerAttested.length > 0;
+      if (!hasRequested && !hasPeerAttested && text.length === 0) {
+        return { text, context: undefined };
+      }
+      if (Option.isNone(quoteResolverOpt)) {
+        if (hasRequested) {
+          return yield* failure(
+            "capability_denied",
+            "Signed quotes are not available on this server.",
+          );
+        }
+        return { text, context: undefined };
+      }
+      const quoteCaller = QuoteResolver.quoteCallerFromScope(scope);
+      const records: QuoteContextRecord[] = [];
+      if (hasRequested) {
+        records.push(
+          ...(yield* quoteResolverOpt.value.fromRequests(quoteCaller, requestedQuotes!)),
+        );
+      }
+      if (text.length > 0) {
+        const scanned = yield* quoteResolverOpt.value.fromText(text, quoteCaller).pipe(
+          Effect.orElseSucceed(() => ({
+            text,
+            records: [] as ReadonlyArray<QuoteContextRecord>,
+          })),
+        );
+        records.push(...scanned.records);
+      }
+      if (hasPeerAttested && scope.client !== undefined) {
+        const peerEnvId =
+          scope.client.peerEnvironmentId ??
+          scope.client.senderThread?.environmentId ??
+          EnvironmentId.make(
+            scope.client.label.replace(LINK_CLIENT_NAME_PREFIX, "").trim() ||
+              scope.client.sessionId,
+          );
+        const attested = yield* quoteResolverOpt.value
+          .fromPeerAttested(peerEnvId, peerAttested!)
+          .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<QuoteContextRecord>));
+        records.push(...attested);
+      }
+      return QuoteResolver.appendQuoteReferences(text, records);
+    },
+  );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3775,12 +3865,6 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
-      if (given.quotes !== undefined && given.quotes.length > 0) {
-        return yield* failure(
-          "capability_denied",
-          "Signed quotes are not available yet on this server.",
-        );
-      }
       const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
       if (input.newSandbox && input.place === "machine")
         return yield* failure(
@@ -4002,6 +4086,7 @@ const make = Effect.gen(function* () {
       if (input.newSandbox && workspaceStrategy?.type === "worktree")
         workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
+      const quotedTask = yield* resolveOutgoingQuotes(scope, taskPrompt(input), input.quotes);
       const left = yield* usageLeft.ofModel(
         providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
         child.modelSelection,
@@ -4022,7 +4107,8 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task: quotedTask.text,
+              ...(quotedTask.context === undefined ? {} : { context: quotedTask.context }),
               ...(title === undefined ? {} : { title }),
               modelSelection: child.modelSelection,
               runtimeMode: child.runtimeMode,
@@ -4334,14 +4420,6 @@ const make = Effect.gen(function* () {
     }),
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
-        if (
-          input.threads.some((thread) => thread.quotes !== undefined && thread.quotes.length > 0)
-        ) {
-          return yield* failure(
-            "capability_denied",
-            "Signed quotes are not available yet on this server.",
-          );
-        }
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
@@ -4413,8 +4491,14 @@ const make = Effect.gen(function* () {
                 title: request.title,
                 index,
               });
+              const hasPromptOrQuotes =
+                request.prompt !== undefined ||
+                (request.quotes !== undefined && request.quotes.length > 0);
+              const quotedInitial = hasPromptOrQuotes
+                ? yield* resolveOutgoingQuotes(scope, request.prompt ?? "", request.quotes)
+                : undefined;
               const initialMessage =
-                request.prompt === undefined
+                quotedInitial === undefined
                   ? undefined
                   : {
                       senderThreadId: scope.thread.threadId,
@@ -4423,7 +4507,10 @@ const make = Effect.gen(function* () {
                         requestKey: key,
                         index,
                       }),
-                      text: request.prompt,
+                      text: quotedInitial.text,
+                      ...(quotedInitial.context === undefined
+                        ? {}
+                        : { context: quotedInitial.context }),
                       attachments: [],
                     };
               const start = isRetryOfAcceptedCreation
@@ -4715,11 +4802,8 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadListResult;
     }),
     readThread: Effect.fn("OrchestratorMcpService.readThread")(function* (scope, input) {
-      if (input.signed !== undefined) {
-        return yield* failure(
-          "capability_denied",
-          "Signed message blocks are not available yet on this server.",
-        );
+      if (input.signed !== undefined && input.itemId === undefined) {
+        return yield* failure("invalid_request", "Pass itemId together with signed.");
       }
       const requestedRunLimit =
         input.runLimit ??
@@ -4763,6 +4847,37 @@ const make = Effect.gen(function* () {
         { concurrency: 1 },
       );
       const messagesByThreadId = new Map(sourceMessages);
+      const roster = Option.isSome(identityRosterOpt)
+        ? yield* identityRosterOpt.value.current.pipe(
+            Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+          )
+        : EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+      let signedBlockByItemId: ReadonlyMap<TurnItemId, string> | undefined;
+      if (input.signed !== undefined && input.itemId !== undefined) {
+        if (Option.isNone(quoteResolverOpt)) {
+          return yield* failure(
+            "capability_denied",
+            "Signed message blocks are not available on this server.",
+          );
+        }
+        const targetRow = timeline.items.find((row) => row.sourceItemId === input.itemId);
+        const targetMessageId =
+          targetRow !== undefined &&
+          (targetRow.item.type === "user_message" || targetRow.item.type === "assistant_message")
+            ? targetRow.item.messageId
+            : null;
+        if (targetRow === undefined || targetMessageId === null) {
+          return yield* failure("invalid_request", "The requested item is not a message.");
+        }
+        const rendered = yield* quoteResolverOpt.value
+          .renderSignedBlock({
+            threadId: targetRow.sourceThreadId,
+            messageId: targetMessageId,
+            format: input.signed,
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+        signedBlockByItemId = new Map([[targetRow.sourceItemId, rendered.block]]);
+      }
       const firstPage =
         input.afterPosition === undefined &&
         input.itemId === undefined &&
@@ -4798,6 +4913,8 @@ const make = Effect.gen(function* () {
           row,
           maxChars,
           messagesByThreadId,
+          roster,
+          ...(signedBlockByItemId === undefined ? {} : { signedBlockByItemId }),
           ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
         })),
         newestFirst,
@@ -4867,17 +4984,12 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadReadResult;
     }),
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
-      if (input.quotes !== undefined && input.quotes.length > 0) {
-        return yield* failure(
-          "capability_denied",
-          "Signed quotes are not available yet on this server.",
-        );
-      }
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
       yield* requireReachable(scope, input.threadId, "That thread", true);
+      const quoted = yield* resolveOutgoingQuotes(scope, input.message, input.quotes);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
@@ -4901,7 +5013,8 @@ const make = Effect.gen(function* () {
             ? { linkedSender: scope.client.senderThread }
             : {}),
           messageId,
-          text: input.message,
+          text: quoted.text,
+          ...(quoted.context === undefined ? {} : { context: quoted.context }),
           attachments: [],
           mode,
           ...(input.freshContext ? { freshContext: true } : {}),

@@ -1,24 +1,582 @@
 import {
-  type EnvironmentId,
+  type ComposerContextRecord,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+  EnvironmentId,
   IdentityError,
   type IdentityGetSignedBlockInput,
   type IdentityGetSignedBlockResult,
+  type IdentityRosterSnapshot,
+  MessageId,
+  type MessageRef,
+  type MessageSignature,
+  type OrchestrationMessageContext,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  OrchestratorMcpThreadReadResult,
   type PeerAttestedQuote,
+  type PeerAttestedQuoteAnswer,
   type Quote,
   type QuoteContextRecord,
+  type QuoteOverride,
   type QuoteRequest,
-  type ThreadId,
+  type QuotedAnswer,
+  type QuotedChipSummary,
+  type QuotedSigner,
+  type Signer,
+  ThreadId,
 } from "@t3tools/contracts";
+import {
+  collectComposerContextReferences,
+  formatComposerContextReference,
+  sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
+import {
+  canonicalAnswerSha256,
+  extractSignatureBody,
+  type FoundSignedBlock,
+  signedBlock,
+} from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { fencingLinkOrigin } from "../mcp/linkOrigin.ts";
+import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as IdentityRoster from "./IdentityRoster.ts";
+import * as Overrides from "./Overrides.ts";
+import * as SignatureCheck from "./SignatureCheck.ts";
+
+const ANSWER_MAX_CHARS = 8_000;
+const REMOTE_LOOKUP_TIMEOUT = Duration.seconds(5);
+const QUOTE_UNAVAILABLE_MESSAGE = "Cannot quote that message.";
+const MAX_FLATTEN_HOPS = 8;
+const MAX_REMOTE_PAGES = 20;
+const MAX_REMOTE_TEXT_PAGES = 20;
+const REMOTE_PAGE_LIMIT = 100;
+const REMOTE_PAGE_CHARS = 20_000;
+const CONTROL_AND_BIDI = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]+/gu;
 
 export interface QuoteCallerContext {
   readonly environmentId?: EnvironmentId;
   readonly threadId?: ThreadId;
   readonly linkOriginSessionId?: string;
+  readonly capabilities?: ReadonlySet<string>;
+  readonly linkedClient?: boolean;
+  readonly linkedEnvironments?: boolean;
+  readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>;
+  readonly scope?: McpInvocationContext.McpInvocationScope;
 }
+
+export const quoteCallerFromScope = (
+  scope: McpInvocationContext.McpInvocationScope,
+): QuoteCallerContext => {
+  const fenced = fencingLinkOrigin({ scope, caller: undefined });
+  return {
+    environmentId: scope.environmentId,
+    ...(scope.thread === undefined ? {} : { threadId: scope.thread.threadId }),
+    ...(fenced === undefined ? {} : { linkOriginSessionId: fenced.sessionId }),
+    capabilities: scope.capabilities,
+    ...(scope.client?.linked === true ? { linkedClient: true } : {}),
+    ...(scope.linkedEnvironments === undefined
+      ? {}
+      : { linkedEnvironments: scope.linkedEnvironments }),
+    ...(scope.client?.peerQuoteAnswers === undefined
+      ? {}
+      : { peerAnswers: scope.client.peerQuoteAnswers }),
+    scope,
+  };
+};
+
+const stripControls = (value: string): string => value.replace(CONTROL_AND_BIDI, " ").trim();
+
+const quoteRecordLabel = (quote: Quote): string => {
+  if (quote.found === "not_found") {
+    const id = quote.claimed?.messageId;
+    return sanitizeComposerContextLabel(
+      id === undefined ? "Unverified quote" : `Quote ${stripControls(id)}`,
+      "quote",
+    );
+  }
+  const who =
+    quote.signer?.person ??
+    (quote.author.createdBy === "agent"
+      ? "Agent"
+      : quote.found === "original" && quote.attestedBy !== undefined
+        ? `Unsigned (${quote.attestedBy})`
+        : "Unsigned");
+  const snippet = stripControls(quote.focus ?? quote.text).slice(0, 64);
+  const raw = snippet.length > 0 ? `${stripControls(who)}: ${snippet}` : stripControls(who);
+  return sanitizeComposerContextLabel(raw, "quote");
+};
+
+const buildQuoteContextRecord = (
+  request: QuoteRequest,
+  quote: Quote,
+  seed: string,
+): QuoteContextRecord => ({
+  version: 1,
+  kind: "quote",
+  contextId: toKindScopedComposerContextId("quote", seed),
+  label: quoteRecordLabel(quote),
+  request,
+  quote,
+});
+
+export const appendQuoteReferences = (
+  text: string,
+  records: ReadonlyArray<QuoteContextRecord>,
+  existing?: OrchestrationMessageContext,
+): {
+  readonly text: string;
+  readonly context: OrchestrationMessageContext | undefined;
+} => {
+  if (records.length === 0) {
+    return { text, context: existing };
+  }
+  const existingRecords = existing?.records ?? [];
+  const usedIds = new Set<string>(existingRecords.map((record) => record.contextId));
+  const referencedIds = new Set<string>(
+    collectComposerContextReferences(text).map((occurrence) => occurrence.contextId),
+  );
+  const uniqueRecords: QuoteContextRecord[] = [];
+  const refsToAppend: string[] = [];
+  for (const record of records) {
+    let contextId = record.contextId;
+    let suffix = 2;
+    while (usedIds.has(contextId)) {
+      contextId = toKindScopedComposerContextId("quote", `${record.contextId}_${suffix}`);
+      suffix += 1;
+    }
+    usedIds.add(contextId);
+    const normalized: QuoteContextRecord =
+      contextId === record.contextId ? record : { ...record, contextId };
+    uniqueRecords.push(normalized);
+    if (!referencedIds.has(normalized.contextId)) {
+      refsToAppend.push(formatComposerContextReference(normalized));
+      referencedIds.add(normalized.contextId);
+    }
+  }
+  const nextText =
+    refsToAppend.length === 0
+      ? text
+      : text.trim().length === 0
+        ? refsToAppend.join("\n")
+        : `${text}\n\n${refsToAppend.join("\n")}`;
+  return {
+    text: nextText,
+    context: {
+      version: 1,
+      records: [...existingRecords, ...uniqueRecords],
+    },
+  };
+};
+
+export const formatQuoteAsPlainFallback = (quote: Quote): string => {
+  if (quote.found === "not_found") {
+    const id = quote.claimed?.messageId;
+    return id === undefined
+      ? "Quote cannot be found."
+      : `Quote cannot be found for message ${stripControls(id)}.`;
+  }
+  if (quote.signature !== undefined) {
+    try {
+      return signedBlock.render(
+        {
+          statement: quote.signature.statement,
+          text: quote.text,
+          armored: quote.signature.armored,
+        },
+        "sig",
+      );
+    } catch {
+      return quote.text;
+    }
+  }
+  const source = `t3-thread://v2/${stripControls(quote.source.environmentId)}/${stripControls(quote.source.threadId)} (message ${stripControls(quote.source.messageId)})`;
+  const who =
+    quote.author.createdBy === "agent"
+      ? quote.author.senderThreadId === undefined
+        ? "agent message"
+        : `agent message from ${stripControls(quote.author.senderThreadId)}`
+      : quote.found === "original" && quote.attestedBy !== undefined
+        ? `unsigned message according to ${stripControls(quote.attestedBy)}`
+        : "unsigned message";
+  const body = quote.text
+    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+    .map((line) => (line.length > 0 ? `> ${line}` : ">"))
+    .join("\n");
+  return `[Quoted ${who} from ${source} at ${stripControls(quote.sentAt)}]\n${body}`;
+};
+
+const parseIsoMs = (value: string | undefined): number | undefined => {
+  if (value === undefined) return undefined;
+  const parsed = DateTime.make(value);
+  return Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : undefined;
+};
+
+const effectiveMessageTimeMs = (message: OrchestrationV2ConversationMessage): number => {
+  const firstSight = DateTime.toEpochMillis(message.createdAt);
+  const sig = message.signature;
+  if (sig === undefined || sig.verdict.is !== "valid") return firstSight;
+  const signedRef =
+    sig.statement.kind === "confirm"
+      ? parseIsoMs(sig.statement.sent)
+      : parseIsoMs(sig.statement.date);
+  return signedRef === undefined ? firstSight : Math.min(signedRef, firstSight);
+};
+
+export const signerFromRoster = (
+  signature: MessageSignature | undefined,
+  roster: IdentityRosterSnapshot,
+): QuotedSigner | undefined => {
+  if (signature === undefined || signature.verdict.is !== "valid") return undefined;
+  const fp = signature.fingerprint.trim().toUpperCase();
+  const key = roster.keys.find((candidate) => candidate.fingerprint.trim().toUpperCase() === fp);
+  if (key === undefined) return undefined;
+  const githubSet = new Set(key.github.map((login) => login.toLowerCase()));
+  const checkedSigners: Signer[] = [];
+  const uncheckedSigners: Signer[] = [];
+  for (const signer of signature.statement.signers) {
+    if (
+      signer.startsWith("github:") &&
+      githubSet.has(signer.slice("github:".length).toLowerCase())
+    ) {
+      checkedSigners.push(signer);
+    } else {
+      uncheckedSigners.push(signer);
+    }
+  }
+  return {
+    person: key.person,
+    github: key.github,
+    role: key.role,
+    ...(checkedSigners.length > 0 ? { checkedSigners } : {}),
+    ...(uncheckedSigners.length > 0 ? { uncheckedSigners } : {}),
+    ...(key.removedAt !== undefined ? { keyRemovedLater: true } : {}),
+  };
+};
+
+const countLaterFromSigner = (
+  target: OrchestrationV2ConversationMessage,
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+  roster: IdentityRosterSnapshot,
+  targetSigner: QuotedSigner | undefined,
+): { readonly signed: number; readonly unsigned: number } => {
+  if (targetSigner === undefined && target.createdBy !== "user") {
+    return { signed: 0, unsigned: 0 };
+  }
+  const targetTime = effectiveMessageTimeMs(target);
+  const targetIndex = messages.findIndex((candidate) => candidate.id === target.id);
+  const keyPersonByFp = new Map(
+    roster.keys.map((key) => [key.fingerprint.trim().toUpperCase(), key] as const),
+  );
+  let signed = 0;
+  let unsigned = 0;
+  for (let i = 0; i < messages.length; i += 1) {
+    const candidate = messages[i]!;
+    if (candidate.id === target.id || candidate.role !== "user") continue;
+    const candidateTime = effectiveMessageTimeMs(candidate);
+    if (candidateTime < targetTime) continue;
+    if (candidateTime === targetTime && targetIndex !== -1 && i <= targetIndex) continue;
+    const sig = candidate.signature;
+    if (sig !== undefined && sig.verdict.is === "valid") {
+      const candidateKey = keyPersonByFp.get(sig.fingerprint.trim().toUpperCase());
+      if (candidateKey === undefined) {
+        if (candidate.createdBy === "user") unsigned += 1;
+        continue;
+      }
+      if (targetSigner !== undefined) {
+        if (
+          candidateKey.person === targetSigner.person &&
+          candidateKey.role === targetSigner.role
+        ) {
+          signed += 1;
+        }
+      } else if (candidateKey.role === "person") {
+        signed += 1;
+      }
+      continue;
+    }
+    if (candidate.createdBy === "user" && (sig === undefined || sig.verdict.is === "unknown_key")) {
+      unsigned += 1;
+    }
+  }
+  return { signed, unsigned };
+};
+
+const formatAnswerText = (
+  rawText: string,
+  source: MessageRef,
+  localEnvId: EnvironmentId,
+  itemId?: string,
+): string => {
+  if (rawText.length <= ANSWER_MAX_CHARS) return rawText;
+  const remaining = rawText.length - ANSWER_MAX_CHARS;
+  const envArg =
+    source.environmentId === localEnvId
+      ? ""
+      : ` environmentId="${stripControls(source.environmentId)}"`;
+  const itemArg = itemId === undefined ? "" : ` itemId="${stripControls(itemId)}"`;
+  return `${rawText.slice(0, ANSWER_MAX_CHARS)}\n... (${remaining} more characters; read the rest with t3_thread_read threadId="${stripControls(source.threadId)}"${envArg}${itemArg} textOffset=${ANSWER_MAX_CHARS})`;
+};
+
+const chipContentFromRecord = (record: ComposerContextRecord): string | undefined => {
+  if ("payload" in record) {
+    return JSON.stringify(record.payload);
+  }
+  switch (record.kind) {
+    case "image":
+    case "file":
+      return `${record.name} (${record.mimeType}, ${record.sizeBytes} bytes)`;
+    case "terminal":
+      return `${record.terminalLabel} (${record.lineStart}-${record.lineEnd})\n${record.text}`;
+    case "element":
+      return [
+        record.pageTitle ? `${record.pageTitle} (${record.pageUrl})` : record.pageUrl,
+        `${record.tagName} ${record.selector}`,
+        record.htmlPreview,
+      ]
+        .filter((part) => part.trim().length > 0)
+        .join("\n");
+    case "preview-annotation":
+      return [
+        record.pageTitle ? `${record.pageTitle} (${record.pageUrl})` : record.pageUrl,
+        record.comment,
+        record.targetSummary ?? "",
+      ]
+        .filter((part) => part.trim().length > 0)
+        .join("\n");
+    case "review-comment":
+      return [
+        record.image
+          ? `${record.image.name} (pin ${record.image.pin})`
+          : `${record.filePath} ${record.rangeLabel}`,
+        record.text,
+        record.diff,
+      ]
+        .filter((part) => part.trim().length > 0)
+        .join("\n");
+    case "mention":
+      return record.path;
+    case "skill":
+      return record.name;
+    case "thread":
+      return `${record.title} (t3-thread://v2/${record.environmentId}/${record.threadId})`;
+    case "environment":
+      return `${record.label} (${record.environmentId})`;
+    case "response":
+      return record.citation.text;
+    case "quote":
+      return undefined;
+  }
+};
+
+const chipsFromOriginalMessage = (
+  message: OrchestrationV2ConversationMessage,
+): ReadonlyArray<QuotedChipSummary> => {
+  const chips: QuotedChipSummary[] = [];
+  const coveredAttachments = new Set<string>();
+  for (const record of message.context?.records ?? []) {
+    if (record.kind === "quote") continue;
+    if ((record.kind === "file" || record.kind === "image") && "attachmentId" in record) {
+      coveredAttachments.add(record.attachmentId);
+    }
+    const content = chipContentFromRecord(record);
+    chips.push({
+      kind: record.kind,
+      label: record.label,
+      ...(content !== undefined && content.length > 0 ? { content } : {}),
+    });
+  }
+  for (const attachment of message.attachments) {
+    if (coveredAttachments.has(attachment.id)) continue;
+    chips.push({
+      kind: attachment.type === "image" ? "image" : "file",
+      label: attachment.name,
+      content: `${attachment.name} (${attachment.mimeType}, ${attachment.sizeBytes} bytes)`,
+    });
+  }
+  return chips;
+};
+
+const chipsFromCarriedBlock = (block: FoundSignedBlock): ReadonlyArray<QuotedChipSummary> =>
+  block.statement.files.map((file) => ({
+    kind: "file",
+    label: file.name,
+  }));
+
+const turnItemRequestAnswerValue = (
+  item: Extract<
+    OrchestrationV2TurnItem,
+    { readonly type: "user_input_request" | "approval_request" }
+  >,
+): { readonly text: string; readonly hashValue: unknown } => {
+  if (item.type === "user_input_request") {
+    const lines = item.questions.map((question) => {
+      const opts = question.options.map((option) => `- ${option.label}: ${option.description}`);
+      return [question.header, question.question, ...opts].filter(Boolean).join("\n");
+    });
+    return { text: lines.join("\n\n"), hashValue: item.questions };
+  }
+  const approvalText = [item.requestKind, item.prompt ?? item.title ?? "", item.reason ?? ""]
+    .filter(Boolean)
+    .join("\n");
+  return { text: approvalText, hashValue: approvalText };
+};
+
+const resolveAnswersForMessage = (input: {
+  readonly message: OrchestrationV2ConversationMessage;
+  readonly source: MessageRef;
+  readonly localEnvId: EnvironmentId;
+  readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+}): ReadonlyArray<QuotedAnswer> => {
+  const { message, source, localEnvId, messages, turnItems, peerAnswers } = input;
+  const itemIdByMessageId = new Map<string, string>();
+  const requestItemById = new Map<
+    string,
+    Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" | "approval_request" }>
+  >();
+  for (const item of turnItems) {
+    if (item.type === "user_message" || item.type === "assistant_message") {
+      itemIdByMessageId.set(item.messageId, item.id);
+    } else if (item.type === "user_input_request" || item.type === "approval_request") {
+      requestItemById.set(item.requestId, item);
+      requestItemById.set(item.id, item);
+    }
+  }
+  const messageById = new Map(messages.map((candidate) => [candidate.id as string, candidate]));
+  const peerById = new Map(
+    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate.text]),
+  );
+  const statementAnswers = message.signature?.statement.answers;
+  if (statementAnswers !== undefined && statementAnswers.length > 0) {
+    return statementAnswers.map((answer): QuotedAnswer => {
+      const answeredMessage = messageById.get(answer.id);
+      if (answeredMessage !== undefined) {
+        const covered = answer.sha256 !== undefined;
+        const hashMatches = covered
+          ? canonicalAnswerSha256(answeredMessage.text) === answer.sha256
+          : undefined;
+        return {
+          messageId: MessageId.make(answer.id),
+          text: formatAnswerText(
+            answeredMessage.text,
+            source,
+            localEnvId,
+            itemIdByMessageId.get(answer.id),
+          ),
+          covered,
+          ...(hashMatches === undefined ? {} : { hashMatches }),
+        };
+      }
+      const answeredRequest = requestItemById.get(answer.id);
+      if (answeredRequest !== undefined) {
+        const { text, hashValue } = turnItemRequestAnswerValue(answeredRequest);
+        const covered = answer.sha256 !== undefined;
+        const hashMatches = covered
+          ? canonicalAnswerSha256(hashValue) === answer.sha256 ||
+            canonicalAnswerSha256(text) === answer.sha256
+          : undefined;
+        return {
+          messageId: MessageId.make(answer.id),
+          text: formatAnswerText(text, source, localEnvId, answeredRequest.id),
+          covered,
+          ...(hashMatches === undefined ? {} : { hashMatches }),
+        };
+      }
+      const peerText = peerById.get(answer.id);
+      if (peerText !== undefined) {
+        const covered = answer.sha256 !== undefined;
+        const hashMatches = covered ? canonicalAnswerSha256(peerText) === answer.sha256 : undefined;
+        return {
+          messageId: MessageId.make(answer.id),
+          text: formatAnswerText(peerText, source, localEnvId),
+          covered,
+          ...(hashMatches === undefined ? {} : { hashMatches }),
+        };
+      }
+      return {
+        messageId: MessageId.make(answer.id),
+        text: "(answered message not available here)",
+        covered: answer.sha256 !== undefined,
+      };
+    });
+  }
+  const responseAnswers: QuotedAnswer[] = [];
+  for (const record of message.context?.records ?? []) {
+    if (record.kind !== "response" || !("itemId" in record) || !("citation" in record)) continue;
+    const item = turnItems.find((candidate) => candidate.id === record.itemId);
+    const linkedMessage =
+      item !== undefined && (item.type === "user_message" || item.type === "assistant_message")
+        ? messageById.get(item.messageId)
+        : undefined;
+    const rawText = linkedMessage?.text ?? record.citation.text;
+    responseAnswers.push({
+      messageId: linkedMessage?.id ?? MessageId.make(record.itemId),
+      text: formatAnswerText(rawText, source, localEnvId, record.itemId),
+      covered: false,
+    });
+  }
+  return responseAnswers;
+};
+
+const resolveAnswersFromBlock = (
+  block: FoundSignedBlock,
+  localEnvId: EnvironmentId,
+  peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>,
+): ReadonlyArray<QuotedAnswer> => {
+  const answers = block.statement.answers;
+  if (answers === undefined || answers.length === 0) return [];
+  const peerById = new Map(
+    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate.text]),
+  );
+  const source: MessageRef = {
+    environmentId: block.statement.to.environmentId,
+    threadId: block.statement.to.threadId,
+    messageId: block.statement.id,
+  };
+  return answers.map((answer): QuotedAnswer => {
+    const rawText = peerById.get(answer.id);
+    if (rawText === undefined) {
+      return {
+        messageId: MessageId.make(answer.id),
+        text: "(answered message not available here)",
+        covered: answer.sha256 !== undefined,
+      };
+    }
+    const covered = answer.sha256 !== undefined;
+    const hashMatches = covered ? canonicalAnswerSha256(rawText) === answer.sha256 : undefined;
+    return {
+      messageId: MessageId.make(answer.id),
+      text: formatAnswerText(rawText, source, localEnvId),
+      covered,
+      ...(hashMatches === undefined ? {} : { hashMatches }),
+    };
+  });
+};
+
+const normalizedSigBody = (armored: string): string | null => {
+  try {
+    return extractSignatureBody(armored);
+  } catch {
+    return null;
+  }
+};
+
+const delegatedTaskThreadId = (threadId: ThreadId): ThreadId | null =>
+  threadId.startsWith("task:") ? ThreadId.make(`thread:delegated-task:${threadId.slice(5)}`) : null;
 
 const notAvailable = (operation: string) =>
   Effect.fail(
@@ -53,28 +611,1031 @@ export class QuoteResolver extends Context.Service<
     readonly renderSignedBlock: (
       input: IdentityGetSignedBlockInput,
     ) => Effect.Effect<IdentityGetSignedBlockResult, IdentityError>;
+    readonly rawAnswersFor: (
+      records: ReadonlyArray<QuoteContextRecord>,
+    ) => Effect.Effect<ReadonlyArray<PeerAttestedQuoteAnswer>>;
   }
 >()("t3/identity/QuoteResolver") {}
 
-export const layer = Layer.succeed(QuoteResolver, {
-  fromRequests: Effect.fn("QuoteResolver.fromRequests")(function* (
-    _caller: QuoteCallerContext,
-    requests: ReadonlyArray<QuoteRequest>,
+const make = Effect.gen(function* () {
+  const threadsOpt = yield* Effect.serviceOption(ThreadManagementService.ThreadManagementService);
+  const sqlOpt = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const environmentOpt = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const rosterOpt = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
+  const signatureCheckOpt = yield* Effect.serviceOption(SignatureCheck.SignatureCheck);
+  const overridesOpt = yield* Effect.serviceOption(Overrides.Overrides);
+  const peerLinksOpt = yield* Effect.serviceOption(PeerLinks.PeerLinks);
+  const peerMcpOpt = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
+
+  const localEnvironmentId = Effect.gen(function* () {
+    if (Option.isSome(environmentOpt)) {
+      return yield* environmentOpt.value.getEnvironmentId;
+    }
+    return EnvironmentId.make("environment:local");
+  });
+
+  const currentRoster = Option.isSome(rosterOpt)
+    ? rosterOpt.value.current.pipe(Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT))
+    : Effect.succeed(EMPTY_IDENTITY_ROSTER_SNAPSHOT);
+
+  const overrideOf = (ref: MessageRef): Effect.Effect<QuoteOverride | undefined> =>
+    Option.isNone(overridesOpt)
+      ? Effect.undefined
+      : overridesOpt.value.of(ref).pipe(
+          Effect.map((record): QuoteOverride | undefined =>
+            record === null
+              ? undefined
+              : {
+                  by: record.by,
+                  how: record.how,
+                  at: record.at,
+                  ...(record.text.length > 0 ? { reason: record.text } : {}),
+                },
+          ),
+          Effect.orElseSucceed(() => undefined),
+        );
+
+  const checkBlockLocally = Effect.fn("QuoteResolver.checkBlockLocally")(function* (
+    block: FoundSignedBlock,
   ) {
-    if (requests.length === 0) return [];
-    return yield* new OrchestratorMcpFailure({
-      code: "capability_denied",
-      message: "Quote resolution is not available yet.",
+    if (Option.isNone(signatureCheckOpt)) return undefined;
+    return yield* signatureCheckOpt.value
+      .check({ statement: block.statement, armored: block.armored }, block.words, {
+        expectedTo: block.statement.to,
+        expectedMessageId: block.statement.id,
+        checkReplay: false,
+      })
+      .pipe(Effect.orElseSucceed(() => undefined));
+  });
+
+  const loadLocalThreadShell = Effect.fn("QuoteResolver.loadLocalThreadShell")(function* (
+    threadId: ThreadId,
+  ) {
+    if (Option.isNone(threadsOpt)) return null;
+    const threads = threadsOpt.value;
+    const exact = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    const candidate = exact === null ? delegatedTaskThreadId(threadId) : null;
+    const shell =
+      candidate === null
+        ? exact
+        : yield* threads.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null));
+    if (shell === null || shell.deletedAt !== null) return null;
+    return shell;
+  });
+
+  const findLocalMessageLocationBySql = Effect.fn("QuoteResolver.findLocalMessageLocationBySql")(
+    function* (input: {
+      readonly messageId?: MessageId;
+      readonly threadId?: ThreadId;
+      readonly armored?: string;
+    }): Effect.fn.Return<{ readonly threadId: ThreadId; readonly messageId: MessageId } | null> {
+      if (Option.isNone(sqlOpt)) return null;
+      const sql = sqlOpt.value;
+      const targetBody = input.armored === undefined ? null : normalizedSigBody(input.armored);
+      if (targetBody !== null) {
+        const fromSignedTable = yield* sql<{
+          readonly threadId: string;
+          readonly messageId: string;
+          readonly armored: string;
+        }>`
+          SELECT thread_id AS "threadId", message_id AS "messageId", armored
+          FROM signed_messages
+        `.pipe(Effect.orElseSucceed(() => []));
+        for (const row of fromSignedTable) {
+          if (normalizedSigBody(row.armored) === targetBody) {
+            return {
+              threadId: ThreadId.make(row.threadId),
+              messageId: MessageId.make(row.messageId),
+            };
+          }
+        }
+        const signedRows = yield* sql<{
+          readonly threadId: string;
+          readonly messageId: string;
+          readonly armored: string | null;
+        }>`
+          SELECT thread_id AS "threadId", message_id AS "messageId",
+            json_extract(payload_json, '$.signature.armored') AS "armored"
+          FROM orchestration_v2_projection_messages
+          WHERE json_extract(payload_json, '$.signature.armored') IS NOT NULL
+        `.pipe(Effect.orElseSucceed(() => []));
+        for (const row of signedRows) {
+          if (row.armored !== null && normalizedSigBody(row.armored) === targetBody) {
+            return {
+              threadId: ThreadId.make(row.threadId),
+              messageId: MessageId.make(row.messageId),
+            };
+          }
+        }
+      }
+      if (input.messageId !== undefined) {
+        const rows =
+          input.threadId === undefined
+            ? yield* sql<{ readonly threadId: string; readonly messageId: string }>`
+                SELECT thread_id AS "threadId", message_id AS "messageId"
+                FROM orchestration_v2_projection_messages
+                WHERE message_id = ${input.messageId}
+                LIMIT 1
+              `.pipe(Effect.orElseSucceed(() => []))
+            : yield* sql<{ readonly threadId: string; readonly messageId: string }>`
+                SELECT thread_id AS "threadId", message_id AS "messageId"
+                FROM orchestration_v2_projection_messages
+                WHERE thread_id = ${input.threadId} AND message_id = ${input.messageId}
+                LIMIT 1
+              `.pipe(Effect.orElseSucceed(() => []));
+        const hit = rows[0];
+        if (hit !== undefined) {
+          return {
+            threadId: ThreadId.make(hit.threadId),
+            messageId: MessageId.make(hit.messageId),
+          };
+        }
+      }
+      return null;
+    },
+  );
+
+  const buildLocalOriginalQuote = Effect.fn("QuoteResolver.buildLocalOriginalQuote")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      readonly message: OrchestrationV2ConversationMessage;
+      readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+      readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+      readonly focus?: string | undefined;
+      readonly carriedText?: string | undefined;
+      readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+    }): Effect.fn.Return<Extract<Quote, { readonly found: "original" }>> {
+      const localEnvId = yield* localEnvironmentId;
+      const roster = yield* currentRoster;
+      const source: MessageRef = {
+        environmentId: localEnvId,
+        threadId: input.threadId,
+        messageId: input.message.id,
+      };
+      const signer = signerFromRoster(input.message.signature, roster);
+      const laterFromSigner = countLaterFromSigner(input.message, input.messages, roster, signer);
+      const overridden = yield* overrideOf(source);
+      const answers = resolveAnswersForMessage({
+        message: input.message,
+        source,
+        localEnvId,
+        messages: input.messages,
+        turnItems: input.turnItems,
+        peerAnswers: input.peerAnswers,
+      });
+      const chips = chipsFromOriginalMessage(input.message);
+      const sentAt =
+        input.message.signature?.statement.kind === "confirm" &&
+        input.message.signature.statement.sent !== undefined
+          ? input.message.signature.statement.sent
+          : DateTime.formatIso(input.message.createdAt);
+      return {
+        found: "original",
+        source,
+        text: input.message.text,
+        author: {
+          createdBy: input.message.createdBy,
+          ...(input.message.senderThreadId === undefined
+            ? {}
+            : { senderThreadId: input.message.senderThreadId }),
+        },
+        ...(signer === undefined ? {} : { signer }),
+        sentAt,
+        ...(input.message.signature === undefined
+          ? {}
+          : {
+              signedAt: input.message.signature.statement.date,
+              signature: input.message.signature,
+            }),
+        ...(answers.length > 0 ? { answers } : {}),
+        ...(input.focus === undefined ? {} : { focus: input.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner,
+        ...(chips.length > 0 ? { chips } : {}),
+        ...(input.carriedText !== undefined && input.carriedText !== input.message.text
+          ? { carriedText: input.carriedText }
+          : {}),
+      };
+    },
+  );
+
+  const lookupRemoteMessage = Effect.fn("QuoteResolver.lookupRemoteMessage")(function* (input: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly focus?: string | undefined;
+    readonly carriedText?: string | undefined;
+    readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+  }): Effect.fn.Return<Quote | null> {
+    if (Option.isNone(peerLinksOpt) || Option.isNone(peerMcpOpt)) return null;
+    const links = peerLinksOpt.value;
+    const peerMcp = peerMcpOpt.value;
+    const link = yield* links
+      .get(input.environmentId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(link)) return null;
+    const limits: PeerMcpClient.PeerCallLimits = {
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+    };
+    const fetchEffect = Effect.gen(function* () {
+      let afterPosition = -1;
+      let foundItem: OrchestratorMcpThreadReadResult["items"][number] | undefined;
+      for (let pageIndex = 0; pageIndex < MAX_REMOTE_PAGES; pageIndex += 1) {
+        const page = yield* peerMcp.call({
+          environmentId: input.environmentId,
+          tool: "t3_thread_read",
+          arguments: {
+            threadId: input.threadId,
+            view: "messages",
+            limit: REMOTE_PAGE_LIMIT,
+            runLimit: 0,
+            maxCharsPerItem: REMOTE_PAGE_CHARS,
+            afterPosition,
+          },
+          limits,
+          success: OrchestratorMcpThreadReadResult,
+        });
+        foundItem = page.items.find((item) => item.messageId === input.messageId);
+        if (foundItem !== undefined) break;
+        if (!page.hasMore || page.nextPosition === null) break;
+        afterPosition = page.nextPosition;
+      }
+      if (foundItem === undefined) return null;
+      let fullText = foundItem.text ?? "";
+      let nextOffset = foundItem.textTruncated ? (foundItem.nextTextOffset ?? null) : null;
+      for (let chunk = 0; chunk < MAX_REMOTE_TEXT_PAGES && nextOffset !== null; chunk += 1) {
+        const nextPage = yield* peerMcp.call({
+          environmentId: input.environmentId,
+          tool: "t3_thread_read",
+          arguments: {
+            threadId: input.threadId,
+            itemId: foundItem.itemId,
+            textOffset: nextOffset,
+            runLimit: 0,
+            maxCharsPerItem: REMOTE_PAGE_CHARS,
+          },
+          limits,
+          success: OrchestratorMcpThreadReadResult,
+        });
+        const nextItem = nextPage.items.find((item) => item.itemId === foundItem!.itemId);
+        if (nextItem === undefined || !nextItem.text) break;
+        fullText += nextItem.text;
+        nextOffset = nextItem.textTruncated ? (nextItem.nextTextOffset ?? null) : null;
+      }
+      const signedPage =
+        foundItem.standing === "person" ||
+        foundItem.standing === "bad_signature" ||
+        (foundItem.signers !== undefined && foundItem.signers.length > 0)
+          ? yield* peerMcp
+              .call({
+                environmentId: input.environmentId,
+                tool: "t3_thread_read",
+                arguments: {
+                  threadId: input.threadId,
+                  itemId: foundItem.itemId,
+                  signed: "sig",
+                  runLimit: 0,
+                },
+                limits,
+                success: OrchestratorMcpThreadReadResult,
+              })
+              .pipe(Effect.orElseSucceed(() => undefined))
+          : undefined;
+      const remoteBlockText = signedPage?.items.find(
+        (item) => item.itemId === foundItem!.itemId,
+      )?.signedBlock;
+      return { foundItem, fullText, remoteBlockText };
     });
-  }),
-  fromText: Effect.fn("QuoteResolver.fromText")((text: string) =>
-    Effect.succeed({ text, records: [] }),
-  ),
-  fromPeerAttested: Effect.fn("QuoteResolver.fromPeerAttested")(() =>
-    notAvailable("fromPeerAttested"),
-  ),
-  resolveOne: Effect.fn("QuoteResolver.resolveOne")(() => notAvailable("resolveOne")),
-  renderSignedBlock: Effect.fn("QuoteResolver.renderSignedBlock")(() =>
-    notAvailable("renderSignedBlock"),
-  ),
+    const fetched = yield* fetchEffect.pipe(
+      Effect.timeoutOption(REMOTE_LOOKUP_TIMEOUT),
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    if (Option.isNone(fetched) || fetched.value === null) return null;
+    const { foundItem, fullText, remoteBlockText } = fetched.value;
+    const source: MessageRef = {
+      environmentId: input.environmentId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+    };
+    const localEnvId = yield* localEnvironmentId;
+    const overridden = yield* overrideOf(source);
+    if (remoteBlockText !== undefined) {
+      const parsed = signedBlock.parse(remoteBlockText);
+      if (parsed !== null) {
+        const checked = yield* checkBlockLocally(parsed);
+        if (checked !== undefined && checked.verdict.is !== "bad") {
+          const roster = yield* currentRoster;
+          const signer = signerFromRoster(checked, roster);
+          const answers = resolveAnswersFromBlock(parsed, localEnvId, input.peerAnswers);
+          const chips = chipsFromCarriedBlock(parsed);
+          return {
+            found: "original",
+            source,
+            text: parsed.words,
+            author: {
+              createdBy: foundItem.createdBy ?? "user",
+              ...(foundItem.senderThreadId === undefined
+                ? {}
+                : { senderThreadId: foundItem.senderThreadId }),
+            },
+            ...(signer === undefined ? {} : { signer }),
+            sentAt: parsed.statement.sent ?? parsed.statement.date,
+            signedAt: parsed.statement.date,
+            signature: checked,
+            ...(answers.length > 0 ? { answers } : {}),
+            ...(input.focus === undefined ? {} : { focus: input.focus }),
+            ...(overridden === undefined ? {} : { overridden }),
+            laterFromSigner: { signed: 0, unsigned: 0 },
+            ...(chips.length > 0 ? { chips } : {}),
+            ...(input.carriedText !== undefined && input.carriedText !== parsed.words
+              ? { carriedText: input.carriedText }
+              : {}),
+          };
+        }
+      }
+    }
+    return {
+      found: "original",
+      source,
+      text: fullText,
+      author: {
+        createdBy: foundItem.createdBy ?? "user",
+        ...(foundItem.senderThreadId === undefined
+          ? {}
+          : { senderThreadId: foundItem.senderThreadId }),
+      },
+      sentAt: foundItem.updatedAt,
+      attestedBy: input.environmentId,
+      ...(input.focus === undefined ? {} : { focus: input.focus }),
+      ...(overridden === undefined ? {} : { overridden }),
+      laterFromSigner: { signed: 0, unsigned: 0 },
+      ...(input.carriedText !== undefined && input.carriedText !== fullText
+        ? { carriedText: input.carriedText }
+        : {}),
+    };
+  });
+
+  const resolveBlockWithThreeRows = Effect.fn("QuoteResolver.resolveBlockWithThreeRows")(function* (
+    block: FoundSignedBlock,
+    options: {
+      readonly caller?: QuoteCallerContext | undefined;
+      readonly focus?: string | undefined;
+      readonly directFromLinkedPeer?: boolean | undefined;
+    },
+  ): Effect.fn.Return<Quote> {
+    const localEnvId = yield* localEnvironmentId;
+    const source: MessageRef = {
+      environmentId: block.statement.to.environmentId,
+      threadId: block.statement.to.threadId,
+      messageId: block.statement.id,
+    };
+
+    const sqlHit = yield* findLocalMessageLocationBySql({
+      armored: block.armored,
+      messageId: block.statement.id,
+      ...(block.statement.to.environmentId === localEnvId
+        ? { threadId: block.statement.to.threadId }
+        : {}),
+    });
+    const localThreadId =
+      sqlHit?.threadId ??
+      (block.statement.to.environmentId === localEnvId ? block.statement.to.threadId : undefined);
+    const localMessageId = sqlHit?.messageId ?? block.statement.id;
+    if (localThreadId !== undefined && Option.isSome(threadsOpt)) {
+      const shell = yield* loadLocalThreadShell(localThreadId);
+      if (shell !== null) {
+        const records = yield* threadsOpt.value
+          .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
+            "messages",
+            "turnItems",
+          ])
+          .pipe(Effect.orElseSucceed(() => null));
+        const target = records?.messages.find((candidate) => candidate.id === localMessageId);
+        if (records !== null && target !== undefined) {
+          return yield* buildLocalOriginalQuote({
+            threadId: shell.id,
+            message: target,
+            messages: records.messages,
+            turnItems: records.turnItems,
+            ...(options.focus === undefined ? {} : { focus: options.focus }),
+            carriedText: block.words,
+            peerAnswers: options.caller?.peerAnswers,
+          });
+        }
+      }
+    }
+
+    if (options.directFromLinkedPeer === true) {
+      const checked = yield* checkBlockLocally(block);
+      const overridden = yield* overrideOf(source);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block);
+      if (checked !== undefined && checked.verdict.is !== "bad") {
+        const roster = yield* currentRoster;
+        const signer = signerFromRoster(checked, roster);
+        return {
+          found: "original",
+          source,
+          text: block.words,
+          author: { createdBy: "user" },
+          ...(signer === undefined ? {} : { signer }),
+          sentAt: block.statement.sent ?? block.statement.date,
+          signedAt: block.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner: { signed: 0, unsigned: 0 },
+          ...(chips.length > 0 ? { chips } : {}),
+        };
+      }
+      return {
+        found: "not_found",
+        text: block.words,
+        claimed: source,
+      };
+    }
+
+    const mayReachLinks =
+      options.caller?.linkedEnvironments !== false &&
+      options.caller?.linkOriginSessionId === undefined;
+    if (block.statement.to.environmentId !== localEnvId && mayReachLinks) {
+      const remoteOriginal = yield* lookupRemoteMessage({
+        environmentId: block.statement.to.environmentId,
+        threadId: block.statement.to.threadId,
+        messageId: block.statement.id,
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        carriedText: block.words,
+        peerAnswers: options.caller?.peerAnswers,
+      });
+      if (remoteOriginal !== null) return remoteOriginal;
+    }
+
+    const checked = yield* checkBlockLocally(block);
+    if (checked !== undefined && checked.verdict.is === "valid") {
+      const roster = yield* currentRoster;
+      const signer = signerFromRoster(checked, roster);
+      const overridden = yield* overrideOf(source);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block);
+      return {
+        found: "carried",
+        source,
+        text: block.words,
+        author: { createdBy: "user" },
+        ...(signer === undefined ? {} : { signer }),
+        sentAt: block.statement.sent ?? block.statement.date,
+        signedAt: block.statement.date,
+        signature: checked,
+        ...(answers.length > 0 ? { answers } : {}),
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner: { signed: 0, unsigned: 0 },
+        ...(chips.length > 0 ? { chips } : {}),
+      };
+    }
+
+    return {
+      found: "not_found",
+      text: block.words,
+      claimed: source,
+    };
+  });
+
+  const reverifyCarriedQuoteRecord = Effect.fn("QuoteResolver.reverifyCarriedQuoteRecord")(
+    function* (
+      carriedQuote: Extract<Quote, { readonly found: "original" | "carried" }>,
+      options: {
+        readonly caller?: QuoteCallerContext | undefined;
+        readonly focus?: string | undefined;
+        readonly enforceAccess: boolean;
+        readonly visited: Set<string>;
+      },
+    ): Effect.fn.Return<Quote | null> {
+      const localEnvId = yield* localEnvironmentId;
+      if (carriedQuote.source.environmentId === localEnvId) {
+        const local = yield* resolveLocalByRef(
+          carriedQuote.source.threadId,
+          carriedQuote.source.messageId,
+          options,
+        );
+        if (local !== null) return local;
+      }
+      const overridden = yield* overrideOf(carriedQuote.source);
+      if (carriedQuote.signature !== undefined) {
+        const checked = yield* Option.match(signatureCheckOpt, {
+          onNone: () => Effect.succeed(carriedQuote.signature),
+          onSome: (service) =>
+            service
+              .check(
+                {
+                  statement: carriedQuote.signature!.statement,
+                  armored: carriedQuote.signature!.armored,
+                },
+                carriedQuote.text,
+                {
+                  expectedTo: carriedQuote.signature!.statement.to,
+                  expectedMessageId: carriedQuote.signature!.statement.id,
+                  checkReplay: false,
+                },
+              )
+              .pipe(Effect.orElseSucceed(() => carriedQuote.signature)),
+        });
+        const roster = yield* currentRoster;
+        const signer = signerFromRoster(checked, roster);
+        return {
+          ...carriedQuote,
+          signature: checked!,
+          ...(signer === undefined ? { signer: undefined } : { signer }),
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+        };
+      }
+      return {
+        ...carriedQuote,
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+      };
+    },
+  );
+
+  const resolveLocalByRef = Effect.fn("QuoteResolver.resolveLocalByRef")(function* (
+    threadId: ThreadId,
+    messageId: MessageId,
+    options: {
+      readonly caller?: QuoteCallerContext | undefined;
+      readonly focus?: string | undefined;
+      readonly enforceAccess: boolean;
+      readonly visited: Set<string>;
+    },
+  ): Effect.fn.Return<Quote | null> {
+    if (Option.isNone(threadsOpt)) return null;
+    const visitKey = `${threadId}:${messageId}`;
+    if (options.visited.has(visitKey) || options.visited.size >= MAX_FLATTEN_HOPS) return null;
+    options.visited.add(visitKey);
+
+    const shell = yield* loadLocalThreadShell(threadId);
+    if (shell === null) return null;
+    const records = yield* threadsOpt.value
+      .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
+        "messages",
+        "turnItems",
+      ])
+      .pipe(Effect.orElseSucceed(() => null));
+    if (records === null) return null;
+
+    const direct = records.messages.find((candidate) => candidate.id === messageId);
+    if (direct !== undefined) {
+      if (direct.signature === undefined) {
+        const embeddedQuotes = (direct.context?.records ?? []).flatMap((record) =>
+          record.kind === "quote" &&
+          "quote" in record &&
+          record.quote !== undefined &&
+          record.quote.found !== "not_found"
+            ? [record.quote]
+            : [],
+        );
+        if (embeddedQuotes.length > 0) {
+          if (options.focus !== undefined) {
+            const matchingQuote = embeddedQuotes.find((candidate) =>
+              candidate.text.includes(options.focus!),
+            );
+            if (matchingQuote !== undefined) {
+              const flattened = yield* reverifyCarriedQuoteRecord(matchingQuote, options);
+              if (flattened !== null) return flattened;
+            }
+          } else if (embeddedQuotes.length === 1) {
+            const flattened = yield* reverifyCarriedQuoteRecord(embeddedQuotes[0]!, options);
+            if (flattened !== null) return flattened;
+          }
+        }
+      }
+      return yield* buildLocalOriginalQuote({
+        threadId: shell.id,
+        message: direct,
+        messages: records.messages,
+        turnItems: records.turnItems,
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        peerAnswers: options.caller?.peerAnswers,
+      });
+    }
+
+    for (const message of records.messages) {
+      for (const record of message.context?.records ?? []) {
+        if (
+          record.kind === "quote" &&
+          "quote" in record &&
+          record.quote !== undefined &&
+          record.quote.found !== "not_found" &&
+          record.quote.source.messageId === messageId
+        ) {
+          return yield* reverifyCarriedQuoteRecord(record.quote, options);
+        }
+      }
+    }
+    return null;
+  });
+
+  const assertMcpCallerCanRead = Effect.fn("QuoteResolver.assertMcpCallerCanRead")(function* (
+    caller: QuoteCallerContext,
+  ) {
+    if (caller.capabilities !== undefined && !caller.capabilities.has("orchestration")) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: QUOTE_UNAVAILABLE_MESSAGE,
+      });
+    }
+    const callerThreadId = caller.scope?.thread?.threadId;
+    if (callerThreadId !== undefined) {
+      const shell = yield* loadLocalThreadShell(callerThreadId);
+      if (shell === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: QUOTE_UNAVAILABLE_MESSAGE,
+        });
+      }
+    }
+  });
+
+  const resolveRequestForMcp = Effect.fn("QuoteResolver.resolveRequestForMcp")(function* (
+    caller: QuoteCallerContext,
+    request: QuoteRequest,
+    index: number,
+  ): Effect.fn.Return<QuoteContextRecord, OrchestratorMcpFailure> {
+    const localEnvId = yield* localEnvironmentId;
+    const focus = "focus" in request ? request.focus : undefined;
+
+    if (request.carried !== undefined) {
+      const parsed = signedBlock.parse(request.carried);
+      if (parsed === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Carried quote block is not a valid signed message block.",
+        });
+      }
+      if ("messageId" in request) {
+        if (
+          parsed.statement.id !== request.messageId ||
+          (request.threadId !== undefined && parsed.statement.to.threadId !== request.threadId) ||
+          (request.environmentId !== undefined &&
+            parsed.statement.to.environmentId !== request.environmentId)
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Carried quote block does not match the requested message reference.",
+          });
+        }
+      }
+      const quote = yield* resolveBlockWithThreeRows(parsed, {
+        caller,
+        ...(focus === undefined ? {} : { focus }),
+        directFromLinkedPeer: caller.linkedClient === true,
+      });
+      if (focus !== undefined && quote.found !== "not_found" && !quote.text.includes(focus)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Quote focus must match an exact passage of the quoted message.",
+        });
+      }
+      const seed =
+        quote.found === "not_found"
+          ? `${parsed.statement.id}_${index}`
+          : `${quote.source.messageId}_${index}`;
+      return buildQuoteContextRecord(request, quote, seed);
+    }
+
+    if (!("messageId" in request)) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "Quote request requires messageId or carried.",
+      });
+    }
+
+    const targetEnvId = request.environmentId ?? localEnvId;
+    const targetThreadId = request.threadId ?? caller.threadId;
+    if (targetThreadId === undefined) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "Pass threadId when quoting outside a thread.",
+      });
+    }
+
+    let quote: Quote | null;
+    if (targetEnvId === localEnvId) {
+      quote = yield* resolveLocalByRef(targetThreadId, request.messageId, {
+        caller,
+        ...(focus === undefined ? {} : { focus }),
+        enforceAccess: true,
+        visited: new Set<string>(),
+      });
+    } else {
+      if (caller.linkedEnvironments === false || caller.linkOriginSessionId !== undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: QUOTE_UNAVAILABLE_MESSAGE,
+        });
+      }
+      quote = yield* lookupRemoteMessage({
+        environmentId: targetEnvId,
+        threadId: targetThreadId,
+        messageId: request.messageId,
+        ...(focus === undefined ? {} : { focus }),
+        peerAnswers: caller.peerAnswers,
+      });
+    }
+
+    if (quote === null) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: QUOTE_UNAVAILABLE_MESSAGE,
+      });
+    }
+    if (focus !== undefined && quote.found !== "not_found" && !quote.text.includes(focus)) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "Quote focus must match an exact passage of the quoted message.",
+      });
+    }
+    const seed =
+      quote.found === "not_found"
+        ? `${request.messageId}_${index}`
+        : `${quote.source.messageId}_${index}`;
+    return buildQuoteContextRecord(request, quote, seed);
+  });
+
+  const fromRequests: QuoteResolver["Service"]["fromRequests"] = Effect.fn(
+    "QuoteResolver.fromRequests",
+  )(function* (caller, requests) {
+    if (requests.length === 0) return [];
+    yield* assertMcpCallerCanRead(caller);
+    const records: QuoteContextRecord[] = [];
+    for (let i = 0; i < requests.length; i += 1) {
+      records.push(yield* resolveRequestForMcp(caller, requests[i]!, i));
+    }
+    return records;
+  });
+
+  const fromText: QuoteResolver["Service"]["fromText"] = Effect.fn("QuoteResolver.fromText")(
+    function* (text, caller) {
+      const blocks = signedBlock.find(text);
+      if (blocks.length === 0) {
+        return { text, records: [] };
+      }
+      const records: QuoteContextRecord[] = [];
+      for (let i = 0; i < blocks.length; i += 1) {
+        const block = blocks[i]!;
+        const quote = yield* resolveBlockWithThreeRows(block, { caller });
+        const request: QuoteRequest = {
+          messageId: block.statement.id,
+          threadId: block.statement.to.threadId,
+          environmentId: block.statement.to.environmentId,
+          carried: text.slice(block.start, block.end),
+        };
+        records.push(buildQuoteContextRecord(request, quote, `${block.statement.id}_${i}`));
+      }
+      return { text, records };
+    },
+  );
+
+  const fromPeerAttested: QuoteResolver["Service"]["fromPeerAttested"] = Effect.fn(
+    "QuoteResolver.fromPeerAttested",
+  )(function* (attestedBy, quotes) {
+    if (quotes.length === 0) return [];
+    const localEnvId = yield* localEnvironmentId;
+    const records: QuoteContextRecord[] = [];
+    for (let i = 0; i < quotes.length; i += 1) {
+      const item = quotes[i]!;
+      const overridden = yield* overrideOf(item.source);
+      const quote: Extract<Quote, { readonly found: "original" }> = {
+        found: "original",
+        source: item.source,
+        text: item.text,
+        author: item.author,
+        sentAt: item.sentAt,
+        attestedBy,
+        ...(item.answers !== undefined && item.answers.length > 0
+          ? {
+              answers: item.answers.map((ans) => ({
+                messageId: ans.messageId,
+                text: formatAnswerText(ans.text, item.source, localEnvId),
+                covered: false,
+              })),
+            }
+          : {}),
+        ...(item.focus === undefined ? {} : { focus: item.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner: { signed: 0, unsigned: 0 },
+        ...(item.chips !== undefined && item.chips.length > 0 ? { chips: item.chips } : {}),
+      };
+      const request: QuoteRequest = {
+        messageId: item.source.messageId,
+        threadId: item.source.threadId,
+        environmentId: item.source.environmentId,
+        ...(item.focus === undefined ? {} : { focus: item.focus }),
+      };
+      records.push(buildQuoteContextRecord(request, quote, `${item.source.messageId}_peer_${i}`));
+    }
+    return records;
+  });
+
+  const resolveOne: QuoteResolver["Service"]["resolveOne"] = Effect.fn("QuoteResolver.resolveOne")(
+    function* (request, caller) {
+      if (Option.isNone(threadsOpt) && Option.isNone(sqlOpt)) {
+        return yield* notAvailable("resolveOne");
+      }
+      const localEnvId = yield* localEnvironmentId;
+      const focus = "focus" in request ? request.focus : undefined;
+      if (request.carried !== undefined) {
+        const parsed = signedBlock.parse(request.carried);
+        if (parsed === null) {
+          return {
+            found: "not_found" as const,
+            text: request.carried,
+            ...("messageId" in request && request.threadId !== undefined
+              ? {
+                  claimed: {
+                    environmentId: request.environmentId ?? localEnvId,
+                    threadId: request.threadId,
+                    messageId: request.messageId,
+                  },
+                }
+              : {}),
+          };
+        }
+        return yield* resolveBlockWithThreeRows(parsed, {
+          caller,
+          ...(focus === undefined ? {} : { focus }),
+        });
+      }
+      if (!("messageId" in request)) {
+        return yield* new IdentityError({
+          code: "invalid_input",
+          message: "Quote request requires messageId or carried.",
+        });
+      }
+      const targetEnvId = request.environmentId ?? localEnvId;
+      let targetThreadId = request.threadId ?? caller?.threadId;
+      if (targetThreadId === undefined && targetEnvId === localEnvId) {
+        const located = yield* findLocalMessageLocationBySql({ messageId: request.messageId });
+        targetThreadId = located?.threadId;
+      }
+      if (targetThreadId === undefined) {
+        return {
+          found: "not_found" as const,
+          text: "",
+        };
+      }
+      const quote =
+        targetEnvId === localEnvId
+          ? yield* resolveLocalByRef(targetThreadId, request.messageId, {
+              caller,
+              ...(focus === undefined ? {} : { focus }),
+              enforceAccess: false,
+              visited: new Set<string>(),
+            })
+          : yield* lookupRemoteMessage({
+              environmentId: targetEnvId,
+              threadId: targetThreadId,
+              messageId: request.messageId,
+              ...(focus === undefined ? {} : { focus }),
+              peerAnswers: caller?.peerAnswers,
+            });
+      if (quote === null) {
+        return {
+          found: "not_found" as const,
+          text: "",
+          claimed: {
+            environmentId: targetEnvId,
+            threadId: targetThreadId,
+            messageId: request.messageId,
+          },
+        };
+      }
+      if (focus !== undefined && quote.found !== "not_found" && !quote.text.includes(focus)) {
+        return yield* new IdentityError({
+          code: "invalid_input",
+          message: "Quote focus must match an exact passage of the quoted message.",
+        });
+      }
+      return quote;
+    },
+  );
+
+  const renderSignedBlock: QuoteResolver["Service"]["renderSignedBlock"] = Effect.fn(
+    "QuoteResolver.renderSignedBlock",
+  )(function* (input) {
+    if (Option.isNone(threadsOpt) && Option.isNone(sqlOpt)) {
+      return yield* notAvailable("renderSignedBlock");
+    }
+    const shell = yield* loadLocalThreadShell(input.threadId);
+    if (shell === null || Option.isNone(threadsOpt)) {
+      return yield* new IdentityError({
+        code: "not_found",
+        message: "Message not found.",
+      });
+    }
+    const messages = yield* threadsOpt.value
+      .getMessagesById(shell.id, [input.messageId])
+      .pipe(Effect.orElseSucceed(() => new Map<MessageId, OrchestrationV2ConversationMessage>()));
+    const message = messages.get(input.messageId);
+    if (message === undefined) {
+      return yield* new IdentityError({
+        code: "not_found",
+        message: "Message not found.",
+      });
+    }
+    if (message.signature === undefined) {
+      return yield* new IdentityError({
+        code: "invalid_input",
+        message: "Message is not signed.",
+      });
+    }
+    const block = yield* Effect.try({
+      try: () =>
+        signedBlock.render(
+          {
+            statement: message.signature!.statement,
+            text: message.text,
+            armored: message.signature!.armored,
+          },
+          input.format,
+        ),
+      catch: (cause) =>
+        new IdentityError({
+          code: "invalid_input",
+          message: cause instanceof Error ? cause.message : "Unable to format signed block.",
+          cause,
+        }),
+    });
+    return { block };
+  });
+
+  const rawAnswersFor: QuoteResolver["Service"]["rawAnswersFor"] = Effect.fn(
+    "QuoteResolver.rawAnswersFor",
+  )(function* (records) {
+    const localEnvId = yield* localEnvironmentId;
+    const byId = new Map<MessageId, string>();
+    const byThread = new Map<ThreadId, Set<MessageId>>();
+    for (const record of records) {
+      const quote = record.quote;
+      if (quote === undefined || quote.found === "not_found") continue;
+      if (quote.signature === undefined) continue;
+      const statementAnswers = quote.signature.statement.answers ?? [];
+      if (statementAnswers.length === 0) continue;
+      if (quote.source.environmentId === localEnvId) {
+        const set = byThread.get(quote.source.threadId) ?? new Set<MessageId>();
+        for (const answer of statementAnswers) {
+          set.add(MessageId.make(answer.id));
+        }
+        byThread.set(quote.source.threadId, set);
+      } else {
+        for (const answer of quote.answers ?? []) {
+          if (!byId.has(answer.messageId)) {
+            byId.set(answer.messageId, answer.text);
+          }
+        }
+      }
+    }
+    if (Option.isSome(threadsOpt)) {
+      for (const [threadId, answerIds] of byThread) {
+        const shell = yield* loadLocalThreadShell(threadId);
+        if (shell === null) continue;
+        const loaded = yield* threadsOpt.value
+          .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
+            "messages",
+            "turnItems",
+          ])
+          .pipe(Effect.orElseSucceed(() => null));
+        if (loaded === null) continue;
+        const msgMap = new Map(loaded.messages.map((m) => [m.id as string, m.text] as const));
+        const reqMap = new Map<string, string>();
+        for (const item of loaded.turnItems) {
+          if (item.type === "user_input_request" || item.type === "approval_request") {
+            const value = turnItemRequestAnswerValue(item).text;
+            reqMap.set(item.requestId, value);
+            reqMap.set(item.id, value);
+          }
+        }
+        for (const answerId of answerIds) {
+          const raw = msgMap.get(answerId) ?? reqMap.get(answerId);
+          if (raw !== undefined) {
+            byId.set(answerId, raw);
+          }
+        }
+      }
+    }
+    return [...byId.entries()].map(([messageId, text]) => ({ messageId, text }));
+  });
+
+  return QuoteResolver.of({
+    fromRequests,
+    fromText,
+    fromPeerAttested,
+    resolveOne,
+    renderSignedBlock,
+    rawAnswersFor,
+  });
 });
+
+export const layer = Layer.effect(QuoteResolver, make);

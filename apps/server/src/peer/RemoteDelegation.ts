@@ -58,6 +58,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import { remoteQuestionNotice } from "./remoteQuestion.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
@@ -177,6 +178,7 @@ const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
+  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -383,6 +385,16 @@ const make = Effect.gen(function* () {
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
+      const localQuoteContext =
+        input.quotes !== undefined && input.quotes.length > 0 && Option.isSome(quoteResolverOpt)
+          ? QuoteResolver.appendQuoteReferences(
+              task,
+              yield* quoteResolverOpt.value.fromRequests(
+                QuoteResolver.quoteCallerFromScope(scope),
+                input.quotes,
+              ),
+            ).context
+          : undefined;
       const title = input.title ?? parent.thread.title;
       const autonomy = threadAutonomy(parent.thread);
       const launch = (place: typeof input.place) =>
@@ -398,6 +410,7 @@ const make = Effect.gen(function* () {
             : {}),
           ...(place && { place }),
           message: task,
+          ...(input.quotes === undefined ? {} : { quotes: input.quotes }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
@@ -455,6 +468,7 @@ const make = Effect.gen(function* () {
           parentRunId: parentRun.id,
           parentNodeId,
           task,
+          ...(localQuoteContext === undefined ? {} : { context: localQuoteContext }),
           ...(input.title === undefined ? {} : { title: input.title }),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),

@@ -8,9 +8,13 @@ import {
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
+  type PeerAttestedQuote,
+  type PeerAttestedQuoteAnswer,
   type PeerLinkError,
+  QuoteRequest,
   RuntimeMode,
 } from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -32,6 +36,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -169,6 +174,8 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const decodeQuoteRequests = Schema.decodeUnknownOption(Schema.Array(QuoteRequest));
 
   const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
     (toolName === "t3_thread_launch" ||
@@ -264,6 +271,115 @@ const make = Effect.gen(function* () {
     if (typeof args.clientRequestId === "string") {
       args.clientRequestId = yield* scopedRequestId(scope.requestNamespace, args.clientRequestId);
     }
+    let peerAttestedQuotes: ReadonlyArray<PeerAttestedQuote> | undefined;
+    let peerQuoteAnswers: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+    if (
+      (toolName === "t3_thread_send" || toolName === "t3_thread_launch") &&
+      Array.isArray(args.quotes)
+    ) {
+      if (args.quotes.length === 0) {
+        delete args.quotes;
+      } else {
+        const decodedQuotes = decodeQuoteRequests(args.quotes);
+        if (Option.isNone(decodedQuotes)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Invalid quote request.",
+          });
+        }
+        if (Option.isNone(quoteResolverOpt)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Signed quotes are not available on this server.",
+          });
+        }
+        const resolvedRecords = yield* quoteResolverOpt.value.fromRequests(
+          QuoteResolver.quoteCallerFromScope(scope),
+          decodedQuotes.value,
+        );
+        const peerInfo = yield* links
+          .resolve(environmentId)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (peerInfo?.capabilities.signedMessages === true) {
+          const signedOut: Array<Record<string, unknown>> = [];
+          const attestedOut: Array<PeerAttestedQuote> = [];
+          for (const record of resolvedRecords) {
+            const quote = record.quote;
+            if (quote === undefined || quote.found === "not_found") continue;
+            if (quote.signature !== undefined) {
+              const carried = yield* Effect.try({
+                try: () =>
+                  signedBlock.render(
+                    {
+                      statement: quote.signature!.statement,
+                      text: quote.text,
+                      armored: quote.signature!.armored,
+                    },
+                    "sig",
+                  ),
+                catch: () =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: "Unable to encode signed quote for peer.",
+                  }),
+              });
+              signedOut.push({
+                messageId: quote.source.messageId,
+                threadId: quote.source.threadId,
+                environmentId: quote.source.environmentId,
+                ...(quote.focus === undefined ? {} : { focus: quote.focus }),
+                carried,
+              });
+            } else {
+              attestedOut.push({
+                source: quote.source,
+                text: quote.text,
+                author: quote.author,
+                sentAt: quote.sentAt,
+                ...(quote.answers !== undefined && quote.answers.length > 0
+                  ? {
+                      answers: quote.answers.map((answer) => ({
+                        messageId: answer.messageId,
+                        text: answer.text,
+                      })),
+                    }
+                  : {}),
+                ...(quote.focus === undefined ? {} : { focus: quote.focus }),
+                ...(quote.chips !== undefined && quote.chips.length > 0
+                  ? { chips: quote.chips }
+                  : {}),
+              });
+            }
+          }
+          if (signedOut.length > 0) {
+            args.quotes = signedOut;
+          } else {
+            delete args.quotes;
+          }
+          if (attestedOut.length > 0) {
+            peerAttestedQuotes = attestedOut;
+          }
+          const rawAnswers = yield* quoteResolverOpt.value.rawAnswersFor(resolvedRecords);
+          if (rawAnswers.length > 0) {
+            peerQuoteAnswers = rawAnswers;
+          }
+        } else {
+          delete args.quotes;
+          const fallbackBlocks = resolvedRecords.flatMap((record) =>
+            record.quote === undefined
+              ? []
+              : [QuoteResolver.formatQuoteAsPlainFallback(record.quote)],
+          );
+          if (fallbackBlocks.length > 0) {
+            const existingText = typeof args.message === "string" ? args.message : "";
+            args.message =
+              existingText.trim().length > 0
+                ? `${existingText}\n\n${fallbackBlocks.join("\n\n")}`
+                : fallbackBlocks.join("\n\n");
+          }
+        }
+      }
+    }
     // So a message sent there names the thread that sent it, even to a client that cannot reach here.
     const sender =
       caller === undefined
@@ -281,6 +397,8 @@ const make = Effect.gen(function* () {
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
+      ...(peerAttestedQuotes === undefined ? {} : { peerAttestedQuotes }),
+      ...(peerQuoteAnswers === undefined ? {} : { peerQuoteAnswers }),
       spendsSpareTokens,
       success: success as Schema.Decoder<A>,
       ...requiredCapability(toolName, args),

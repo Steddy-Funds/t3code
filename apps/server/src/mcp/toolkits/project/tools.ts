@@ -23,6 +23,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpPlace,
+  OrchestratorMcpQuotesInput,
   OrchestratorMcpStartedPlace,
   OrchestratorMcpUsageLeft,
   OrchestratorMcpFailure,
@@ -237,6 +238,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         description: "First prompt. Omit it and `attachments` for idle.",
       }),
     ),
+    quotes: OrchestratorMcpQuotesInput,
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({

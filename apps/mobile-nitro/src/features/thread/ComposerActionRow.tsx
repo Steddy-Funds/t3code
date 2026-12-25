@@ -1,5 +1,6 @@
 import type { ComposerAction } from "@t3tools/contracts";
 import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
+import { quickActionLabel } from "@t3tools/shared/quickActions";
 import { Text, View } from "nitro-ui-renderer";
 
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -20,6 +21,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
     <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {actions.map((action, index) => {
         const tinted = index === 0;
+        const label = quickActionLabel(action);
         return (
           <View
             key={action.id}
@@ -48,15 +50,13 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
               numberOfLines={0}
               color={tinted ? theme.primaryText : theme.foreground}
             >
-              {action.label}
+              {label}
             </Text>
             {disabled ? null : (
               <MenuOverlay
                 items={[]}
                 onSelect={NOOP_SELECT}
-                accessibilityTitle={
-                  action.says === undefined ? action.label : `${action.label}. ${action.says}`
-                }
+                accessibilityTitle={action.says === undefined ? label : `${label}. ${action.says}`}
                 onPress={() => onAction(action)}
               />
             )}

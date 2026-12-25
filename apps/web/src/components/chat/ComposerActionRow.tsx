@@ -1,4 +1,5 @@
 import type { ComposerAction } from "@t3tools/contracts";
+import { quickActionLabel } from "@t3tools/shared/quickActions";
 import { useGT } from "gt-react";
 
 import { Button } from "../ui/button";
@@ -47,7 +48,7 @@ function ActionChip({
       aria-description={action.says}
       onClick={() => onAction(action)}
     >
-      <span className="min-w-0 wrap-anywhere text-start">{action.label}</span>
+      <span className="min-w-0 wrap-anywhere text-start">{quickActionLabel(action)}</span>
     </Button>
   );
   return (

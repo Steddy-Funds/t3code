@@ -4,6 +4,11 @@ import * as Effect from "effect/Effect";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
+const finishes = (child: ReturnType<typeof Thread.ref>, result: string) => [
+  Story.emit(Provider.assistantMessage(child, result)),
+  Story.emit(Provider.turnCompleted(child)),
+];
+
 describe("Spec: Delegated Completion Delivery", () => {
   const story = Story.make({ name: "delegated-completion" });
 
@@ -280,11 +285,6 @@ describe("Spec: Delegated Completion Delivery", () => {
     Story.emit(Provider.turnCompleted(parent)),
   ];
 
-  const finishes = (child: ReturnType<typeof Thread.ref>, result: string) => [
-    Story.emit(Provider.assistantMessage(child, result)),
-    Story.emit(Provider.turnCompleted(child)),
-  ];
-
   const deliveryStates = (
     parent: ReturnType<typeof Thread.ref>,
     expected: ReadonlyArray<string | undefined>,
@@ -309,7 +309,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       }
       for (const run of p.runs) {
         assert.isNull(run.delegatedCompletion?.delivery ?? null);
-        assert.isUndefined(run.delegatedCompletion?.runningWake);
+        assert.isUndefined(run.delegatedCompletion?.joiningWake);
       }
     });
 
@@ -416,6 +416,45 @@ describe("Spec: Delegated Completion Delivery", () => {
     },
   );
 
+  it.effect("a settled_only result waits for the turn's end while others keep joining it", () => {
+    const parent = Thread.ref("mixed-parent");
+    const first = Thread.ref("mixed-first");
+    const patient = Thread.ref("mixed-patient");
+    const third = Thread.ref("mixed-third");
+    const fourth = Thread.ref("mixed-fourth");
+    return story(
+      Story.runningTurn(parent, "delegate the reviews"),
+      ...[first, patient, third, fourth].flatMap((child) => [
+        Story.when(
+          Thread.delegate(parent, "review", {
+            as: child,
+            completionWake: child === patient ? "settled_only" : "always",
+          }),
+        ),
+        ...Story.turnStarts(child),
+      ]),
+      Story.emit(Provider.turnCompleted(parent)),
+      finishes(first, "RESULT_ONE"),
+      Story.turnStarts(parent, /RESULT_ONE/),
+      finishes(patient, "RESULT_TWO"),
+      finishes(third, "RESULT_THREE"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_THREE/ }),
+      finishes(fourth, "RESULT_FOUR"),
+      Story.succeed(Provider.steerTurn),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /^(?!.*RESULT_TWO).*RESULT_FOUR/s }),
+      Story.succeed(Provider.steerTurn),
+      deliveryStates(parent, ["claimed", "pending", "delivered", "delivered"]),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      Story.turnStarts(parent, /RESULT_TWO/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.runs(parent, ["completed", "completed", "completed"]),
+      deliveryStates(parent, ["delivered", "delivered", "delivered", "delivered"]),
+      deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO", "RESULT_THREE", "RESULT_FOUR"]),
+    );
+  });
+
   it.effect("a dropped wake is delivered again, and the result steered into it is not", () => {
     const parent = Thread.ref("dropped-wake-parent");
     const first = Thread.ref("dropped-wake-first");
@@ -429,6 +468,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.succeed(Provider.steerTurn),
       Story.emit(Provider.turnInterrupted(parent, { promptDropped: true })),
       deliveryStates(parent, ["claimed", "delivered"]),
+      Story.shell(parent, (_, index) => assert.isTrue(index?.mayBeLive)),
 
       Story.advance("5 seconds"),
       Story.turnStarts(parent, /^(?!.*RESULT_TWO).*RESULT_ONE/s),
@@ -457,6 +497,27 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.runs(parent, ["completed", "interrupted"]),
       deliveryStates(parent, ["disposed", "delivered"]),
       deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
+    );
+  });
+
+  it.effect("a result that arrives after a stop keeps the note of what that stop cut off", () => {
+    const parent = Thread.ref("reopened-parent");
+    const child = Thread.ref("reopened-child");
+    return story(
+      Story.runningTurn(parent, "delegate a review"),
+      Story.when(Thread.delegate(parent, "review diff", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.when(Thread.interrupt(parent)),
+      Story.turnInterrupts(parent),
+      finishes(child, "RESULT_ONE"),
+      Story.when(Thread.send(child, "review the follow-up")),
+      Story.turnStarts(child, "review the follow-up"),
+      finishes(child, "RESULT_TWO"),
+      Story.turnStarts(parent, /RESULT_TWO/),
+      Story.projection(parent, (p) => {
+        assert.isTrue(p.runs[0]?.delegatedCompletion?.reopenedAfterStop);
+      }),
+      Story.emit(Provider.turnCompleted(parent)),
     );
   });
 
@@ -557,10 +618,6 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     const second = Thread.ref("read-wake-second");
     const third = Thread.ref("read-wake-third");
     const fourth = Thread.ref("read-wake-fourth");
-    const finishes = (child: ReturnType<typeof Thread.ref>, result: string) => [
-      Story.emit(Provider.assistantMessage(child, result)),
-      Story.emit(Provider.turnCompleted(child)),
-    ];
     return autoContinueStory(
       Story.runningTurn(parent, "delegate the reviews"),
       ...[first, second, third, fourth].flatMap((child) => [
@@ -592,8 +649,46 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
           p.subagents.map((task) => task.completionDelivery?.state),
           ["acknowledged", "delivered", "delivered", "delivered"],
         );
-        assert.isUndefined(p.runs[0]?.delegatedCompletion?.runningWake);
+        assert.isUndefined(p.runs[0]?.delegatedCompletion?.joiningWake);
       }),
+    );
+  });
+
+  it.effect("a restart delivers a settled_only result that waited for a wake already read", () => {
+    const parent = Thread.ref("waiting-parent");
+    const first = Thread.ref("waiting-first");
+    const second = Thread.ref("waiting-second");
+    const patient = Thread.ref("waiting-patient");
+    return noContinueStory(
+      Story.runningTurn(parent, "delegate the reviews"),
+      ...[first, second, patient].flatMap((child) => [
+        Story.when(
+          Thread.delegate(parent, "review", {
+            as: child,
+            completionWake: child === patient ? "settled_only" : "always",
+          }),
+        ),
+        ...Story.turnStarts(child),
+      ]),
+      Story.emit(Provider.turnCompleted(parent)),
+      finishes(first, "RESULT_ONE"),
+      Story.turnStarts(parent, /RESULT_ONE/),
+      finishes(second, "RESULT_TWO"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+      Story.succeed(Provider.steerTurn),
+      finishes(patient, "RESULT_THREE"),
+      Story.when(Thread.acknowledgeDelegated(parent, first)),
+
+      Story.reconcile("startup"),
+      Story.turnStarts(parent, /RESULT_THREE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.projection(parent, (p) =>
+        assert.deepEqual(
+          p.subagents.map((task) => task.completionDelivery?.state),
+          ["acknowledged", "delivered", "delivered"],
+        ),
+      ),
     );
   });
 
@@ -626,7 +721,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
           p.subagents.map((task) => task.completionDelivery?.state),
           ["delivered", "delivered"],
         );
-        assert.isUndefined(p.runs[0]?.delegatedCompletion?.runningWake);
+        assert.isUndefined(p.runs[0]?.delegatedCompletion?.joiningWake);
       }),
     );
   });

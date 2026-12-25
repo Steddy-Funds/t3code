@@ -2,12 +2,26 @@ import {
   latestProviderTurnForAttempt,
   type MessageId,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DelegatedCompletionCohort,
+  type OrchestrationV2DelegatedCompletionDelivery,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   withMessageSenderNote,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+
+export function openCompletionWakes(
+  cohort: OrchestrationV2DelegatedCompletionCohort | undefined,
+): ReadonlyArray<OrchestrationV2DelegatedCompletionDelivery> {
+  return [cohort?.joiningWake, cohort?.delivery].flatMap((wake) => (wake == null ? [] : [wake]));
+}
+
+export function nextCompletionWake(
+  cohort: OrchestrationV2DelegatedCompletionCohort | undefined,
+): OrchestrationV2DelegatedCompletionDelivery | null {
+  return openCompletionWakes(cohort)[0] ?? null;
+}
 
 export function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
   return taskIds.length === 1

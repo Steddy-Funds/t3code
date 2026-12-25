@@ -5,6 +5,7 @@ import { useState } from "react";
 import { markdownProseDirection } from "~/textDirection";
 
 import { Button } from "../ui/button";
+import { useOptionalMailCards } from "./cards/MailCardsContext";
 import { MailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 4;
@@ -40,14 +41,26 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
   const { open } = useMailPins();
+  const cards = useOptionalMailCards();
   const { id, seq, on, text } = comment;
+  const targetFile = on.what === "text" ? on.file : null;
+  const openTarget =
+    on.what === "picture"
+      ? () => open(seq, on.file, id)
+      : on.what === "result" && cards !== null
+        ? () => cards.openCard(seq, on.card, { rowId: on.row, commentId: id })
+        : on.what === "html" && cards !== null
+          ? () => cards.openCard(seq, on.card, { commentId: id })
+          : targetFile !== null && cards !== null
+            ? () => void cards.openCardForFile(seq, targetFile)
+            : null;
   return (
     <li className="flex min-w-0 flex-col items-start">
-      {on.what === "picture" ? (
+      {openTarget !== null ? (
         <button
           type="button"
           className="flex max-w-full cursor-pointer rounded-sm text-2xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={() => open(seq, on.file, id)}
+          onClick={openTarget}
         >
           <MailCommentPlaceName comment={comment} />
         </button>

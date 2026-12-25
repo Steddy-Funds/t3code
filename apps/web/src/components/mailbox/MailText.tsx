@@ -4,9 +4,12 @@ import {
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId, mailCardOf } from "@t3tools/contracts";
+import type { ReactNode } from "react";
 
 import ChatMarkdown, { type ChatMarkdownContextReference } from "../ChatMarkdown";
+import { MailCardLink } from "./cards/MailCardPreview";
+import { useOptionalMailCards } from "./cards/MailCardsContext";
 import { MailFileLink, MailFiles, MailInlinePicture } from "./MailPictures";
 
 export function MailText({
@@ -18,6 +21,7 @@ export function MailText({
   message: AgentMailMessage;
   text?: string;
 }) {
+  const cardsContext = useOptionalMailCards();
   const { files } = message;
   const linked = linkMailFiles(text ?? message.body, files);
   const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
@@ -29,6 +33,16 @@ export function MailText({
       <MailFileLink message={message} file={file} label={label} />
     );
   };
+  const showCard = ({ id, children }: { readonly id: string; readonly children: ReactNode }) => {
+    if (cardsContext === null) return null;
+    const card = mailCardOf(message.cards, id);
+    if (card === undefined) return null;
+    return (
+      <MailCardLink message={message} cardId={id} card={card}>
+        {children}
+      </MailCardLink>
+    );
+  };
   return (
     <>
       <ChatMarkdown
@@ -36,6 +50,7 @@ export function MailText({
         cwd={undefined}
         environmentId={environmentId}
         renderContextReference={showFile}
+        renderCardLink={showCard}
       />
       <MailFiles message={message} named={linked.named} />
     </>

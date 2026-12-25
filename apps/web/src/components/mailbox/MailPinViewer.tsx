@@ -46,7 +46,7 @@ interface ShownPicture {
   readonly side: Side;
 }
 
-interface PinCard {
+export interface MailViewerPinCard {
   readonly id: string;
   readonly file: string;
   readonly x: number;
@@ -54,6 +54,8 @@ interface PinCard {
   readonly text: string;
   readonly openedWith: string;
 }
+
+type PinCard = MailViewerPinCard;
 
 interface Stop {
   readonly picture: MailPicture;
@@ -79,10 +81,12 @@ const stopsOf = (pictures: ReadonlyArray<MailPicture>, sideBySide: boolean): Rea
 export function MailPinViewer({
   pins,
   at,
+  pictures: explicitPictures,
   onClosed,
 }: {
   readonly pins: MailPins;
   readonly at: OpenedMailPicture;
+  readonly pictures?: ReadonlyArray<MailPicture> | undefined;
   readonly onClosed: () => void;
 }) {
   const gt = useGT();
@@ -100,7 +104,7 @@ export function MailPinViewer({
   const firstRef = useRef<ZoomableImageHandle>(null);
   const secondRef = useRef<ZoomableImageHandle>(null);
   const roomForTwo = useMediaQuery("md");
-  const pictures = mailPicturesOf(pins.messages, seq);
+  const pictures = explicitPictures ?? mailPicturesOf(pins.messages, seq);
   const stops = stopsOf(pictures, roomForTwo && layout === "side-by-side");
   const index = Math.max(
     0,
@@ -309,7 +313,178 @@ function LayoutButton({
   );
 }
 
-function ViewerPicture({
+export function MailPinStage({
+  pins,
+  seq,
+  pictures,
+  initialFile,
+  onHeaderMeta,
+}: {
+  readonly pins: MailPins;
+  readonly seq: number;
+  readonly pictures: ReadonlyArray<MailPicture>;
+  readonly initialFile?: string | undefined;
+  readonly onHeaderMeta?: undefined;
+}) {
+  const gt = useGT();
+  const [layout, setLayout] = useState<"single" | "side-by-side">("side-by-side");
+  const [current, setCurrent] = useState(initialFile ?? pictures[0]?.file.name ?? "");
+  const [card, setCard] = useState<PinCard | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const firstRef = useRef<ZoomableImageHandle>(null);
+  const secondRef = useRef<ZoomableImageHandle>(null);
+  const roomForTwo = useMediaQuery("md");
+  const stops = stopsOf(pictures, roomForTwo && layout === "side-by-side");
+  const index = Math.max(
+    0,
+    stops.findIndex(({ shown }) => shown.some(({ file }) => file.name === current)),
+  );
+  const stop = stops[index];
+
+  const leaveCard = () => {
+    if (card === null) return;
+    const { id, file, x, y, text, openedWith } = card;
+    if (text.trim() !== openedWith.trim()) pins.save({ id, seq, file, x, y, text });
+    setCard(null);
+  };
+  const changeCard = (next: PinCard | null) => {
+    if (next !== null) return setCard(next);
+    flushSync(() => setCard(null));
+    stageRef.current?.focus({ preventScroll: true });
+  };
+  const move = (by: -1 | 1) => {
+    const next = stops[(index + by + stops.length) % stops.length]?.shown[0];
+    if (next === undefined || stops.length < 2) return;
+    leaveCard();
+    setCurrent(next.file.name);
+  };
+  const startPin = (file: string, point: { readonly x: number; readonly y: number }) => {
+    if (pins.comments.length >= MAIL_REPLY_MAX_COMMENTS) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: gt`One reply takes ${{ count: MAIL_REPLY_MAX_COMMENTS }} comments`,
+          description: gt`Send these first, then go on.`,
+        }),
+      );
+      return;
+    }
+    setCard({ id: randomUUID(), file, ...point, text: "", openedWith: "" });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLVideoElement) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    const panned = firstRef.current?.pan(event.key) || secondRef.current?.pan(event.key);
+    if (!panned) {
+      if (event.key === "ArrowLeft") move(-1);
+      else if (event.key === "ArrowRight") move(1);
+      else return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  if (stop === undefined) return null;
+  const title = mailPictureTitle(stop.picture);
+  const { caption, group } = stop.picture.file;
+  void onHeaderMeta;
+
+  return (
+    <div
+      ref={stageRef}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className="flex min-h-0 flex-1 flex-col bg-black text-white outline-none"
+    >
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-white/10 px-4 text-xs">
+        <p aria-live="polite" className="flex min-w-0 flex-1 gap-3">
+          <span className="shrink-0 font-semibold tabular-nums">
+            {stop.position} / {pictures.length}
+          </span>
+          <span className="truncate text-white/70">
+            {[caption?.trim() || title, group].filter(Boolean).join(" · ")}
+          </span>
+        </p>
+        {stop.picture.mobile !== undefined && roomForTwo ? (
+          <div
+            role="group"
+            aria-label={gt`Desktop and mobile`}
+            className="flex shrink-0 gap-0.5 rounded-lg bg-white/5 p-0.5"
+          >
+            <LayoutButton
+              active={layout === "single"}
+              onClick={() => {
+                leaveCard();
+                setLayout("single");
+              }}
+            >
+              <T context="picture viewer layout, one picture at a time">Single</T>
+            </LayoutButton>
+            <LayoutButton
+              active={layout === "side-by-side"}
+              onClick={() => {
+                leaveCard();
+                setLayout("side-by-side");
+              }}
+            >
+              <T>Side by side</T>
+            </LayoutButton>
+          </div>
+        ) : null}
+      </div>
+      <div className="relative flex min-h-72 flex-1 items-center justify-center p-4">
+        <div className="flex min-w-0 items-start justify-center gap-6">
+          {stop.shown.map(({ file, side }, place) => (
+            <ViewerPicture
+              key={file.name}
+              ref={place === 0 ? firstRef : secondRef}
+              pins={pins}
+              seq={seq}
+              file={file}
+              side={side}
+              title={title}
+              widthShare={
+                stop.shown.length === 1
+                  ? 0.8
+                  : side === "desktop"
+                    ? DESKTOP_SHARE * 0.8
+                    : (1 - DESKTOP_SHARE) * 0.8
+              }
+              card={card?.file === file.name ? card : null}
+              onCard={changeCard}
+              onLeaveCard={leaveCard}
+              onPin={(point) => startPin(file.name, point)}
+            />
+          ))}
+        </div>
+        {stops.length > 1 ? (
+          <>
+            <Button
+              size="icon"
+              variant="media-navigation"
+              className="start-2 top-1/2 -translate-y-1/2"
+              aria-label={gt`Previous picture`}
+              onClick={() => move(-1)}
+            >
+              <ChevronLeftIcon className="size-5" />
+            </Button>
+            <Button
+              size="icon"
+              variant="media-navigation"
+              className="end-2 top-1/2 -translate-y-1/2"
+              aria-label={gt`Next picture`}
+              onClick={() => move(1)}
+            >
+              <ChevronRightIcon className="size-5" />
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function ViewerPicture({
   pins,
   seq,
   file,

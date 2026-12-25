@@ -10,7 +10,7 @@ import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 test(
   "A thread its budget stopped with its agent stays in sight in the list, out of budget",
   WEB,
-  async ({ t3, app, browser }) => {
+  async ({ t3, app, browser, screen }) => {
     const project = await t3.project("Photo archive");
     const other = await t3.thread({ project, title: "Rename the albums", messages: ["Start"] });
     const stopped = await runPromise(
@@ -23,7 +23,7 @@ test(
       }),
     );
     await t3.open(stopped);
-    await browser.getByText("An agent is on it.").waitFor();
+    await screen.getByText("An agent is on it.").waitFor();
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
@@ -33,7 +33,7 @@ test(
         });
       }).pipe(Effect.scoped),
     );
-    await browser
+    await screen
       .getByRole("group", { name: "Quick actions" })
       .getByRole("button", { name: /^Let it go on, to / })
       .waitFor({ timeout: 60_000 });

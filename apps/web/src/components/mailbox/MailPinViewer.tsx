@@ -236,30 +236,32 @@ export function MailPinViewer({
           <div
             ref={stageRef}
             tabIndex={-1}
-            className="relative flex min-h-0 flex-1 items-center justify-center gap-6 outline-none"
+            className="relative flex min-h-0 flex-1 items-center justify-center outline-none"
           >
-            {stop.shown.map(({ file, side }, place) => (
-              <ViewerPicture
-                key={file.name}
-                ref={place === 0 ? firstRef : secondRef}
-                pins={pins}
-                seq={seq}
-                file={file}
-                side={side}
-                title={title}
-                widthShare={
-                  stop.shown.length === 1
-                    ? 1
-                    : side === "desktop"
-                      ? DESKTOP_SHARE
-                      : 1 - DESKTOP_SHARE
-                }
-                card={card?.file === file.name ? card : null}
-                onCard={changeCard}
-                onLeaveCard={leaveCard}
-                onPin={(point) => startPin(file.name, point)}
-              />
-            ))}
+            <div className="flex min-w-0 items-start justify-center gap-6">
+              {stop.shown.map(({ file, side }, place) => (
+                <ViewerPicture
+                  key={file.name}
+                  ref={place === 0 ? firstRef : secondRef}
+                  pins={pins}
+                  seq={seq}
+                  file={file}
+                  side={side}
+                  title={title}
+                  widthShare={
+                    stop.shown.length === 1
+                      ? 1
+                      : side === "desktop"
+                        ? DESKTOP_SHARE
+                        : 1 - DESKTOP_SHARE
+                  }
+                  card={card?.file === file.name ? card : null}
+                  onCard={changeCard}
+                  onLeaveCard={leaveCard}
+                  onPin={(point) => startPin(file.name, point)}
+                />
+              ))}
+            </div>
             {stops.length > 1 ? (
               <>
                 <Button
@@ -390,7 +392,7 @@ function ViewerPicture({
         />
       ) : (
         <ZoomableImage
-          key={src}
+          key={`${widthShare} ${src}`}
           ref={ref}
           src={src}
           name={side === "mobile" ? gt`${{ title }} (Mobile)` : title}

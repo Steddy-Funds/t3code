@@ -69,7 +69,7 @@ export function signInEnvironment(
   }
   const elsewhere =
     (settings.some((entry) => Boolean(entry?.apiKeyHelper)) &&
-      !ownKeys.some((name) => merged[name])) ||
+      !ownKeys.some((name) => merged[name]?.trim())) ||
     Object.entries(merged).some(
       ([name, value]) => name.startsWith("CLAUDE_CODE_USE_") && !isOff(value),
     );

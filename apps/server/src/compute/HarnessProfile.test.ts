@@ -260,7 +260,8 @@ it.each([
   const key = { [name]: "own" };
   assert.equal(!isRefused(signInEnvironment(key, helper)), runs);
   assert.equal(!isRefused(signInEnvironment({}, { ...helper, env: key })), runs);
-  assert(isRefused(signInEnvironment(key, { ...helper, env: { [name]: "" } })));
+  for (const blank of ["", " "])
+    assert(isRefused(signInEnvironment(key, { ...helper, env: { [name]: blank } })));
   assert(isRefused(signInEnvironment({ ...key, CLAUDE_CODE_USE_BEDROCK: "1" }, helper)));
 });
 

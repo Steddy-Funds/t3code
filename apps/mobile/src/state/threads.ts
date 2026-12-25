@@ -1,6 +1,7 @@
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
+  createAgentTreeFamilyAtoms,
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
@@ -53,6 +54,12 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+/** Every machine's finished agents below a thread, for the surfaces that list them. */
+export const agentTreeFamilies = createAgentTreeFamilyAtoms({
+  families: threadFamilies,
+  agentTreeAtom: environmentThreadShells.agentTreeAtom,
+});
+
 /** Counts the app's returns from the background; `App.tsx` adds them. */
 export const foregroundReturnsAtom = Atom.make(0).pipe(
   Atom.keepAlive,

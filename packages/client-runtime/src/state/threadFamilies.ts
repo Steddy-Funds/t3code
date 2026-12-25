@@ -22,7 +22,13 @@ import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./
 import type { EnvironmentShellState } from "./shell.ts";
 
 const EMPTY_FAMILY: OrchestrationV2ThreadFamily = { snapshotSequence: 0, threads: [] };
-const EMPTY_READS: ReadonlyArray<OrchestrationV2ThreadFamily> = [];
+/** A family whose read for this generation has not landed, unlike a page that is empty. */
+const AWAITED_READS: ReadonlyArray<OrchestrationV2ThreadFamily> = [];
+
+/** Marks rows held from before the latest authoritative snapshot; removals are already applied. */
+const HELD_SEQUENCE = Number.POSITIVE_INFINITY;
+
+const FAMILY_MOUNT = "family:";
 
 interface MountedRows {
   readonly rows: Atom.Atom<ReadonlyArray<OrchestrationV2ThreadFamily>>;
@@ -69,6 +75,25 @@ function threadFamilyRowsMissingFromShell(input: {
 }
 
 /**
+ * A row held over an authoritative snapshot that leaves it out. A shell never leaves out a thread
+ * at work, so this one is at rest, whatever it did when last seen.
+ */
+function heldRow(thread: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell {
+  if (thread.activityRunStatus === null && (thread.pendingBackgroundTasks ?? []).length === 0) {
+    return thread;
+  }
+  const { runningSubagentCount: _count, ...rest } = thread;
+  return {
+    ...rest,
+    status: "idle",
+    activeRunId: null,
+    activityRunStatus: null,
+    pendingBackgroundTasks: [],
+    pendingRuntimeRequest: null,
+  };
+}
+
+/**
  * Shells with `omitIdleSubagents` or `omitOlderSettled` leave rows to on-demand reads: a family is
  * every active thread sharing a `lineage.rootThreadId`, read once per shell generation; shelf pages
  * and search rows mount through `mountRows`. All merge behind shell rows, which win (deltas carry
@@ -88,8 +113,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
     ),
   );
 
-  // The generation is part of the key, so a read from before the latest authoritative snapshot is
-  // never used again, even while a new read is pending or failed.
+  // The generation is part of the key, so a read from before the latest authoritative snapshot
+  // decides nothing any more. `snapshotAtom` holds its rows on screen until the new one lands.
   const familyQueryAtom = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:thread-family",
     staleTimeMs: Number.POSITIVE_INFINITY,
@@ -151,7 +176,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
   const familyRowsAtom = Atom.family((key: string) =>
     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadFamily> => {
       const family = selectEnvironmentQueryData(get(familyAtom(key)));
-      return family === null ? EMPTY_READS : [family];
+      return family === null ? AWAITED_READS : [family];
     }).pipe(Atom.withLabel(`environment-thread-family-rows:${key}`)),
   );
 
@@ -193,7 +218,12 @@ export function createThreadFamilyAtoms<R, ER, E>(
     threadId: ThreadId,
   ): (() => void) => {
     const key = familyKey(environmentId, threadId);
-    const release = mountRows(registry, environmentId, `family:${key}`, familyRowsAtom(key));
+    const release = mountRows(
+      registry,
+      environmentId,
+      `${FAMILY_MOUNT}${key}`,
+      familyRowsAtom(key),
+    );
     // Mounting again after a failure retries instead of keeping the failure until reconnect.
     if (threadFamilyRead(registry.get(familyAtom(key))) === "failed") {
       refresh(registry, environmentId, threadId);
@@ -266,6 +296,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly removedAt: ReadonlyMap<ThreadId, number>;
       readonly families: ReadonlyArray<OrchestrationV2ThreadFamily>;
+      /** The root thread of each mounted family that was read. */
+      readonly familyRoots: ReadonlyMap<string, ThreadId>;
       readonly merged: OrchestrationV2ShellSnapshot;
     }
     const view = Atom.make((get): FamilySnapshot | null => {
@@ -277,12 +309,36 @@ export function createThreadFamilyAtoms<R, ER, E>(
       // A read from before the latest authoritative snapshot can hold threads removed before it,
       // and that snapshot cleared those removals; such reads (a cached search) wait for new ones.
       const cut = snapshot.olderSettled?.asOfSequence ?? 0;
-      const families =
-        mounts.size === 0
-          ? EMPTY_READS
-          : [...mounts.values()].flatMap(({ rows }) =>
-              get(rows).filter((read) => read.snapshotSequence >= cut),
-            );
+      const families: OrchestrationV2ThreadFamily[] = [];
+      const familyRoots = new Map<string, ThreadId>();
+      const heldRoots = new Set<ThreadId>();
+      for (const [key, { rows }] of mounts) {
+        const reads = get(rows);
+        const awaited = reads === AWAITED_READS;
+        const root = awaited
+          ? previous?.familyRoots.get(key)
+          : key.startsWith(FAMILY_MOUNT)
+            ? reads[0]?.threads[0]?.lineage.rootThreadId
+            : undefined;
+        if (root !== undefined) {
+          familyRoots.set(key, root);
+          if (awaited) heldRoots.add(root);
+        }
+        families.push(...reads.filter((read) => read.snapshotSequence >= cut));
+      }
+      if (previous !== null && heldRoots.size > 0) {
+        const threads = previous.merged.threads.flatMap((thread) =>
+          heldRoots.has(thread.lineage.rootThreadId) && !state.removedAt.has(thread.id)
+            ? [heldRow(thread)]
+            : [],
+        );
+        const held = previous.families.find((read) => read.snapshotSequence === HELD_SEQUENCE);
+        families.push(
+          held !== undefined && arrayElementsEqual(held.threads, threads)
+            ? held
+            : { snapshotSequence: HELD_SEQUENCE, threads },
+        );
+      }
       // Most shell updates move only the cursor. With the same rows, removals and families, keep
       // the merged rows so thread lists skip their rebuild.
       let merged = snapshot;
@@ -304,7 +360,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
         });
         if (extras.length > 0) merged = { ...snapshot, threads: [...snapshot.threads, ...extras] };
       }
-      return { snapshot, removedAt: state.removedAt, families, merged };
+      return { snapshot, removedAt: state.removedAt, families, familyRoots, merged };
     });
     return view.pipe(
       Atom.map((value) => value?.merged ?? null),

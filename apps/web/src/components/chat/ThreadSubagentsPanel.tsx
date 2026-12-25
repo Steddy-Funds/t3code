@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -69,12 +69,11 @@ import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment, threadFamilies } from "~/state/threads";
+import { agentTreeFamilies, threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { useOpenThreadFamily } from "../ThreadRouteView";
 import { ThreadPromotionButton } from "../ThreadPromotionButton";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -854,8 +853,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
 
-  useOpenThreadFamily(threadRef, true);
-  const familyReadState = threadFamilyRead(
+  useAtomMount(agentTreeFamilies.mountAtom(threadRef, "panel"));
+  const familyReadState = useAtomValue(agentTreeFamilies.readAtom(threadRef));
+  const ownFamilyRead = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
   );
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
@@ -883,7 +883,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shells: descendantShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
-    childShellsComplete: familyReadState === "settled",
+    childShellsComplete: ownFamilyRead === "settled",
     resolve: m,
   });
 
@@ -950,7 +950,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               <Button
                 size="xs"
                 variant="outline"
-                onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+                onClick={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
               >
                 <T>Retry</T>
               </Button>
@@ -1013,7 +1013,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                   <Button
                     size="xs"
                     variant="outline"
-                    onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+                    onClick={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
                   >
                     <T>Retry</T>
                   </Button>

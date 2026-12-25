@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import {
+  createAgentTreeFamilyAtoms,
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
@@ -123,6 +124,12 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+});
+
+/** Every machine's finished agents below a thread, for the surfaces that list them. */
+export const agentTreeFamilies = createAgentTreeFamilyAtoms({
+  families: threadFamilies,
+  agentTreeAtom: environmentThreadShells.agentTreeAtom,
 });
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.

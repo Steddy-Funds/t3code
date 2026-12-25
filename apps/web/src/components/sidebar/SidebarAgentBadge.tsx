@@ -9,7 +9,8 @@ import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, UnplugIcon } from "lucide-react";
-import { threadFamilies } from "../../state/threads";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { agentTreeFamilies } from "../../state/threads";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { part as gtPart, plural, useGT } from "gt-react";
 import { useState, type MouseEvent } from "react";
@@ -19,6 +20,7 @@ import { cn } from "~/lib/utils";
 import { useAgentTree } from "../../state/entities";
 import { tokenBurnRates, useTreeBurnRate } from "../../state/tokenBurnRates";
 import { ThreadPromotionButton } from "../ThreadPromotionButton";
+import { Button } from "../ui/button";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BurnRateValue } from "./SidebarBurnRate";
@@ -124,23 +126,34 @@ function AgentLineageTree(props: {
   fullLineage: boolean;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
-  useAtomMount(
-    threadFamilies.mountAtom(props.threadRef.environmentId, props.threadRef.threadId, "lineage"),
-  );
+  const gt = useGT();
+  useAtomMount(agentTreeFamilies.mountAtom(props.threadRef, "lineage"));
+  const familyRead = useAtomValue(agentTreeFamilies.readAtom(props.threadRef));
   const tree = useAgentTree(props.threadRef);
   const burnRates = useAtomValue(tokenBurnRates.treeRatesAtom);
   if (tree === null) return null;
   return (
-    <ul className="flex flex-col gap-0.5">
-      <AgentLineageRows
-        tree={tree}
-        treeKey={agentTreeKey(tree, "root", 0)}
-        depth={0}
-        fullLineage={props.fullLineage}
-        burnRates={burnRates}
-        onOpenThread={props.onOpenThread}
-      />
-    </ul>
+    <>
+      <ul className="flex flex-col gap-0.5">
+        <AgentLineageRows
+          tree={tree}
+          treeKey={agentTreeKey(tree, "root", 0)}
+          depth={0}
+          fullLineage={props.fullLineage}
+          burnRates={burnRates}
+          onOpenThread={props.onOpenThread}
+        />
+      </ul>
+      {props.fullLineage && familyRead === "failed" ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => agentTreeFamilies.retry(appAtomRegistry, props.threadRef)}
+        >
+          {gt`Could not load finished agents. Retry`}
+        </Button>
+      ) : null}
+    </>
   );
 }
 

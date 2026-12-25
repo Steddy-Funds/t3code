@@ -42,7 +42,9 @@ import { useInspectorPane } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import {
+  agentTreeFamilies,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -95,16 +97,12 @@ function selectHasRunningSubagents(shell: EnvironmentThreadShell | null): boolea
   return (shell?.runningSubagentCount ?? 0) > 0;
 }
 
-function useMountThreadFamily(threadRef: ScopedThreadRef | null, scope: "badge" | "sheet"): void {
+export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolean {
   useAtomMount(
     threadRef === null
       ? NO_FAMILY_MOUNT_ATOM
-      : threadFamilies.mountAtom(threadRef.environmentId, threadRef.threadId, scope),
+      : threadFamilies.mountAtom(threadRef.environmentId, threadRef.threadId, "badge"),
   );
-}
-
-export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolean {
-  useMountThreadFamily(threadRef, "badge");
   const subagentsSource = useAtomValue(
     threadRef === null
       ? EMPTY_SUBAGENTS_SOURCE_ATOM
@@ -469,7 +467,8 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
     threadId,
   }));
 
-  useMountThreadFamily(threadRef, "sheet");
+  useAtomMount(agentTreeFamilies.mountAtom(threadRef, "sheet"));
+  const treeRead = useAtomValue(agentTreeFamilies.readAtom(threadRef));
   const familyReadState = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId)),
   );
@@ -605,6 +604,18 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         }}
       />
       <ScrollPage gap={16} paddingHorizontal={20} paddingTop={8} paddingBottom={24}>
+        {treeRead === "failed" ? (
+          <Pressable
+            key="retry"
+            onPress={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
+          >
+            <View layout={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+              <Text fontSize={14} color={theme.muted} textAlign="center">
+                {m(msg`Could not load finished agents. Retry`)}
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
         {sections.length === 0 ? (
           <Text
             key="empty"

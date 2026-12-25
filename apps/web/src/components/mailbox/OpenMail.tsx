@@ -25,6 +25,7 @@ import {
   ComposerDockResizeHandle,
   useComposerDockWidthStore,
 } from "../chat/ComposerDockResizeHandle";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
@@ -104,10 +105,16 @@ function MailHeader({
           <T context="mailbox">Mail</T>
         </Button>
       ) : null}
-      {icon}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
-        {title}
-      </span>
+      {isMobile ? (
+        <span className="flex flex-1 justify-center">{icon}</span>
+      ) : (
+        <>
+          {icon}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+            {title}
+          </span>
+        </>
+      )}
       {actions}
     </>
   );
@@ -266,6 +273,7 @@ function MailBody({
   control: MailReplyControl;
   machine: string;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const now = useNowMinuteMs();
   const { environmentId } = control.mailRef;
@@ -276,8 +284,15 @@ function MailBody({
       <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(mail.title)}>
         {mail.title}
       </h1>
-      <p className="mt-1.5 truncate border-b border-border pb-4 text-xs text-muted-foreground">
-        {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+      <p className="mt-1.5 flex min-w-0 items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate">
+          {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+        </span>
+        {mail.origin.claimed.origin === "external" ? (
+          <Badge variant="secondary">
+            {gt({ context: "mail from an agent outside this app" })`External`}
+          </Badge>
+        ) : null}
       </p>
       <div className="pt-4">
         {isBeingWritten ? (

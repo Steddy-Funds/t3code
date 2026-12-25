@@ -13310,6 +13310,16 @@
   "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "edc466b402d35029": "Non reçu",
   "8ff27aa69c646f8b": "Chargement impossible",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Aucune de ces réponses",
   "b5f87080ee35357e": ["Sélectionnez-en au moins ", ["count"]],
   "65ad422d24f5314e": "Sélectionnez tout ce qui convient",
@@ -13329,6 +13339,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Correctif",
   "94df02aeba320b1d": [["count"], " questions"],
   "3e6762f90d586d60": "Chargement du courrier",
   "4d469b3fe2d61e01": {
@@ -13345,6 +13356,8 @@
   "d3cefa3c951eb2b9": "Rédaction…",
   "2d975d1454c5c380": "Envoyé",
   "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
+  "d81f4ac87ffbe784": "La boîte aux lettres est hors ligne",
+  "c899b61965f39f69": "La boîte aux lettres se reconnecte",
   "93e59a2de869c814": "Aucune de vos machines n’a un T3 Code avec boîte aux lettres. Mettez-en une à jour pour recevoir du courrier.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13386,18 +13399,24 @@
   "260967cda133a309": "Résumé en cours. En attendant, voici le message de l’agent.",
   "a4c443c472b57f99": "Courrier ou fils",
   "fb026022fd9b1dc6": ["Courrier, ", ["count"], " en attente"],
-  "871fb342962363b1": [["mailbox"], " ne répond pas. Ils partiront à son retour."],
+  "0285cd4060a6c1c4": ["Repartira au retour de ", ["mailbox"], "."],
   "ebe3477ac28e88c4": [["machine"], " n’est pas liée à ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " n’accepte plus le lien de ", ["machine"], "."],
   "dbaab74eea17a386": ["Le lien de ", ["machine"], " vers ", ["mailbox"], " est en lecture seule."],
   "81c67441d144d672": [["mailbox"], " a besoin d’une version plus récente de T3 Code."],
-  "264279d1a57e78f0": [
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 message ne peut pas atteindre ", ["mailbox"]],
-        "other": [["count"], " messages ne peuvent pas atteindre ", ["mailbox"]]
+        "=1": ["1 message de ", ["machine"], " ne peut pas atteindre ", ["mailbox"]],
+        "other": [
+          ["count"],
+          " messages de ",
+          ["machine"],
+          " ne peuvent pas atteindre ",
+          ["mailbox"]
+        ]
       }
     ]
   ],

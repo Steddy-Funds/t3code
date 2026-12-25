@@ -10,7 +10,7 @@ export function MailUndoNotice() {
   const held = useNewestHeldMail();
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
-  const label = held.reply?.action?.label;
+  const said = held.reply?.action?.label ?? held.reply?.text.trim();
   return (
     <div
       role="status"
@@ -20,9 +20,9 @@ export function MailUndoNotice() {
       <span className="min-w-0 flex-1 truncate">
         {held.messageId === null
           ? gt({ context: "the mail was closed" })`Done`
-          : label === undefined
+          : !said
             ? gt({ context: "the reply went" })`Sent`
-            : gt`Sent "${{ label }}"`}
+            : gt`Sent "${{ label: said }}"`}
       </span>
       <Button size="xs" variant="ghost" disabled={undoing} onClick={() => void undo(held)}>
         {gt`Undo`}

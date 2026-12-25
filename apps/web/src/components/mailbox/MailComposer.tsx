@@ -28,6 +28,7 @@ import { ComposerSurface } from "../chat/ComposerSurface";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import type { MailRef } from "./mailDraft";
+import { MailQuestionCount } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
 export function MailComposer({ control }: { control: MailReplyControl }) {
@@ -40,7 +41,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
   const { text, files } = reply;
-  const { seen, send } = control;
+  const { seen, send, isMailboxAway } = control;
   const locked = sending || !canReply;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
@@ -61,6 +62,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
   const submitDisabled =
     locked ||
+    isMailboxAway ||
     speech.preparing ||
     uploads.length > 0 ||
     (control.isEmpty && !speech.blocksSubmission);
@@ -106,8 +108,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       <ComposerActionRow
         actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
         onAction={act}
-        disabled={locked || uploads.length > 0}
+        disabled={locked || isMailboxAway || uploads.length > 0}
       />
+      {reply.comments.length > 0 ? null : <MailQuestionCount control={control} />}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <form

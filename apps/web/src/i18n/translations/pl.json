@@ -14381,6 +14381,18 @@
   "61a3d1ef248832b0": ["Pobierz ", ["name"]],
   "edc466b402d35029": "Nie dotarło",
   "8ff27aa69c646f8b": "Nie udało się wczytać",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pytanie"],
+        "few": [["answered"], "/", ["count"], " pytania"],
+        "many": [["answered"], "/", ["count"], " pytań"],
+        "other": [["answered"], "/", ["count"], " pytania"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Żadne z tych",
   "b5f87080ee35357e": ["Wybierz co najmniej ", ["count"]],
   "65ad422d24f5314e": "Wybierz wszystkie pasujące",
@@ -14402,6 +14414,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Poprawka",
   "94df02aeba320b1d": ["Pytania: ", ["count"]],
   "3e6762f90d586d60": "Wczytywanie poczty",
   "4d469b3fe2d61e01": {
@@ -14418,6 +14431,8 @@
   "d3cefa3c951eb2b9": "Trwa pisanie…",
   "2d975d1454c5c380": "Wysłano",
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
+  "d81f4ac87ffbe784": "Skrzynka jest offline",
+  "c899b61965f39f69": "Skrzynka łączy się ponownie",
   "93e59a2de869c814": "Na żadnym z twoich komputerów nie działa T3 Code ze skrzynką. Zaktualizuj jeden, aby otrzymywać pocztę.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -14462,20 +14477,20 @@
   "260967cda133a309": "Trwa podsumowywanie. Do tego czasu widzisz wiadomość samego agenta.",
   "a4c443c472b57f99": "Poczta lub wątki",
   "fb026022fd9b1dc6": ["Poczta, oczekuje: ", ["count"]],
-  "871fb342962363b1": [["mailbox"], " nie odpowiada. Zostaną wysłane, gdy znów będzie dostępny."],
+  "0285cd4060a6c1c4": ["Ruszy dalej, gdy ", ["mailbox"], " znów będzie dostępny."],
   "ebe3477ac28e88c4": [["machine"], " nie ma połączenia z ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " nie akceptuje już połączenia z ", ["machine"], "."],
   "dbaab74eea17a386": ["Połączenie z ", ["machine"], " do ", ["mailbox"], " pozwala tylko czytać."],
   "81c67441d144d672": [["mailbox"], " wymaga nowszej wersji T3 Code."],
-  "264279d1a57e78f0": [
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " wiadomość nie może dotrzeć do ", ["mailbox"]],
-        "few": [["count"], " wiadomości nie mogą dotrzeć do ", ["mailbox"]],
-        "many": [["count"], " wiadomości nie może dotrzeć do ", ["mailbox"]],
-        "other": [["count"], " wiadomości nie może dotrzeć do ", ["mailbox"]]
+        "one": [["count"], " wiadomość z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]],
+        "few": [["count"], " wiadomości z ", ["machine"], " nie mogą dotrzeć do ", ["mailbox"]],
+        "many": [["count"], " wiadomości z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]],
+        "other": [["count"], " wiadomości z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]]
       }
     ]
   ],

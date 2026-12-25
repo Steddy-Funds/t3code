@@ -13022,6 +13022,16 @@
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "None of these",
   "b5f87080ee35357e": ["Select at least ", ["count"]],
   "65ad422d24f5314e": "Select all that apply",
@@ -13041,6 +13051,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Fix",
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "4d469b3fe2d61e01": {
@@ -13057,6 +13068,8 @@
   "d3cefa3c951eb2b9": "Writing…",
   "2d975d1454c5c380": "Sent",
   "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
+  "d81f4ac87ffbe784": "The mailbox is offline",
+  "c899b61965f39f69": "The mailbox is reconnecting",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
   "30e84c0696a5f8d9": [["machine"], " needs a newer T3 Code to hold your mail."],
   "c5d43eebe657e264": "The mailbox machine",
@@ -13095,18 +13108,18 @@
   "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
   "a4c443c472b57f99": "Mail or threads",
   "fb026022fd9b1dc6": ["Mail, ", ["count"], " waiting"],
-  "871fb342962363b1": [["mailbox"], " doesn't answer. They go when it's back."],
+  "0285cd4060a6c1c4": ["On its way again when ", ["mailbox"], " is back."],
   "ebe3477ac28e88c4": [["machine"], " has no link to ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " no longer accepts the link from ", ["machine"], "."],
   "dbaab74eea17a386": ["The link from ", ["machine"], " to ", ["mailbox"], " can only read."],
   "81c67441d144d672": [["mailbox"], " needs a newer T3 Code."],
-  "264279d1a57e78f0": [
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 mail can't reach ", ["mailbox"]],
-        "other": [["count"], " mails can't reach ", ["mailbox"]]
+        "=1": ["1 mail from ", ["machine"], " can't reach ", ["mailbox"]],
+        "other": [["count"], " mails from ", ["machine"], " can't reach ", ["mailbox"]]
       }
     ]
   ],

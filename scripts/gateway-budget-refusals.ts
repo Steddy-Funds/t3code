@@ -21,9 +21,13 @@ const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <c
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-queuedMessage, unreadResult. These two stop single threads and check what the thread above
+pieces, piecesRestart, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult. The last two stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
-A server from before the fix told of queuedMessage under --cause error too, so skip that pair.`;
+A server from before the fix told of queuedMessage under --cause error too, so skip that pair.
+
+The pieces cases need --auto-resume: every piece of work notes its start and its end in a file, and each
+must be there once after the budget closed in the middle of them. repeatedPiece makes a piece run
+twice and checks that the count shows it.`;
 
 const FORECAST_MS = 62_000;
 const WATCH_MS = 75_000;
@@ -112,6 +116,8 @@ class Machine {
 
   async prepare() {
     const url = await this.gateway.listen();
+    this.gateway.piecesFile = NodePath.join(this.home, "pieces.log");
+    NodeFS.writeFileSync(this.gateway.piecesFile, "");
     if (this.options.keepBodies) this.gateway.bodiesFile = NodePath.join(this.home, "bodies.jsonl");
     const { provider, autoResume } = this.options;
     const own = NodePath.join(this.home, "user");
@@ -314,6 +320,23 @@ class Machine {
     });
   }
 
+  timesOf(when: "start" | "end") {
+    const notes = NodeFS.readFileSync(this.gateway.piecesFile, "utf8").split("\n");
+    return new Map(
+      this.gateway.pieces.map((name) => [
+        name,
+        notes.filter((note) => note === `${when} ${name}`).length,
+      ]),
+    );
+  }
+
+  piecesWith(isWanted: (starts: number, ends: number) => boolean) {
+    const ends = this.timesOf("end");
+    return [...this.timesOf("start")].flatMap(([name, starts]) =>
+      isWanted(starts, ends.get(name) ?? 0) ? [name] : [],
+    );
+  }
+
   recovery() {
     return this.#rows<{ title: string; recovery: string | null }>(
       `SELECT json_extract(payload_json, '$.title') AS title, json_extract(payload_json, '$.limitRecovery') AS recovery FROM orchestration_v2_projection_threads ORDER BY title`,
@@ -359,6 +382,7 @@ class Machine {
 const delegate = (role: string): Step => ({ do: "delegate", role });
 const work = (seconds?: number): Step =>
   seconds === undefined ? { do: "work" } : { do: "work", seconds };
+const piece = (name: string, seconds = 3): Step => ({ do: "piece", name, seconds });
 const say = (text: string, thenClose = false): Step => ({ do: "say", text, thenClose });
 
 const allWorking = (gateway: FakeBudgetGateway) => {
@@ -454,6 +478,63 @@ const toldAboveOnce = async (machine: Machine, above: string, stopped: string) =
   await machine.restart();
   await NodeTimersPromises.setTimeout(8_000);
   machine.check(`a restart does not tell ${above} again`, wakes() === wakesBefore);
+};
+
+const piecesOnce = async (
+  machine: Machine,
+  { closings, restarts }: { readonly closings: number; readonly restarts: boolean },
+) => {
+  const { gateway } = machine;
+  const builders = ["B1", "B2", "B3", "B4"];
+  gateway.play("R", [delegate("C"), say("R waits for C"), say("R report: all done")]);
+  gateway.play("C", [
+    ...builders.map(delegate),
+    piece("C.1"),
+    say("C waits for the builders"),
+    say("C report: pieces are in"),
+  ]);
+  for (const role of builders)
+    gateway.play(role, [
+      piece(`${role}.1`),
+      piece(`${role}.2`, 5),
+      piece(`${role}.3`, 5),
+      say(`${role} result: built`),
+    ]);
+  await machine.startRoot();
+  for (let closing = 1; closing <= closings; closing++) {
+    const awaited = `B2.${closing + 1}`;
+    await until(`${awaited} runs`, () => (machine.timesOf("start").get(awaited) ?? 0) > 0, 150_000);
+    machine.close();
+    const running = machine.piecesWith((starts, ends) => starts > ends);
+    machine.note(`budget closed while these ran: ${running.join(", ")}`);
+    machine.check(`closing ${closing}: a piece ran when the refusal came`, running.length > 0);
+    if (restarts) {
+      await until(
+        "they have ended",
+        () => machine.piecesWith((starts, ends) => starts > ends).length === 0,
+      );
+      await until("the builders stopped", () =>
+        builders.every((role) => ended(machine, role, closing, "failed")),
+      );
+      await machine.restart();
+    }
+    await until("the first time given", () => Date.now() > gateway.opensAt - 1_000, 120_000);
+    machine.report(`closed, ${closing}`);
+    gateway.open();
+    machine.note("budget open");
+  }
+  await until(
+    "every piece has ended",
+    () => machine.piecesWith((_, ends) => ends === 0).length === 0,
+    180_000,
+  );
+  await NodeTimersPromises.setTimeout(10_000);
+  machine.report("all pieces have ended");
+  const again = machine.piecesWith((starts, ends) => starts !== 1 || ends !== 1);
+  machine.check(
+    `every piece ran once${again.length > 0 ? `, but ${again.join(", ")}` : ""}`,
+    again.length === 0,
+  );
 };
 
 const cases: Record<string, (machine: Machine) => Promise<void>> = {
@@ -555,6 +636,21 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     await working(machine.gateway, ROLES);
     machine.close();
     await closeAndOpen(machine, FORECAST_MS + 40_000);
+  },
+  pieces: (machine) => piecesOnce(machine, { closings: 1, restarts: false }),
+  piecesRestart: (machine) => piecesOnce(machine, { closings: 1, restarts: true }),
+  piecesTwoClosings: (machine) => piecesOnce(machine, { closings: 2, restarts: false }),
+  repeatedPiece: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [piece("R.1", 1), piece("R.2", 4), say("R report: all done")]);
+    await machine.startRoot();
+    await until("the second piece runs", () => (machine.timesOf("start").get("R.2") ?? 0) > 0);
+    gateway.forgetWhatWasSaid("R");
+    await until("the turn ends", () => ended(machine, "R", 1), 60_000);
+    machine.check(
+      "the count shows the piece that ran twice, and only that one",
+      machine.piecesWith((starts) => starts > 1).join() === "R.1",
+    );
   },
   queuedMessage: async (machine) => {
     const { gateway } = machine;

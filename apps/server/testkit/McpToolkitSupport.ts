@@ -172,7 +172,7 @@ const layerProjectOrchestration = Layer.mergeAll(
 const layerMcpToolkitSupportWith = (launch: typeof ThreadLaunch.layer) =>
   ScheduledTaskService.layer.pipe(
     Layer.provideMerge(launch.pipe(Layer.provideMerge(layerProjectOrchestration))),
-    Layer.provideMerge(Identity.layer),
+    Layer.provideMerge(Identity.layerWithQuotes),
     Layer.provideMerge(layerUnbound),
   );
 

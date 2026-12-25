@@ -329,7 +329,7 @@ const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 
 const layerPeerForwarding = PeerForwarding.layer.pipe(
-  Layer.provideMerge(Identity.layer),
+  Layer.provideMerge(Identity.layerWithQuotes),
   Layer.provideMerge(layerPeerClients),
 );
 

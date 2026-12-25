@@ -1,6 +1,6 @@
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import { expect, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
+import { clock, key, signed, text } from "./signing.testkit.ts";
 import {
   EnvironmentId,
   MessageId,
@@ -113,6 +113,7 @@ const resolver = (
   Layer.fresh(Identity.QuoteResolver.layer).pipe(
     Layer.provide(
       Layer.succeed(Identity.SignatureCheck.SignatureCheck, {
+        recheckRemoved: () => Effect.succeed(0),
         recheckUnknown: () => Effect.succeed(0),
         check: (submission) =>
           Effect.succeed({
@@ -126,16 +127,26 @@ const resolver = (
     Layer.provide(data(options.messages, options.call)),
   );
 
-it.effect("the production identity layer checks a pasted signature through its own checker", () =>
+it.effect("the server checks local and linked signed blocks against its own pinned key", () =>
   Effect.gen(function* () {
-    const checker = yield* Identity.SignatureCheck.SignatureCheck;
-    const spy = vi.spyOn(checker, "check");
-    try {
-      const handlers = yield* Identity.identityHandlers;
-      yield* handlers[WS_METHODS.identityResolveQuote]({ request: { carried: block() } });
-      expect(spy).toHaveBeenCalledOnce();
-    } finally {
-      spy.mockRestore();
+    const handlers = yield* Identity.identityHandlers;
+    const roster = yield* Identity.IdentityRoster.IdentityRoster;
+    const signer = yield* key("ash");
+    yield* clock(2);
+    yield* roster.pinFirst(signer);
+    yield* clock(14);
+    for (const origin of [here, environmentId]) {
+      const proof = yield* signed(signer, {
+        id: MessageId.make(`msg-${origin}`),
+        to: { environmentId: origin, threadId },
+      });
+      const carried = signedBlock.render({ ...proof, text }, "sig");
+      const quote = yield* handlers[WS_METHODS.identityResolveQuote]({ request: { carried } });
+      expect(quote).toMatchObject({
+        found: "carried",
+        text,
+        signature: { fingerprint: signer.fingerprint, verdict: { is: "valid" } },
+      });
     }
   }).pipe(Effect.provide(base)),
 );

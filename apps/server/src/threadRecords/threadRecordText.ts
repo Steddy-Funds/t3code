@@ -322,6 +322,15 @@ export function renderRecord(
     .concat("\n");
 }
 
+const NOTE_CHANGE = /^note (.+) (?:added|changed|deleted)$/u;
+export const NOTE_CHANGE_GREP = "^note .+ (added|changed|deleted)$";
+export const noteOfChange = (summary: string) => NOTE_CHANGE.exec(summary)?.[1] ?? null;
+
+export const withoutNoteList = (rendered: string) =>
+  rendered
+    .replace(/^## (?:Notes$|Text files in this thread's `keep` folder$)[\s\S]*/mu, "")
+    .trimEnd();
+
 export const formatEntries = (entries: ReadonlyArray<RecordEntry>) =>
   entries
     .map(

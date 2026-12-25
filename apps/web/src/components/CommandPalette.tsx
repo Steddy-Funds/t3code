@@ -74,6 +74,7 @@ import {
   CornerLeftUpIcon,
   CpuIcon,
   ImagesIcon,
+  ScrollTextIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -1917,6 +1918,23 @@ function OpenCommandPaletteDialog(props: {
       icon: <ImagesIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "images");
+      },
+    });
+  }
+
+  if (
+    activeThread !== null &&
+    activeThreadServerConfig?.environment.capabilities.threadArtifacts === true
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-artifacts",
+      searchTerms: ["artifacts", "record", "notes", "designs", "decisions", "history"],
+      title: gt`Show thread artifacts`,
+      icon: <ScrollTextIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "artifacts");
       },
     });
   }

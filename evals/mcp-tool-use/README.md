@@ -153,6 +153,10 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 Three of its cases are about a delegated task that the budget paused: `productPrompt: "budget-pause"`, on the case or on a prior user turn, is the message T3 sends its parent. The parent leaves the task alone; asked for another model, it first takes the task back with `task_cancel` and `onlyIfPaused`; and when that answers `already_running`, it doesn't give the piece away. On 2026-12-25, 4 samples each, Sonnet 5.6 and GPT-6.1 Terra passed all three. With the tool text from before `onlyIfPaused` both failed the last two 0 of 4, with the same message and with the "failed" T3 sent then; the first passed there too and is a guard.
 
+## Paused thread cases
+
+`cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.
+
 ## Load schedule cases
 
 `cases/load-schedules.ndjson` checks the `load` schedule. Asked to rerun tests when a slammed machine frees up, an agent schedules a `<=` load task bound to the thread whose prompt deletes the task, never a sleep loop or an interval. The control keeps a nightly request on `fixed_time`.

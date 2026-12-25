@@ -5241,11 +5241,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY continuation.ordinal ASC LIMIT 1
           ), CASE WHEN (
             SELECT status FROM orchestration_v2_projection_runs WHERE run_id = +run_chain.run_id
-          ) = 'failed' THEN (
+          ) IN ('failed', 'interrupted', 'completed', 'cancelled') THEN (
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
-              AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
+              AND COALESCE(
+                json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId'),
+                json_extract(continuation.payload_json, '$.pauseContinuationOfRunId')
+              ) = +run_chain.run_id
             ORDER BY continuation.status = 'cancelled'
               AND json_extract(continuation.payload_json, '$.startedAt') IS NULL,
               continuation.ordinal ASC LIMIT 1

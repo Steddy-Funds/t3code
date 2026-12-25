@@ -4,6 +4,7 @@ import {
   EventId,
   MessageId,
   NodeId,
+  type OrchestrationV2ThreadPause,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
@@ -45,6 +46,7 @@ const claudeInstanceId = ProviderInstanceId.make("claude");
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
 const fullAccessThreadId = ThreadId.make("thread:full-access");
+const pausedThreadId = ThreadId.make("thread:paused");
 const endedThreadId = ThreadId.make("thread:ended");
 const backgroundThreadId = ThreadId.make("thread:background");
 const oldProviderThreadId = ThreadId.make("thread:old-provider-background");
@@ -58,6 +60,7 @@ const seedThread = (
     readonly runtimeMode?: RuntimeMode;
     readonly interactionMode?: ProviderInteractionMode;
     readonly archivedAt?: DateTime.Utc | null;
+    readonly pause?: OrchestrationV2ThreadPause;
   } = {},
 ) =>
   projections.apply({
@@ -71,6 +74,7 @@ const seedThread = (
         projectId,
       }).thread,
       archivedAt: options.archivedAt ?? null,
+      ...(options.pause && { pause: options.pause }),
     },
   });
 
@@ -205,6 +209,15 @@ const makeSeededThreadsLayer = () => {
       yield* seedThread(projections, fullAccessThreadId);
       yield* seedRun(projections, fullAccessThreadId, "running");
 
+      yield* seedThread(projections, pausedThreadId, {
+        pause: {
+          cutRunId: null,
+          staysHeldRunIds: [],
+          causes: [{ type: "budget", id: "budget:1", at: DateTime.formatIso(EPOCH) }],
+        },
+      });
+      yield* seedRun(projections, pausedThreadId, "running");
+
       yield* seedThread(projections, endedThreadId);
 
       yield* seedThread(projections, backgroundThreadId);
@@ -296,6 +309,7 @@ const ProbeToolkit = Toolkit.make(
       interactionMode: Schema.optional(ProviderInteractionMode),
     }),
   }),
+  Tool.make("starts_unless_paused", probe),
   Tool.make("writes_environment", probe),
   Tool.make("writes_owner_work", probe),
 );
@@ -325,6 +339,7 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
     (_, modes) => Effect.succeed({ ran: `${modes.runtimeMode}/${modes.interactionMode}` }),
     "stamped",
   ),
+  starts_unless_paused: McpToolAccess.unlessPaused(McpToolAccess.writes(() => ran)),
   writes_environment: McpToolAccess.writesEnvironment(() => ran),
   writes_owner_work: McpToolAccess.writesOwnerWork("drive owner work", () => ran),
 };
@@ -365,6 +380,7 @@ export const refusedAtCompileTime = () => {
       writes_with_capability: unchecked,
       writes_threads: unchecked,
       starts_threads: unchecked,
+      starts_unless_paused: unchecked,
       writes_environment: unchecked,
       writes_owner_work: unchecked,
     }),
@@ -401,6 +417,7 @@ const call = (
 const supervised = threadCaller(supervisedThreadId);
 const plan = threadCaller(planThreadId);
 const fullAccess = threadCaller(fullAccessThreadId);
+const paused = threadCaller(pausedThreadId);
 const ended = threadCaller(endedThreadId);
 const background = threadCaller(backgroundThreadId);
 const oldProviderBackground = threadCaller(oldProviderThreadId);
@@ -451,6 +468,12 @@ it.layer(probeServer())("local tool access", (it) => {
     ["acts_as_caller", mismatchedProvider, {}, "parent_not_active"],
     ["acts_as_caller", archivedBackground, {}, "parent_not_active"],
     ["acts_as_caller", unknownOwnerBackground, {}, "parent_not_active"],
+
+    ["starts_unless_paused", paused, {}, "invalid_request"],
+    ["starts_unless_paused", ended, {}, "parent_not_active"],
+    ["starts_unless_paused", fullAccess, {}, "ran"],
+    ["starts_unless_paused", fullAccessClient, {}, "ran"],
+    ["writes", paused, {}, "ran"],
 
     ["writes", supervised, {}, "ran"],
     ["writes", ended, {}, "parent_not_active"],
@@ -637,6 +660,7 @@ const LinkedProbeToolkit = Toolkit.make(
   Tool.make("writes_with_capability", linkedProbe),
   Tool.make("writes_threads", linkedProbe),
   Tool.make("starts_threads", linkedProbe),
+  Tool.make("starts_unless_paused", linkedProbe),
   Tool.make("writes_environment", linkedProbe),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
@@ -668,6 +692,9 @@ const makeLinkedProbeServer = () => {
       writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
       writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
       starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+      starts_unless_paused: McpToolAccess.unlessPaused(
+        McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+      ),
       writes_environment: McpToolAccess.writesEnvironment(ranHere),
     }),
   ).pipe(
@@ -694,6 +721,13 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
       "interaction_mode_escalation_denied",
     ],
     ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+    ["starts_unless_paused", paused, { environmentId: box }, "invalid_request"],
+    [
+      "starts_unless_paused",
+      fullAccess,
+      { environmentId: box },
+      "starts_unless_paused in environment-box",
+    ],
     // Only RemoteDelegation's own forward names a parent; an agent's claim is dropped.
     [
       "starts_threads",

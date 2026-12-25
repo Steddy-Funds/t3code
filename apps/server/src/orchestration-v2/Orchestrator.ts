@@ -3451,6 +3451,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+      const latestHandoffInstanceId =
+        projection.providerThreads.find(
+          (candidate) => candidate.id === latestHandoffRun?.providerThreadId,
+        )?.providerInstanceId ?? latestHandoffRun?.providerInstanceId;
       const targetLastCompletedRun = lastDeliveredRunForProviderThread(
         projection,
         queuedProviderThread.id,
@@ -3459,7 +3463,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         freshContext ||
         canResumeAcrossInstances ||
         latestHandoffRun === undefined ||
-        latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
+        latestHandoffInstanceId === queuedRun.providerInstanceId
           ? []
           : projection.runs.filter(
               (run) =>
@@ -6102,8 +6106,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .pipe(mapDispatchError(command))
       : null;
     let providerSwitchPlan = null;
+    let movedConversations: ReadonlyArray<{
+      readonly from: OrchestrationV2ProviderThread;
+      readonly to: OrchestrationV2ProviderThread;
+    }> = [];
+    let movedSessionIds: ReadonlyArray<ProviderSessionId> = [];
     if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
-      yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+      const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProviderAdapterError({
@@ -6119,18 +6128,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           targetModelSelection: command.modelSelection,
         })
         .pipe(mapDispatchError(command));
-      if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
-        const projection = yield* loadProjectionForCommand(command, ["runs"], {
-          turnItemTypes: [],
+      const move = yield* providerSwitchService
+        .planConversationMove({
+          projection: providerContext!,
+          targetModelSelection: command.modelSelection,
+        })
+        .pipe(mapDispatchError(command));
+      const interruptsRun = plan.instanceChanged || plan.releaseProviderSessionIds.length > 0;
+      const hasActiveRun =
+        (interruptsRun || move.conversations.length > 0) &&
+        (yield* loadProjectionForCommand(command, ["runs"], { turnItemTypes: [] })).runs.some(
+          isActiveRun,
+        );
+      if (interruptsRun && hasActiveRun) {
+        return yield* new OrchestratorProviderSelectionBusyError({
+          commandId: command.commandId,
+          threadId: command.threadId,
         });
-        if (projection.runs.some(isActiveRun)) {
-          return yield* new OrchestratorProviderSelectionBusyError({
-            commandId: command.commandId,
-            threadId: command.threadId,
-          });
-        }
       }
       providerSwitchPlan = plan;
+      if (!hasActiveRun && !isProviderNativeSubagentThread(thread)) {
+        movedSessionIds = move.releaseProviderSessionIds;
+        movedConversations = yield* Effect.forEach(move.conversations, (from) =>
+          providerSessionIdFor({
+            adapter: targetAdapter,
+            providerInstanceId: command.modelSelection.instanceId,
+            threadId: command.threadId,
+          }).pipe(
+            mapDispatchError(command),
+            Effect.map((providerSessionId) => ({
+              from,
+              to: {
+                ...from,
+                providerInstanceId: command.modelSelection.instanceId,
+                providerSessionId,
+              },
+            })),
+          ),
+        );
+      }
     }
 
     // Archive and settle stop idle background work; serialized commands prevent starts racing detach.
@@ -6148,7 +6184,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 .map((session) => session.id)
             : toolOverridesChanged
               ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-              : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
+              : [...(providerSwitchPlan?.releaseProviderSessionIds ?? []), ...movedSessionIds],
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
       (session) =>
@@ -7122,6 +7158,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.provider-switched" as const;
       }
     })();
+    for (const { to } of movedConversations) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "provider-thread.updated",
+        threadId: command.threadId,
+        driver: to.driver,
+        providerInstanceId: to.providerInstanceId,
+        occurredAt: now,
+        payload: to,
+      });
+    }
     yield* emit(
       events,
       command,
@@ -7390,6 +7439,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                             : "Provider or model selection changed.",
               },
             });
+            if (movedConversations.some(({ from }) => from.providerSessionId === session.id))
+              return;
             const pendingEffect = {
               id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
               commandId: command.commandId,
@@ -7417,6 +7468,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
         { concurrency: 1, discard: true },
       );
+    }
+    for (const { from } of movedConversations) {
+      const { providerSessionId } = from;
+      if (providerSessionId === null) continue;
+      yield* Ref.update(effects, (existing) => [
+        ...existing,
+        {
+          id: `effect:${command.commandId}:provider-session.detach:${providerSessionId}:${from.id}`,
+          commandId: command.commandId,
+          threadId: command.threadId,
+          request: {
+            type: "provider-session.detach",
+            providerSessionId,
+            detail: "Provider or model selection changed.",
+            handoffProviderThread: from,
+          },
+        } satisfies PendingOrchestrationEffectV2,
+      ]);
     }
 
     if (command.type === "thread.archive") {
@@ -11008,7 +11077,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               providerInstanceId: modelSelection.instanceId,
               capabilities: forkCapabilities,
               sameProvider:
-                pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
+                (sourceProviderThread?.providerInstanceId ??
+                  pendingForkTransfer.sourceProviderInstanceId) === modelSelection.instanceId,
               hasStrongNativeSource:
                 sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
                 !sourceSessionLostForkHistory,

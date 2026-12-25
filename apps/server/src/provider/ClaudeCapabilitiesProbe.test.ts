@@ -295,6 +295,18 @@ it.effect.each([
     isKnown: true,
   },
   {
+    from: "launch arguments that name a file of the project",
+    environment: "https://gw.example",
+    launchFile: ".claude/launch.json",
+    isKnown: false,
+  },
+  {
+    from: "launch arguments that name a file that isn't there",
+    environment: "https://gw.example",
+    launchFile: "missing.json",
+    isKnown: false,
+  },
+  {
     from: "settings with a token, which goes first",
     environment: "https://gw.example",
     settings: "https://gw.example",
@@ -303,7 +315,7 @@ it.effect.each([
   },
 ])(
   "knows Claude's address from $from",
-  ({ environment, settings, launch, project, token, isKnown }) =>
+  ({ environment, settings, launch, launchFile, project, token, isKnown }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const homePath = yield* fileSystem.makeTempDirectoryScoped();
@@ -319,8 +331,13 @@ it.effect.each([
         `${cwd}/.claude/settings.local.json`,
         JSON.stringify({ env: project }),
       );
-      const launchArgs =
-        launch === undefined ? "" : `--settings '${JSON.stringify({ env: envOf(launch) })}'`;
+      yield* fileSystem.writeFileString(
+        `${cwd}/.claude/launch.json`,
+        JSON.stringify({ env: envOf("https://other.example") }),
+      );
+      const launched =
+        launchFile ?? (launch === undefined ? "" : `'${JSON.stringify({ env: envOf(launch) })}'`);
+      const launchArgs = launched === "" ? "" : `--settings ${launched}`;
       const address = yield* readClaudeApiAddress(
         yield* decodeClaudeSettings({ launchArgs }),
         { ...envOf(environment), CLAUDE_CONFIG_DIR: homePath },

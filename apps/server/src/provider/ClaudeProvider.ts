@@ -540,8 +540,15 @@ export const readClaudeApiAddress = Effect.fn("readClaudeApiAddress")(function* 
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) {
+  const launched = yield* readClaudeLaunchArgSettings({
+    settings: claudeSettings,
+    cwd: cwd ?? null,
+    fileSystem: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+  }).pipe(Effect.option);
+  if (Option.isNone(launched)) return undefined;
   const settings = [
-    yield* readClaudeLaunchArgAuthEnv(claudeSettings),
+    launched.value?.env ?? {},
     yield* readClaudeSettingsEnv(claudeSettings, cwd, environment, cwd),
   ];
   if (settings.some(({ ANTHROPIC_AUTH_TOKEN: token }) => token !== undefined)) return undefined;

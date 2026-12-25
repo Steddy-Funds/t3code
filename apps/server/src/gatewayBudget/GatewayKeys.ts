@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 
@@ -172,25 +173,22 @@ export const layer = Layer.effect(
       return Cache.get(choices, [name, instanceId, cwd]);
     };
 
-    const changes = Stream.unwrap(
-      Effect.gen(function* () {
-        const later = yield* settings.subscribeChanges;
-        const now = yield* Effect.orElseSucceed(Effect.map(saved, partsOf), () => "");
-        return Stream.succeed(now).pipe(
-          Stream.concat(Stream.map(later, ({ gatewayBudget }) => partsOf(gatewayBudget))),
-          Stream.changes,
-          Stream.drop(1),
-          Stream.map(() => undefined),
-        );
-      }),
+    const before = yield* Effect.orElseSucceed(Effect.map(saved, partsOf), () => "");
+    const settingChanges = (yield* settings.subscribeChanges).pipe(
+      Stream.map(({ gatewayBudget }) => partsOf(gatewayBudget)),
+      (later) => Stream.concat(Stream.succeed(before), later),
+      Stream.changes,
+      Stream.drop(1),
     );
-
     const instanceChanges = Stream.fromSubscription(yield* instances.subscribeChanges);
-    yield* Stream.merge(changes, instanceChanges).pipe(
-      Stream.runForEach(() => Cache.invalidateAll(choices)),
+    const changed = yield* PubSub.unbounded<void>();
+    yield* Stream.merge(settingChanges, instanceChanges).pipe(
+      Stream.runForEach(() =>
+        Effect.andThen(Cache.invalidateAll(choices), PubSub.publish(changed, undefined)),
+      ),
       Effect.forkScoped({ startImmediately: true }),
     );
 
-    return { nameFor, nameForStart, choiceOf, changes };
+    return { nameFor, nameForStart, choiceOf, changes: Stream.fromPubSub(changed) };
   }),
 );

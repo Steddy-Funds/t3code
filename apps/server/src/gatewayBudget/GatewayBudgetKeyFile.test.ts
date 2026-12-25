@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { GatewayBudgetKeyFileRefusal } from "@t3tools/contracts";
+import { type GatewayBudgetKeyFileRefusal, ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -12,6 +13,9 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import { describe } from "vite-plus/test";
 
 import {
@@ -21,13 +25,16 @@ import {
 } from "../../testkit/FakeBudgetGateway.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 import * as GatewayBudgetKeyFile from "./GatewayBudgetKeyFile.ts";
+import * as GatewayKeys from "./GatewayKeys.ts";
 
 const makeHome = () => {
   const lines: Array<string> = [];
@@ -202,6 +209,46 @@ describe("GatewayBudgetKeyFile", () => {
       yield* saveAddressAs("https://another-gateway.example");
       assert.deepInclude(yield* saved, { key: "", userKey: "", spareKey: "" });
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a replaced key file is the key of the very next choice", () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    const layerInstances = Layer.effect(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+      Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+        ...empty,
+        getInstance: () =>
+          Effect.succeed({
+            apiAddress: () => Effect.succeed(FAKE_GATEWAY_URL),
+          } as unknown as ProviderInstance),
+      })),
+    ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+    return Effect.gen(function* () {
+      yield* saveAddress;
+      const server = yield* startServer;
+      const { choiceOf, changes } = yield* GatewayKeys.GatewayKeys;
+      const heard = yield* Queue.unbounded<void>();
+      yield* changes.pipe(
+        Stream.runForEach(() => Queue.offer(heard, undefined)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      for (const key of ["made-up-key-1", "made-up-key-2"]) {
+        yield* writeKeyFile(key, 0o600, "gateway-user.key");
+        yield* server.take;
+        yield* Queue.take(heard);
+        const choice = yield* choiceOf(instanceId, "user");
+        assert.isTrue(choice.name === "user" && Redacted.value(choice.key) === key);
+      }
+    }).pipe(
+      Effect.provide(
+        GatewayKeys.layer.pipe(
+          Layer.provide(layerInstances),
+          Layer.provide(SecretResolver.layer),
+          Layer.provide(ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+          Layer.provideMerge(makeHome().layer),
+        ),
+      ),
+    );
   });
 
   it.effect.each(refusals)(

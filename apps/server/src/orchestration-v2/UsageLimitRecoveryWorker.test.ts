@@ -763,6 +763,47 @@ describe("a wake behind a prompt that a limit holds", () => {
       }),
   );
 
+  it.effect("a message the user moves above the prompt goes first after it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "wake-before-held-prompt-moved",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        const wake = yield* steps.messageStarted("wake");
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("user"),
+          threadId: steps.threadId,
+          messageId: MessageId.make("message:user"),
+          text: "user",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { runs } = yield* steps.orchestrator.getThreadProjection(steps.threadId);
+        yield* steps.orchestrator.dispatch({
+          type: "queued-run.reorder",
+          commandId: CommandId.make("reorder"),
+          threadId: steps.threadId,
+          runId: runs.find((run) => run.userMessageId === "message:user")!.id,
+          beforeRunId: (yield* steps.prompt).id,
+        });
+        yield* endTurn(wake, { status: "completed" });
+        const user = yield* steps.messageStarted("user");
+        yield* endTurn(user, { status: "completed" });
+        yield* steps.promptHeld(2);
+        yield* TestClock.adjust("61 minutes");
+        yield* steps.messageStarted("prompt");
+        assert.deepEqual(steps.sent(), ["Review the change", "wake", "user", "prompt"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("a restart during it sends the prompt next", () =>
     Effect.gen(function* () {
       const harness = yield* makeDelegationLayer({

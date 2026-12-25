@@ -12776,8 +12776,15 @@
   "fa38c677c3af4f00": "Este proyecto no tiene checkout en los entornos conectados seleccionados. Cambia el filtro de arriba.",
   "4614a422f1430cd7": "Nombre",
   "89c5ab924f851b78": "Quitar checkout",
+  "923433741e1c10a2": "Conectado",
   "e127a4080352792f": "Conéctate para cargar los modelos",
   "4a5edce8eacf5f5a": "Quitar conexión incompleta",
+  "df97f92a03d0354e": "¿Desconectar?",
+  "d9713e074eda1c8e": [
+    "Los hilos en curso que usan esta conexión en ",
+    ["environment"],
+    " se detendrán. Se conserva el historial de los hilos."
+  ],
   "76a590ec14e574b9": "No se pudo abrir la documentación del proveedor.",
   "59c47b8b26ebf553": ["Opciones de la cuenta de ", ["provider"]],
   "0f76020eb2fe072e": ["Iniciar sesión en ", ["provider"]],

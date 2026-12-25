@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
@@ -158,38 +159,47 @@ const harness = Effect.fnUntraced(function* (options?: {
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
 
-it("shows agents the required preview and available full views on both mail tools", () => {
-  for (const tool of Object.values(MailboxToolkit.tools)) {
-    expect(advertisedJsonSchema(tool)).toMatchObject({
-      properties: {
-        cards: {
-          additionalProperties: {
-            required: expect.arrayContaining(["title", "preview", "full"]),
-            properties: {
-              preview: {
-                properties: {
-                  show: { enum: expect.arrayContaining(["bullets", "pictures", "drawing"]) },
-                },
+it("advertises card shapes once and still validates cards on replies", () => {
+  const { t3_mail_send, t3_mail } = MailboxToolkit.tools;
+  expect(advertisedJsonSchema(t3_mail_send)).toMatchObject({
+    properties: {
+      cards: {
+        additionalProperties: {
+          required: expect.arrayContaining(["title", "preview", "full"]),
+          properties: {
+            preview: {
+              properties: {
+                show: { enum: expect.arrayContaining(["bullets", "pictures", "drawing"]) },
               },
-              full: {
-                properties: {
-                  preset: {
-                    enum: expect.arrayContaining([
-                      "gallery",
-                      "results",
-                      "before_after",
-                      "document",
-                      "html",
-                    ]),
-                  },
+            },
+            full: {
+              properties: {
+                preset: {
+                  enum: expect.arrayContaining([
+                    "gallery",
+                    "results",
+                    "before_after",
+                    "document",
+                    "html",
+                  ]),
                 },
               },
             },
           },
         },
       },
-    });
-  }
+    },
+  });
+  expect(advertisedJsonSchema(t3_mail)).toMatchObject({
+    properties: { cards: { type: "object", description: expect.stringContaining("t3_mail_send") } },
+  });
+  const decode = Schema.decodeUnknownOption(t3_mail.parametersSchema);
+  const reply = { action: "reply", mailId, body: "[Updated](card:shots)" };
+  const card = { title: "Screenshots", full: { preset: "gallery" } };
+  expect(decode({ ...reply, cards: { shots: card } })._tag).toBe("None");
+  const valid = { ...card, preview: { show: "bullets", bullets: ["New header"] } };
+  expect(decode({ ...reply, cards: { "bad id": valid } })._tag).toBe("None");
+  expect(decode({ ...reply, cards: { shots: valid } })._tag).toBe("Some");
 });
 
 it.layer(NodeServices.layer)("mail tools", (it) => {

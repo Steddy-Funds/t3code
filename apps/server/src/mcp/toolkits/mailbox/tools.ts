@@ -4,6 +4,7 @@ import {
   IsoDateTime,
   MailAgentMessage,
   MailCard,
+  MailCardId,
   MailCards,
   MailClosing,
   MailCombinedAnswer,
@@ -54,8 +55,8 @@ const AskedQuestion = Schema.Struct({
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
   }),
-  card: questionFields.card.annotate({ description: "Card id for this row." }),
-  icon: questionFields.icon.annotate({ description: "Domain logo or file name." }),
+  card: questionFields.card,
+  icon: questionFields.icon,
 });
 
 const MailThread = Schema.Struct({
@@ -73,6 +74,8 @@ const body = draftFields.body.annotate({
     "Markdown. The questions and options show below it. What an option means goes in its `description`, not here.",
 });
 
+const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
+
 const saidParameters = {
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
@@ -86,11 +89,9 @@ const saidParameters = {
       }),
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
-  cards: Schema.optional(
-    Schema.Record(Schema.String, MailCard).pipe(Schema.decodeTo(MailCards)),
-  ).annotate({
+  cards: Schema.optional(cards).annotate({
     description:
-      "By id: `[text](card:id)` or `questions[].card`. Preview required. For exact comments use a preset, not HTML.",
+      "`[text](card:id)` or `questions[].card`. Preview required. For exact comments use a preset, not HTML.",
   }),
   files: Schema.optional(
     Schema.Array(
@@ -115,7 +116,7 @@ const saidParameters = {
         }),
       ]),
     ),
-  ).annotate({ description: 'Pictures, files, or HTML pages (`data-comment="<name>"`).' }),
+  ).annotate({ description: 'Mark HTML parts with `data-comment="<name>"`.' }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -211,6 +212,9 @@ const MailTool = Tool.make("t3_mail", {
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
     ...saidParameters,
+    cards: Schema.optional(
+      Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.decodeTo(cards)),
+    ).annotate({ description: "As in `t3_mail_send`." }),
   }),
   success: Schema.Union([
     Schema.Struct({ mails: Schema.Array(SentMail) }),

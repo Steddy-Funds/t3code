@@ -22,7 +22,7 @@ import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import { withFigures } from "./budgetChange.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
-import { isHeldOut } from "./budgetLines.ts";
+import { isHeldOut, withoutLoops } from "./budgetLines.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
 import type { LinkedCount } from "./budgetMachines.ts";
@@ -38,7 +38,7 @@ import {
   userEventsOf,
   warningOf,
 } from "./budgetPolicy.ts";
-import { oversOf } from "./budgetSets.ts";
+import { leftUsdOf, oversOf } from "./budgetSets.ts";
 import {
   type BudgetStop,
   lineStopsOf,
@@ -62,6 +62,7 @@ import {
   type BudgetTree,
   childrenOf,
   COUNT_AT_REST_EVERY_MS,
+  countedAtRest,
   dueAboveOf,
   isTopThread,
   managersOf,
@@ -195,7 +196,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     for (const id of countedAt.keys()) if (!tree.has(id)) countedAt.delete(id);
-    for (const id of counts.keys()) countedAt.set(id, now.epochMilliseconds);
+    for (const [id, count] of counts) countedAt.set(id, countedAtRest(count, now));
     return yield* Effect.forEach(threads, (thread) =>
       Effect.gen(function* () {
         const budget = yield* pullForward(tree, thread, settings, now).pipe(
@@ -393,7 +394,7 @@ export const make = Effect.gen(function* () {
     const { budgets: settings } = yield* serverSettings.getSettings;
     const now = yield* DateTime.now;
     const tree = yield* store.treeOf([...new Set([...budgetIds, ...linedIds])]);
-    const held = yield* here.held(tree, now);
+    const lines = yield* here.held(tree, now);
     const all = yield* readBudgets(tree, budgetIds, settings, now);
     yield* figures.keep(
       all.map(({ thread, budget, standing, isPartial }): ThreadBudgetAmounts => ({
@@ -404,6 +405,16 @@ export const make = Effect.gen(function* () {
         stopUsd: standing.stopUsd,
         stopAt: standing.stopAt,
       })),
+    );
+    const held = withoutLoops(
+      hereId,
+      lines,
+      new Map(
+        all.map(({ budget, standing }) => [
+          budget.id,
+          { ...standing, via: [], changedAt: budget.changedAt, leftUsd: leftUsdOf(standing) },
+        ]),
+      ),
     );
     const isStopped = new Set(stopped.map(pairKey));
     const outNow = all.filter(isOut);

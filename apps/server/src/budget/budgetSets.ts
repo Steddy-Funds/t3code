@@ -1,19 +1,21 @@
-import type {
-  EnvironmentId,
-  ThreadBudget,
-  ThreadBudgetId,
-  ThreadBudgetLine,
-  ThreadId,
+import {
+  type EnvironmentId,
+  MAX_BUDGET_LINES,
+  type ThreadBudget,
+  type ThreadBudgetId,
+  type ThreadBudgetLine,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { type HeldLine, leftOf } from "./budgetLines.ts";
+import { type HeldLine, isSameWay } from "./budgetLines.ts";
 import type { LinkedCount } from "./budgetMachines.ts";
 import { type BudgetStanding, sameTime } from "./budgetPolicy.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
 const RESEND_SHARE = 0.1;
 const SMALLEST_USD = 1e-6;
+const MAX_THREADS_IN_A_SET = 10_000;
 
 export interface BudgetOver {
   readonly id: ThreadBudgetId;
@@ -22,6 +24,8 @@ export interface BudgetOver {
   readonly startedAt: DateTime.Utc;
   readonly leftUsd: number | null;
   readonly stopAt: DateTime.Utc | null;
+  readonly via: ReadonlyArray<EnvironmentId>;
+  readonly changedAt: DateTime.Utc | undefined;
   readonly threadIds: ReadonlyArray<ThreadId>;
   readonly there: LinkedCount | null;
 }
@@ -68,6 +72,17 @@ const threadsThere = (
   );
 };
 
+const nearerTo = (
+  target: EnvironmentId,
+  a: Omit<BudgetOver, "there">,
+  b: Omit<BudgetOver, "there"> | undefined,
+) => {
+  if (b === undefined) return a;
+  const [aLoops, bLoops] = [a, b].map(({ via }) => via.includes(target));
+  if (aLoops !== bLoops) return aLoops ? b : a;
+  return b.via.length <= a.via.length ? b : a;
+};
+
 export const linesByMachine = (
   overs: ReadonlyArray<BudgetOver>,
   remotes: ReadonlyArray<RemoteThread>,
@@ -90,9 +105,7 @@ export const linesByMachine = (
         ...threads.map(({ threadId }) => threadId),
       ]);
       lines.set(over.id, {
-        ...(same ?? over),
-        leftUsd: smaller(over.leftUsd, same?.leftUsd ?? null),
-        stopAt: earlier(over.stopAt, same?.stopAt ?? null),
+        ...nearerTo(environmentId, over, same),
         threadIds: [...threadIds].sort(),
         usedUsd,
       });
@@ -109,7 +122,7 @@ export const isOver = (
   (stopAt !== null && DateTime.isLessThanOrEqualTo(stopAt, now));
 
 export const lineOf = (
-  { id, from, title, startedAt, leftUsd, stopAt, threadIds }: WantedLine,
+  { id, from, title, startedAt, leftUsd, stopAt, via, changedAt, threadIds }: WantedLine,
   usedThereUsd: number,
 ): ThreadBudgetLine => ({
   id,
@@ -118,8 +131,31 @@ export const lineOf = (
   startedAt,
   stopUsd: leftUsd === null ? null : leftUsd <= 0 ? 0 : usedThereUsd + leftUsd,
   dueAt: stopAt,
+  via,
+  ...(changedAt && { changedAt }),
   threadIds,
 });
+
+export const linesThatFit = (
+  lines: ReadonlyArray<ThreadBudgetLine>,
+  wanted: WantedLines,
+): ReadonlyArray<ThreadBudgetLine> => {
+  const threadsIn = (some: ReadonlyArray<ThreadBudgetLine>) =>
+    some.reduce((sum, { threadIds }) => sum + threadIds.length, 0);
+  if (lines.length <= MAX_BUDGET_LINES && threadsIn(lines) <= MAX_THREADS_IN_A_SET) return lines;
+  const leftOf = ({ id }: ThreadBudgetLine) => wanted.get(id)?.leftUsd ?? Infinity;
+  const endOf = ({ dueAt }: ThreadBudgetLine) => dueAt?.epochMilliseconds ?? Infinity;
+  const isBefore = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
+  const nearestStopFirst = lines.toSorted(
+    (a, b) => isBefore(leftOf(a), leftOf(b)) || isBefore(endOf(a), endOf(b)),
+  );
+  let room = MAX_THREADS_IN_A_SET;
+  return nearestStopFirst.slice(0, MAX_BUDGET_LINES).flatMap((line) => {
+    const threadIds = line.threadIds.slice(0, room);
+    room -= threadIds.length;
+    return threadIds.length === 0 ? [] : [{ ...line, threadIds }];
+  });
+};
 
 const movedStop = (sent: number | null, next: number | null, leftUsd: number | null) => {
   if (sent === null || next === null) return sent !== next;
@@ -139,6 +175,8 @@ export const isAnotherSet = (
     return (
       known === undefined ||
       known.title !== line.title ||
+      !isSameWay(known, line) ||
+      !sameTime(known.changedAt, line.changedAt) ||
       !sameTime(known.dueAt, line.dueAt) ||
       movedStop(known.stopUsd, line.stopUsd, wanted.get(line.id)?.leftUsd ?? null) ||
       known.threadIds.length !== line.threadIds.length ||
@@ -146,6 +184,12 @@ export const isAnotherSet = (
     );
   });
 };
+
+export const leftUsdOf = ({
+  stopUsd,
+  usedUsd,
+}: Pick<BudgetStanding, "usedUsd" | "stopUsd">): number | null =>
+  stopUsd === null ? null : Math.max(0, stopUsd - usedUsd);
 
 export const oversOf = (
   hereId: EnvironmentId,
@@ -169,8 +213,10 @@ export const oversOf = (
       from: { environmentId: hereId, threadId: thread.id },
       title: thread.title,
       startedAt: budget.startedAt,
-      leftUsd: standing.stopUsd === null ? null : Math.max(0, standing.stopUsd - standing.usedUsd),
+      leftUsd: leftUsdOf(standing),
       stopAt: standing.stopAt,
+      via: [hereId],
+      changedAt: budget.changedAt,
       threadIds: withUnder(thread.id),
       there,
     })),
@@ -179,8 +225,10 @@ export const oversOf = (
       from: one.line.from,
       title: one.line.title,
       startedAt: one.line.startedAt,
-      leftUsd: leftOf(one),
+      leftUsd: one.leftUsd,
       stopAt: one.line.dueAt,
+      via: [...one.via, hereId],
+      changedAt: one.line.changedAt,
       threadIds: [
         ...new Set([...one.threads, ...one.under].map(({ id }) => id).concat(one.counted)),
       ],

@@ -75,6 +75,8 @@ export const ThreadBudgetAbove = Schema.Struct({
   startedAt: Time,
   stopUsd: Schema.NullOr(Usd),
   dueAt: Schema.NullOr(Time),
+  via: Schema.optionalKey(Schema.Array(EnvironmentId)),
+  changedAt: Schema.optionalKey(Time),
   revision: NonNegativeInt,
   linkSessionId: AuthSessionId,
 });

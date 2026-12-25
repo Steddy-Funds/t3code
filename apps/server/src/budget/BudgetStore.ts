@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
+import { replacedLinkSessions } from "../auth/peerLinkSessions.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
 import { GO_ON_ACTION } from "./budgetGoOn.ts";
@@ -46,6 +47,9 @@ export class BudgetStore extends Context.Service<
       threadId: ThreadId,
       since: DateTime.Utc,
     ) => Effect.Effect<boolean, ThreadBudgetError>;
+    readonly linkSessionsBehind: (
+      sessionId: string,
+    ) => Effect.Effect<ReadonlySet<string>, ThreadBudgetError>;
   }
 >()("t3/budget/BudgetStore") {}
 
@@ -292,11 +296,17 @@ const make = Effect.gen(function* () {
     return rows.length > 0;
   });
 
+  const linkSessionsBehind = Effect.fnUntraced(function* (sessionId: string) {
+    const replaced = yield* replacedLinkSessions(sql, sessionId);
+    return new Set<string>([sessionId, ...replaced.map((one) => one.sessionId)]);
+  });
+
   return BudgetStore.of({
     withBudget: withBudget.pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
     stopped: stopped.pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
     treeOf: flow(treeOf, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
     userWroteSince: flow(userWroteSince, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
+    linkSessionsBehind: flow(linkSessionsBehind, Effect.mapError(unreadable)),
   });
 });
 

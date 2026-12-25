@@ -22,6 +22,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { replacedLinkSessions } from "../auth/peerLinkSessions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -167,6 +168,7 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
         (found) => found?.incarnation ?? "",
       );
       const first = yield* linkId;
+      const [replaced] = yield* linkedSessions(b);
       yield* a.sql`UPDATE peer_environment_links SET urls_json = '["http://127.0.0.1:1"]'`;
       const again = yield* b.auth.issuePairingCredential({
         access: "read-only",
@@ -178,7 +180,11 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
         pairingCode: again.credential,
         access: "read-only",
       });
-      expect(yield* linkedSessions(b)).toHaveLength(1);
+      const renewed = yield* linkedSessions(b);
+      expect(renewed).toHaveLength(1);
+      expect(
+        (yield* replacedLinkSessions(b.sql, renewed[0]!.sessionId)).map((one) => one.sessionId),
+      ).toEqual([replaced!.sessionId]);
       expect(a.links.renews?.(yield* linkId, first)).toBe(true);
 
       // Unlinking ends the session on B too, instead of leaving a live credential behind.

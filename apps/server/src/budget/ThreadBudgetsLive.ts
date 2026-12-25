@@ -118,12 +118,16 @@ export const make = Effect.gen(function* () {
     if (thread === undefined || thread.isDeleted)
       return yield* refuse("threadNotFound", `There is no thread ${threadId} here.`);
     const managers = managersOf(tree, threadId);
+    const callerSessions =
+      by.type === "agent" && by.linkSessionId !== undefined
+        ? yield* store.linkSessionsBehind(by.linkSessionId)
+        : new Set<string>();
     return {
       tree,
       thread,
       managers,
       isTop: isTopThread(tree, thread),
-      actor: actorOf(by, thread, managers, hereId),
+      actor: actorOf(by, thread, managers, hereId, callerSessions),
     };
   });
 

@@ -383,6 +383,7 @@ const make = Effect.gen(function* () {
       input: PeerLinkCreateInput,
       clientName: string,
       ownId: EnvironmentId,
+      previousToken: Option.Option<string>,
     ) {
       const client = yield* clientFor(origin);
       // Only the peer's own refusals are rejections. A dropped connection or
@@ -462,6 +463,9 @@ const make = Effect.gen(function* () {
             client_id: registered.client_id,
             code_verifier: Redacted.make(verifier),
             resource,
+            ...(Option.isSome(previousToken) && {
+              t3_previous_link_token: Redacted.make(previousToken.value),
+            }),
           },
         })
         .pipe(
@@ -612,11 +616,19 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a T3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
+    const earlier = yield* readRow(peer.environmentId);
+    const previousToken = Option.isNone(earlier)
+      ? Option.none()
+      : yield* secrets.get(earlier.value.secret_name).pipe(
+          Effect.map(Option.map((token) => new TextDecoder().decode(token))),
+          Effect.orElseSucceed(() => Option.none<string>()),
+        );
     const issued = yield* signIn(
       primary,
       input,
       `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
       self.environmentId,
+      previousToken,
     );
     const now = yield* DateTime.now;
     const linked: PeerLink = {

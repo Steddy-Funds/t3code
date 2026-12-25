@@ -127,7 +127,10 @@ export const rowSummaryOf = (
     kind,
     title: record.written?.title ?? title,
     questionCount: mailOpenAsks(messagesOf(record)).questions.length,
-    fileCount: agentMessagesOf(record).reduce((count, { files }) => count + files.length, 0),
+    fileCount: agentMessagesOf(record).reduce((count, { files }) => {
+      const phoneVersions = new Set(files.map(({ mobile }) => mobile));
+      return count + files.filter(({ name }) => !phoneVersions.has(name)).length;
+    }, 0),
     ...(risk === undefined ? {} : { risk }),
     ...(amount === undefined ? {} : { amount }),
     ...(record.bundle === null ? {} : { bundle: record.bundle }),

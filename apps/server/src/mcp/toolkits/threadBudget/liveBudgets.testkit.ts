@@ -8,10 +8,11 @@ import * as ThreadAppUsage from "../../../appKeys/ThreadAppUsage.ts";
 import * as BudgetCounting from "../../../budget/BudgetCounting.ts";
 import * as BudgetFigures from "../../../budget/BudgetFigures.ts";
 import * as BudgetMessages from "../../../budget/BudgetMessages.ts";
-import { BudgetPauses } from "../../../budget/BudgetPauses.ts";
+import * as BudgetPauses from "../../../budget/BudgetPauses.ts";
 import * as BudgetStore from "../../../budget/BudgetStore.ts";
 import * as ThreadBudgetsLive from "../../../budget/ThreadBudgetsLive.ts";
 import { ThreadBudgetWorker } from "../../../budget/ThreadBudgetWorker.ts";
+import * as ThreadPauseService from "../../../orchestration-v2/ThreadPauseService.ts";
 
 const countOf = (usedUsd = 0): BudgetCounting.BudgetCount => ({
   usedUsd,
@@ -26,12 +27,6 @@ const countOf = (usedUsd = 0): BudgetCounting.BudgetCount => ({
   uncounted: [],
 });
 
-const pausesNothing = Layer.succeed(BudgetPauses, {
-  stopped: Effect.succeed([]),
-  stop: () => Effect.void,
-  goOn: () => Effect.void,
-});
-
 export const liveBudgets = (usedUsd: ReadonlyMap<ThreadId, number>) => {
   const readAll: BudgetCounting.BudgetCounting["Service"]["readAll"] = (asks) =>
     Effect.sync(
@@ -39,7 +34,7 @@ export const liveBudgets = (usedUsd: ReadonlyMap<ThreadId, number>) => {
     );
   return ThreadBudgetsLive.layer.pipe(
     Layer.provide(Layer.succeed(ThreadBudgetWorker, { refresh: Effect.void })),
-    Layer.provide(pausesNothing),
+    Layer.provide(BudgetPauses.layer.pipe(Layer.provide(ThreadPauseService.layer))),
     Layer.provide(BudgetMessages.layer),
     Layer.provide(IdAllocator.layer),
     Layer.provide(NodeCrypto.layerSecureRandom),

@@ -301,8 +301,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       for (const result of results) {
         assert.lengthOf(
           p.messages.filter(
-            (message) =>
-              message.delegatedCompletion !== undefined && message.text.includes(result),
+            (message) => message.delegatedCompletion !== undefined && message.text.includes(result),
           ),
           1,
           result,
@@ -341,51 +340,81 @@ describe("Spec: Delegated Completion Delivery", () => {
     );
   });
 
-  it.effect("a child that finishes while another child's turn is starting reaches that turn", () => {
-    const parent = Thread.ref("same-moment-parent");
-    const first = Thread.ref("same-moment-first");
-    const second = Thread.ref("same-moment-second");
-    return story(
-      wokenByFirst(parent, [first, second]),
-      finishes(first, "RESULT_ONE"),
-      Story.call(Provider.startTurn, { threadId: parent, text: /RESULT_ONE/ }),
-      finishes(second, "RESULT_TWO"),
-      deliveryStates(parent, ["claimed", "pending"]),
-      Story.succeed(Provider.startTurn),
-      Story.emit(Provider.turnRunning(parent)),
+  it.effect(
+    "a child that finishes while another child's turn is starting reaches that turn",
+    () => {
+      const parent = Thread.ref("same-moment-parent");
+      const first = Thread.ref("same-moment-first");
+      const second = Thread.ref("same-moment-second");
+      return story(
+        wokenByFirst(parent, [first, second]),
+        finishes(first, "RESULT_ONE"),
+        Story.call(Provider.startTurn, { threadId: parent, text: /RESULT_ONE/ }),
+        finishes(second, "RESULT_TWO"),
+        deliveryStates(parent, ["claimed", "pending"]),
+        Story.succeed(Provider.startTurn),
+        Story.emit(Provider.turnRunning(parent)),
 
-      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
-      Story.succeed(Provider.steerTurn),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.advance("1 minute"),
-      Story.runs(parent, ["completed", "completed"]),
-      deliveryStates(parent, ["delivered", "delivered"]),
-      deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
-    );
-  });
+        Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "completed"]),
+        deliveryStates(parent, ["delivered", "delivered"]),
+        deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
+      );
+    },
+  );
 
-  it.effect("a child whose result misses the end of another child's turn starts the next turn", () => {
-    const parent = Thread.ref("turn-end-parent");
-    const first = Thread.ref("turn-end-first");
-    const second = Thread.ref("turn-end-second");
-    return story(
-      wokenByFirst(parent, [first, second]),
-      finishes(first, "RESULT_ONE"),
-      Story.turnStarts(parent, /RESULT_ONE/),
-      finishes(second, "RESULT_TWO"),
-      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
-      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
-      Story.runs(parent, ["completed", "running", "queued"]),
-      Story.emit(Provider.turnCompleted(parent)),
+  it.effect(
+    "a child whose result misses the end of another child's turn starts the next turn",
+    () => {
+      const parent = Thread.ref("turn-end-parent");
+      const first = Thread.ref("turn-end-first");
+      const second = Thread.ref("turn-end-second");
+      return story(
+        wokenByFirst(parent, [first, second]),
+        finishes(first, "RESULT_ONE"),
+        Story.turnStarts(parent, /RESULT_ONE/),
+        finishes(second, "RESULT_TWO"),
+        Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        Story.runs(parent, ["completed", "running", "queued"]),
+        Story.emit(Provider.turnCompleted(parent)),
 
-      Story.turnStarts(parent, /RESULT_TWO/),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.advance("1 minute"),
-      Story.runs(parent, ["completed", "completed", "completed"]),
-      deliveryStates(parent, ["delivered", "delivered"]),
-      deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
-    );
-  });
+        Story.turnStarts(parent, /RESULT_TWO/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "completed", "completed"]),
+        deliveryStates(parent, ["delivered", "delivered"]),
+        deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
+      );
+    },
+  );
+
+  it.effect(
+    "a result still on its way into another child's turn survives that turn failing",
+    () => {
+      const parent = Thread.ref("failed-turn-parent");
+      const first = Thread.ref("failed-turn-first");
+      const second = Thread.ref("failed-turn-second");
+      return story(
+        wokenByFirst(parent, [first, second]),
+        finishes(first, "RESULT_ONE"),
+        Story.turnStarts(parent, /RESULT_ONE/),
+        finishes(second, "RESULT_TWO"),
+        Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+        Story.emit(Provider.turnFailed(parent, { message: "Connection lost" })),
+
+        Story.turnStarts(parent, /RESULT_TWO/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "failed", "completed"]),
+        deliveryStates(parent, ["delivered", "delivered"]),
+        deliveredOnce(parent, ["RESULT_ONE", "RESULT_TWO"]),
+      );
+    },
+  );
 
   it.effect("a dropped wake is delivered again, and the result steered into it is not", () => {
     const parent = Thread.ref("dropped-wake-parent");
@@ -518,6 +547,52 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       Story.emit(Provider.turnCompleted(parent)),
       Story.projection(parent, (p) => {
         assert.notEqual(p.subagents[0]?.status, "running");
+      }),
+    );
+  });
+
+  it.effect("results still reach a running turn after a restart cut a wake already read", () => {
+    const parent = Thread.ref("read-wake-parent");
+    const first = Thread.ref("read-wake-first");
+    const second = Thread.ref("read-wake-second");
+    const third = Thread.ref("read-wake-third");
+    const fourth = Thread.ref("read-wake-fourth");
+    const finishes = (child: ReturnType<typeof Thread.ref>, result: string) => [
+      Story.emit(Provider.assistantMessage(child, result)),
+      Story.emit(Provider.turnCompleted(child)),
+    ];
+    return autoContinueStory(
+      Story.runningTurn(parent, "delegate the reviews"),
+      ...[first, second, third, fourth].flatMap((child) => [
+        Story.when(Thread.delegate(parent, "review", { as: child, completionWake: "always" })),
+        ...Story.turnStarts(child),
+      ]),
+      Story.emit(Provider.turnCompleted(parent)),
+      finishes(first, "RESULT_ONE"),
+      Story.turnStarts(parent, /RESULT_ONE/),
+      finishes(second, "RESULT_TWO"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_TWO/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.when(Thread.acknowledgeDelegated(parent, first)),
+
+      Story.reconcile("startup"),
+      Story.turnStarts(third),
+      Story.turnStarts(fourth),
+      Story.turnStarts(parent),
+      Story.emit(Provider.turnCompleted(parent)),
+      finishes(third, "RESULT_THREE"),
+      Story.turnStarts(parent, /RESULT_THREE/),
+      finishes(fourth, "RESULT_FOUR"),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /RESULT_FOUR/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.projection(parent, (p) => {
+        assert.deepEqual(
+          p.subagents.map((task) => task.completionDelivery?.state),
+          ["acknowledged", "delivered", "delivered", "delivered"],
+        );
+        assert.isUndefined(p.runs[0]?.delegatedCompletion?.runningWake);
       }),
     );
   });

@@ -18265,6 +18265,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ).pipe(Effect.map((pending) => pending.includes(true)));
   };
 
+  const runningWakeIsUnsettled = (
+    threadId: ThreadId,
+    wake: OrchestrationV2DelegatedCompletionDelivery | undefined,
+  ) =>
+    wake === undefined
+      ? Effect.succeed(false)
+      : projectionStore
+          .getThreadRecords(threadId, ["subagents"], { subagentIds: wake.taskIds })
+          .pipe(
+            Effect.map(({ subagents }) =>
+              subagents.some((task) => task.completionDelivery?.state === "claimed"),
+            ),
+          );
+
   const planDelegatedCompletionDelivery = Effect.fn(
     "orchestrationV2.planDelegatedCompletionDelivery",
   )(function* (input: {
@@ -18327,10 +18341,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const deliveryRun = completionDeliveryRun(input.parentProjection, delivery);
     const wakeTurnIsRunning =
       delivery !== null &&
-      cohort?.runningWake === undefined &&
       input.task.completionWake === "always" &&
       deliveryRun?.status === "running" &&
       deliveryRun.userMessageId === delivery.messageId &&
+      !(yield* mapDelegatedCompletionError(
+        runningWakeIsUnsettled(input.parentRun.threadId, cohort?.runningWake),
+      )) &&
       (yield* mapDelegatedCompletionError(
         projectionStore.getThreadRecords(input.parentRun.threadId, ["providerTurns"], {
           providerTurnAttemptIds:
@@ -19281,8 +19297,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         parentRun === undefined ||
         cohort === undefined ||
-        cohort.runningWake !== undefined ||
-        cohort.delivery?.messageId !== message.id
+        cohort.delivery?.messageId !== message.id ||
+        (yield* runningWakeIsUnsettled(threadId, cohort.runningWake))
       ) {
         return;
       }

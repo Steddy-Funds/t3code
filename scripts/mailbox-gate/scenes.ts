@@ -1,0 +1,456 @@
+import type { MailFileHash, MailId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import { GateError, type Machine, until } from "./machine.ts";
+import {
+  answerAll,
+  callFrom,
+  check,
+  inQueue,
+  inThread,
+  isSettled,
+  type Pair,
+  queue,
+  reachesThreadOnce,
+  read,
+  Refused,
+  reply,
+  sendFromScheduledRun,
+  sendFromThread,
+  SentMail,
+  settleThread,
+  untilUndoIsOver,
+} from "./mail.ts";
+import { drawPictures, oneQuestion, threePicks, twoQuestions, yesOrNo } from "./waitingMails.ts";
+
+const MEBIBYTE = 1024 ** 2;
+const BIG_FILE_BYTES = 2 * 1024 ** 3 + 96 * MEBIBYTE;
+const BIG_FILE_MARK = "the end of a file over two gigabytes";
+const MOST_EXTRA_MEMORY_MIB = 700;
+
+const writeBigFile = Effect.fn("mailboxGate.writeBigFile")(function* (machine: Machine) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const recording = path.join(machine.project, "recording.bin");
+  const file = yield* fs.open(recording, { flag: "w" });
+  yield* file.truncate(BIG_FILE_BYTES - BIG_FILE_MARK.length);
+  yield* file.seek(BigInt(BIG_FILE_BYTES - BIG_FILE_MARK.length), "start");
+  yield* file.writeAll(new TextEncoder().encode(BIG_FILE_MARK));
+  return { path: recording, caption: "The whole run, recorded" };
+}, Effect.scoped);
+
+const partOfBigFile = Effect.fn("mailboxGate.partOfBigFile")(function* (desk: Machine) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = path.join(desk.stateDir, "mailbox/files");
+  const parts = (yield* fs.readDirectory(folder)).filter((name) => name.endsWith(".part"));
+  const sizes = yield* Effect.forEach(parts, (name) =>
+    fs.stat(path.join(folder, name)).pipe(Effect.map(({ size }) => Number(size))),
+  );
+  return Math.max(0, ...sizes);
+});
+
+const endOfFile = Effect.fn("mailboxGate.endOfFile")(function* (
+  desk: Machine,
+  mailId: MailId,
+  sha256: MailFileHash,
+) {
+  const http = yield* HttpClient.HttpClient;
+  const { relativeUrl } = yield* Effect.scoped(
+    Effect.flatMap(desk.client, (rpc) =>
+      rpc["assets.createUrl"]({ resource: { _tag: "mail-file", mailId, sha256 } }),
+    ),
+  );
+  const from = BIG_FILE_BYTES - BIG_FILE_MARK.length;
+  const response = yield* http.execute(
+    HttpClientRequest.get(`${desk.origin}${relativeUrl}`).pipe(
+      HttpClientRequest.setHeader("range", `bytes=${from}-`),
+    ),
+  );
+  return { status: response.status, text: yield* response.text };
+});
+
+const scheduledRun = Effect.fn("mailboxGate.scheduledRun")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const pictures = yield* drawPictures(laptop);
+  const recording = yield* writeBigFile(laptop);
+  const laptopMemory = yield* laptop.memory;
+  const title = "Two yes or no before tonight";
+  const { threadId, sent } = yield* sendFromScheduledRun(laptop, {
+    title,
+    body: "The pictures show today's button beside A and B. The recording is the whole run.",
+    kind: "decision",
+    ...twoQuestions,
+    files: [...pictures, recording],
+  });
+  const mail = yield* inQueue(desk, title);
+  const stoppedAt = yield* until(
+    "the big file is on its way",
+    partOfBigFile(desk).pipe(Effect.map((size) => (size > 0 ? size : null))),
+  );
+  yield* desk.stop;
+  yield* check("the mailbox stopped in the middle of the file", stoppedAt < BIG_FILE_BYTES);
+  yield* desk.start;
+  const deskMemory = yield* desk.memory;
+  yield* check(
+    "the part that was there is kept",
+    (yield* partOfBigFile(desk)) >= stoppedAt,
+    stoppedAt,
+  );
+  const detail = yield* until(
+    "every file is there, with the hash it was sent with",
+    read(desk, mail.id).pipe(
+      Effect.map((found) =>
+        found.messages[0].by === "agent" &&
+        found.messages[0].files.length === 4 &&
+        found.messages[0].files.every(({ state }) => state === "here")
+          ? found
+          : null,
+      ),
+    ),
+    Duration.seconds(120),
+  );
+  for (const [name, { before, peak }] of [
+    [laptop.name, laptopMemory],
+    [desk.name, deskMemory],
+  ] as const) {
+    const extra = (yield* peak) - before;
+    yield* check(
+      `the file cost ${name} ${extra} MiB of memory`,
+      extra < MOST_EXTRA_MEMORY_MIB,
+      extra,
+    );
+  }
+  const files = detail.messages[0].by === "agent" ? detail.messages[0].files : [];
+  yield* check(
+    "the pictures kept their captions",
+    files.map(({ caption }) => caption).join() ===
+      [...pictures, recording].map(({ caption }) => caption).join(),
+    files,
+  );
+  const recorded = files.find(({ bytes }) => bytes === BIG_FILE_BYTES);
+  if (recorded === undefined) return yield* new GateError({ message: "the recording is missing" });
+  const end = yield* endOfFile(desk, mail.id, recorded.sha256);
+  yield* check(
+    "the web app can ask for the last bytes alone",
+    end.status === 206 && end.text === BIG_FILE_MARK,
+    end,
+  );
+  yield* check(
+    "the machine shown is the link's name, and the sender is the scheduled run's thread",
+    detail.origin.arrivedOver.via === "link" &&
+      detail.origin.claimed.thread?.threadId === threadId &&
+      sent.mailId === mail.id,
+    detail.origin,
+  );
+
+  yield* laptop.stop;
+  const saying = "Go ahead, and tell me the count.";
+  const messageId = yield* answerAll(desk, mail.id, saying);
+  yield* untilUndoIsOver(desk, mail.id);
+  yield* laptop.start;
+  const prompt = yield* reachesThreadOnce(pair, { mailId: mail.id, messageId, threadId, saying });
+  yield* check(
+    "both answers are in it",
+    prompt.includes("Does v1.11.1 go to staging?") &&
+      prompt.includes("Does the backfill run after it?"),
+    prompt,
+  );
+});
+
+const mailboxOff = Effect.fn("mailboxGate.mailboxOff")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  yield* desk.stop;
+  const title = "Sent while the mailbox was off";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "It waits on this machine.",
+    kind: "decision",
+    ...oneQuestion,
+  });
+  yield* check("the tool says it waits", sent.status.state === "queued", sent);
+  yield* laptop.stop;
+  yield* laptop.start;
+  yield* desk.start;
+  const mail = yield* inQueue(desk, title, Duration.seconds(90));
+  const same = (yield* queue(desk)).filter((each) => each.title === title);
+  yield* check("it is in the mailbox once", same.length === 1 && mail.id === sent.mailId, same);
+  const saying = "Yes, from the desk that was off.";
+  const messageId = yield* reply(desk, mail.id, {
+    text: saying,
+    answers: { Release: { picked: ["Yes"] } },
+  });
+  yield* reachesThreadOnce(pair, { mailId: mail.id, messageId, threadId, saying });
+});
+
+const killedAfterDispatch = Effect.fn("mailboxGate.killedAfterDispatch")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "Killed right after the dispatch";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "The answer is in the thread, and nothing says so yet.",
+    kind: "decision",
+    ...oneQuestion,
+  });
+  yield* inQueue(desk, title);
+  const saying = "No, and say why it was late.";
+  const messageId = yield* reply(desk, sent.mailId, {
+    text: saying,
+    answers: { Release: { picked: ["No"] } },
+  });
+  yield* until(
+    "the answer is dispatched",
+    inThread(laptop, messageId).pipe(Effect.map((rows) => (rows.length > 0 ? rows : null))),
+  );
+  yield* laptop.kill;
+  yield* laptop.database(
+    (sql) => sql`
+      UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL
+      WHERE message_id = ${messageId}
+    `,
+    { readonly: false },
+  );
+  yield* laptop.start;
+  yield* until(
+    "the outbox finds the answer in the thread",
+    laptop
+      .database(
+        (sql) => sql`
+          SELECT message_id FROM mailbox_outbox_message
+          WHERE message_id = ${messageId} AND arrival_json IS NOT NULL
+        `,
+      )
+      .pipe(Effect.map((rows) => (rows.length > 0 ? rows : null))),
+  );
+  yield* reachesThreadOnce(pair, { mailId: sent.mailId, messageId, threadId, saying });
+});
+
+const writtenBack = Effect.fn("mailboxGate.writtenBack")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "The agent has one more question";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "One question now.",
+    kind: "decision",
+    ...oneQuestion,
+  });
+  const { mailId } = sent;
+  yield* inQueue(desk, title);
+  const first = { text: "Which count do you need?", answers: {} };
+  const firstId = yield* reply(desk, mailId, first);
+  yield* reachesThreadOnce(pair, { mailId, messageId: firstId, threadId, saying: first.text });
+  yield* check(
+    "answered, it leaves the queue",
+    !(yield* queue(desk)).some((mail) => mail.id === mailId),
+  );
+  yield* callFrom(
+    laptop,
+    threadId,
+    "t3_mail",
+    {
+      action: "reply",
+      mailId,
+      body: "The count of the failed ones: 12.",
+      questions: [yesOrNo("Retry", "Do they run again?")],
+    },
+    SentMail,
+  );
+  yield* inQueue(desk, title);
+  const back = (yield* queue(desk)).filter((mail) => mail.id === mailId);
+  yield* check("the agent's message brings it back once", back.length === 1, back);
+  yield* laptop.stop;
+  const saying = "Yes, all twelve of them.";
+  const messageId = yield* reply(desk, mailId, {
+    text: saying,
+    answers: { Retry: { picked: ["Yes"] } },
+  });
+  yield* untilUndoIsOver(desk, mailId);
+  yield* laptop.start;
+  yield* reachesThreadOnce(pair, { mailId, messageId, threadId, saying });
+  const { messages } = yield* read(desk, mailId);
+  yield* check(
+    "the conversation has every message once, in order",
+    messages.map(({ by }) => by).join() === "agent,user,agent,user",
+    messages,
+  );
+});
+
+const forLater = Effect.fn("mailboxGate.forLater")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "For later this morning";
+  const now = yield* DateTime.now;
+  const due = DateTime.add(now, { seconds: 45 });
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "It shows up at its time.",
+    kind: "reminder",
+    deliverAt: DateTime.formatIso(due),
+    ...oneQuestion,
+  });
+  yield* check("the tool says it is scheduled", sent.status.state === "scheduled", sent);
+  yield* until(
+    "the mailbox has it",
+    callFrom(laptop, threadId, "t3_mail", { action: "read", mailId: sent.mailId }, SentMail).pipe(
+      Effect.map(({ mail }) => (mail.status.atMailbox === true ? mail : null)),
+    ),
+  );
+  yield* laptop.stop;
+  yield* desk.stop;
+  yield* desk.start;
+  const isShown = queue(desk).pipe(
+    Effect.map((mails) => mails.some((mail) => mail.title === title)),
+  );
+  const early = yield* isShown;
+  yield* check(
+    "both restarted before its time, and it isn't shown",
+    !early && (yield* Clock.currentTimeMillis) < DateTime.toEpochMillis(due),
+    { early },
+  );
+  yield* inQueue(desk, title, Duration.seconds(60));
+  yield* check(
+    "it shows up at its time, not before, with the sender off",
+    (yield* Clock.currentTimeMillis) >= DateTime.toEpochMillis(due),
+  );
+  const dueEvents = yield* desk.database(
+    (sql) => sql`
+      SELECT event_id FROM mailbox_event WHERE mail_id = ${sent.mailId} AND type = 'due'
+    `,
+  );
+  yield* check("it came due once", dueEvents.length === 1, dueEvents);
+  yield* laptop.start;
+});
+
+const whoSentIt = Effect.fn("mailboxGate.whoSentIt")(function* ({ desk, laptop }: Pair) {
+  const title = "May I spend this?";
+  const risk = "Without it the eval stops at half.";
+  const amount = "$12.40";
+  const { sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "A paid run over the last 400 documents.",
+    kind: "money",
+    risk,
+    amount,
+    ...oneQuestion,
+  });
+  yield* inQueue(desk, title);
+  const detail = yield* read(desk, sent.mailId);
+  yield* check(
+    "what is at risk and the amount come along",
+    detail.risk === risk && detail.amount === amount,
+    detail,
+  );
+  const stranger = yield* laptop.startThread("Another thread", []);
+  const readingFrom = (mailId: string) =>
+    callFrom(laptop, stranger, "t3_mail", { action: "read", mailId }, Refused).pipe(
+      Effect.map(([refusal]) => refusal.text),
+    );
+  const theirs = yield* readingFrom(sent.mailId);
+  const nobodys = yield* readingFrom("00000000-0000-4000-8000-000000000000");
+  yield* check(
+    "another thread's mail reads like one that was never sent",
+    theirs.length > 0 && theirs === nobodys,
+    { theirs, nobodys },
+  );
+});
+
+const settledSender = Effect.fn("mailboxGate.settledSender")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const { threadId, sent } = yield* sendFromThread(laptop, threePicks);
+  yield* inQueue(desk, threePicks.title);
+  yield* settleThread(laptop, threadId);
+  const saying = "Tell me when it is live.";
+  const messageId = yield* reply(desk, sent.mailId, {
+    text: saying,
+    answers: {
+      Order: { picked: ["Today"] },
+      Alert: { picked: ["Only me"] },
+      Contract: { picked: ["Leave it"] },
+    },
+  });
+  const prompt = yield* reachesThreadOnce(pair, {
+    mailId: sent.mailId,
+    messageId,
+    threadId,
+    saying,
+  });
+  yield* check(
+    "the turn has all three picks",
+    ["Today", "Only me", "Leave it"].every((picked) => prompt.includes(picked)),
+    prompt,
+  );
+  yield* check("the thread is no longer settled", !(yield* isSettled(laptop, threadId)));
+});
+
+const putOff = Effect.fn("mailboxGate.putOff")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "The user puts this one off";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "It can wait a minute.",
+    kind: "today",
+    ...oneQuestion,
+  });
+  const { mailId } = sent;
+  yield* inQueue(desk, title);
+  const backAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { seconds: 45 }));
+  yield* Effect.scoped(
+    Effect.flatMap(desk.client, (rpc) =>
+      rpc["mailbox.delay"]({ mailIds: [mailId], until: backAt }),
+    ),
+  );
+  yield* callFrom(
+    laptop,
+    threadId,
+    "t3_mail",
+    { action: "reply", mailId, body: "One more thing about it." },
+    SentMail,
+  );
+  yield* until(
+    "the agent's message joins the mail",
+    read(desk, mailId).pipe(Effect.map(({ messages }) => (messages.length === 2 ? true : null))),
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  const { status } = yield* read(desk, mailId);
+  yield* check(
+    "after the message and a restart it is still put off, to the same time",
+    status.state === "delayed" && status.until === backAt,
+    status,
+  );
+  const { queuedAt } = yield* inQueue(desk, title, Duration.seconds(60));
+  yield* check(
+    "it comes back at its time, not before",
+    queuedAt === backAt && (yield* Clock.currentTimeMillis) >= Date.parse(backAt),
+    queuedAt,
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  yield* inQueue(desk, title);
+  const queued = yield* desk.database(
+    (sql) => sql`
+      SELECT event_id FROM mailbox_event WHERE mail_id = ${mailId} AND type = 'queued'
+    `,
+  );
+  yield* check("it came in once and came back once", queued.length === 2, queued);
+  const saying = "Now I have time for it.";
+  const messageId = yield* reply(desk, mailId, { text: saying });
+  yield* untilUndoIsOver(desk, mailId);
+  yield* reachesThreadOnce(pair, { mailId, messageId, threadId, saying });
+});
+
+export const scenes = {
+  "scheduled-run": { about: "A scheduled run's mail, with files", play: scheduledRun },
+  "mailbox-off": { about: "A mail sent while the mailbox is off", play: mailboxOff },
+  killed: { about: "The sender killed right after the dispatch", play: killedAfterDispatch },
+  "written-back": { about: "The agent writes back, the user answers", play: writtenBack },
+  later: { about: "A mail for a later time", play: forLater },
+  "put-off": { about: "A mail the user puts off, over a restart", play: putOff },
+  "who-sent-it": { about: "Money, risk, and another thread's mail", play: whoSentIt },
+  settled: { about: "A mail whose thread is settled when it is answered", play: settledSender },
+} as const;

@@ -4464,6 +4464,69 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("reopens the conversation when the thread's gateway key changes, and only then", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const keyed = (key: string) => ({ runtimePolicy: { gatewayKey: Redacted.make(key) } });
+      yield* h.startTurn("On the instance's key");
+      yield* h.finishTurn();
+      const own = h.claude.latestOptions()!;
+      assert.notProperty(own.env ?? {}, "ANTHROPIC_AUTH_TOKEN");
+      yield* h.startTurn("On the user's key", keyed("made-up-user-key"));
+      yield* h.finishTurn();
+      const user = h.claude.latestOptions()!;
+      assert.equal(user.env?.ANTHROPIC_AUTH_TOKEN, "made-up-user-key");
+      assert.isUndefined(user.env?.ANTHROPIC_API_KEY);
+      assert.equal(user.resume, own.sessionId);
+      assert.deepInclude(user.settings, { apiKeyHelper: "" });
+      assert.nestedPropertyVal(user.settings, "env.ANTHROPIC_API_KEY", "");
+      assert.notInclude(JSON.stringify({ ...user, env: undefined }), "made-up-user-key");
+      yield* h.startTurn("Still on it", keyed("made-up-user-key"));
+      yield* h.finishTurn();
+      assert.strictEqual(h.claude.latestOptions(), user);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps its key until Claude has answered a command that ended", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const { runtimePolicy: ownPolicy } = yield* h.startTurn("Request 1");
+      const users = { ...ownPolicy, gatewayKey: Redacted.make("made-up-user-key") };
+      const keyOfNextTurn = (startedBy: "user" | "wake" = "user") =>
+        h.runtime.takeGatewayKey!({
+          threadId: h.providerThread.appThreadId!,
+          providerThread: h.providerThread,
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: users,
+          message:
+            startedBy === "wake"
+              ? { createdBy: "agent", creationSource: "provider" }
+              : { createdBy: "user", creationSource: "web" },
+        });
+      const own = h.claude.latestOptions();
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.finishTurn();
+      assert.equal(yield* keyOfNextTurn(), "own");
+      yield* h.claude.emitAndWait(F.bgTasksChanged([]));
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+      assert.equal(yield* keyOfNextTurn(), "own");
+      yield* h.startTurn("Typed before the answer");
+      assert.strictEqual(h.claude.latestOptions(), own);
+      yield* h.finishTurn();
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.awaitContinuation(1);
+      assert.equal(yield* keyOfNextTurn("wake"), "own");
+      yield* h.startWakeTurn();
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.claude.emitAndWait(wakeResult);
+      assert.equal(yield* keyOfNextTurn(), ProviderAdapter.gatewayKeyDigest(users));
+      assert.equal(yield* keyOfNextTurn("wake"), "own");
+      yield* h.startTurn("And after it", { runtimePolicy: users });
+      assert.equal(h.claude.latestOptions()?.env?.ANTHROPIC_AUTH_TOKEN, "made-up-user-key");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #40477 a changed repository list must not fail as a model/setting change
   it.effect.each(["running", "finished before notification"] as const)(
     "keeps background shell work when the project's repositories change (%s)",
@@ -11652,6 +11715,7 @@ describe("ClaudeAdapter sandbox threads", () => {
     {
       version = "2.1.290",
       modelSelection = CLAUDE_TEST_MODEL_SELECTION,
+      gatewayKey = "",
       environment = {},
       claudeSettings = {},
     } = {},
@@ -11725,6 +11789,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       interactionMode: "default",
       cwd: null,
       compute,
+      ...(gatewayKey !== "" && { gatewayKey: Redacted.make(gatewayKey) }),
     });
     const session = {
       threadId,
@@ -11950,6 +12015,32 @@ describe("ClaudeAdapter sandbox threads", () => {
         .pipe(Effect.flip);
       yield* TestClock.adjust("55 minutes");
       assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("runs on the thread's gateway key, and needs a new session for another one", () =>
+    Effect.gen(function* () {
+      const { runtime, input, session, opened } = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        {
+          gatewayKey: "made-up-spare-key",
+          environment: { ANTHROPIC_AUTH_TOKEN: "own-key" },
+          claudeSettings: {
+            apiKeyHelper: "/host/print-key",
+            env: { ANTHROPIC_API_KEY: "settings-key" },
+          },
+        },
+      );
+      yield* runtime.startTurn(input);
+      assert.equal(opened[0]!.env?.ANTHROPIC_AUTH_TOKEN, "made-up-spare-key");
+      assert.notMatch(JSON.stringify(opened), /own-key|settings-key|print-key/);
+      assert.isTrue(yield* runtime.continuesCompute!(session));
+      const { gatewayKey: _key, ...ownKey } = session.runtimePolicy;
+      for (const runtimePolicy of [
+        ownKey,
+        { ...ownKey, gatewayKey: Redacted.make("made-up-user-key") },
+      ])
+        assert.isFalse(yield* runtime.continuesCompute!({ ...session, runtimePolicy }));
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

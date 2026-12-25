@@ -176,6 +176,14 @@ const AssetClaimsSchema = Schema.Union([
   }),
   Schema.Struct({
     version: Schema.Literal(1),
+    kind: Schema.Literal("mail-file"),
+    filePath: Schema.String,
+    fileName: Schema.String,
+    mimeType: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
     kind: Schema.Literal("project-favicon"),
     workspaceRoot: Schema.String,
     relativePath: Schema.NullOr(Schema.String),
@@ -246,6 +254,11 @@ export type ResolvedAsset =
       readonly repository?: string;
       readonly expiresAt: number;
     };
+
+const isMailTypeShownInline = (mimeType: string) =>
+  /^(?:image\/(?:png|jpeg|gif|webp|avif)|(?:video|audio)\/[\w!#$&^.+-]+|text\/html)$/.test(
+    mimeType.split(";", 1)[0]!.trim().toLowerCase(),
+  );
 
 function decodeClaims(encodedPayload: string): AssetClaims | null {
   try {
@@ -400,6 +413,30 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
   },
 );
+
+export const projectIconAsset = Effect.fn("AssetAccess.projectIconAsset")(function* (project: {
+  readonly workspaceRoot: string;
+  readonly faviconPath: string | undefined;
+}) {
+  const path = yield* Path.Path;
+  const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+  const faviconResolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+  const chosen = project.faviconPath;
+  const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(project.workspaceRoot);
+  const found = yield* faviconResolver.resolvePath(workspaceRoot, chosen);
+  if (found === null) return null;
+  const isChosenOutside =
+    chosen !== undefined &&
+    path.isAbsolute(chosen) &&
+    path.normalize(found) === path.normalize(chosen);
+  const file = yield* isChosenOutside
+    ? resolveCanonicalFile(found)
+    : resolveCanonicalWorkspaceFile({
+        workspaceRoot,
+        relativePath: path.relative(workspaceRoot, found),
+      });
+  return file === null ? null : yield* projectFaviconAsset(file);
+});
 
 const resolveCanonicalWorkspaceFileForRequest = (input: {
   readonly workspaceRoot: string;
@@ -814,8 +851,15 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       };
       break;
     }
-    case "mail-file":
-      return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+    case "mail-file": {
+      if (!input.mailFile) {
+        return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+      }
+      const { path: filePath, mimeType } = input.mailFile;
+      fileName = input.mailFile.fileName;
+      claims = { version: 1, kind: "mail-file", filePath, fileName, mimeType, expiresAt };
+      break;
+    }
     case "project-favicon": {
       const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(input.resource.cwd).pipe(
         Effect.mapError(
@@ -1099,6 +1143,20 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       path: claims.filePath,
       download: true,
       fileName: claims.fileName,
+    } satisfies ResolvedAsset;
+  }
+
+  if (claims.kind === "mail-file") {
+    const fileSystem = yield* FileSystem.FileSystem;
+    if (!(yield* fileSystem.exists(claims.filePath).pipe(Effect.orElseSucceed(() => false))))
+      return null;
+    const { filePath, fileName, mimeType } = claims;
+    return {
+      kind: "file",
+      path: filePath,
+      fileName,
+      mimeType,
+      download: !isMailTypeShownInline(mimeType),
     } satisfies ResolvedAsset;
   }
 

@@ -15,9 +15,10 @@ import { resolveUserMessageGrouping } from "@t3tools/client-runtime/user-message
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
-import type {
-  AcknowledgedThreadMessage,
-  QueuedThreadMessage,
+import {
+  sentMessageContent,
+  type AcknowledgedThreadMessage,
+  type QueuedThreadMessage,
 } from "../../state/thread-outbox-model";
 
 /**
@@ -197,9 +198,8 @@ export function appendPendingThreadMessages(
         message: {
           id: pendingMessage.messageId,
           role: "user",
-          text: pendingMessage.text,
+          ...sentMessageContent(pendingMessage),
           attachments: [],
-          context: pendingMessage.context,
           createdAt: pendingMessage.createdAt,
           updatedAt: pendingMessage.createdAt,
           runId: null,

@@ -16,7 +16,9 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as AppKeys from "../appKeys/AppKeys.ts";
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import * as KeyUse from "../appKeys/KeyUse.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -35,8 +37,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
-import * as MailOutbox from "../mailbox/MailOutbox.ts";
-import * as MailScreening from "../mailbox/MailScreening.ts";
+import * as MailboxServices from "../mailbox/MailboxServices.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -48,6 +49,7 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -234,8 +236,6 @@ const layerIdentityAndStores = Layer.mergeAll(
   DocumentText.layer,
   EnvironmentThemeService.layer,
   HomeWidgets.layer,
-  MailOutbox.layer,
-  MailScreening.layer,
   HostResources.layer,
   ProjectStore.layer,
   ProjectionStoreV2.layer,
@@ -337,6 +337,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadHandoff.layer,
   HandoffImport.layer,
   ThreadIssueService.layer,
+  MailboxServices.layer.pipe(Layer.provide(CommandReceiptStore.layer)),
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
 const layerMachineTools = Layer.mergeAll(
@@ -366,6 +367,12 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerMachineTools),
   Layer.provide(
+    Layer.succeed(KeyUse.KeyUse, {
+      here: () => Effect.succeed(0),
+      everywhere: () => Effect.succeed({ usd: 0, partial: false }),
+    }),
+  ),
+  Layer.provide(
     Layer.effect(
       ThreadUsageService.ThreadUsageService,
       ThreadUsageService.make({
@@ -378,6 +385,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
             remoteThreads: [],
           }),
         corrections: () => Effect.succeed(new Map()),
+        appCalls: () => Effect.succeed(new Map()),
         pricer: Effect.never,
         callPeer: () => Effect.never,
       }),
@@ -398,6 +406,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerUnbound),
+  Layer.provide(AppKeys.layerNone),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

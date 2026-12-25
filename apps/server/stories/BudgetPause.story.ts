@@ -621,7 +621,7 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
         Story.advance("110 minutes"),
         Story.runs(parent, ["completed", "completed", "completed"]),
         isOpenFor(parent),
-        Story.advance("118 minutes"),
+        Story.advance("110 minutes"),
         goesOnAndReports(parent, child, "WORK_DONE"),
         Story.runs(child, ["failed", "completed"]),
       );

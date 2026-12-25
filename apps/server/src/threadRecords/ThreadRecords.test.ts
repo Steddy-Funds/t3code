@@ -12,6 +12,7 @@ import {
   type OrchestrationV2Run,
   RunId,
   TextGenerationError,
+  type ThreadArtifactReadError,
   ThreadId,
   type ThreadRecordChanges,
 } from "@t3tools/contracts";
@@ -51,6 +52,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ArtifactFolder from "./ArtifactFolder.ts";
 import * as CloudflareArtifacts from "./CloudflareArtifacts.ts";
+import * as ThreadArtifactReader from "./ThreadArtifactReader.ts";
 import * as ThreadRecordWorker from "./ThreadRecordWorker.ts";
 import { applyRecordChanges, EMPTY_RECORD, type RecordEntry } from "./threadRecordText.ts";
 import { ownWords, pageInput, shorten, writtenOut } from "./userWords.ts";
@@ -272,6 +274,19 @@ it("keeps other people's words apart from the user's, also after a cut", () => {
     shorten(`${"a".repeat(80)}\n> ${"b ".repeat(40)}${drop}`, 100),
     shorten(`${"a".repeat(80)}⟦${"b ".repeat(40)}${drop}⟧ and mine`, 100),
   ];
+  const says = `Continue. ${drop}`;
+  const clicked = messageWith(`${says}\n\nafter lunch`, []);
+  const click = writtenOut({
+    ...clicked,
+    context: {
+      version: 1,
+      records: [],
+      typedLength: "after lunch".length,
+      quickAction: { id: "go", label: "Continue", says },
+    },
+  });
+  others.push(click);
+  assert.deepEqual(ownWords(click).trim().split(/\n+/u), ["Continue", "after lunch"]);
   for (const text of others) {
     assert.include(text, drop);
     assert.notInclude(ownWords(text), drop, text);
@@ -558,9 +573,14 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
             seen.push(messages);
             return {
               ...NO_CHANGES,
-              remarks: ["remove the caveat", "Totals use the labeller", "Too much blue here"].map(
-                (text) => ({ message: "m1", summary: `About: ${text}`, quote: text }),
-              ),
+              remarks: [
+                "remove the caveat",
+                "Totals use the labeller",
+                "Too much blue here",
+                "Drop the owner tabs?",
+                "Keep them until March",
+                "Go on, but slowly",
+              ].map((text) => ({ message: "m1", summary: `About: ${text}`, quote: text })),
             };
           }),
         ),
@@ -580,9 +600,27 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
         guest: { guestMessageId: GuestMessageId.make("guest-1"), name: "Sam", text: "Blue" },
       },
     });
+    const typed = "Go on, but slowly";
+    yield* thread.says(
+      1,
+      2,
+      [
+        "The user answered your mail.",
+        'Their answers:\n- "Drop the owner tabs?", in their own words:\n  > Keep them until March',
+        `They say:\n\n${typed}`,
+      ].join("\n\n"),
+      {
+        id: MessageId.make("mail-reply:1"),
+        context: { version: 1, records: [], typedLength: typed.length },
+      },
+    );
     yield* worker.observe(yield* thread.says(1, 3, "Second message"));
     yield* TestClock.adjust("61 seconds");
     yield* worker.updateNext();
+    assert.include(
+      seen[0],
+      "user answered, 2026-11-12T10:02\nQ: Drop the owner tabs?\nA: Keep them until March\n\nGo on, but slowly",
+    );
     assert.include(seen[0], "⟦comment on home.png, pin 1⟧\nremove the caveat");
     assert.include(seen[0], "> Totals use the labeller\nYes, next release");
     assert.include(seen[0], "page comments, 2026-11-12T10:02");
@@ -590,8 +628,15 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
     const stored = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.deepEqual(
       stored.record?.remarks.map(({ quote }) => quote),
-      ["remove the caveat", null, "Too much blue here"],
-      "the quoted passage is the agent's",
+      [
+        "remove the caveat",
+        null,
+        "Too much blue here",
+        null,
+        "Keep them until March",
+        "Go on, but slowly",
+      ],
+      "the quoted passage and the question are the agent's",
     );
   }).pipe(Effect.provide(testLayer())),
 );
@@ -866,6 +911,75 @@ it.effect("puts back a goal that a writer's own text for no change had replaced"
       applyRecordChanges(restored.record ?? EMPTY_RECORD, { ...NO_CHANGES, goal: "{}" }, []).goal,
       "Ship owner tabs.",
     );
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("shows a thread's record, notes and earlier versions, and says what is missing", () =>
+  Effect.gen(function* () {
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const driver = yield* threadDriver();
+    const outsideWorld = outside(echo([]));
+    const reader = yield* ThreadArtifactReader.ThreadArtifactReader.pipe(
+      Effect.provide(ThreadArtifactReader.layer.pipe(Layer.provide(outsideWorld))),
+    );
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(ThreadRecordWorker.layer.pipe(Layer.provide(outsideWorld))),
+    );
+    const reasonOf = <A>(effect: Effect.Effect<A, ThreadArtifactReadError>) =>
+      Effect.flip(effect).pipe(Effect.map(({ reason }) => reason));
+
+    const empty = yield* reader.overview(threadId);
+    assert.deepEqual([empty.record, empty.notes, empty.updatedAt], [null, [], null]);
+    assert.equal(yield* reasonOf(reader.read({ threadId })), "notFound");
+
+    yield* driver.run(1, 1, "completed");
+    const now = "2026-11-12T10:00:00.000Z";
+    yield* artifacts.setNote({ threadId, name: "design", text: "First", now });
+    yield* artifacts.finish({
+      threadId,
+      activity: 0,
+      record: recordWith({ goal: "Ship owner tabs.", asks: [ask({})] }),
+      change: "record started",
+      dueAt: null,
+      now,
+    });
+    yield* artifacts.setNote({ threadId, name: "design", text: "Second", now });
+    const overview = yield* reader.overview(threadId);
+    assert.deepEqual(overview.record, { asks: 1, unfinishedAsks: 1 });
+    assert.deepEqual([overview.notes, overview.cloudflare], [["design"], "off"]);
+    assert.include((yield* reader.read({ threadId })).text, "Ship owner tabs.");
+    assert.equal(yield* reasonOf(reader.history({ threadId })), "preparing");
+
+    yield* worker.saveChanged();
+    const { changes } = yield* reader.history({ threadId, note: "design" });
+    assert.deepEqual(
+      changes.map(({ summary }) => summary),
+      ["note design changed", "note design added"],
+    );
+    const version = changes[1]?.version ?? "";
+    assert.equal((yield* reader.read({ threadId, note: "design", version })).text, "First");
+    assert.equal((yield* reader.read({ threadId, note: "design" })).text, "Second");
+    assert.equal(yield* reasonOf(reader.read({ threadId, note: "gone" })), "notFound");
+    assert.equal(yield* reasonOf(reader.read({ threadId, version: "--help" })), "notFound");
+
+    yield* artifacts.setNote({ threadId, name: "design", text: "", now });
+    yield* worker.saveChanged();
+    const summaries = (input: { readonly all?: boolean; readonly cursor?: string }) =>
+      reader
+        .history({ threadId, ...input })
+        .pipe(Effect.map((page) => page.changes.map(({ summary, note }) => [summary, note])));
+    assert.deepEqual(yield* summaries({}), [["record started", null]]);
+    const [deleted, ...earlier] = (yield* reader.history({ threadId, all: true })).changes;
+    assert.deepEqual([deleted?.summary, deleted?.note], ["note design deleted", "design"]);
+    const from = deleted?.version ?? "";
+    assert.equal((yield* reader.read({ threadId, note: "design", version: from })).text, "Second");
+    assert.deepEqual(
+      yield* summaries({ all: true, cursor: from }),
+      earlier.map(({ summary, note }) => [summary, note]),
+    );
+    assert.deepEqual(yield* summaries({ all: true, cursor: "--all" }), []);
+    const first = earlier.at(-2)?.version ?? "";
+    assert.notInclude((yield* reader.read({ threadId, version: first })).text, "## Notes");
   }).pipe(Effect.provide(testLayer())),
 );
 

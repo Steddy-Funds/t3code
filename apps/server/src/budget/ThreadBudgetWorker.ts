@@ -26,6 +26,7 @@ import * as BudgetPauses from "./BudgetPauses.ts";
 import {
   type BudgetStanding,
   dueOf,
+  figuresNamedIn,
   managerWakeOf,
   standingOf,
   stepsReached,
@@ -80,6 +81,7 @@ interface Budgeted {
   readonly budget: ThreadBudget;
   readonly isTop: boolean;
   readonly isPartial: boolean;
+  readonly isCountShort: boolean;
   readonly standing: BudgetStanding;
   readonly under: ReadonlyArray<BudgetThread>;
   readonly isAtWork: boolean;
@@ -138,16 +140,12 @@ export const make = Effect.gen(function* () {
     const due = dueOf(budget);
     if (limit === null || due === null || DateTime.isLessThanOrEqualTo(due, limit)) return budget;
     const usedUsd = yield* figures.usedUsd(budget);
-    const pulled = withFigures(
-      budget,
-      { usd: budget.usd, dueAt: limit, hard: budget.hard },
-      {
-        now,
-        usedUsd,
-        isTop: false,
-        settings,
-      },
-    );
+    const pulled = withFigures(budget, figuresNamedIn(budget, { dueAt: limit }), {
+      now,
+      usedUsd,
+      isTop: false,
+      settings,
+    });
     yield* write(id, budget, pulled);
     if (isAtWork) {
       const text = changedText(pulled, "T3 Code");
@@ -196,8 +194,8 @@ export const make = Effect.gen(function* () {
         if (budget === null) return [];
         const count = counts.get(thread.id);
         const knownUsd = yield* figures.usedUsd(budget);
-        const usedUsd =
-          count === undefined ? knownUsd : Math.max(knownUsd, count.usedUsd + budget.offsetUsd);
+        const countedUsd = count === undefined ? 0 : count.usedUsd + budget.offsetUsd;
+        const usedUsd = Math.max(knownUsd, countedUsd);
         const isTop = isTopThread(tree, thread);
         const under = threadsUnder(children, thread.id).filter(({ isDeleted }) => !isDeleted);
         return [
@@ -206,6 +204,7 @@ export const make = Effect.gen(function* () {
             budget,
             isTop,
             isPartial: count?.isPartial ?? true,
+            isCountShort: countedUsd < usedUsd,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
             isAtWork: thread.isAtWork || under.some((child) => child.isAtWork),
@@ -345,7 +344,7 @@ export const make = Effect.gen(function* () {
     settings: ThreadBudgetSettings,
     now: DateTime.Utc,
   ) {
-    const { thread, standing, isTop, isAtWork } = one;
+    const { thread, standing, isTop, isAtWork, isCountShort } = one;
     let { budget } = one;
     if (!isOut(one) && !isStoppedAbove) {
       budget = yield* warn(one, settings, now);
@@ -356,7 +355,8 @@ export const make = Effect.gen(function* () {
         if (isAtWork || kind === "over" || standing.isOutOfMoney)
           budget = yield* tellUser({ threadId: thread.id, budget, kind, key, at: now });
     const keepEvery = budget.usd === null ? KEEP_USD_WITHOUT_AMOUNT : budget.usd * KEEP_SHARE;
-    if (standing.usedUsd - budget.usedUsd >= keepEvery)
+    const notKeptUsd = standing.usedUsd - budget.usedUsd;
+    if (notKeptUsd >= keepEvery || (isCountShort && notKeptUsd > 0))
       yield* write(thread.id, budget, { ...budget, usedUsd: standing.usedUsd });
   });
 

@@ -10,12 +10,12 @@ import {
   figuresAfter,
   goOnTargetOf,
   isRaise,
+  isSameFigures,
   managerWakeOf,
   refusalOf,
   standingOf,
   userEventsOf,
   warningOf,
-  wentOnAfter,
 } from "./budgetPolicy.ts";
 
 const settings: ThreadBudgetSettings = {
@@ -184,7 +184,7 @@ describe("who hears", () => {
     const raised = (value: ThreadBudget, usd: number, usedUsd: number, minutes: number) =>
       withFigures(
         value,
-        { usd, dueAt: null, hard: false },
+        { usd, dueAt: null, hard: false, wentOnTo: {} },
         {
           now: DateTime.add(now, { minutes }),
           usedUsd,
@@ -362,9 +362,22 @@ describe("what raises a budget", () => {
     expect(isRaise(current, figuresAfter(current, to), true, settings)).toBe(raises);
   });
 
-  it("keeps where it went on to for the figure that did not change", () => {
+  it.each([
+    { name: "the same amount", input: { usd: 100 }, kept: { at: at(6) } },
+    { name: "another amount", input: { usd: 200 }, kept: { at: at(6) } },
+    { name: "the same date", input: { dueAt: at(5) }, kept: { usd: 150 } },
+    { name: "another date", input: { dueAt: at(7) }, kept: { usd: 150 } },
+    { name: "both again", input: { usd: 100, dueAt: at(5) }, kept: {} },
+    { name: "neither", input: { hard: true }, kept: { usd: 150, at: at(6) } },
+  ])("$name ends the go-on of what it names, and no other", ({ input, kept }) => {
     const current = budget({ usd: 100, dueAt: at(5), wentOnTo: { usd: 150, at: at(6) } });
-    expect(wentOnAfter(current, { usd: 100, dueAt: at(7), hard: false })).toEqual({ usd: 150 });
-    expect(wentOnAfter(current, { usd: 200, dueAt: at(5), hard: false })).toEqual({ at: at(6) });
+    expect(figuresAfter(current, input)?.wentOnTo).toEqual(kept);
+  });
+
+  it("is no raise to name the same figures after it went on", () => {
+    const current = budget({ usd: 100, dueAt: at(5), wentOnTo: { usd: 150, at: at(6) } });
+    const next = figuresAfter(current, { usd: 100, dueAt: at(5) });
+    expect(isRaise(current, next, true, settings)).toBe(false);
+    expect(next !== null && isSameFigures(current, next)).toBe(false);
   });
 });

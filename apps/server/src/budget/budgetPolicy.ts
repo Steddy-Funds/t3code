@@ -30,7 +30,7 @@ const later = (a: DateTime.Utc, b: DateTime.Utc | undefined) =>
   b !== undefined && DateTime.isGreaterThan(b, a) ? b : a;
 
 export const stopsOf = (
-  { usd, dueAt, hard, wentOnTo }: Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">,
+  { usd, dueAt, hard, wentOnTo }: BudgetFigures,
   isTop: boolean,
   { overPercent }: ThreadBudgetSettings,
 ): BudgetStops => ({
@@ -209,43 +209,44 @@ export const goOnTargetOf = (
   };
 };
 
-export interface BudgetFigures {
-  readonly usd: number | null;
-  readonly dueAt: DateTime.Utc | null;
-  readonly hard: boolean;
-}
+export type BudgetFigures = Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">;
 
-export const sameTime = (a: DateTime.Utc | null, b: DateTime.Utc | null) =>
+export type BudgetFiguresInput = {
+  readonly [Figure in "usd" | "dueAt" | "hard"]?: ThreadBudget[Figure] | undefined;
+};
+
+export const sameTime = (a: DateTime.Utc | null | undefined, b: DateTime.Utc | null | undefined) =>
   a?.epochMilliseconds === b?.epochMilliseconds;
+
+const NO_FIGURES: BudgetFigures = { usd: null, dueAt: null, hard: false, wentOnTo: {} };
+
+export const figuresNamedIn = (
+  { usd, dueAt, hard, wentOnTo }: BudgetFigures,
+  named: BudgetFiguresInput,
+): BudgetFigures => ({
+  usd: named.usd === undefined ? usd : named.usd,
+  dueAt: named.dueAt === undefined ? dueAt : named.dueAt,
+  hard: named.hard ?? hard,
+  wentOnTo: {
+    ...(named.usd === undefined && wentOnTo.usd !== undefined && { usd: wentOnTo.usd }),
+    ...(named.dueAt === undefined && wentOnTo.at !== undefined && { at: wentOnTo.at }),
+  },
+});
 
 export const figuresAfter = (
   current: BudgetFigures | null,
-  input: {
-    readonly usd?: number | null | undefined;
-    readonly dueAt?: DateTime.Utc | null | undefined;
-    readonly hard?: boolean | undefined;
-  },
+  named: BudgetFiguresInput,
 ): BudgetFigures | null => {
-  const next = {
-    usd: input.usd === undefined ? (current?.usd ?? null) : input.usd,
-    dueAt: input.dueAt === undefined ? (current?.dueAt ?? null) : input.dueAt,
-    hard: input.hard ?? current?.hard ?? false,
-  };
+  const next = figuresNamedIn(current ?? NO_FIGURES, named);
   return next.usd === null && next.dueAt === null ? null : next;
 };
 
 export const isSameFigures = (a: BudgetFigures, b: BudgetFigures) =>
-  a.usd === b.usd && sameTime(a.dueAt, b.dueAt) && a.hard === b.hard;
-
-export const wentOnAfter = (
-  current: Pick<ThreadBudget, "usd" | "dueAt" | "wentOnTo">,
-  next: BudgetFigures,
-): ThreadBudgetStop => ({
-  ...(current.wentOnTo.usd !== undefined &&
-    current.usd === next.usd && { usd: current.wentOnTo.usd }),
-  ...(current.wentOnTo.at !== undefined &&
-    sameTime(current.dueAt, next.dueAt) && { at: current.wentOnTo.at }),
-});
+  a.usd === b.usd &&
+  sameTime(a.dueAt, b.dueAt) &&
+  a.hard === b.hard &&
+  a.wentOnTo.usd === b.wentOnTo.usd &&
+  sameTime(a.wentOnTo.at, b.wentOnTo.at);
 
 const isLooserNumber = (before: number | null, after: number | null) =>
   before !== null && (after === null || after > before);
@@ -261,7 +262,7 @@ export const isRaise = (
 ) => {
   if (next === null) return true;
   const before = stopsOf(current, isTop, settings);
-  const after = stopsOf({ ...next, wentOnTo: wentOnAfter(current, next) }, isTop, settings);
+  const after = stopsOf(next, isTop, settings);
   return (
     isLooserNumber(current.usd, next.usd) ||
     isLooserTime(current.dueAt, next.dueAt) ||

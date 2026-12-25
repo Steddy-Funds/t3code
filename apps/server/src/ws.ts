@@ -12,6 +12,7 @@ import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   extractKeybindingOverrides,
 } from "@t3tools/shared/keybindings";
+import { stripClientQuoteProofs } from "@t3tools/shared/composerContextReferences";
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1277,7 +1278,10 @@ const ORCHESTRATION_READ_WS_RPC_TAGS = [
 ] as const;
 export const OrchestrationReadWsRpcGroup = pickServerWsRpcGroup(ORCHESTRATION_READ_WS_RPC_TAGS);
 
-const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [ORCHESTRATION_V2_WS_METHODS.dispatchCommand] as const;
+const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [
+  ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+  ORCHESTRATION_V2_WS_METHODS.launchThread,
+] as const;
 export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
   ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
 );
@@ -3184,6 +3188,12 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   }),
 );
 
+function stripClientCommandQuoteProofs<T extends OrchestrationV2Command>(command: T): T {
+  if (!("context" in command) || command.context === undefined) return command;
+  const context = stripClientQuoteProofs(command.context);
+  return context === command.context ? command : { ...command, context };
+}
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
@@ -3247,12 +3257,15 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                         startedBy: computeActorOf(currentSession),
                       })
                     : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
+                        ThreadManagementService.withCreationProvenance(
+                          stripClientCommandQuoteProofs(command),
+                          {
+                            createdBy: "user",
+                            creationSource:
+                              ("creationSource" in command ? command.creationSource : undefined) ??
+                              "web",
+                          },
+                        ),
                         {
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
@@ -3281,6 +3294,210 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                       ...(detail === undefined ? {} : { detail }),
                       cause,
                     });
+                  }),
+                ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.command_id": input.commandId,
+            "orchestration_v2.project_id": input.projectId,
+          }).pipe(
+            Effect.andThen(
+              startup
+                .enqueueCommand(
+                  Effect.gen(function* () {
+                    const projectCheckStartedAt =
+                      input.workspaceStrategy.type === "worktree" &&
+                      input.workspaceStrategy.baseRef === undefined
+                        ? DateTime.formatIso(yield* DateTime.now)
+                        : undefined;
+                    const workspaceStrategy =
+                      yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                    const { place } = yield* threadLaunch.placeOf({
+                      ...input,
+                      workspaceStrategy,
+                    });
+                    yield* threadLaunch.checkRun({ ...input, workspaceStrategy, place });
+                    const machine =
+                      input.machineAccess &&
+                      (yield* threadLaunch.chooseMachine({
+                        ...input,
+                        place,
+                        chosen: input.machineAccess,
+                      }));
+                    yield* threadLaunch.checkWorktreeBase({
+                      commandId: input.commandId,
+                      projectId: input.projectId,
+                      // A sandbox makes no branch here that could be taken already.
+                      workspaceStrategy:
+                        place === "sandbox" && workspaceStrategy.type === "worktree"
+                          ? { ...workspaceStrategy, branch: undefined }
+                          : workspaceStrategy,
+                    });
+                    return yield* ThreadMessageIntake.launchThread({
+                      ...(projectCheckStartedAt && { projectCheckStartedAt }),
+                      commandId: input.commandId,
+                      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                      ...(input.reuseExistingThread === undefined
+                        ? {}
+                        : { reuseExistingThread: input.reuseExistingThread }),
+                      projectId: input.projectId,
+                      title: input.title,
+                      ...(input.generateTitle === undefined
+                        ? {}
+                        : { generateTitle: input.generateTitle }),
+                      modelSelection: input.modelSelection,
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                      workspaceStrategy,
+                      place,
+                      ...(machine && {
+                        machineAccess: {
+                          access: machine,
+                          chosenBy: computeActorOf(currentSession),
+                        },
+                      }),
+                      ...(input.group === undefined ? {} : { group: input.group }),
+                      ...(input.initialMessage === undefined
+                        ? {}
+                        : {
+                            initialMessage: {
+                              ...(input.initialMessage.messageId === undefined
+                                ? {}
+                                : { messageId: input.initialMessage.messageId }),
+                              text: input.initialMessage.text,
+                              attachments: input.initialMessage.attachments,
+                              ...(input.initialMessage.context === undefined
+                                ? {}
+                                : {
+                                    context: stripClientQuoteProofs(input.initialMessage.context),
+                                  }),
+                            },
+                          }),
+                      createdBy: "user",
+                      creationSource: input.creationSource ?? "web",
+                    });
+                  }).pipe(Effect.provide(intakeContext)),
+                )
+                .pipe(
+                  // A resumed launch is a retry of one already counted.
+                  Effect.tap((result) =>
+                    result.resumed
+                      ? Effect.void
+                      : analytics
+                          .record("client.thread.started", {
+                            ...originProps,
+                            workspaceStrategy: input.workspaceStrategy.type,
+                          })
+                          .pipe(
+                            Effect.andThen(
+                              input.initialMessage === undefined
+                                ? Effect.void
+                                : analytics.record("client.turn.requested", originProps),
+                            ),
+                            Effect.ignore,
+                          ),
+                  ),
+                  Effect.map((result) => ({
+                    ...result,
+                    projection: projectThreadProjectionForWire(result.projection),
+                  })),
+                  Effect.catchTags({
+                    AttachmentClaimError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: "Failed to launch thread",
+                        cause,
+                        ...(isOrchestratorThreadAlreadyExistsError(cause.cause)
+                          ? { threadIdTaken: true as const }
+                          : {}),
+                      }),
+                    ServerRuntimeStartupError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: "Failed to launch thread",
+                        cause,
+                      }),
+                    ThreadManagementProviderInstanceDisabledError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    StartAccessError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    SandboxRunError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchBaseRefError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchBaseRefRequiredError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchBranchExistsError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchBranchConflictError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchNotRepositoryError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchRepositoryUnusableError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    TaskFolderError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
                   }),
                 ),
             ),
@@ -3394,14 +3611,6 @@ const layerWsRpc = (
         const currentSessionId = currentSession.sessionId;
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-        const intakeContext = yield* Effect.context<
-          | ThreadManagementService.ThreadManagementService
-          | ThreadLaunchService.ThreadLaunchService
-          | FileSystem.FileSystem
-          | ServerConfig.ServerConfig
-          | ServerSettings.ServerSettingsService
-          | DocumentText.DocumentText
-        >();
         const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
         const projectStore = yield* ProjectStore.ProjectStoreV2;
         const projectService = yield* ProjectService.ProjectService;
@@ -3413,9 +3622,6 @@ const layerWsRpc = (
         const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
         const mcpSignIn = yield* McpSignIn.McpSignIn;
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
-        const analytics = yield* AnalyticsService.AnalyticsService;
-        const originProps = clientAnalyticsProps;
-        const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
@@ -3808,208 +4014,6 @@ const layerWsRpc = (
                     message: "Failed to load the worktree's threads",
                     cause,
                   }),
-              ),
-            ),
-          [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
-            Effect.annotateCurrentSpan({
-              "orchestration_v2.command_id": input.commandId,
-              "orchestration_v2.project_id": input.projectId,
-            }).pipe(
-              Effect.andThen(
-                startup
-                  .enqueueCommand(
-                    Effect.gen(function* () {
-                      const projectCheckStartedAt =
-                        input.workspaceStrategy.type === "worktree" &&
-                        input.workspaceStrategy.baseRef === undefined
-                          ? DateTime.formatIso(yield* DateTime.now)
-                          : undefined;
-                      const workspaceStrategy =
-                        yield* threadLaunch.resolveClientWorkspaceStrategy(input);
-                      const { place } = yield* threadLaunch.placeOf({
-                        ...input,
-                        workspaceStrategy,
-                      });
-                      yield* threadLaunch.checkRun({ ...input, workspaceStrategy, place });
-                      const machine =
-                        input.machineAccess &&
-                        (yield* threadLaunch.chooseMachine({
-                          ...input,
-                          place,
-                          chosen: input.machineAccess,
-                        }));
-                      yield* threadLaunch.checkWorktreeBase({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        // A sandbox makes no branch here that could be taken already.
-                        workspaceStrategy:
-                          place === "sandbox" && workspaceStrategy.type === "worktree"
-                            ? { ...workspaceStrategy, branch: undefined }
-                            : workspaceStrategy,
-                      });
-                      return yield* ThreadMessageIntake.launchThread({
-                        ...(projectCheckStartedAt && { projectCheckStartedAt }),
-                        commandId: input.commandId,
-                        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                        ...(input.reuseExistingThread === undefined
-                          ? {}
-                          : { reuseExistingThread: input.reuseExistingThread }),
-                        projectId: input.projectId,
-                        title: input.title,
-                        ...(input.generateTitle === undefined
-                          ? {}
-                          : { generateTitle: input.generateTitle }),
-                        modelSelection: input.modelSelection,
-                        runtimeMode: input.runtimeMode,
-                        interactionMode: input.interactionMode,
-                        workspaceStrategy,
-                        place,
-                        ...(machine && {
-                          machineAccess: {
-                            access: machine,
-                            chosenBy: computeActorOf(currentSession),
-                          },
-                        }),
-                        ...(input.group === undefined ? {} : { group: input.group }),
-                        ...(input.initialMessage === undefined
-                          ? {}
-                          : {
-                              initialMessage: {
-                                ...(input.initialMessage.messageId === undefined
-                                  ? {}
-                                  : { messageId: input.initialMessage.messageId }),
-                                text: input.initialMessage.text,
-                                attachments: input.initialMessage.attachments,
-                                ...(input.initialMessage.context === undefined
-                                  ? {}
-                                  : { context: input.initialMessage.context }),
-                              },
-                            }),
-                        createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
-                      });
-                    }).pipe(Effect.provide(intakeContext)),
-                  )
-                  .pipe(
-                    // A resumed launch is a retry of one already counted.
-                    Effect.tap((result) =>
-                      result.resumed
-                        ? Effect.void
-                        : analytics
-                            .record("client.thread.started", {
-                              ...originProps,
-                              workspaceStrategy: input.workspaceStrategy.type,
-                            })
-                            .pipe(
-                              Effect.andThen(
-                                input.initialMessage === undefined
-                                  ? Effect.void
-                                  : analytics.record("client.turn.requested", originProps),
-                              ),
-                              Effect.ignore,
-                            ),
-                    ),
-                    Effect.map((result) => ({
-                      ...result,
-                      projection: projectThreadProjectionForWire(result.projection),
-                    })),
-                    Effect.catchTags({
-                      AttachmentClaimError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: "Failed to launch thread",
-                          cause,
-                          ...(isOrchestratorThreadAlreadyExistsError(cause.cause)
-                            ? { threadIdTaken: true as const }
-                            : {}),
-                        }),
-                      ServerRuntimeStartupError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: "Failed to launch thread",
-                          cause,
-                        }),
-                      ThreadManagementProviderInstanceDisabledError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      StartAccessError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      SandboxRunError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchBaseRefError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchBaseRefRequiredError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchBranchExistsError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchBranchConflictError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchNotRepositoryError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      ThreadLaunchRepositoryUnusableError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                      TaskFolderError: (cause) =>
-                        new OrchestrationV2ThreadLaunchError({
-                          commandId: input.commandId,
-                          projectId: input.projectId,
-                          message: cause.message,
-                          cause,
-                        }),
-                    }),
-                  ),
               ),
             ),
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>

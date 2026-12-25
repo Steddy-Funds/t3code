@@ -5,10 +5,10 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import {
   confirmThreadOutboxMessageQueued,
-  sentMessageContent,
   threadOutboxRevision,
   type QueuedThreadMessage,
 } from "./thread-outbox";
+import { sentMessageContent } from "./thread-outbox-model";
 import { removeThreadOutboxMessage } from "./thread-outbox-removal";
 import {
   flushComposerDrafts,

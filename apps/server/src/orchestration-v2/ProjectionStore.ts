@@ -5241,7 +5241,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY continuation.ordinal ASC LIMIT 1
           ), CASE WHEN (
             SELECT status FROM orchestration_v2_projection_runs WHERE run_id = +run_chain.run_id
-          ) IN ('failed', 'interrupted') THEN (
+          ) IN ('failed', 'interrupted', 'completed', 'cancelled') THEN (
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)

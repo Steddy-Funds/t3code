@@ -45,7 +45,7 @@ export const mayGoOn = (
     (run !== undefined &&
       letsUserStart(pause) &&
       run.id !== pause.cutRunId &&
-      pause.causes.some(({ at }) => DateTime.toEpochMillis(run.requestedAt) >= Date.parse(at)))
+      pause.causes.every(({ at }) => DateTime.toEpochMillis(run.requestedAt) >= Date.parse(at)))
   );
 };
 
@@ -69,17 +69,19 @@ export const isPauseInterrupt = (item: OrchestrationV2TurnItem): boolean =>
   (item.pause === true || item.message === LOAD_PAUSE_INTERRUPT_REASON);
 
 export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
-  const cutAt = items.findLast(isPauseInterrupt)?.startedAt;
-  return cutAt == null
-    ? []
-    : items.flatMap((item) =>
-        (item.status === "interrupted" || item.status === "cancelled") &&
-        item.completedAt !== null &&
-        DateTime.isGreaterThanOrEqualTo(item.completedAt, cutAt) &&
-        !(item.type === "subagent" && item.origin === "app_owned")
-          ? (cancelledTurnItemWork(item) ?? [])
-          : [],
-      );
+  const cutAtByRun = new Map(
+    items.filter(isPauseInterrupt).map(({ runId, startedAt }) => [runId, startedAt] as const),
+  );
+  return items.flatMap((item) => {
+    const cutAt = cutAtByRun.get(item.runId);
+    return cutAt != null &&
+      (item.status === "interrupted" || item.status === "cancelled") &&
+      item.completedAt !== null &&
+      DateTime.isGreaterThanOrEqualTo(item.completedAt, cutAt) &&
+      !(item.type === "subagent" && item.origin === "app_owned")
+      ? (cancelledTurnItemWork(item) ?? [])
+      : [];
+  });
 };
 
 const causeInWords = ({ causes }: Pause) => {
@@ -172,21 +174,27 @@ export const containersToUnpause = (before: Pause, after: Pause | null) => {
   );
 };
 
-const isEnding = (run: Pick<OrchestrationV2Run, "status">) =>
+const isCutShort = (run: Pick<OrchestrationV2Run, "status">) =>
   run.status === "preparing" ||
   run.status === "starting" ||
   run.status === "running" ||
   run.status === "waiting" ||
-  run.status === "interrupted";
+  run.status === "interrupted" ||
+  run.status === "cancelled";
 
 export const owesContinuation = (
   owed: Pick<OrchestrationV2PauseContinuation, "cutOnlyBackgroundWork">,
   cut: Pick<OrchestrationV2Run, "status">,
-): boolean => owed.cutOnlyBackgroundWork === true || isEnding(cut);
+): boolean => owed.cutOnlyBackgroundWork === true || isCutShort(cut);
 
 export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): Pause =>
   pause.cutRunId !== null
-    ? pause
+    ? {
+        ...pause,
+        staysHeldRunIds: (pause.staysHeldRunIds ?? []).filter((id) =>
+          owed.staysHeldRunIds?.includes(id),
+        ),
+      }
     : {
         ...pause,
         cutRunId: owed.cutRunId,
@@ -195,6 +203,3 @@ export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): 
           : { cutOnlyBackgroundWork: owed.cutOnlyBackgroundWork }),
         staysHeldRunIds: owed.staysHeldRunIds ?? [],
       };
-
-export const pauseEndKey = (cause: Cause): string =>
-  cause.type === "load" ? cause.id : `${cause.id}:${cause.at}`;

@@ -21,12 +21,11 @@ export * as Overrides from "./Overrides.ts";
 export * as BackSigning from "./BackSigning.ts";
 
 export const layer = Layer.mergeAll(
-  IdentityRoster.layer,
   GitHubKeys.layer,
-  SignatureCheck.layer,
   QuoteResolver.layer,
-  Overrides.layer,
-  BackSigning.layer,
+  Layer.mergeAll(Overrides.layer, BackSigning.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(IdentityRoster.layer, SignatureCheck.layer)),
+  ),
 );
 
 export const identityHandlers = Effect.gen(function* () {

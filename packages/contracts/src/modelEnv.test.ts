@@ -64,6 +64,8 @@ describe("modelEnvProblem", () => {
     "CODEX_HOME",
     "CLAUDE_BASH_NO_LOGIN",
     "FX_HOME",
+    "AGY_LLM_GATEWAY_URL",
+    "AGY_LLM_GATEWAY_API_KEY",
     "VIBE_HOME",
     "MCP_TOOL_TIMEOUT",
   ])("refuses %s, which steers T3 Code or its agents", (name) => {

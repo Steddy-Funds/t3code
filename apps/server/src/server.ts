@@ -312,6 +312,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadArtifactReader from "./threadRecords/ThreadArtifactReader.ts";
 import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
@@ -892,7 +893,7 @@ const layerThreadRecordWorker = Layer.effectDiscard(
     yield* worker.start(orchestrator.streamDomainEvents);
   }),
 ).pipe(
-  Layer.provideMerge(ThreadRecordWorker.layer),
+  Layer.provideMerge(Layer.merge(ThreadRecordWorker.layer, ThreadArtifactReader.layer)),
   Layer.provide(ThreadRecords.layer),
   Layer.provide(ProjectionMaintenance.layer),
   Layer.provide(ProcessRunner.layer),

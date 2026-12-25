@@ -6565,6 +6565,7 @@
   ],
   "84a51776fda6da9b": "The agent is actively controlling these browsers. Closing them may interrupt the current browser actions.",
   "88d8ce135f11e28b": "Install Antigravity in provider settings before sending.",
+  "53cb2ae3cf7e895e": "Connect Antigravity to the gateway in provider settings before sending.",
   "53bacacd1fa6358a": "Sign in to Antigravity in provider settings before sending.",
   "47fd65cf7c3ce204": "Choose an Antigravity model before sending.",
   "ceedf38fa845ab44": "Refresh Antigravity models in provider settings before sending.",
@@ -18233,6 +18234,7 @@
   "1930483bf4818623": "Checking your account…",
   "134a7d9754fc2217": "Complete sign-in in the terminal below.",
   "effd613ec02d2f4c": "Enter your credentials below.",
+  "05dd000b5edd3fe8": "Connected.",
   "0739a81c1e02a6b3": "Signed in.",
   "87db335d17f1a59a": "Discovering sign-in methods…",
   "706a381ab54273c1": "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
@@ -18249,6 +18251,13 @@
   "dee7577532a78229": "Change account",
   "8be9d7f3874364ef": "Retry sign-in",
   "54696ff0d5fe1b8e": "Connect",
+  "3e36097875d3e732": [
+    "Disconnect ",
+    ["provider"],
+    " on ",
+    ["environment"],
+    "? This stops running threads that use this connection. Thread history is kept."
+  ],
   "71aecae4e088c882": [
     "Sign out of ",
     ["provider"],
@@ -18409,6 +18418,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR path",
   "edc61db5a86061b3": "Auto-compact after",
   "7fd508716da071e1": "Compact idle threads",
+  "1b7ee6b3a7ea72bf": "Gateway address",
   "5c23fb5b38762b09": "GCP project",
   "fddda8ab066bb6b8": "GCP location",
   "ec1c7c1a84bb3b28": "ACP source",
@@ -18430,7 +18440,7 @@
   "a3b693fb7ca3174e": "Additional CLI arguments passed on session start.",
   "551d98dc74df638a": "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
   "82b13c46005c2eab": "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
-  "64565bcf0b25ff9e": "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+  "9905de3068d82e1e": "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project. Gateway sends model calls to a CLIProxyAPI server, without a Google sign-in.",
   "d7577da004121503": "Gemini or Vertex AI express key. Stored separately on the host.",
   "2dffea5b1668724a": "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
   "ffa97dd5c4bd21b8": "Region for Gemini Enterprise or Agent Platform.",
@@ -18444,6 +18454,7 @@
   "55c5e772a15a272b": "Path to the OpenCode binary.",
   "a52641d13d0ce376": "Leave blank to let T3 Code spawn the server when needed.",
   "85ed7d87f9d82e97": "Stored separately on the host.",
+  "186aa73dae26dc4c": "HTTPS, or HTTP for a gateway on this host.",
   "05100e67460b0231": "Path to the Pi coding agent binary.",
   "0cd1d572e8d4d0de": "Additional CLI arguments passed to pi --mode rpc on session start.",
   "5de5b5e2925cbf52": "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",
@@ -18459,6 +18470,7 @@
   "961b28144c57c466": "Never",
   "03061f8b23d9e122": "Google account",
   "acb057fb20f6832a": "Gemini API key",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Local command",
   "f22bc7b2110bce2c": "Executable",
   "b3cc9547be2143e3": "Executable name or path on this environment.",
@@ -23009,6 +23021,54 @@
   "819c3ca502415a0b": "The local environment is disabled.",
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
+  "c89c26ff31f00733": "This artifact is no longer there.",
+  "22c8ab940f3bbd28": "The history is being put together. Try again in a minute.",
+  "dc6375c242e5805c": "The history is put together once thread records are on again. Turn them on in Settings → Threads.",
+  "340d70534f2e771a": "The artifact could not be read.",
+  "db608cf0ac3c435f": "This thread's record starts with your second message, or your first when it is long. Designs and checklists that agents save show up here too.",
+  "9184dcf746f94016": "Turn on Keep a record of each thread in Settings → Threads.",
+  "b6f8eea2f225061e": [["open"], " of ", ["asks"], " not done"],
+  "5d70d8f4b4a9f151": "Notes",
+  "046734272c9708c5": "Files from the sandbox",
+  "318bf9ff411ecb99": "All changes",
+  "9a7eeafc5fb4e289": "All artifacts",
+  "e1007f75a5a78492": "Earlier versions",
+  "7e175559b6351bd1": ["Version of ", ["time"]],
+  "1a41cdbff593ada9": "Show older versions",
+  "ee5afc78fc432abf": "No artifacts yet",
+  "c3b589c9735095c4": [
+    "Changed ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "update on its way",
+  "7c2a49f3e90bab97": "not saved to Cloudflare, T3 Code tries again",
+  "ddf74c645bf6fa59": "Show the latest",
+  "ca6685e0a8f76859": "Artifacts · record",
+  "8800bba6b1475f42": [
+    "Artifacts · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artifacts · record, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Slide ", ["number"]],
   "d27c0abf15356201": "This browser cannot draw slides.",
   "687612b219717474": "Preview limited to presentations with 1 to 500 slides.",
@@ -24178,6 +24238,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Show thread artifacts",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24209,6 +24270,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artifacts",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

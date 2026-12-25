@@ -6068,6 +6068,7 @@
   ],
   "84a51776fda6da9b": "智能体正在操作这些浏览器，关闭它们可能会中断当前操作。",
   "88d8ce135f11e28b": "发送前请先在提供方设置中安装 Antigravity。",
+  "53cb2ae3cf7e895e": "发送前请先在提供方设置中将 Antigravity 连接到网关。",
   "53bacacd1fa6358a": "发送前请先在提供方设置中登录 Antigravity。",
   "47fd65cf7c3ce204": "发送前请先选择 Antigravity 模型。",
   "ceedf38fa845ab44": "发送前请先在提供方设置中刷新 Antigravity 模型。",
@@ -17174,6 +17175,7 @@
   "1930483bf4818623": "正在检查你的账户…",
   "134a7d9754fc2217": "在下方终端中完成登录。",
   "effd613ec02d2f4c": "在下方输入凭据。",
+  "05dd000b5edd3fe8": "已连接。",
   "0739a81c1e02a6b3": "已登录",
   "87db335d17f1a59a": "正在查找登录方式…",
   "706a381ab54273c1": "提供方未提供应用内登录。请按提供方文档完成设置。",
@@ -17190,6 +17192,13 @@
   "dee7577532a78229": "切换账户",
   "8be9d7f3874364ef": "重试登录",
   "54696ff0d5fe1b8e": "连接",
+  "3e36097875d3e732": [
+    "要断开 ",
+    ["environment"],
+    " 上的 ",
+    ["provider"],
+    " 吗？使用此连接的会话将停止运行，会话历史会保留。"
+  ],
   "71aecae4e088c882": [
     "要退出 ",
     ["environment"],
@@ -17349,6 +17358,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR 路径",
   "edc61db5a86061b3": "自动压缩阈值",
   "7fd508716da071e1": "压缩空闲会话",
+  "1b7ee6b3a7ea72bf": "网关地址",
   "5c23fb5b38762b09": "GCP 项目",
   "fddda8ab066bb6b8": "GCP 位置",
   "ec1c7c1a84bb3b28": "ACP 来源",
@@ -17370,7 +17380,7 @@
   "a3b693fb7ca3174e": "启动智能体会话时传入的额外 CLI 参数。",
   "551d98dc74df638a": "达到 100,000 至 1,000,000 token 时压缩。留空则使用 Claude 的默认值。",
   "82b13c46005c2eab": "空闲且超过 200,000 token 的会话何时压缩：在你回来后、提示缓存即将过期前，或从不压缩。覆盖“智能体提供方 > 高级”中的默认设置。",
-  "64565bcf0b25ff9e": "Google 账户和 Gemini Enterprise 使用你现有的套餐。Gemini API 密钥和 Agent Platform 按用量向你的密钥或 Google Cloud 项目计费。",
+  "9905de3068d82e1e": "Google 账户和 Gemini Enterprise 使用你现有的套餐。Gemini API 密钥和 Agent Platform 按用量向你的密钥或 Google Cloud 项目计费。网关会将模型调用发送到 CLIProxyAPI 服务器，无需登录 Google。",
   "d7577da004121503": "Gemini 或 Vertex AI express 密钥，单独存储在主机上。",
   "2dffea5b1668724a": "Gemini Enterprise 必填。未设置 API 密钥时，Agent Platform 使用此项目。",
   "ffa97dd5c4bd21b8": "Gemini Enterprise 或 Agent Platform 使用的区域。",
@@ -17384,6 +17394,7 @@
   "55c5e772a15a272b": "OpenCode 可执行文件的路径。",
   "a52641d13d0ce376": "留空则让 T3 Code 在需要时启动服务器。",
   "85ed7d87f9d82e97": "单独存储在主机上。",
+  "186aa73dae26dc4c": "HTTPS；如果网关在此主机上，也可使用 HTTP。",
   "05100e67460b0231": "Pi 编码智能体可执行文件的路径。",
   "0cd1d572e8d4d0de": "启动智能体会话时传给 pi --mode rpc 的额外 CLI 参数。",
   "5de5b5e2925cbf52": "作用范围为一个仓库、项目或工作区。请在该项的 Bitbucket 设置中创建。",
@@ -17399,6 +17410,7 @@
   "961b28144c57c466": "从不",
   "03061f8b23d9e122": "Google 账户",
   "acb057fb20f6832a": "Gemini API 密钥",
+  "6dfb39e18de14829": "网关",
   "100e50358fc96dc1": "本地命令",
   "f22bc7b2110bce2c": "可执行文件",
   "b3cc9547be2143e3": "此环境中的可执行文件名称或路径。",
@@ -21731,6 +21743,52 @@
   "819c3ca502415a0b": "本地环境已停用。",
   "79183ccad52902e4": "终端输入",
   "44d5235a44eca3e1": "终端回滚缓冲",
+  "c89c26ff31f00733": "此工件已不存在。",
+  "22c8ab940f3bbd28": "正在整理历史记录。请一分钟后重试。",
+  "dc6375c242e5805c": "重新打开会话记录后，历史记录才会整理。请在“设置 → 会话”中打开。",
+  "340d70534f2e771a": "无法读取该工件。",
+  "db608cf0ac3c435f": "此会话的记录从你的第二条消息开始；如果第一条较长，则从第一条开始。智能体保存的设计和清单也会显示在这里。",
+  "9184dcf746f94016": "在 设置 → 会话 中打开“为每个线程保留记录”。",
+  "b6f8eea2f225061e": [["asks"], " 项中有 ", ["open"], " 项未完成"],
+  "5d70d8f4b4a9f151": "笔记",
+  "046734272c9708c5": "来自沙箱的文件",
+  "318bf9ff411ecb99": "所有更改",
+  "9a7eeafc5fb4e289": "所有工件",
+  "e1007f75a5a78492": "早期版本",
+  "7e175559b6351bd1": [["time"], " 的版本"],
+  "1a41cdbff593ada9": "显示更早的版本",
+  "ee5afc78fc432abf": "暂无工件",
+  "c3b589c9735095c4": [
+    "更改于 ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "即将更新",
+  "7c2a49f3e90bab97": "未保存到 Cloudflare，T3 Code 会重试",
+  "ddf74c645bf6fa59": "显示最新版本",
+  "ca6685e0a8f76859": "工件 · 记录",
+  "8800bba6b1475f42": [
+    "工件 · ",
+    [
+      "notes",
+      "plural",
+      {
+        "other": [["notes"], " 条笔记"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "工件 · 记录、",
+    [
+      "notes",
+      "plural",
+      {
+        "other": [["notes"], " 条笔记"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["幻灯片 ", ["number"]],
   "d27c0abf15356201": "此浏览器无法绘制幻灯片。",
   "687612b219717474": "预览仅支持 1 至 500 张幻灯片的演示文稿。",
@@ -22851,6 +22909,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "显示会话的工件",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -22882,6 +22941,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "工件",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

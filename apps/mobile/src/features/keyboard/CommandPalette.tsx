@@ -358,6 +358,13 @@ export function CommandPalette(props: {
         run: () => navigation.navigate("AddProject"),
       },
       {
+        key: "mail",
+        kind: "action",
+        title: gt`Open mail`,
+        searchTerms: ["mailbox", "inbox", "messages"],
+        run: () => selectTab("mail"),
+      },
+      {
         key: "settings",
         kind: "action",
         title: gt`Open settings`,

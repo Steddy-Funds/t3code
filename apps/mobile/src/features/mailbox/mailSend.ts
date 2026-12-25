@@ -1,19 +1,14 @@
 import { errorI18nMessage, type Marked } from "@t3tools/client-runtime/errors";
-import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
-import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
   isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  MAIL_REPLY_MAX_FILES,
   type MailDetail,
   type MailHeldResult,
   MailMessageId,
-  mailOpenAsks,
   type MailReply,
-  mailReplyProblem,
   type MailReplyInput,
   type MailSurface,
 } from "@t3tools/contracts";
@@ -26,6 +21,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
 import { clearSentMailDraft, type MailRef, putBackUndoneMail } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
+import { replyProblem } from "./mailReplyProblem";
 
 export const MAIL_SURFACE: MailSurface = "mobile";
 
@@ -120,6 +116,7 @@ export type MailSendResult =
   | { readonly state: "sent" }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly newest: number }
+  | { readonly state: "unclear" }
   | { readonly state: "refused"; readonly why: Marked };
 
 async function oneAtATime(
@@ -158,6 +155,8 @@ export const sendMailReply = (
       before !== undefined &&
       before.message.lastSeen === lastSeen &&
       Equal.equals(before.typed, typed);
+    const typedProblem = again ? null : replyProblem(mail.messages, typed);
+    if (typedProblem !== null) return { state: "refused", why: typedProblem };
     const message = again
       ? before.message
       : {
@@ -190,10 +189,7 @@ export const sendMailReply = (
     }
     if (isAtomCommandOutcomeUnknown(result)) {
       unclear.set(key, { typed, message });
-      return {
-        state: "refused",
-        why: msg("Lost the connection while sending. Send again: it won't go twice."),
-      };
+      return { state: "unclear" };
     }
     unclear.delete(key);
     return refusal(squashAtomCommandFailure(result));
@@ -256,23 +252,4 @@ const PROBLEMS: Readonly<Record<string, Marked>> = {
 function mailProblem(error: unknown): Marked {
   const known = PROBLEMS[tagOf(error) ?? ""];
   return known ?? errorI18nMessage(error)?.[0] ?? msg("That didn't work. Try again.");
-}
-
-export function replyProblem(messages: MailMessages, reply: MailReply): Marked | null {
-  if (mailReplyProblem(messages, reply) === null) return null;
-  const short = mailOpenAsks(messages).questions.find((question) =>
-    picksTooFew(question, reply.answers[question.id]),
-  );
-  if (short !== undefined) {
-    return msg`Pick at least ${{ count: short.minSelections }} for "${{ question: short.header }}", or none.`;
-  }
-  if (reply.files.length > MAIL_REPLY_MAX_FILES) {
-    return msg`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`;
-  }
-  const names = reply.files.map(({ name }) => name);
-  const twice = names.find((name, index) => names.indexOf(name) !== index);
-  if (twice !== undefined) {
-    return msg`Two files are called "${{ name: twice }}". Remove one of them.`;
-  }
-  return msg("This is too long for one message. Send it in two.");
 }

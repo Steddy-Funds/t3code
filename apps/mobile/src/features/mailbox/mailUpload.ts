@@ -21,15 +21,11 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { attachmentEnvironment } from "../../state/attachments";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
+import type { LocalMailUploadFile } from "./attachMobileMarkedCopies";
 import type { MailRef } from "./mailDraft";
 import { mailboxEnvironment } from "./mailboxState";
 
-export interface LocalMailUploadFile {
-  readonly uri: string;
-  readonly name: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-}
+export type { LocalMailUploadFile };
 
 export async function uploadMailFile({
   environmentId,

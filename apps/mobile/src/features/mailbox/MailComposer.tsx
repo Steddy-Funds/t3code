@@ -1,0 +1,323 @@
+import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import {
+  type ComposerAction,
+  MAIL_REPLY_MAX_CHARS,
+  type MailFile,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@t3tools/contracts";
+import { formatBytes } from "@t3tools/shared/formatBytes";
+import { markdownProseDirection } from "@t3tools/shared/textDirection";
+import { Image } from "expo-image";
+import { useGT } from "gt-react-native";
+import type { ReactNode } from "react";
+import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+
+import {
+  COMPOSER_BOTTOM_GUTTER,
+  ComposerSurface,
+  useComposerChrome,
+} from "../../components/ComposerSurface";
+import { ComposerActionButton } from "../../components/ComposerToolbar";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Notice } from "../../components/ui/Notice";
+import { assetImageCacheKey } from "../../lib/assetImageSource";
+import { cn } from "../../lib/cn";
+import {
+  pickComposerFiles,
+  pickComposerMedia,
+  type ComposerMediaSource,
+  type DraftComposerAttachment,
+} from "../../lib/composerImages";
+import { useImageAssetUrlState } from "../../state/assets";
+import { useEnvironmentPresentation } from "../../state/presentation";
+import { ComposerActionRow } from "../threads/ComposerActionRow";
+import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
+import { MailCommentStrip } from "./MailCommentStrip";
+import type { MailRef } from "./mailDraft";
+import type { LocalMailUploadFile } from "./mailUpload";
+import type { MailReplyControl } from "./useMailReply";
+
+function toUploadFiles(
+  attachments: ReadonlyArray<DraftComposerAttachment>,
+): ReadonlyArray<LocalMailUploadFile> {
+  return attachments.flatMap((attachment): ReadonlyArray<LocalMailUploadFile> => {
+    const uri = attachment.fileUri ?? (attachment.type === "image" ? attachment.previewUri : undefined);
+    if (uri === undefined) return [];
+    return [
+      {
+        uri,
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+      },
+    ];
+  });
+}
+
+export function MailComposer(props: {
+  readonly control: MailReplyControl;
+  readonly bottomInset: number;
+  readonly contentMaxWidth?: number;
+  readonly onHeightChange?: (height: number) => void;
+  readonly onFocusChange?: (focused: boolean) => void;
+}) {
+  const gt = useGT();
+  const chrome = useComposerChrome();
+  const { control } = props;
+  const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
+  const { text, files } = reply;
+  const locked = sending || !canReply;
+  const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
+  const maxUploadBytes =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
+    PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+  const supportsFiles =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
+
+  const doneAction: ComposerAction = {
+    id: "t3-done",
+    label: gt({ context: "closes a mail" })`Done`,
+  };
+  const actions: ReadonlyArray<ComposerAction> = [
+    ...chips.map(({ action }) => action),
+    ...(control.takesDone ? [doneAction] : []),
+  ];
+
+  const handleAction = (action: ComposerAction) => {
+    if (action.id === doneAction.id && control.takesDone) {
+      void control.finish();
+      return;
+    }
+    const chip = chips.find((each) => each.action === action);
+    if (chip) control.sendChip(chip, text);
+  };
+
+  const submitDisabled = locked || uploads.length > 0 || control.isEmpty;
+
+  const handlePickMedia = async (source: ComposerMediaSource) => {
+    const picked = await pickComposerMedia({
+      source,
+      existingCount: files.length + uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.attachments);
+    if (ready.length > 0) control.addFiles(ready);
+  };
+
+  const handlePickFiles = async () => {
+    const picked = await pickComposerFiles({
+      existingCount: files.length + uploads.length,
+      maxBytes: maxUploadBytes,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.files);
+    if (ready.length > 0) control.addFiles(ready);
+  };
+
+  const textDir = markdownProseDirection(text);
+
+  return (
+    <View
+      onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
+      className={Platform.OS === "android" ? "bg-screen px-3" : "px-3"}
+      style={{ paddingTop: 6, paddingBottom: props.bottomInset + COMPOSER_BOTTOM_GUTTER }}
+    >
+      <View
+        className="w-full gap-2 self-center"
+        style={props.contentMaxWidth ? { maxWidth: props.contentMaxWidth } : undefined}
+      >
+        {control.waiting.length > 0 ? (
+          <View className="items-center">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`${{ agent }} wrote`}
+              onPress={control.showWaiting}
+              className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 active:opacity-75"
+            >
+              <SymbolView name="arrow.down" size={13} tintColorClassName="accent-icon" />
+              <Text textRole="footnote" className="font-t3-medium text-foreground">
+                {gt`${{ agent }} wrote`}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {control.notice !== null ? (
+          <Notice
+            message={control.notice.message}
+            tone={control.notice.tone}
+            icon={control.notice.tone === "danger" ? "exclamationmark.triangle" : "info.circle"}
+            onDismiss={control.dismissNotice}
+          />
+        ) : null}
+
+        <MailCommentStrip />
+
+        <ComposerActionRow
+          actions={actions}
+          onAction={handleAction}
+          disabled={locked || uploads.length > 0}
+        />
+
+        <ComposerSurface
+          style={{
+            borderRadius: chrome.borderRadius,
+            borderCurve: "continuous",
+            paddingHorizontal: 8,
+            paddingVertical: Math.max(4, chrome.paddingVertical),
+          }}
+        >
+          {files.length + uploads.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              accessibilityLabel={gt`Attached files`}
+              contentContainerStyle={{ gap: 8, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 4 }}
+            >
+              {files.map((file) => (
+                <ReplyFileTile
+                  key={file.name}
+                  mailRef={mailRef}
+                  file={file}
+                  onRemove={locked ? null : () => control.removeFile(file.name)}
+                />
+              ))}
+              {uploads.map((upload) => (
+                <AttachmentTile
+                  key={upload.id}
+                  name={upload.file.name}
+                  onRemove={() => control.stopUpload(upload)}
+                >
+                  <Text textRole="caption" className="tabular-nums text-foreground-muted">
+                    {gt`${{ percent: Math.round(upload.part * 100) }}%`}
+                  </Text>
+                </AttachmentTile>
+              ))}
+            </ScrollView>
+          ) : null}
+
+          <View className="flex-row items-end gap-1">
+            {locked ? null : (
+              <ComposerAttachmentButton
+                size={chrome.controlSize}
+                disabled={locked}
+                supportsFiles={supportsFiles}
+                onPickMedia={handlePickMedia}
+                onPickFiles={handlePickFiles}
+              />
+            )}
+
+            <TextInput
+              multiline
+              maxLength={MAIL_REPLY_MAX_CHARS}
+              editable={!locked}
+              accessibilityLabel={gt`Reply to ${{ agent }}`}
+              placeholder={
+                canReply
+                  ? gt`Reply to ${{ agent }}…`
+                  : gt`This connection can read mail, not answer it`
+              }
+              placeholderTextColorClassName="accent-placeholder"
+              selectionColorClassName="accent-focus/32"
+              cursorColorClassName="accent-focus"
+              selectionHandleColorClassName="accent-focus"
+              value={text}
+              onChangeText={control.setText}
+              onFocus={() => props.onFocusChange?.(true)}
+              onBlur={() => props.onFocusChange?.(false)}
+              className={cn(
+                "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
+                locked && "opacity-60",
+              )}
+              style={textDir ? { writingDirection: textDir } : undefined}
+            />
+
+            {sending ? (
+              <View
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel={gt`Sending`}
+                className="size-[44px] items-center justify-center"
+              >
+                <AppActivityIndicator />
+              </View>
+            ) : (
+              <ComposerActionButton
+                size={chrome.controlSize}
+                accessibilityLabel={gt({ context: "verb, sends the reply" })`Send`}
+                icon="arrow.up"
+                variant="primary"
+                disabled={submitDisabled}
+                onPress={() => control.send(text)}
+              />
+            )}
+          </View>
+        </ComposerSurface>
+      </View>
+    </View>
+  );
+}
+
+function ReplyFileTile(props: {
+  readonly mailRef: MailRef;
+  readonly file: MailFile;
+  readonly onRemove: (() => void) | null;
+}) {
+  const { mailRef, file, onRemove } = props;
+  const isImage = mailFileShows(file) === "image";
+  const resource = { _tag: "mail-file", mailId: mailRef.mailId, sha256: file.sha256 } as const;
+  const asset = useImageAssetUrlState(mailRef.environmentId, isImage ? resource : null);
+
+  return (
+    <AttachmentTile name={file.name} onRemove={onRemove}>
+      {asset._tag === "Success" ? (
+        <Image
+          source={{
+            uri: asset.url,
+            cacheKey: assetImageCacheKey(mailRef.environmentId, resource),
+          }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          accessible={false}
+          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+        />
+      ) : (
+        <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+          {formatBytes(file.bytes)}
+        </Text>
+      )}
+    </AttachmentTile>
+  );
+}
+
+function AttachmentTile(props: {
+  readonly name: string;
+  readonly onRemove: (() => void) | null;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <View className="relative size-16 items-center justify-center gap-0.5 overflow-hidden rounded-xl border border-border bg-screen px-1">
+      <SymbolView name="doc" size={16} tintColorClassName="accent-icon-muted" />
+      <Text textRole="caption" numberOfLines={1} className="w-full text-center text-foreground">
+        {props.name}
+      </Text>
+      {props.children}
+      {props.onRemove ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Remove ${{ name: props.name }}`}
+          onPress={props.onRemove}
+          hitSlop={6}
+          className="absolute top-1 right-1 size-5 items-center justify-center rounded-full bg-black/70 active:opacity-75"
+        >
+          <SymbolView name="xmark" size={10} tintColor="#ffffff" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}

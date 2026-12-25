@@ -164,8 +164,12 @@ public final class T3NativeControlsModule: Module {
       Self.saveToMediaLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
     }
 
-    AsyncFunction("drawMarkedCopy") { (sourceUri: String, pins: [[String: Double]], maxEdge: Double, maxBytes: Int) -> [String: Any]? in
-      return Self.drawMarkedCopy(sourceUri: sourceUri, pins: pins, maxEdge: CGFloat(maxEdge), maxBytes: maxBytes)
+    AsyncFunction("drawMarkedCopy") { (sourceUri: String, pins: [[String: Double]], maxEdge: Double, maxBytes: Int, promise: Promise) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        promise.resolve(
+          Self.drawMarkedCopy(sourceUri: sourceUri, pins: pins, maxEdge: CGFloat(maxEdge), maxBytes: maxBytes)
+        )
+      }
     }
 
     AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in

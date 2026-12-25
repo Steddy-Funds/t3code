@@ -154,16 +154,16 @@ export async function saveMailDraft(ref: MailRef): Promise<void> {
     return;
   }
   saving.add(key);
+  const save = {
+    newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
+    reply: local.reply,
+  };
   const result = await runAtomCommand(
     appAtomRegistry,
     mailboxEnvironment.saveDraft,
     {
       environmentId: ref.environmentId,
-      input: {
-        mailId: ref.mailId,
-        newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
-        reply: local.reply,
-      },
+      input: { mailId: ref.mailId, ...save },
     },
     { reportFailure: false, reportDefect: false },
   );
@@ -178,7 +178,7 @@ export async function saveMailDraft(ref: MailRef): Promise<void> {
   failures.delete(key);
   const current = readLocal(ref);
   if (!current?.unsaved) return;
-  const next = savedMailDraft(current, local.reply);
+  const next = savedMailDraft(current, save);
   writeLocal(ref, next);
   if (next.unsaved) saveIn(ref, SAVE_AFTER_MS);
 }

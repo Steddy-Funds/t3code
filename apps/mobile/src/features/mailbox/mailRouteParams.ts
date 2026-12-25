@@ -1,9 +1,9 @@
 import type { NavigationState } from "@react-navigation/native";
 
-export interface MailRouteParams {
+export type MailRouteParams = {
   readonly environmentId?: string;
   readonly mailId: string;
-}
+};
 
 export function selectedMailKeyOf(params: object | undefined): string | null {
   if (params === undefined || !("mailId" in params) || typeof params.mailId !== "string") {

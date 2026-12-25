@@ -98,7 +98,7 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("drawMarkedCopy").Coroutine {
       sourceUri: String,
-      pins: List<Map<String, Double>>,
+      pins: List<Map<String, Any>>,
       maxEdge: Double,
       maxBytes: Int ->
       val context = appContext.reactContext ?: return@Coroutine null
@@ -195,13 +195,17 @@ internal fun isConsumableLaunchIntent(
 private fun drawMarkedCopy(
   context: Context,
   sourceUri: String,
-  pins: List<Map<String, Double>>,
+  pins: List<Map<String, Any>>,
   maxEdge: Double,
   maxBytes: Int
 ): Map<String, Any>? {
   val sourceFile = runCatching { File(URI(sourceUri)) }.getOrNull() ?: return null
   if (!sourceFile.isFile) return null
   val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath) ?: return null
+  if (decoded.width <= 0 || decoded.height <= 0) {
+    decoded.recycle()
+    return null
+  }
   val scale = min(1.0, maxEdge / max(decoded.width, max(decoded.height, 1)).toDouble())
   val width = max(1, (decoded.width * scale).roundToInt())
   val height = max(1, (decoded.height * scale).roundToInt())
@@ -209,12 +213,12 @@ private fun drawMarkedCopy(
     Bitmap.createScaledBitmap(decoded, width, height, true).also { decoded.recycle() }
   } else {
     decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
-  }
+  } ?: return null
   val bitmap = if (scaled.isMutable && scaled.config == Bitmap.Config.ARGB_8888) {
     scaled
   } else {
     scaled.copy(Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
-  }
+  } ?: return null
   try {
     val canvas = Canvas(bitmap)
     val radius = max(12f, (min(width, height) * 0.018f).roundToInt().toFloat())
@@ -236,9 +240,9 @@ private fun drawMarkedCopy(
     val metrics = textPaint.fontMetrics
     val baselineOffset = -(metrics.ascent + metrics.descent) / 2f
     for (pin in pins) {
-      val px = pin["x"] ?: continue
-      val py = pin["y"] ?: continue
-      val number = pin["number"] ?: continue
+      val px = (pin["x"] as? Number)?.toDouble() ?: continue
+      val py = (pin["y"] as? Number)?.toDouble() ?: continue
+      val number = (pin["number"] as? Number)?.toDouble() ?: continue
       val cx = (px * width).toFloat()
       val cy = (py * height).toFloat()
       canvas.drawCircle(cx, cy, radius, fillPaint)

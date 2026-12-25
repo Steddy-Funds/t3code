@@ -63,17 +63,15 @@ export function MailboxScreen(props: {
   const [refreshing, setRefreshing] = useState(false);
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
 
-  const handleRefresh = async () => {
+  const handleRefresh = () => {
     setRefreshing(true);
-    try {
-      if (mailbox.state === "ready") {
-        appAtomRegistry.refresh(mailboxEnvironment.mailbox(mailbox.environmentId));
-      } else if (mailbox.state === "unreachable" && mailbox.inThisApp) {
-        await retryNow(mailbox.environmentId);
-      }
-    } finally {
-      setRefreshing(false);
-    }
+    const run =
+      mailbox.state === "ready"
+        ? Promise.resolve(appAtomRegistry.refresh(mailboxEnvironment.mailbox(mailbox.environmentId)))
+        : mailbox.state === "unreachable" && mailbox.inThisApp
+          ? Promise.resolve(retryNow(mailbox.environmentId))
+          : Promise.resolve();
+    void run.finally(() => setRefreshing(false));
   };
 
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
@@ -367,7 +365,11 @@ function LoadingRows() {
   );
 }
 
-function MailboxAway({ mailbox }: { readonly mailbox: Exclude<MailboxState, { state: "ready" }> }) {
+function MailboxAway({
+  mailbox,
+}: {
+  readonly mailbox: Exclude<MailboxState, { state: "ready" | "loading" }>;
+}) {
   const gt = useGT();
   const navigation = useNavigation();
   if (mailbox.state === "too_old") {
@@ -455,12 +457,8 @@ export function MailboxErrorCard(props: {
 }) {
   return (
     <View className="flex-1 justify-center py-12">
-      <View
-        accessible
-        accessibilityRole="alert"
-        className="gap-3.5 rounded-2xl border border-danger-border bg-danger p-4"
-      >
-        <View className="flex-row items-start gap-3">
+      <View className="gap-3.5 rounded-2xl border border-danger-border bg-danger p-4">
+        <View accessible accessibilityRole="alert" className="flex-row items-start gap-3">
           <View className="pt-0.5" accessible={false} importantForAccessibility="no-hide-descendants">
             <SymbolView
               name="wifi.slash"

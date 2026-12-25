@@ -38,11 +38,7 @@ export function StuckMailNotice({ stuck }: { readonly stuck: StuckMail }) {
   const detail = m(WHY[stuck.reason]({ machine, mailbox: stuck.mailboxName }));
 
   return (
-    <View
-      accessible
-      accessibilityRole="alert"
-      className="flex-row items-start gap-3 rounded-2xl border border-warning-border bg-warning px-3.5 py-3"
-    >
+    <View className="flex-row items-start gap-3 rounded-2xl border border-warning-border bg-warning px-3.5 py-3">
       <View className="pt-0.5" accessible={false} importantForAccessibility="no-hide-descendants">
         <SymbolView
           name="exclamationmark.triangle"
@@ -51,12 +47,14 @@ export function StuckMailNotice({ stuck }: { readonly stuck: StuckMail }) {
         />
       </View>
       <View className="min-w-0 flex-1 gap-0.5">
-        <Text textRole="footnote" className="font-t3-semibold text-warning-foreground">
-          {title}
-        </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {detail}
-        </Text>
+        <View accessible accessibilityRole="alert" className="gap-0.5">
+          <Text textRole="footnote" className="font-t3-semibold text-warning-foreground">
+            {title}
+          </Text>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {detail}
+          </Text>
+        </View>
         {needsLink ? (
           <Pressable
             accessibilityRole="button"

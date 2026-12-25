@@ -7,6 +7,7 @@ import * as NodeZlib from "node:zlib";
 export type Step =
   | { readonly do: "delegate"; readonly role: string }
   | { readonly do: "work"; readonly seconds?: number }
+  | { readonly do: "piece"; readonly name: string; readonly seconds?: number }
   | { readonly do: "say"; readonly text: string; readonly thenClose?: boolean };
 
 export interface GatewayCall {
@@ -43,6 +44,41 @@ const textsOf = (content: unknown): ReadonlyArray<string> =>
         typeof text === "string" ? [text] : textsOf(inner),
       );
 
+interface Conversation {
+  readonly finishedCalls: ReadonlyArray<string>;
+  readonly answers: ReadonlyArray<string>;
+}
+
+const conversationIn = (body: Json): Conversation => {
+  const calls = new Map<unknown, string>();
+  const finished = new Set<unknown>();
+  const answers: Array<string> = [];
+  for (const { role, content } of asList(body.messages)) {
+    if (role === "assistant") answers.push(...textsOf(content));
+    for (const { type, id, input, tool_use_id, is_error } of asList(content)) {
+      if (type === "tool_use") calls.set(id, JSON.stringify(input));
+      if (type === "tool_result" && is_error !== true) finished.add(tool_use_id);
+    }
+  }
+  for (const item of asList(body.input)) {
+    if (item.role === "assistant") answers.push(...textsOf(item.content));
+    if (item.type === "custom_tool_call" || item.type === "function_call")
+      calls.set(item.call_id, String(item.input ?? item.arguments));
+    if (item.type === "custom_tool_call_output" || item.type === "function_call_output")
+      finished.add(item.call_id);
+  }
+  return {
+    finishedCalls: [...calls].flatMap(([id, input]) => (finished.has(id) ? [input] : [])),
+    answers,
+  };
+};
+
+const ASIDES = ["[SUGGESTION MODE", "Predict the human user's next message"];
+
+const NOTHING_SAID: Conversation = { finishedCalls: [], answers: [] };
+
+const pieceMark = (name: string) => `[[piece:${name}]]`;
+
 const spelled = (seconds: number) =>
   [
     [Math.floor(seconds / 3600), "h"],
@@ -57,9 +93,10 @@ export class FakeBudgetGateway {
   readonly calls: Array<GatewayCall> = [];
   readonly heard = new Map<string, Set<string>>();
   readonly tools = new Map<string, ReadonlyArray<string>>();
-  readonly #steps = new Map<string, Array<Step>>();
+  readonly #plans = new Map<string, ReadonlyArray<Step>>();
+  readonly #left = new Map<string, number>();
+  readonly #forgetful = new Set<string>();
   readonly #released = new Set<string>();
-  readonly #searched = new Set<string>();
   readonly #refusals = new Map<
     string,
     { readonly at: number; readonly retryAt: number; readonly reason: string }
@@ -77,6 +114,7 @@ export class FakeBudgetGateway {
   #nextId = 1;
   closeAfterSay: () => void = () => {};
   bodiesFile: string | undefined;
+  piecesFile = "";
 
   async listen() {
     await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
@@ -89,7 +127,18 @@ export class FakeBudgetGateway {
   }
 
   play(role: string, steps: ReadonlyArray<Step>) {
-    this.#steps.set(role, [...steps]);
+    this.#plans.set(role, steps);
+    this.#left.set(role, steps.length);
+  }
+
+  forgetWhatWasSaid(role: string) {
+    this.#forgetful.add(role);
+  }
+
+  get pieces() {
+    return [...this.#plans.values()]
+      .flat()
+      .flatMap((step) => (step.do === "piece" ? [step.name] : []));
   }
 
   release(role: string) {
@@ -141,11 +190,11 @@ export class FakeBudgetGateway {
   }
 
   get roles() {
-    return [...this.#steps.keys()];
+    return [...this.#plans.keys()];
   }
 
   left(role: string) {
-    return this.#steps.get(role)?.length ?? 0;
+    return this.#left.get(role) ?? 0;
   }
 
   callsOf(role: string) {
@@ -240,14 +289,29 @@ export class FakeBudgetGateway {
     };
   }
 
-  #next(role: string): Step {
-    const steps = this.#steps.get(role);
-    const step = steps?.[0];
-    if (step === undefined) return { do: "say", text: `${role} has nothing left to do.` };
-    if (step.do !== "work") return steps!.shift()!;
-    if (!this.#released.has(role)) return step;
-    steps!.shift();
-    return this.#next(role);
+  #isDone(role: string, step: Step, { finishedCalls, answers }: Conversation) {
+    if (step.do === "work") return this.#released.has(role);
+    if (step.do === "say") return answers.some((answer) => answer.includes(step.text));
+    const mark = step.do === "piece" ? pieceMark(step.name) : roleMark(step.role);
+    return finishedCalls.some((call) => call.includes(mark));
+  }
+
+  #next(role: string, conversation: Conversation): Step {
+    const plan = this.#plans.get(role) ?? [];
+    const step = plan.find((candidate) => !this.#isDone(role, candidate, conversation));
+    if (step === undefined) {
+      this.#left.set(role, 0);
+      return { do: "say", text: `${role} has nothing left to do.` };
+    }
+    this.#left.set(role, plan.length - plan.indexOf(step) - (step.do === "work" ? 0 : 1));
+    return step;
+  }
+
+  #commandOf(step: Extract<Step, { readonly do: "work" | "piece" }>) {
+    const sleep = `sleep ${step.seconds ?? 2}`;
+    if (step.do === "work") return sleep;
+    const note = (when: string) => `echo '${when} ${step.name}' >> '${this.piecesFile}'`;
+    return `: '${pieceMark(step.name)}'; ${note("start")}; ${sleep}; ${note("end")}`;
   }
 
   async #answer(request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) {
@@ -324,25 +388,33 @@ export class FakeBudgetGateway {
       return json(429, refusal, { "retry-after": String(seconds), "x-should-retry": "false" });
     }
     this.heard.set(role, new Set([...(this.heard.get(role) ?? []), ...said]));
+    const conversation = this.#forgetful.has(role) ? NOTHING_SAID : conversationIn(body);
+    this.#forgetful.delete(role);
+    const isAside = ASIDES.some((aside) => said.at(-1)?.startsWith(aside));
+    const step: Step =
+      role === "none" || isAside
+        ? { do: "say", text: "Fake title" }
+        : this.#next(role, conversation);
     const names = isClaude ? asList(body.tools).map(({ name }) => String(name)) : [];
     if (
-      this.#steps.get(role)?.[0]?.do === "delegate" &&
+      step.do === "delegate" &&
       names.includes("ToolSearch") &&
-      !this.#searched.has(role)
+      !conversation.finishedCalls.some((call) => call.includes(DELEGATE_TOOL))
     ) {
-      this.#searched.add(role);
       this.#log({ role, path, model, status: 200, answered: "search" });
       return this.#sayClaude(response, body, { do: "search" });
     }
-    const isAside = said.at(-1)?.startsWith("[SUGGESTION MODE") === true;
-    const step: Step =
-      role === "none" || isAside ? { do: "say", text: "Fake title" } : this.#next(role);
     this.#log({
       role,
       path,
       model,
       status: 200,
-      answered: step.do === "say" ? `say: ${step.text}` : step.do,
+      answered:
+        step.do === "say"
+          ? `say: ${step.text}`
+          : step.do === "piece"
+            ? `piece ${step.name}`
+            : step.do,
     });
     if (step.do === "say" && !isAside) await this.#heldAnswers.get(role)?.promise;
     if (isClaude) this.#sayClaude(response, body, step);
@@ -364,8 +436,8 @@ export class FakeBudgetGateway {
               task: `${roleMark(step.role)} Do the work of ${step.role}.`,
             },
           }
-        : step.do === "work"
-          ? { name: "Bash", input: { command: `sleep ${step.seconds ?? 2}`, description: "Work" } }
+        : step.do === "work" || step.do === "piece"
+          ? { name: "Bash", input: { command: this.#commandOf(step), description: "Work" } }
           : step.do === "search"
             ? { name: "ToolSearch", input: { query: `select:${DELEGATE_TOOL}` } }
             : undefined;
@@ -424,7 +496,7 @@ export class FakeBudgetGateway {
             status: "completed",
             content: [{ type: "output_text", text: step.text, annotations: [] }],
           }
-        : step.do === "work"
+        : step.do === "work" || step.do === "piece"
           ? {
               type: "custom_tool_call",
               id: `ctc_fake${id}`,
@@ -432,7 +504,7 @@ export class FakeBudgetGateway {
               status: "completed",
               name: "exec",
               namespace: "functions",
-              input: `const r = await tools.exec_command({cmd: "sleep ${step.seconds ?? 2}"}); text(r.output);`,
+              input: `const r = await tools.exec_command({cmd: ${JSON.stringify(this.#commandOf(step))}}); text(r.output);`,
             }
           : {
               type: "function_call",

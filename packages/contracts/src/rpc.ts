@@ -575,24 +575,30 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
+import { MailFile } from "./mailFile.ts";
 import {
   MailAddFileInput,
   MailAlreadyClosedError,
   MailAttachmentNotFoundError,
   MailClosedInput,
   MailClosedPage,
+  MailDelayInput,
   MailDetail,
   MailDoneInput,
-  MailFile,
   MailGuidelines,
   MailHasQuestionsError,
   MailHeldResult,
   MailInput,
+  MailMessageIdReusedError,
   MailMovedOnError,
   MailNotFoundError,
+  MailNotYourTurnError,
   MailPushKey,
   MailPushSubscription,
   MailPushUnsubscribeInput,
+  MailReplyInput,
+  MailReplyRefusedError,
+  MailSaveDraftInput,
   MailSeenInput,
   MailUndoInput,
   MailUndoNotNewestError,
@@ -785,6 +791,9 @@ export const WS_METHODS = {
   mailboxGet: "mailbox.get",
   mailboxClosed: "mailbox.closed",
   mailboxDone: "mailbox.done",
+  mailboxReply: "mailbox.reply",
+  mailboxSaveDraft: "mailbox.saveDraft",
+  mailboxDelay: "mailbox.delay",
   mailboxUndo: "mailbox.undo",
   mailboxAddFile: "mailbox.addFile",
   mailboxOpened: "mailbox.opened",
@@ -2681,6 +2690,35 @@ const WsMailboxDoneRpc = Rpc.make(WS_METHODS.mailboxDone, {
   ]),
 });
 
+const WsMailboxReplyRpc = Rpc.make(WS_METHODS.mailboxReply, {
+  payload: MailReplyInput,
+  success: MailHeldResult,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailMovedOnError,
+    MailNotYourTurnError,
+    MailMessageIdReusedError,
+    MailReplyRefusedError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
+  payload: MailSaveDraftInput,
+  error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxDelayRpc = Rpc.make(WS_METHODS.mailboxDelay, {
+  payload: MailDelayInput,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailNotYourTurnError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsMailboxUndoRpc = Rpc.make(WS_METHODS.mailboxUndo, {
   payload: MailUndoInput,
   error: Schema.Union([
@@ -3587,6 +3625,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxGetRpc,
   WsMailboxClosedRpc,
   WsMailboxDoneRpc,
+  WsMailboxReplyRpc,
+  WsMailboxSaveDraftRpc,
+  WsMailboxDelayRpc,
   WsMailboxUndoRpc,
   WsMailboxAddFileRpc,
   WsMailboxOpenedRpc,

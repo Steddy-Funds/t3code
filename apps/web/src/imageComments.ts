@@ -298,6 +298,7 @@ export function commentedImageSource(
       return media.access === "direct" ? { url: media.uri } : { resource: media.resource };
     }
     case "tool-output":
+    case "mail-file":
       return null;
   }
 }

@@ -50,6 +50,11 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const ThreadArtifactsPanel = lazy(() =>
+  import("./artifacts/ThreadArtifactsPanel").then((module) => ({
+    default: module.ThreadArtifactsPanel,
+  })),
+);
 const TaskManagerView = lazy(() =>
   import("../nodeResources/TaskManagerView").then((module) => ({
     default: module.TaskManagerView,
@@ -338,6 +343,12 @@ export function RightPanelSurfaceContent(props: {
       );
     case "images":
       return <ThreadImagesPanel />;
+    case "artifacts":
+      return (
+        <Suspense fallback={null}>
+          <ThreadArtifactsPanel threadRef={threadRef} />
+        </Suspense>
+      );
     case "machine":
       return (
         <Suspense fallback={null}>

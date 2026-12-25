@@ -12023,6 +12023,36 @@
   "db1e3734340dd332": "No se pudo guardar el permiso de enrutamiento de pull requests",
   "f7b7925a1f069786": "Vuelve a intentarlo antes de salir de esta pantalla.",
   "126e9cbfa92cec84": "Elige los entornos en los que confías para compartir datos de PR y usar el acceso al control de versiones de los demás. Activa ambos entornos. Solo se aplica a este cliente.",
+  "f8d4c476090f9a7f": ["Vinculado a ", ["environment"]],
+  "4705deaef3d4efeb": "No se pudo quitar el vínculo",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilo."],
+        "other": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilos."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto de allí continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          ["count"],
+          " hilos que detuvo un presupuesto de allí continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Quitar",
+  "bc8f9473b1100ba6": "Quitar",
   "98ea6718b81be04d": ["Los permisos de ", ["environment"], " han cambiado"],
   "84e3d9146dd3e79f": "Esta conexión aún usa los permisos anteriores, así que puede que algunas acciones ya no estén disponibles. Vuelve a emparejar con un enlace nuevo que tenga los permisos que necesitas.",
   "c3aeaa45820bf6e8": "Entendido",

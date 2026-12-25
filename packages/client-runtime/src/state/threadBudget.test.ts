@@ -52,17 +52,6 @@ const OWN = ThreadBudgetId.make("budget-own");
 const ABOVE = ThreadBudgetId.make("budget-above");
 const clock = (iso: string) => iso.slice(11, 16);
 
-const lineFrom = (from: ThreadBudgetAbove["from"]): ThreadBudgetAbove => ({
-  id: ABOVE,
-  from,
-  title: "Manager",
-  startedAt: at("2027-01-05T08:00:00Z"),
-  stopUsd: null,
-  dueAt: null,
-  revision: 1,
-  linkSessionId: AuthSessionId.make("link"),
-});
-
 const budget = (fields: Partial<ThreadBudget> = {}): ThreadBudget => ({
   id: OWN,
   startedAt: at("2027-01-05T08:00:00Z"),
@@ -77,6 +66,18 @@ const budget = (fields: Partial<ThreadBudget> = {}): ThreadBudget => ({
   linked: [],
   ...fields,
 });
+
+const FROM = { environmentId: ELSEWHERE, threadId: MANAGER };
+const above: ThreadBudgetAbove = {
+  id: ABOVE,
+  from: FROM,
+  title: "Manager",
+  startedAt: at("2027-01-05T08:00:00Z"),
+  stopUsd: null,
+  dueAt: null,
+  revision: 1,
+  linkSessionId: AuthSessionId.make("session:link"),
+};
 
 const amounts = (fields: Partial<ThreadBudgetAmounts> = {}): ThreadBudgetAmounts => ({
   threadId: THREAD,
@@ -175,17 +176,16 @@ describe("where a budget stops", () => {
   });
 
   it("counts a thread as top only when nothing here or on another machine is above it", () => {
-    const from = { environmentId: ELSEWHERE, threadId: MANAGER };
     const lineage = { ...v2ThreadShell.lineage, parentThreadId: MANAGER };
     expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [] })).toBe(true);
     expect(isTopThread({ ...v2ThreadShell, lineage })).toBe(false);
-    expect(isTopThread({ ...v2ThreadShell, delegatedFrom: { ...from, title: "Manager" } })).toBe(
+    expect(isTopThread({ ...v2ThreadShell, delegatedFrom: { ...FROM, title: "Manager" } })).toBe(
       false,
     );
     expect(
       isTopThread({ ...v2ThreadShell, linkOrigin: { sessionId: "link", label: "studio" } }),
     ).toBe(false);
-    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [lineFrom(from)] })).toBe(false);
+    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [above] })).toBe(false);
   });
 
   it("moves with a thread that went on, and so does its due date", () => {
@@ -270,17 +270,16 @@ describe("a stopped thread", () => {
         new Map([[ABOVE, MANAGER]]),
       ),
     ).toEqual({ by: "above", thread: { environmentId: HERE, threadId: MANAGER } });
-    const from = { environmentId: ELSEWHERE, threadId: MANAGER };
     expect(
       threadBudgetStopped(
         HERE,
         {
           pause: cause(ABOVE),
-          budgetsAbove: [lineFrom(from)],
+          budgetsAbove: [above],
         },
         new Map(),
       ),
-    ).toEqual({ by: "above", thread: from });
+    ).toEqual({ by: "above", thread: FROM });
     expect(threadBudgetStopped(HERE, { pause: cause(ABOVE) }, new Map())).toEqual({
       by: "above",
       thread: null,

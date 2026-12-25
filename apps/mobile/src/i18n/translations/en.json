@@ -11764,6 +11764,36 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "f7b7925a1f069786": "Try again before leaving this screen.",
   "126e9cbfa92cec84": "Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.",
+  "f8d4c476090f9a7f": ["Linked to ", ["environment"]],
+  "4705deaef3d4efeb": "Could not remove the link",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This link ran out but still stops ", ["count"], " thread."],
+        "other": ["This link ran out but still stops ", ["count"], " threads."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget there stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          ["count"],
+          " threads that a budget there stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Remove",
+  "bc8f9473b1100ba6": "Remove",
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "c3aeaa45820bf6e8": "Got it",

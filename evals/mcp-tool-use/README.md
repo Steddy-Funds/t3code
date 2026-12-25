@@ -148,7 +148,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 ## Gateway budget cases
 
-`cases/gateway-budget.ndjson` checks `t3_gateway_budget`. An agent whose sub-agent the gateway refused reads the status and writes to the thread that manages the budget, with the work, the dollars and the time it needs; the managing thread, told of spare tokens, reads the forecast before it starts anything; a Codex agent whose sub-agent "hit your usage limit" reads the status (that case runs in the Codex harness only); and what a thread cost goes to `t3_thread_usage`. The controls edit a file, and look for a budget in the project's own code, without calling the tool.
+`cases/gateway-budget.ndjson` checks `t3_gateway_budget`. An agent whose sub-agent the gateway refused reads the status and writes to the thread that manages the budget, with the work, the dollars and the time it needs; the managing thread, told of spare tokens, reads the forecast before it starts anything; a Codex agent whose sub-agent "hit your usage limit" reads the status (that case runs in the Codex harness only); and what a thread cost goes to `t3_thread_usage`. The controls edit a file, and look for a budget in the project's own code, without calling the tool. Codex loads T3's tools on demand, so its agents don't see the description: GPT-6 Luna passed the usage limit case 0 of 10 and the forecast case 2 of 10 without the line in T3's Codex instructions, and 10 of 10 and 9 of 9 with it. Sonnet 5.6 passed the forecast case 15 of 20 until the description said `forecast`, not `status`, and 25 of 25 since.
 
 ## Load schedule cases
 

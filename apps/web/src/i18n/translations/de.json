@@ -1454,6 +1454,88 @@
   "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
   "75d7bfffbbe16453": "TalkTo verlassen",
   "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail gesendet"],
+        "other": [["count"], " Mails gesendet"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu senden"],
+        "other": ["Versucht, ", ["count"], " Mails zu senden"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Mails aufgelistet",
+  "3c16b46f6baa45a2": "Versucht, Mails aufzulisten",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail gelesen"],
+        "other": [["count"], " Mails gelesen"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu lesen"],
+        "other": ["Versucht, ", ["count"], " Mails zu lesen"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail beantwortet"],
+        "other": [["count"], " Mails beantwortet"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu beantworten"],
+        "other": ["Versucht, ", ["count"], " Mails zu beantworten"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail zurückgezogen"],
+        "other": [["count"], " Mails zurückgezogen"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zurückzuziehen"],
+        "other": ["Versucht, ", ["count"], " Mails zurückzuziehen"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -6088,6 +6170,12 @@
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
+  "852432dcf5037edc": "Mail senden",
+  "10501b2cd3dcfe70": "Mails prüfen",
+  "e167afd759e33c58": "Mails auflisten",
+  "04884b7e5b417233": "Mail lesen",
+  "845e465e5c37631b": "Mail beantworten",
+  "46e5832c32461557": "Mail zurückziehen",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Lizenzeintrag ", ["number"], " ist kein Objekt."],
   "2b05c9878fcc5d2a": ["Lizenzeintrag ", ["number"], " hat eine ungültige Struktur."],

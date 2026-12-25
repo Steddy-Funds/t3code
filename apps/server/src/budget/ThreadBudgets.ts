@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   type ThreadBudget,
   ThreadBudgetError,
   type ThreadBudgetGoOnInput,
@@ -14,7 +15,11 @@ import * as Stream from "effect/Stream";
 
 export type ThreadBudgetBy =
   | { readonly type: "user" }
-  | { readonly type: "agent"; readonly threadId: ThreadId };
+  | {
+      readonly type: "agent";
+      readonly threadId: ThreadId;
+      readonly environmentId?: EnvironmentId;
+    };
 
 export type ThreadBudgetSet = ThreadBudgetSetInput;
 

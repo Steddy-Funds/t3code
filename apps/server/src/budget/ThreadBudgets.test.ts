@@ -16,6 +16,7 @@ import {
   pauseOf,
   type ThreadBudget,
   ThreadBudgetError,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -40,6 +41,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { breakdownOf } from "./budgetBreakdown.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
@@ -186,6 +188,7 @@ const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => (
                 environmentId: id,
                 costUsd: sumOf(costs.filter((cost) => machineOf(cost.threadId) === id)),
               })),
+              roots: [],
               unpricedModels: [],
               uncounted: [...world.silent].map((id) => ({ environmentId: id, label: id })),
             },
@@ -953,10 +956,8 @@ describe("the worker", () => {
           remoteChild: {
             environmentId: THERE,
             threadId: ThreadId.make("child-there"),
-            taskId: "task-there",
+            label: "There",
           },
-          createdBy: "agent",
-          creationSource: "mcp",
         });
         for (const refused of [
           delegate("held"),
@@ -1626,6 +1627,102 @@ describe("what is used", () => {
         });
       }),
     ),
+  );
+
+  const rowOf = (environmentId: EnvironmentId, name: string, usedUsd: number) => ({
+    environmentId,
+    threadId: ThreadId.make(name),
+    title: name,
+    usedUsd,
+    isSettled: false,
+  });
+  const countOf = (
+    costUsd: number,
+    under: ReadonlyArray<ReturnType<typeof rowOf>>,
+    there?: number,
+  ) =>
+    BudgetCounting.budgetCountOf({
+      all: {
+        threads: under.length + 1,
+        totals: {
+          uncachedInputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        },
+        costUsd,
+        models: [],
+        apps: [{ label: "documents", usd: 2, calls: 1, unpricedModels: [] }],
+        providerTurns: 1,
+        unmeasuredTurns: 0,
+        unpricedTurns: 0,
+        toolCalls: 0,
+        activeMs: 0,
+        firstActivityAt: null,
+        lastActivityAt: null,
+      },
+      counted: [rowOf(HERE, "top", 10), ...under],
+      machines:
+        there === undefined ? [] : [{ environmentId: THERE, label: "There", costUsd: there }],
+      roots: [],
+      missing: there === undefined ? [{ environmentId: THERE, label: "There" }] : [],
+    });
+  const moved = countOf(21, [rowOf(THERE, "moved", 9)], 3);
+
+  it.effect.each([
+    {
+      name: "work launched on a linked machine",
+      reads: [countOf(17, [rowOf(THERE, "launched", 5)], 5)],
+      agents: [["launched", 5]],
+      restUsd: 0,
+      usedUsd: 17,
+    },
+    {
+      name: "turns a message opened in someone else's thread",
+      reads: [countOf(21, [rowOf(THERE, "launched", 5)], 5)],
+      agents: [["launched", 5]],
+      restUsd: 4,
+      usedUsd: 21,
+    },
+    {
+      name: "a thread that moved",
+      reads: [countOf(18, [rowOf(HERE, "moved", 6)], 0), moved],
+      agents: [["moved", 9]],
+      restUsd: 0,
+      usedUsd: 21,
+    },
+    {
+      name: "a thread that moved to a machine that is silent now",
+      reads: [moved, countOf(18, [rowOf(HERE, "moved", 6)])],
+      agents: [["moved", 6]],
+      restUsd: 3,
+      usedUsd: 21,
+    },
+  ])("adds up over its rows with $name", ({ reads, agents, restUsd, usedUsd }) =>
+    Effect.gen(function* () {
+      const figures = yield* BudgetFigures.make;
+      const budget = { id: ThreadBudgetId.make("budget:1"), usedUsd: 0, offsetUsd: 0, linked: [] };
+      for (const count of reads) yield* figures.useOf(budget, count);
+      const count = reads.at(-1)!;
+      const use = yield* figures.useOf(budget, count);
+      assert.equal(use.usedUsd, usedUsd);
+      const rows = breakdownOf(
+        use.usedUsd,
+        count,
+        count.agents.map((one) => ({ ...one, usd: null, dueAt: null, isStopped: false })),
+      );
+      assert.equal(rows.ownUsd, 10);
+      assert.deepEqual(
+        rows.agents.map(({ title, usedUsd: usd }) => [title, usd]),
+        agents,
+      );
+      assert.deepEqual(
+        rows.apps.map(({ usedUsd: usd }) => usd),
+        [2],
+      );
+      assert.equal(rows.rest.usedUsd, restUsd);
+    }),
   );
 
   it.effect("starts at nothing, and counts each cost around the change once", () =>

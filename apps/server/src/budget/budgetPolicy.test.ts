@@ -207,7 +207,7 @@ describe("who hears", () => {
     const under = raised(over, 200, 113, 1);
     expect(heardOf(under, 113)).toEqual([]);
     const again = heardOf(under, 220);
-    expect(again.map(({ kind }) => kind)).toEqual(["over"]);
+    expect(again.map(({ kinds }) => kinds)).toEqual([["over"]]);
     expect(again[0]?.key).not.toBe(over.alerts?.over?.key);
 
     const stopped = told(over, 125);
@@ -219,7 +219,7 @@ describe("who hears", () => {
     );
     expect(heardOf(wentOn, 149)).toEqual([]);
     const nextStop = heardOf(wentOn, 150);
-    expect(nextStop.map(({ kind }) => kind)).toEqual(["stopped"]);
+    expect(nextStop.map(({ kinds }) => kinds)).toEqual([["stopped"]]);
     expect(nextStop[0]?.key).not.toBe(stopped.alerts?.stopped?.key);
   });
 

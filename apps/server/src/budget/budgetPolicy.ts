@@ -53,12 +53,14 @@ export const figuresDueBy = (
   now: DateTime.Utc,
 ): BudgetFigures | null => {
   if (limit === null || dueAt === null) return null;
-  if (DateTime.isGreaterThan(dueAt, limit))
-    return figuresNamedIn({ usd, dueAt, hard, wentOnTo }, { dueAt: limit });
+  const figures = { usd, dueAt, hard, wentOnTo };
+  const endsAtLimit = figuresNamedIn(figures, { dueAt: limit });
+  if (DateTime.isGreaterThan(dueAt, limit)) return endsAtLimit;
   const goesPast = wentOnTo.at !== undefined && DateTime.isGreaterThan(wentOnTo.at, limit);
-  return goesPast && isAhead(limit, now)
-    ? { usd, dueAt, hard, wentOnTo: { ...wentOnTo, at: limit } }
-    : null;
+  if (!goesPast || !isAhead(limit, now)) return null;
+  return sameTime(dueAt, limit)
+    ? endsAtLimit
+    : { ...figures, wentOnTo: { ...wentOnTo, at: limit } };
 };
 
 const spanStartOf = ({ startedAt, dueFrom }: Pick<ThreadBudget, "startedAt" | "dueFrom">) =>

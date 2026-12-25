@@ -231,6 +231,7 @@ export function applyServerConfigProjection(
         heldPressure !== undefined && event.config.environment.capabilities.hostPressure === true
           ? heldPressure
           : undefined;
+      const carriedLogins = Option.getOrUndefined(current)?.config.gatewayLogins;
       const config: ServerConfig = {
         ...event.config,
         providers: withHeldProviderCatalogs(
@@ -240,6 +241,7 @@ export function applyServerConfigProjection(
         ...(carriedThemes === undefined ? {} : { environmentThemes: carriedThemes }),
         ...(carriedSources === undefined ? {} : { usageLimitSources: carriedSources }),
         ...(carriedPressure === undefined ? {} : { hostPressure: carriedPressure }),
+        ...(carriedLogins === undefined ? {} : { gatewayLogins: carriedLogins }),
       };
       return Option.some({
         // Every reconnect re-sends the whole config, usually unchanged apart from timestamps.
@@ -420,4 +422,26 @@ export function applyServerConfigProjection(
         };
       });
   }
+}
+
+function withoutGatewayLogins(projection: ServerConfigProjection): ServerConfigProjection {
+  const { gatewayLogins, ...config } = projection.config;
+  return gatewayLogins === undefined ? projection : { ...projection, config };
+}
+
+export function applyServerConfigFromSession(
+  current: Option.Option<ServerConfigProjection>,
+  session: RpcSession,
+  event: ServerConfigStreamEvent,
+): Option.Option<ServerConfigProjection> {
+  const previousSession = Option.getOrUndefined(current)?.snapshotSession;
+  const isSnapshot = event.type === "snapshot" || event.type === "compactSnapshot";
+  const snapshotSession = isSnapshot ? session : previousSession;
+  const known =
+    snapshotSession === previousSession ? current : Option.map(current, withoutGatewayLogins);
+  return Option.map(applyServerConfigProjection(known, event), (projection) =>
+    projection.snapshotSession === snapshotSession
+      ? projection
+      : { ...projection, snapshotSession },
+  );
 }

@@ -41,7 +41,7 @@ import * as EnvironmentSessions from "./environmentSessions.ts";
 import { followStreamInEnvironment, removedEnvironmentIds } from "./environmentStreams.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import {
-  applyServerConfigProjection,
+  applyServerConfigFromSession,
   reuseUnchanged,
   type ServerConfigProjection,
   withoutEnvironmentThemes,
@@ -291,15 +291,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       Effect.succeed(configInput),
     ).pipe(
       Stream.map(([session, event]): Update => (current) => {
-        const snapshotSession =
-          event.type === "snapshot" || event.type === "compactSnapshot"
-            ? session
-            : Option.getOrUndefined(current)?.snapshotSession;
-        const next = Option.map(applyServerConfigProjection(current, event), (projection) =>
-          projection.snapshotSession === snapshotSession
-            ? projection
-            : { ...projection, snapshotSession },
-        );
+        const next = applyServerConfigFromSession(current, session, event);
         return fetchedCatalogs.length === 0
           ? next
           : Option.map(next, (projection) =>

@@ -179,6 +179,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 }));
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "../../state/presentation";
 import { providerManualRefreshStampAtom } from "../../state/server";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
@@ -369,6 +370,57 @@ describe("a provider that can't run", () => {
     await expect.element(page.getByText(/^Doesn't start since/)).toBeVisible();
     await expect.element(page.getByText("agent exited with code 1")).toBeVisible();
   });
+});
+
+it("lists the gateway's logins that need the user, also one whose notice was dismissed", async () => {
+  await setup();
+  localStorage.setItem(
+    "t3code:provider-outage-dismissals",
+    JSON.stringify([
+      {
+        cause: JSON.stringify(["gateway_login", "gateway.example", "1", "sign_in"]),
+        reports: [{ environmentId, since: Date.parse("2026-07-24T12:00:00.000Z") }],
+      },
+    ]),
+  );
+  state.settings = {
+    ...DEFAULT_UNIFIED_SETTINGS,
+    gatewayBudget: {
+      ...DEFAULT_UNIFIED_SETTINGS.gatewayBudget,
+      url: "https://gateway.example",
+    },
+  };
+  const dashboardUrl = "https://dashboard.gateway.example/management.html#/oauth";
+  const since = "2026-07-24T12:00:00.000Z";
+  appAtomRegistry.ensureNode(environmentPresentations.outageMachinesAtom).setInitialValue([
+    {
+      environmentId,
+      label: "studio",
+      connected: true,
+      providers: [],
+      gatewayLogins: {
+        host: "gateway.example",
+        dashboardUrl,
+        needingUser: [
+          { vendor: "claude", maskedLogin: "a…@example.com", index: "1", signInNeededSince: since },
+          {
+            vendor: "claude",
+            maskedLogin: "b…@example.com",
+            index: "2",
+            hold: { reason: "account_on_hold", since },
+          },
+        ],
+      },
+    },
+  ]);
+  await using _screen = await render(panel());
+  await expect.element(page.getByText("a…@example.com")).toBeVisible();
+  await expect.element(page.getByText(/^Claude needs a sign-in, since /)).toBeVisible();
+  await expect.element(page.getByText("b…@example.com")).toBeVisible();
+  await expect.element(page.getByText(/^Claude put it on hold, since /)).toBeVisible();
+  const links = page.getByRole("link", { name: "Sign in" });
+  expect(links.elements()).toHaveLength(1);
+  await expect.element(links).toHaveAttribute("href", dashboardUrl);
 });
 
 describe("EnvironmentProviderSettings routing", () => {

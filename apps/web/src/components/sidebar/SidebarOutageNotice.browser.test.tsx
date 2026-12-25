@@ -5,6 +5,7 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   EnvironmentId,
+  type GatewayLogin,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOutage,
@@ -13,7 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
@@ -232,5 +233,73 @@ describe("SidebarOutageNotice", () => {
     await expect.element(button).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(button, { force: true });
     expect(check).not.toHaveBeenCalled();
+  });
+});
+
+describe("a login at the gateway that needs the user", () => {
+  const dashboardUrl = "https://dashboard.gateway.example/management.html#/oauth";
+  const signedOut = (index: string, maskedLogin: string): GatewayLogin => ({
+    vendor: "claude",
+    maskedLogin,
+    index,
+    signInNeededSince: "2026-07-24T12:00:00.000Z",
+  });
+  const first = signedOut("1", "a…@example.com");
+  const second = signedOut("2", "b…@example.com");
+  const studio = (needingUser: ReadonlyArray<GatewayLogin> | null): OutageMachine => ({
+    ...machine("studio", []),
+    ...(needingUser === null
+      ? {}
+      : { gatewayLogins: { host: "gateway.example", dashboardUrl, needingUser } }),
+  });
+
+  it("names the login and opens the dashboard, and stays dismissed until it is signed in", async () => {
+    localStorage.clear();
+    await using screen = await render(reloadedWith([studio([first])]));
+    const card = screen.getByRole("region", {
+      name: "A Claude login needs a sign-in at gateway.example",
+    });
+    await expect.element(card.getByText("a…@example.com")).toBeVisible();
+    await expect.element(card.getByText(/^Since /)).toBeVisible();
+    const link = card.getByRole("link", { name: "Sign in" });
+    await expect.element(link).toHaveAttribute("href", dashboardUrl);
+    await expect.element(link).toHaveAttribute("target", "_blank");
+
+    await card.getByRole("button", { name: "Dismiss notice" }).click();
+    await expect.element(card).not.toBeInTheDocument();
+    await screen.rerender(reloadedWith([studio(null)]));
+    await screen.rerender(reloadedWith([studio([first])]));
+    await expect.element(card).not.toBeInTheDocument();
+    await screen.rerender(reloadedWith([studio([first, second])]));
+    await expect.element(card.getByText("b…@example.com")).toBeVisible();
+
+    await screen.rerender(reloadedWith([studio([])]));
+    await expect.element(card).not.toBeInTheDocument();
+    await screen.rerender(reloadedWith([studio([first])]));
+    await expect.element(card.getByText("a…@example.com")).toBeVisible();
+  });
+
+  it("names several logins on hover, and offers no sign-in for a blocked one", async () => {
+    localStorage.clear();
+    const blocked: GatewayLogin = {
+      vendor: "antigravity",
+      maskedLogin: "c…@example.com",
+      index: "3",
+      hold: { reason: "terms", since: "2026-07-24T12:00:00.000Z" },
+    };
+    await using screen = await render(reloadedWith([studio([first, second, blocked])]));
+    const card = screen.getByRole("region", { name: "2 need attention" });
+    const several = card.getByText("2 Claude logins need a sign-in at gateway.example");
+    await expect.element(several).toBeVisible();
+    expect(page.getByText("b…@example.com").elements()).toHaveLength(0);
+    await several.hover();
+    await expect.element(page.getByText("a…@example.com")).toBeVisible();
+    await expect.element(page.getByText("b…@example.com")).toBeVisible();
+
+    await expect
+      .element(card.getByText("Antigravity blocked a login over its terms"))
+      .toBeVisible();
+    await expect.element(card.getByText("c…@example.com")).toBeVisible();
+    expect(card.getByRole("link", { name: "Sign in" }).elements()).toHaveLength(1);
   });
 });

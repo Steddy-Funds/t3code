@@ -19,7 +19,7 @@ export const layerNone = Layer.succeed(BudgetAppKeys, {
 
 const NO_STOP: ThreadStop = { stopUsd: null, stopAt: null };
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const appKeys = yield* AppKeys.AppKeys;
   const given = new Map<ThreadId, ThreadStop>();

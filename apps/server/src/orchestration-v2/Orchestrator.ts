@@ -214,6 +214,7 @@ import {
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetAfterWrite } from "../budget/budgetChange.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
@@ -273,6 +274,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
+import { threadIsBusy } from "./ProviderSessionBusy.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import {
@@ -2065,6 +2067,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
+  const gatewayKeys = yield* GatewayKeys.GatewayKeys;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
     runtimePolicy
@@ -3040,6 +3043,78 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const keyOfNextTurn = Effect.fn("Orchestrator.keyOfNextTurn")(function* (
+    thread: OrchestrationV2AppThread,
+    modelSelection: ModelSelection,
+    message: GatewayKeys.NextTurn["message"],
+  ) {
+    const wanted = yield* gatewayKeys.nameFor(thread.id, { thread, message });
+    if (wanted === "own") return { gatewayKey: undefined };
+    const cwd = yield* resolveCheckpointCwd(thread, modelSelection).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const choice = yield* gatewayKeys.choiceOf(modelSelection.instanceId, wanted, cwd ?? undefined);
+    return { gatewayKey: choice.name === "own" ? undefined : choice.name };
+  });
+
+  const keepsItsKey = (threadId: ThreadId, run: OrchestrationV2Run) =>
+    projectionStore
+      .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
+      .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
+
+  const queuesBehindWork = new Set<ThreadId>();
+  const serverScope = yield* Effect.scope;
+  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+    Effect.suspend(() => {
+      if (queuesBehindWork.has(threadId)) return Effect.void;
+      queuesBehindWork.add(threadId);
+      return projectionStore.canStartQueuedRun(threadId).pipe(
+        Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
+        Effect.orElseSucceed(() => false),
+        Effect.delay("5 seconds"),
+        Effect.repeat({ while: (isBusy) => isBusy }),
+        Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
+        Effect.andThen(startQueue(threadId)),
+        withoutParentSpan,
+        Effect.forkIn(serverScope),
+        Effect.asVoid,
+      );
+    });
+  const startQueue = (threadId: ThreadId): Effect.Effect<void> =>
+    threadDispatch.withLock(threadId, startNextQueuedRun(threadId)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to start a queue after a thread's background work", {
+          threadId,
+          cause,
+        }),
+      ),
+    );
+
+  const limitIsOfAnotherKey = Effect.fn("Orchestrator.limitIsOfAnotherKey")(function* (
+    {
+      thread,
+      runs,
+      turnItems,
+    }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
+    instanceId: ModelSelection["instanceId"],
+  ) {
+    const limited = latestExecutedRun(runs.filter((run) => run.providerInstanceId === instanceId));
+    const failure = latestRootProviderFailure(limited, turnItems);
+    if (limited === null || (failure?.outage !== "key_budget" && failure?.causeUnread !== true))
+      return false;
+    const wanted = yield* gatewayKeys.nameFor(thread.id);
+    if (wanted === (limited.gatewayKey ?? "own")) return false;
+    const cwd = yield* resolveCheckpointCwd(thread, limited.modelSelection).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
+    if (name === (limited.gatewayKey ?? "own")) return false;
+    const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (!isBusy) return true;
+    yield* startQueueAfterWork(thread.id, limited);
+    return false;
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -3125,11 +3200,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
-      const usageLimited = usageLimitHoldsQueue(
-        projection,
-        queuedRun.providerInstanceId,
-        options?.userStarted === true ? undefined : yield* DateTime.now,
-      );
+      const isKeyChanged = yield* limitIsOfAnotherKey(projection, queuedRun.providerInstanceId);
+      const usageLimited =
+        !isKeyChanged &&
+        usageLimitHoldsQueue(
+          projection,
+          queuedRun.providerInstanceId,
+          options?.userStarted === true ? undefined : yield* DateTime.now,
+        );
       // A limited provider would fail and consume every waiting message. A start that made way for
       // a wake returns to the gate that held it, which shows its wait and ends it.
       if (usageLimited && options?.alreadyRunning !== true && !awaitsWakeEnd(storedQueuedRun)) {
@@ -3166,6 +3244,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const providerFailed =
         !usageLimited &&
+        !isKeyChanged &&
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
@@ -3688,6 +3767,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const { yieldedToWake: _yielded, ...unstartedRun } = queuedRun;
       const startingRun: OrchestrationV2Run = {
         ...unstartedRun,
+        ...(yield* keyOfNextTurn(projection.thread, queuedRun.modelSelection, queuedMessage)),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -5238,6 +5318,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       ...(command.budget === undefined ? {} : { budget: command.budget }),
+      ...(command.gatewayKey && { gatewayKey: command.gatewayKey }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -7807,6 +7888,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         modelSelection: command.modelSelection,
         ...(group === undefined ? {} : { group }),
+        gatewayKey: command.gatewayKey,
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
@@ -10654,6 +10736,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         rootNodeId,
         activeAttemptId: attemptId,
         status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+        ...(yield* keyOfNextTurn(projection.thread, modelSelection, {
+          ...command,
+          id: command.messageId,
+        })),
         queuePosition: null,
         requestedAt: now,
         startedAt: null,
@@ -11523,6 +11609,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeAttemptId: attemptId,
       status: "starting",
       ...(yield* sandboxMark(command.threadId, command, projection.runs)),
+      ...(yield* keyOfNextTurn(projection.thread, modelSelection, {
+        ...command,
+        id: command.messageId,
+      })),
       queuePosition: null,
       requestedAt: now,
       startedAt: null,
@@ -12151,6 +12241,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         interactionMode: command.interactionMode,
         ...(command.budget === undefined ? {} : { budget: command.budget }),
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        ...((yield* gatewayKeys.nameForStart({ threadId: command.parentThreadId })) === "spare" && {
+          gatewayKey: "spare",
+        }),
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
@@ -20304,7 +20397,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemRunId: latest.id,
             },
           );
-          if (usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId)) {
+          if (
+            usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId) &&
+            !(yield* limitIsOfAnotherKey({ ...failure, runs }, nextInstanceId))
+          ) {
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

@@ -163,11 +163,15 @@ it.effect("an import writes the conversation as imported history, once", () =>
       // Another handoff of the same source thread is a new thread; without a prompt, no run.
       const again = yield* imports.importThread({
         ...request,
-        source: { ...source, handoffId: "handoff-2" },
+        source: { ...source, handoffId: "handoff-2", gatewayKey: "user" },
         continuationPrompt: undefined,
       });
       assert.notEqual(again.threadId, first.threadId);
       assert.isNull(again.runId);
+      const keyOf = (threadId: ThreadId) =>
+        Effect.map(projections.getThread(threadId), ({ gatewayKey }) => gatewayKey);
+      assert.equal(yield* keyOf(again.threadId), "user");
+      assert.isUndefined(yield* keyOf(first.threadId));
       assert.equal((yield* Ref.get(dispatched)).length, 2);
     }).pipe(Effect.provide(layerFor(dispatched)));
   }),

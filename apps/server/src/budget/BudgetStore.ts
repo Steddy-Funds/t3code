@@ -11,6 +11,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { flow } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -206,10 +207,8 @@ const make = Effect.gen(function* () {
 
   return BudgetStore.of({
     withBudget: withBudget.pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
-    treeOf: (threadIds) =>
-      treeOf(threadIds).pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
-    userWroteSince: (threadId, since) =>
-      userWroteSince(threadId, since).pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
+    treeOf: flow(treeOf, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
+    userWroteSince: flow(userWroteSince, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
   });
 });
 

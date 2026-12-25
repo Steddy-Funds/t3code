@@ -318,10 +318,8 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const changing = Effect.retry({
-    times: 2,
-    while: (error: ThreadBudgetError) => error.reason === "budgetChanged",
-  });
+  const changing = <A>(effect: Effect.Effect<A, ThreadBudgetError>) =>
+    Effect.retry(effect, { times: 2, while: ({ reason }) => reason === "budgetChanged" });
 
   const change = Effect.fn("ThreadBudgets.change")(function* (
     by: ThreadBudgetBy,

@@ -34,14 +34,16 @@ export const make = Effect.gen(function* () {
     readAt: yield* DateTime.now,
     budgets: [],
   });
-  const amounts = (id: ThreadBudgetId) =>
-    SubscriptionRef.get(snapshot).pipe(
-      Effect.map(({ budgets }) => budgets.find(({ budgetId }) => budgetId === id)),
-    );
+  const amounts = Effect.fn("BudgetFigures.amounts")(function* (id: ThreadBudgetId) {
+    const { budgets } = yield* SubscriptionRef.get(snapshot);
+    return budgets.find(({ budgetId }) => budgetId === id);
+  });
   return BudgetFigures.of({
     amounts,
-    usedUsd: ({ id, usedUsd }) =>
-      amounts(id).pipe(Effect.map((known) => Math.max(usedUsd, known?.usedUsd ?? 0))),
+    usedUsd: Effect.fn("BudgetFigures.usedUsd")(function* ({ id, usedUsd }) {
+      const known = yield* amounts(id);
+      return Math.max(usedUsd, known?.usedUsd ?? 0);
+    }),
     keep: Effect.fn("BudgetFigures.keep")(function* (budgets) {
       const before = new Map(
         (yield* SubscriptionRef.get(snapshot)).budgets.map((one) => [one.budgetId, one]),

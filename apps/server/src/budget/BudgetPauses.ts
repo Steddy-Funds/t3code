@@ -19,6 +19,6 @@ export class BudgetPauses extends Context.Service<
 
 export const layerNone = Layer.succeed(BudgetPauses, {
   stopped: Effect.succeed([]),
-  stop: () => Effect.void,
-  goOn: () => Effect.void,
+  stop: Effect.fn("BudgetPauses.stop")(() => Effect.void),
+  goOn: Effect.fn("BudgetPauses.goOn")(() => Effect.void),
 });

@@ -132,17 +132,21 @@ export const make = Effect.gen(function* () {
     );
 
   return BudgetMessages.of({
-    intoRunningTurn: (threadId, message) =>
-      Effect.gen(function* () {
+    intoRunningTurn: Effect.fn("BudgetMessages.intoRunningTurn")(
+      function* (threadId, message) {
         const runId = yield* steerableRunId(threadId);
         return runId !== null && (yield* send(threadId, message, runId));
-      }).pipe(Effect.withSpan("BudgetMessages.intoRunningTurn"), quietly(threadId, false)),
-    wake: (threadId, message) =>
-      Effect.gen(function* () {
+      },
+      (effect, threadId) => effect.pipe(quietly(threadId, false)),
+    ),
+    wake: Effect.fn("BudgetMessages.wake")(
+      function* (threadId, message) {
         return yield* send(threadId, message, yield* steerableRunId(threadId));
-      }).pipe(Effect.withSpan("BudgetMessages.wake"), quietly(threadId, false)),
-    line: (threadId, { key, title, text, level, notice }) =>
-      Effect.gen(function* () {
+      },
+      (effect, threadId) => effect.pipe(quietly(threadId, false)),
+    ),
+    line: Effect.fn("BudgetMessages.line")(
+      function* (threadId, { key, title, text, level, notice }) {
         const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
         const run = latestExecutedRun(runs);
         if (run === null) return;
@@ -158,19 +162,20 @@ export const make = Effect.gen(function* () {
           Effect.provideService(EventSink.EventSinkV2, eventSink),
           Effect.provideService(IdAllocator.IdAllocatorV2, ids),
         );
-      }).pipe(Effect.withSpan("BudgetMessages.line"), quietly(threadId, undefined)),
-    lastWords: (threadId) =>
-      projections.getThreadRecords(threadId, ["messages"], { messageRoles: ["assistant"] }).pipe(
-        Effect.map(({ messages }) => {
-          const text = messages.findLast((message) => message.text.trim() !== "")?.text.trim();
-          return text === undefined
-            ? null
-            : text.length > LAST_WORDS_CHARS
-              ? `${text.slice(0, LAST_WORDS_CHARS)}…`
-              : text;
-        }),
-        quietly(threadId, null),
-      ),
+      },
+      (effect, threadId) => effect.pipe(quietly(threadId, undefined)),
+    ),
+    lastWords: Effect.fn("BudgetMessages.lastWords")(
+      function* (threadId) {
+        const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+          messageRoles: ["assistant"],
+        });
+        const text = messages.findLast((message) => message.text.trim() !== "")?.text.trim();
+        if (text === undefined) return null;
+        return text.length > LAST_WORDS_CHARS ? `${text.slice(0, LAST_WORDS_CHARS)}…` : text;
+      },
+      (effect, threadId) => effect.pipe(quietly(threadId, null)),
+    ),
   });
 });
 

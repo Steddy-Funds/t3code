@@ -18,6 +18,7 @@ import {
   type OrchestrationV2CreationSource,
   type OrchestrationV2DelegatedFrom,
   type OrchestrationV2WorkflowOrigin,
+  type ThreadGatewayKey,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2ProviderThreadNativeMetadata,
@@ -176,6 +177,7 @@ export interface ThreadLaunchInput {
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
   readonly budget?: ThreadBudget;
+  readonly gatewayKey?: ThreadGatewayKey | undefined;
 }
 
 type PreparationInput = Pick<
@@ -1918,6 +1920,7 @@ const make = Effect.gen(function* () {
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               ...(input.budget === undefined ? {} : { budget: input.budget }),
+              ...(input.gatewayKey && { gatewayKey: input.gatewayKey }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
               ...(initialMessage === undefined

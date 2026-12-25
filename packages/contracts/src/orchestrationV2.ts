@@ -189,6 +189,9 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
 });
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
 
+export const ThreadGatewayKey = Schema.Literals(["user", "spare"]);
+export type ThreadGatewayKey = typeof ThreadGatewayKey.Type;
+
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
  * the run lives, which is another environment for a step that runs through a link.
@@ -710,7 +713,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-  gatewayKey: Schema.optional(Schema.Literals(["user", "spare"])),
+  gatewayKey: Schema.optional(ThreadGatewayKey),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3850,6 +3853,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     budget: Schema.optional(ThreadBudget),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -4359,6 +4363,7 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: Schema.optional(RuntimeMode),
     /** Instead of its source's. */
     modelSelection: Schema.optional(ModelSelection),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

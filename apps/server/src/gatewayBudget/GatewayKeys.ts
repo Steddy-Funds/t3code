@@ -1,5 +1,7 @@
 import {
   type GatewayKeyName,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   isListedAppThread,
   ProviderInstanceId,
   type GatewayBudgetSettings,
@@ -61,8 +63,24 @@ export const withoutOwnClaudeKey = <Settings extends { readonly env?: Record<str
 
 const OWN = { name: "own" } as const satisfies GatewayKeyChoice;
 
+export interface NextTurn {
+  readonly thread: OrchestrationV2AppThread;
+  readonly message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "creationSource"> & {
+    readonly id: string;
+    readonly scheduledTaskId?: unknown;
+    readonly notification?: unknown;
+  };
+}
+
+const isTypedByUser = ({ id, ...message }: NextTurn["message"]) =>
+  message.createdBy === "user" &&
+  (message.creationSource === "web" || message.creationSource === "mobile") &&
+  message.scheduledTaskId === undefined &&
+  message.notification === undefined &&
+  !id.startsWith("async-answer:");
+
 export class GatewayKeys extends Context.Reference<{
-  readonly nameFor: (threadId: ThreadId) => Effect.Effect<GatewayKeyName>;
+  readonly nameFor: (threadId: ThreadId, next?: NextTurn) => Effect.Effect<GatewayKeyName>;
   readonly nameForStart: (startedBy: ThreadStarter) => Effect.Effect<GatewayKeyName>;
   readonly choiceOf: (
     instanceId: ProviderInstanceId,
@@ -110,8 +128,8 @@ export const layer = Layer.effect(
     const saved = Effect.map(settings.getSettings, ({ gatewayBudget }) => gatewayBudget);
 
     const nameFor = Effect.fn("GatewayKeys.nameFor")(
-      function* (threadId: ThreadId) {
-        const thread = yield* projections.getThread(threadId);
+      function* (threadId: ThreadId, next?: NextTurn) {
+        const thread = next?.thread ?? (yield* projections.getThread(threadId));
         if (thread.gatewayKey === "spare") return { name: "spare" } as const;
         const { managingThreadId, standingThreadIds } = yield* saved;
         if (
@@ -122,8 +140,12 @@ export const layer = Layer.effect(
           return { name: "user" } as const;
         const isStartedByUser = threadStartedByUser(thread);
         if (!isStartedByUser && !isListedAppThread(thread)) return OWN;
-        const { isTypedIn, isOpenedBySchedule } = yield* projections.getUserWords(threadId);
-        return isTypedIn || (isStartedByUser && !isOpenedBySchedule)
+        const words = yield* projections.getUserWords(threadId);
+        const isOpenedBySchedule =
+          words.isOpenedBySchedule ?? next?.message.scheduledTaskId !== undefined;
+        return words.isTypedIn ||
+          (next !== undefined && isTypedByUser(next.message)) ||
+          (isStartedByUser && !isOpenedBySchedule)
           ? ({ name: "user" } as const)
           : OWN;
       },

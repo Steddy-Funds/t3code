@@ -81,6 +81,7 @@ interface RunRow {
   readonly ordinal: number;
   readonly status: string;
   readonly held: boolean;
+  readonly key: string;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
   readonly text: string;
@@ -317,14 +318,14 @@ class Machine {
     return found.stdout.split("\n").filter(Boolean);
   }
 
-  async type(threadId: string, text: string) {
+  async type(threadId: string, text: string, mode = "start_immediately") {
     await this.dispatch({
       type: "message.dispatch",
       threadId,
       messageId: `message:${NodeCrypto.randomUUID()}`,
       text,
       attachments: [],
-      dispatchMode: { type: "start_immediately" },
+      dispatchMode: { type: mode },
       createdBy: "user",
       creationSource: "web",
     });
@@ -441,6 +442,7 @@ class Machine {
         ordinal: ran.ordinal,
         status: ran.status,
         held: ran.queueHeld === true,
+        key: ran.gatewayKey ?? "own",
         startedAt: ran.startedAt,
         completedAt: ran.completedAt,
         text: String(sent.text ?? "").replaceAll(/\s+/gu, " "),
@@ -894,8 +896,9 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
   },
   keysBehindRefusal: async (machine) => {
     const { gateway } = machine;
+    gateway.closedKey = OWN_KEY;
     gateway.play("R", [
-      { do: "background", name: "slow", seconds: 45 },
+      { do: "background", name: "slow", seconds: 25 },
       work(3),
       say("never said"),
     ]);
@@ -903,24 +906,30 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     await machine.putKeyFiles();
     await machine.startRoot();
     await until("the command started", () => machine.timesOf("start").get("slow") === 1);
-    machine.close();
-    await until("turn 1 was refused", () => ended(machine, "R", 1, "failed"));
     const root = machine.threadOf("R");
+    await machine.type(root, "This line waits.", "queue_after_active");
+    machine.close(FORECAST_MS * 4);
+    await until("turn 1 was refused", () => ended(machine, "R", 1, "failed"));
+    gateway.release("R");
     const before = gateway.callsOf("R").length;
     await machine.type(root, "A person types.");
+    const lineOf = (text: string) => machine.runs().find((run) => run.text.includes(text));
     await until("the command ended", () => machine.timesOf("end").get("slow") === 1, 60_000);
-    const beside = [
-      ...new Set(
-        gateway
-          .callsOf("R")
-          .slice(before)
-          .map(({ key }) => key),
-      ),
-    ];
-    machine.check(`beside the running command: ${beside.join()}`, !beside.includes(USER_KEY));
-    await NodeTimersPromises.setTimeout(6_000);
-    await machine.type(root, "And again.");
-    await until("a call on the user's key", () => gateway.callsOf("R").at(-1)?.key === USER_KEY);
+    const typed = lineOf("A person types");
+    machine.check(
+      `beside the running command: ${typed?.key}, ${typed?.status}`,
+      typed?.key === "own" && typed.status === "failed",
+    );
+    machine.check(
+      "no call on the user's key yet",
+      gateway
+        .callsOf("R")
+        .slice(before)
+        .every(({ key }) => key === OWN_KEY),
+    );
+    await until("the waiting line ran", () => lineOf("This line waits")?.status === "completed");
+    const waited = gateway.callsOf("R").at(-1)?.key;
+    machine.check(`the line that waited, after it: ${waited}`, waited === USER_KEY);
     machine.check("the command ran once, to its end", machine.timesOf("start").get("slow") === 1);
   },
   midTurn: async (machine) => {

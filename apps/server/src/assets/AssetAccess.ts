@@ -58,6 +58,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import type { StoredMailFile } from "../mailbox/Mailbox.ts";
+import * as MailThumbnails from "../mailbox/MailThumbnails.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
@@ -180,6 +181,8 @@ const AssetClaimsSchema = Schema.Union([
     filePath: Schema.String,
     fileName: Schema.String,
     mimeType: Schema.String,
+    download: Schema.optionalKey(Schema.Boolean),
+    variant: Schema.optionalKey(Schema.Literal("thumbnail")),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -856,8 +859,19 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
       }
       const { path: filePath, mimeType } = input.mailFile;
+      const download = input.resource.disposition === "attachment";
+      const variant = !download && input.resource.variant === "thumbnail" ? "thumbnail" : undefined;
       fileName = input.mailFile.fileName;
-      claims = { version: 1, kind: "mail-file", filePath, fileName, mimeType, expiresAt };
+      claims = {
+        version: 1,
+        kind: "mail-file",
+        filePath,
+        fileName,
+        mimeType,
+        ...(download ? { download: true } : {}),
+        ...(variant !== undefined ? { variant } : {}),
+        expiresAt,
+      };
       break;
     }
     case "project-favicon": {
@@ -1151,12 +1165,27 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     if (!(yield* fileSystem.exists(claims.filePath).pipe(Effect.orElseSucceed(() => false))))
       return null;
     const { filePath, fileName, mimeType } = claims;
+    if (claims.variant === "thumbnail" && !claims.download) {
+      const thumbnails = yield* Effect.serviceOption(MailThumbnails.MailThumbnails);
+      const thumbnailPath = Option.isSome(thumbnails)
+        ? yield* thumbnails.value.ensure(filePath, mimeType)
+        : null;
+      if (thumbnailPath !== null) {
+        return {
+          kind: "file",
+          path: thumbnailPath,
+          fileName,
+          mimeType: "image/webp",
+          download: false,
+        } satisfies ResolvedAsset;
+      }
+    }
     return {
       kind: "file",
       path: filePath,
       fileName,
       mimeType,
-      download: !isMailTypeShownInline(mimeType),
+      download: claims.download === true || !isMailTypeShownInline(mimeType),
     } satisfies ResolvedAsset;
   }
 

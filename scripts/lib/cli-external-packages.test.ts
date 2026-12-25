@@ -41,6 +41,9 @@ describe("shouldBundleCliDependency", () => {
       "@transcribe-cpp/win32-x64-cpu-vulkan",
       "koffi",
       "onnxruntime-node",
+      "sharp",
+      "@img/sharp-linux-x64",
+      "@img/sharp-libvips-darwin-arm64",
       "@clerk/electron-passkeys",
       "node-addon-api",
     ]) {
@@ -90,9 +93,11 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 
   const isRuntimeExternal = isRuntimeExternalCliDependency;
   // Only onnxruntime-node's postinstall requires these; its runtime needs onnxruntime-common.
+  // sharp's @types/node peer is types-only and never loaded at runtime.
   const installScriptOnly = new Set([
     "onnxruntime-node -> adm-zip",
     "onnxruntime-node -> global-agent",
+    "sharp -> @types/node",
   ]);
 
   it.effect("keeps every runtime dependency of an external package external too", () =>

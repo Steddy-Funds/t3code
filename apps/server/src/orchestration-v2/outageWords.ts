@@ -1,5 +1,7 @@
 import type { ProviderOutage, ServerProvider } from "@t3tools/contracts";
 
+const QUOTED_CHARS = 400;
+
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 const endpointHost = (endpoint: string) =>
@@ -31,6 +33,25 @@ export function outageReason(
   }
 }
 
+const outageEnd = ({ resetsAt }: ProviderOutage) =>
+  resetsAt ? `It opens again around ${minute(resetsAt)}.` : "When it can run again isn't known.";
+
+const quoted = (message: string) => {
+  const words = message.trim();
+  return words.length > QUOTED_CHARS ? `${words.slice(0, QUOTED_CHARS).trimEnd()}…` : words;
+};
+
+export const outageNote = (
+  outage: ProviderOutage,
+  auth: ServerProvider["auth"] | undefined,
+): string =>
+  [
+    `Can't run since ${minute(outage.since)}: ${outageReason(outage, auth)}.`,
+    outageEnd(outage),
+    ...(outage.fixUrl ? [`This page fixes it: ${outage.fixUrl}`] : []),
+    ...(outage.startsWait ? ["delegate_task waits for it by itself."] : []),
+  ].join(" ");
+
 export function outageSentence(
   outage: ProviderOutage,
   target: {
@@ -41,13 +62,11 @@ export function outageSentence(
   const what = outage.model
     ? `${outage.model} on provider instance ${target.instanceId}`
     : `Provider instance ${target.instanceId}`;
-  const words = outage.message.trim();
+  const words = quoted(outage.message);
   return [
     `${what} can't run since ${minute(outage.since)}: ${outageReason(outage, target.auth)}.`,
     `It said: ${words}${/[.!?…]$/u.test(words) ? "" : "."}`,
-    outage.resetsAt
-      ? `It opens again around ${minute(outage.resetsAt)}.`
-      : "When it can run again isn't known.",
+    outageEnd(outage),
     ...(outage.fixUrl ? [`This page fixes it: ${outage.fixUrl}`] : []),
   ].join(" ");
 }

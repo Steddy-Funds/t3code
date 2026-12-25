@@ -749,7 +749,6 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
       Effect.mapError((cause) => (cause._tag === "UsageReadError" ? cause : scanFailed(cause))),
     );
     const links = input.treeOnly === true ? [] : yield* sources.links;
-    const labels = new Map(links.map(({ environmentId, label }) => [environmentId, label]));
     // What reading here took comes off the time the asking environment waits. Rounded, so reads share.
     const timeoutMs =
       input.withinMs === undefined
@@ -839,6 +838,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
       };
       const elsewhereOf = ({ order, turnIds, under, remotes }: ReturnType<typeof workOf>) => {
         const missing: Array<ThreadUsageMissing> = [];
+        const machines: ThreadUsageMachine[] = [];
         const places: Array<{ environmentId: EnvironmentId; threadId: ThreadId }> = [...under].map(
           (threadId) => ({ environmentId: hereId, threadId }),
         );
@@ -861,8 +861,15 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           }
           missing.push(...entry.uncounted, ...(entry.missing ?? []));
           places.push(...(entry.counted ?? [headOf(remote.environmentId, entry)]));
-          usage = addThreadUsageScopes(usage, entry.tree);
-          if (entry.launched !== null) usage = addThreadUsageScopes(usage, entry.launched);
+          for (const scope of [entry.tree, entry.launched]) {
+            if (scope === null) continue;
+            usage = addThreadUsageScopes(usage, scope);
+            machines.push({
+              environmentId: remote.environmentId,
+              label: remote.label,
+              costUsd: scope.costUsd,
+            });
+          }
         }
         const row: ThreadUsageElsewhere = {
           environmentId: hereId,
@@ -873,7 +880,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           usage,
           under: places.map(({ environmentId, threadId }) => ({ environmentId, threadId })),
         };
-        return { row, missing };
+        return { row, missing, machines };
       };
       return { linked, summarize, summarizeAlone, entryOf, elsewhereOf, work };
     });
@@ -936,9 +943,15 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           isSettled: records.threads.get(threadId)?.isSettled === true,
         });
       const machines: ThreadUsageMachine[] = [];
-      const orderRows: Array<{ via: EnvironmentId; row: ThreadUsageElsewhere }> = [];
-      const addMachine = (environmentId: EnvironmentId, label: string, costUsd: number) =>
-        machines.push({ environmentId, label, costUsd });
+      const orderRows: Array<{
+        readonly row: ThreadUsageElsewhere;
+        readonly machines: ReadonlyArray<ThreadUsageMachine>;
+      }> = [];
+      const addOrder = (environmentId: EnvironmentId, label: string, row: ThreadUsageElsewhere) =>
+        orderRows.push({
+          row,
+          machines: [{ environmentId, label, costUsd: row.usage.costUsd }],
+        });
       let treeScope = summarize(tree);
       let launchedScope = launched.size === 0 ? null : summarize(launched);
       let launchedPartial = false;
@@ -947,9 +960,13 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         launchedScope = launchedScope === null ? scope : addThreadUsageScopes(launchedScope, scope);
       };
       const addEntry = (environmentId: EnvironmentId, label: string, entry: ThreadUsageEntry) => {
-        addMachine(environmentId, label, entry.tree.costUsd + (entry.launched?.costUsd ?? 0));
+        machines.push({
+          environmentId,
+          label,
+          costUsd: entry.tree.costUsd + (entry.launched?.costUsd ?? 0),
+        });
         for (const row of entry.counted ?? [headOf(environmentId, entry)]) count(row);
-        for (const row of entry.elsewhere ?? []) orderRows.push({ via: environmentId, row });
+        for (const row of entry.elsewhere ?? []) addOrder(environmentId, label, row);
         missing.push(...entry.uncounted, ...(entry.missing ?? []));
         addLaunched(entry.launched);
       };
@@ -1000,14 +1017,13 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
             addLaunched(entry.tree);
           }
           for (const row of started.elsewhere)
-            if (members.has(row.startedBy) && ordered.has(row))
-              orderRows.push({ via: environmentId, row });
+            if (members.has(row.startedBy) && ordered.has(row)) addOrder(environmentId, label, row);
         }
       for (const given of work) {
         if (!members.has(given.order.from.threadId)) continue;
         if (given.order.from.environmentId !== null) continue;
-        const { row, missing: silent } = elsewhereOf(given);
-        orderRows.push({ via: hereId, row });
+        const { missing: silent, ...order } = elsewhereOf(given);
+        orderRows.push(order);
         missing.push(...silent);
       }
       const isManager = ({ environmentId, threadId }: ThreadUsageElsewhere) =>
@@ -1015,16 +1031,15 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           ? managers.here.has(threadId)
           : managers.elsewhere?.environmentId === environmentId &&
             managers.elsewhere.threadId === threadId;
-      const under = new Set(orderRows.flatMap(({ row }) => row.under.map(placeKey)));
-      const elsewhere = orderRows.filter(
+      const outside = orderRows.filter(
         ({ row }) =>
           !counted.has(placeKey(row)) &&
-          !under.has(placeKey(row)) &&
           !isManager(row) &&
           (row.usage.providerTurns > 0 || row.under.length > 0),
       );
-      for (const { via, row } of elsewhere)
-        if (via !== hereId) addMachine(via, labels.get(via) ?? via, row.usage.costUsd);
+      const under = new Set(outside.flatMap(({ row }) => row.under.map(placeKey)));
+      const elsewhere = outside.filter(({ row }) => !under.has(placeKey(row)));
+      machines.push(...elsewhere.flatMap((order) => order.machines));
       const thread = records.threads.get(id);
       const withNames = <Row extends { environmentId: EnvironmentId; title?: string }>(
         rows: ReadonlyArray<Row>,
@@ -1059,12 +1074,23 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           wire: { ...entry, elsewhere: elsewhereRows } satisfies ThreadUsageEntry,
           tree: {
             ...entry,
-            elsewhere: elsewhereRows.map(({ usage, ...row }) => ({
-              environmentId: row.environmentId,
-              threadId: row.threadId,
-              ...("title" in row && typeof row.title === "string" && { title: row.title }),
-              usedUsd: turnsCostUsd(usage),
-            })),
+            elsewhere: [...Map.groupBy(elsewhereRows, placeKey).values()].flatMap(
+              ([row, ...more]) =>
+                row === undefined
+                  ? []
+                  : [
+                      {
+                        environmentId: row.environmentId,
+                        threadId: row.threadId,
+                        ...("title" in row &&
+                          typeof row.title === "string" && { title: row.title }),
+                        usedUsd: [row, ...more].reduce(
+                          (sum, { usage }) => sum + turnsCostUsd(usage),
+                          0,
+                        ),
+                      },
+                    ],
+            ),
             machines: mergeMachines(machines),
             all,
           } satisfies ThreadUsageTree,

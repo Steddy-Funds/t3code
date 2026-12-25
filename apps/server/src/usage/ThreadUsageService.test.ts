@@ -749,14 +749,26 @@ describe("a thread's tree", () => {
           [usageThread("boss"), 1_000_000],
           [usageThread("root", { launchedBy: id("boss") }), 1],
           [child("cell", "root", "root"), 10],
+          [child("scribe", "root", "root"), 0],
           [usageThread("other"), 5_000_000],
           inOther("before", 4),
           inOther("during", 6),
           inOther("after", 9),
           [usageThread("asker"), 7_000_000],
+          [
+            usageThread("boss-cell", {
+              parentThreadId: id("boss"),
+              rootThreadId: id("boss"),
+              isSubagent: true,
+              createdAt: minute(6),
+            }),
+            8_000_000,
+          ],
         ],
         turns: [
           { id: "opened", thread: "other", cost: 500, from: 5, to: 8 },
+          { id: "opened-later", thread: "other", cost: 70, from: 12, to: 13 },
+          { id: "briefed", thread: "boss-cell", cost: 600, from: 7, to: 8 },
           { id: "reported", thread: "boss", cost: 9_000_000, from: 5, to: 8 },
           { id: "answered", thread: "asker", cost: 9_000_000, from: 5, to: 8 },
           { id: "asked", thread: "cell", cost: 20, from: 2, to: 3 },
@@ -765,6 +777,8 @@ describe("a thread's tree", () => {
         messages: [
           { from: "boss", to: "root", at: 0, startsThread: true, turns: ["turn:root"] },
           { from: "cell", to: "other", at: 5, turns: ["opened"] },
+          { from: "scribe", to: "other", at: 12, turns: ["opened-later"] },
+          { from: "cell", to: "boss-cell", at: 7, turns: ["briefed"] },
           { from: "other", to: "root", at: 8, turns: ["replied"] },
           { from: "root", to: "boss", at: 5, turns: ["reported"] },
           { from: "asker", to: "cell", at: 2, turns: ["asked"] },
@@ -778,11 +792,18 @@ describe("a thread's tree", () => {
       expect(root?.counted.map((row) => [row.threadId, row.usedUsd])).toEqual([
         ["root", 31],
         ["cell", 30],
+        ["scribe", 0],
       ]);
       expect(root?.elsewhere).toEqual([
-        { environmentId: here.environmentId, threadId: "other", title: "other", usedUsd: 6_500 },
+        { environmentId: here.environmentId, threadId: "other", title: "other", usedUsd: 6_570 },
+        {
+          environmentId: here.environmentId,
+          threadId: "boss-cell",
+          title: "boss-cell",
+          usedUsd: 600,
+        },
       ]);
-      expect(partsOf(root!)).toEqual({ used: 96_561, parts: 96_561 });
+      expect(partsOf(root!)).toEqual({ used: 97_231, parts: 97_231 });
       // The same turn counts in the budget of whoever asked for it, too.
       expect(asker?.elsewhere.map((row) => [row.threadId, row.usedUsd])).toEqual([["cell", 20]]);
       const { tree } = yield* service.read({ threadId: id("root") });
@@ -829,6 +850,12 @@ describe("a thread's tree", () => {
               }),
               100,
             ],
+            [
+              usageThread("assist", {
+                delegatedFrom: { environmentId: here.environmentId, threadId: id("helped") },
+              }),
+              2_000_000,
+            ],
             [usageThread("far"), 1_000],
             [child("far-cell", "far", "far"), 2_000],
             [usageThread("friend"), 8_000_000],
@@ -857,17 +884,23 @@ describe("a thread's tree", () => {
             [usageThread("root"), 1],
             [child("cell", "root", "root"), 10],
             [usageThread("back"), 5_000],
+            [usageThread("helped"), 6_000_000],
           ],
           turns: [
             { id: "report", thread: "root", cost: 2, from: 8, to: 9 },
             { id: "thanks", thread: "root", cost: 3, from: 10, to: 11 },
+            { id: "help", thread: "helped", cost: 1_000_000, from: 12, to: 14 },
           ],
           messages: [
             { from: "far", ...fromBox, to: "root", at: 8, turns: ["report"] },
             { from: "neighbour", ...fromBox, to: "root", at: 10, turns: ["thanks"] },
             { from: "far-cell", ...fromBox, to: "back", at: 4, startsThread: true },
+            { from: "cell", to: "helped", at: 12, turns: ["help"] },
           ],
-          remoteThreads: [remote("cell", "scout", box.environmentId)],
+          remoteThreads: [
+            remote("cell", "scout", box.environmentId),
+            { ...remote("helped", "assist", box.environmentId), startedAt: minute(13) },
+          ],
         }),
       );
       const readOne = (machine: EnvironmentId, name: string) =>
@@ -888,15 +921,16 @@ describe("a thread's tree", () => {
       expect(root.elsewhere.map((row) => [row.threadId, row.usedUsd])).toEqual([
         ["friend", 30_000],
         ["neighbour", 400_000],
+        ["helped", 3_000_000],
       ]);
-      expect(partsOf(root)).toEqual({ used: 438_116, parts: 438_116 });
+      expect(partsOf(root)).toEqual({ used: 3_438_116, parts: 3_438_116 });
       expect(root.tree.costUsd).toBe(116);
       expect(root.missing).toEqual([
         { environmentId: old.environmentId, label: "Old" },
         { environmentId: asleep.environmentId, label: "Asleep" },
       ]);
       expect(root.machines).toEqual([
-        { environmentId: box.environmentId, label: "Box", costUsd: 438_100 },
+        { environmentId: box.environmentId, label: "Box", costUsd: 2_438_100 },
       ]);
 
       // Neither the report to the thread that launched it nor an answer is billed to the sender.

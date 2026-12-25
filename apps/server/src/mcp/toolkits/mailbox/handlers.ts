@@ -207,10 +207,10 @@ const make = Effect.gen(function* () {
             anywhere: caller.limits.runtimeMode === "full-access",
           }).pipe(Effect.provideContext(context))
         : sandboxFiles.copyHere(sandbox, path);
-    const attached = yield* Effect.forEach(files ?? [], ({ path, name, caption, group }) =>
+    const attached = yield* Effect.forEach(files ?? [], ({ path, name, caption, group, mobile }) =>
       Effect.map(here(path), (file) => ({
         path: file.path,
-        ...given({ name: name ?? file.name, caption, group }),
+        ...given({ name: name ?? file.name, caption, group, mobile }),
       })),
     );
     return given({ questions, combined, actions, files: files && attached });

@@ -67,7 +67,7 @@ export function MailCommentStrip() {
           </ComposerBanner.Children>
         </ComposerBanner.Scroll>
         {folds ? (
-          <div className="ps-7 sm:ps-6">
+          <div className="ps-6 sm:ps-5">
             <Button
               size="xs"
               variant="ghost-muted"

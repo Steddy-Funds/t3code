@@ -23,14 +23,16 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
         ))}
       </ul>
       {folds ? (
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? <T>Show fewer</T> : gt`+ ${{ count: comments.length - shown.length }} more`}
-        </Button>
+        <div className="-ms-2">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <T>Show fewer</T> : gt`+ ${{ count: comments.length - shown.length }} more`}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

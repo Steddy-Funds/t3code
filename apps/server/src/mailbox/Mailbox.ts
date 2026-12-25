@@ -568,9 +568,9 @@ const make = Effect.gen(function* () {
 
   const write = Effect.fn("Mailbox.write")(function* (record: MailRecord) {
     const { id, envelope } = record;
-    const { kind, title, body, questions } = envelope.draft;
+    const { kind, title, body, questions, cards } = envelope.draft;
     const written = yield* writer
-      .write({ id, kind, title, body, questions: questions.map(withoutPrediction) })
+      .write({ id, kind, title, body, questions: questions.map(withoutPrediction), cards })
       .pipe(Effect.timeoutOption(WRITER_TIME), Effect.map(Option.getOrNull));
     const now = yield* nowIso;
     yield* Effect.gen(function* () {

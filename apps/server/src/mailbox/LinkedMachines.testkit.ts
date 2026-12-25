@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import { ProjectId, TextGenerationError, ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -31,6 +31,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import { layerMachine, startMailbox } from "./Mailbox.testkit.ts";
@@ -127,6 +128,15 @@ const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
     Layer.succeed(HtmlRender.HtmlRender, {
       prepare: (html: string) => Effect.succeed(html),
     } as unknown as HtmlRender.HtmlRender["Service"]),
+    Layer.succeed(TextGeneration.TextGeneration, {
+      generateMailMessage: () =>
+        Effect.fail(
+          new TextGenerationError({
+            operation: "generateMailMessage",
+            detail: "stand-in text generation in mailbox test",
+          }),
+        ),
+    } as unknown as TextGeneration.TextGeneration["Service"]),
   );
 
 export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMachine = {}) =>

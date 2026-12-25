@@ -38,7 +38,23 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as MailArrivals from "./MailArrivals.ts";
+import {
+  envelopeOf,
+  key,
+  layerMachine,
+  mailId,
+  overLink,
+  setTime,
+  untilMailIs,
+} from "./Mailbox.testkit.ts";
+import * as Mailbox from "./Mailbox.ts";
+import * as MailFiles from "./MailFiles.ts";
+import * as MailPush from "./MailPush.ts";
+import * as MailScreener from "./MailScreener.ts";
+import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
+import * as OutboxStore from "./OutboxStore.ts";
 
 const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000001");
 
@@ -509,6 +525,80 @@ describe("MailWriter", () => {
       yield* Deferred.await(interrupted);
       expect(calls).toBe(1);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    }),
+  );
+
+  it.effect("receives draft cards from Mailbox and persists rewritten previews", () =>
+    Effect.gen(function* () {
+      const received: Array<MailMessageGenerationInput> = [];
+      const cards: MailCards = {
+        checks: {
+          title: "14 contract checks",
+          preview: {
+            show: "bullets",
+            bullets: ["14 passed, 0 failed", "Schema matches"],
+          },
+          full: {
+            preset: "results",
+            rows: [{ name: "Schema check", status: "pass" }],
+          },
+        },
+      };
+      const layer = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+        Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+        Layer.provide(
+          Layer.mergeAll(
+            MailWriter.layer.pipe(
+              Layer.provide(
+                makeStubTextGeneration((input) => {
+                  received.push(input);
+                  return Effect.succeed({
+                    title: "Checks are green",
+                    message: "All [14 contract checks](card:checks) passed.",
+                    previews: {
+                      checks: ["14/14 passed", "No schema changes"],
+                    },
+                    modelSelection: input.modelSelection,
+                  });
+                }),
+              ),
+            ),
+            MailScreener.layer,
+            MailPush.layer,
+          ),
+        ),
+        Layer.provide(layerMachine),
+      );
+
+      const detail = yield* Effect.gen(function* () {
+        yield* setTime("10:00:00");
+        const mailbox = yield* Mailbox.Mailbox;
+        const arrivals = yield* MailArrivals.MailArrivals;
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailId, { cards }),
+          key,
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open");
+        return yield* mailbox.get({ mailId });
+      }).pipe(Effect.provide(layer));
+
+      expect(received).toHaveLength(1);
+      expect(received[0]?.cardPreviews).toEqual([
+        {
+          cardId: "checks",
+          title: "14 contract checks",
+          bullets: ["14 passed, 0 failed", "Schema matches"],
+        },
+      ]);
+      expect(detail.written).toEqual({
+        title: "Checks are green",
+        message: "All [14 contract checks](card:checks) passed.",
+        previews: {
+          checks: ["14/14 passed", "No schema changes"],
+        },
+        writtenBy: "antigravity/gemini-4-neon",
+      });
     }),
   );
 });

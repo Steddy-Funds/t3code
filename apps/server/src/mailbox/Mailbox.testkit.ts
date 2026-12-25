@@ -37,9 +37,13 @@ import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
+const standInWriter = Layer.succeed(MailWriter.MailWriter, {
+  write: () => Effect.succeed(null),
+});
+
 const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-  Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
+  Layer.provide(Layer.mergeAll(standInWriter, MailScreener.layer, MailPush.layer)),
 );
 
 /** What outlives a restart: the database, the T3 home and the clock. */

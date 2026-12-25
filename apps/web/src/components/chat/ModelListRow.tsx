@@ -47,6 +47,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
     subProvider: props.subProvider,
   };
 
+  const starOnHover = !props.isFavorite || props.favoriteStarOnHover;
   const row = (
     <ComboboxItem
       hideIndicator
@@ -74,7 +75,12 @@ export const ModelListRow = memo(function ModelListRow(props: {
         iconClassName="size-4"
         indicatorBackground="var(--popover)"
       />
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-2 text-left",
+          props.outageLabel ? "max-w-2/3 shrink-0" : "flex-1",
+        )}
+      >
         <div
           className="min-w-0 truncate text-sm font-normal leading-snug"
           // Names the row in full on hover only when it is cut off.
@@ -108,41 +114,64 @@ export const ModelListRow = memo(function ModelListRow(props: {
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div
+        className={cn(
+          "flex items-center gap-1.5",
+          props.outageLabel ? "min-h-7 min-w-0 flex-1 justify-end sm:min-h-6" : "shrink-0",
+        )}
+      >
         {props.outageTone && props.outageLabel ? (
-          <span className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
             <OutageDot tone={props.outageTone} />
-            {props.outageLabel}
+            <span
+              className="truncate"
+              onPointerEnter={({ currentTarget }) => {
+                currentTarget.title =
+                  currentTarget.scrollWidth > currentTarget.clientWidth
+                    ? currentTarget.textContent
+                    : "";
+              }}
+            >
+              {props.outageLabel}
+            </span>
           </span>
         ) : null}
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleFavorite(props.instanceId, props.slug);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") event.stopPropagation();
-              }}
-              disabled={Boolean(props.disabledReason)}
-              aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-            >
-              <StarIcon
-                className={cn(
-                  "size-3.5 sm:size-3",
-                  props.isFavorite && "fill-current text-warning",
-                  (!props.isFavorite || props.favoriteStarOnHover) &&
-                    "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
-                )}
-              />
-            </Button>
+        <span
+          className={
+            props.outageLabel && starOnHover
+              ? "hidden group-hover:contents group-data-highlighted:contents pointer-coarse:contents"
+              : "contents"
           }
-          label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-          align="center"
-        />
+        >
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggleFavorite(props.instanceId, props.slug);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape") event.stopPropagation();
+                }}
+                disabled={Boolean(props.disabledReason)}
+                aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+              >
+                <StarIcon
+                  className={cn(
+                    "size-3.5 sm:size-3",
+                    props.isFavorite && "fill-current text-warning",
+                    starOnHover &&
+                      "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
+                  )}
+                />
+              </Button>
+            }
+            label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+            align="center"
+          />
+        </span>
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
       </div>
     </ComboboxItem>

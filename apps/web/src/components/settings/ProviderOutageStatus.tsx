@@ -85,7 +85,7 @@ function OutageLine({
       <span className="flex h-[1.45em] shrink-0 items-center">
         <OutageDot tone={cause.tone} />
       </span>
-      <span aria-live="polite" className="min-w-0 wrap-anywhere">
+      <span aria-live="polite" className="min-w-0 text-pretty wrap-anywhere">
         {m(outageStatus(cause, format))}
         {check.checkedJustNow ? ` · ${m(msg("Checked just now"))}` : null}
         {explanation === null ? null : (

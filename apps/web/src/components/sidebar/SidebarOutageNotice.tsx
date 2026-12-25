@@ -99,8 +99,8 @@ function OutageRow({
   const m = useMessages();
   const format = useOutageFormat();
   const check = useOutageCheck(notice.standing);
-  const place = outagePlace(notice, { brief });
-  const placeText = typeof place === "string" ? place : m(place);
+  const placeMessage = outagePlace(notice, { brief });
+  const placeText = typeof placeMessage === "string" ? placeMessage : m(placeMessage);
   const time = check.checkedJustNow
     ? m(msg("Checked just now"))
     : m(outageTimeText(notice, format));
@@ -112,36 +112,55 @@ function OutageRow({
     (details[0]?.models?.includes(", ") ?? false);
   const button = <OutageButton notice={notice} check={check} brief={brief} />;
   const title = <span>{m(outageTitle(notice, format))}</span>;
-  const where = <p className="wrap-anywhere">{placeText}</p>;
+  const timeTakesPlace = brief && outageAction(notice)?.type === "check";
+  const where = timeTakesPlace ? (
+    <div className="grid wrap-anywhere *:col-start-1 *:row-start-1">
+      <p className={check.checkedJustNow ? "invisible" : undefined}>{placeText}</p>
+      <p className={check.checkedJustNow ? undefined : "invisible"}>
+        <T>Checked just now</T>
+      </p>
+    </div>
+  ) : (
+    <p className="wrap-anywhere">{placeText}</p>
+  );
   const tooltip = <OutageDetails notice={notice} />;
+  const place = explained ? (
+    <SharedTooltipTrigger render={<div tabIndex={0} />} label={tooltip} side="right">
+      {where}
+    </SharedTooltipTrigger>
+  ) : (
+    where
+  );
   return (
-    <div className="flex gap-2 py-2">
-      <OutageLogo cause={notice} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-1">
-          <p className="min-w-0 flex-1 text-pretty font-medium leading-5 wrap-anywhere">
-            {explained ? (
-              <SharedTooltipTrigger render={title} label={tooltip} side="right" />
-            ) : (
-              title
-            )}
-          </p>
-          {dismissButton}
-        </div>
-        <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1 text-2xs text-muted-foreground">
-          <div className="min-w-0 flex-1">
-            {explained ? (
-              <SharedTooltipTrigger render={<div tabIndex={0} />} label={tooltip} side="right">
-                {where}
-              </SharedTooltipTrigger>
-            ) : (
-              where
-            )}
-            {!brief || check.checkedJustNow || timeInPlace ? <p>{time}</p> : null}
+    <div className="py-2">
+      <div className="flex gap-2">
+        <OutageLogo cause={notice} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-1">
+            <p className="min-w-0 flex-1 text-pretty font-medium leading-5 wrap-anywhere">
+              {explained ? (
+                <SharedTooltipTrigger render={title} label={tooltip} side="right" />
+              ) : (
+                title
+              )}
+            </p>
+            {dismissButton}
           </div>
-          {button}
+          <div className="flex items-end justify-between gap-2 text-2xs text-muted-foreground">
+            <div className="min-w-0 flex-1">
+              {place}
+              {timeInPlace ? <p className="truncate">{time}</p> : null}
+            </div>
+            {brief ? button : null}
+          </div>
         </div>
       </div>
+      {brief ? null : (
+        <div className="mt-1 flex items-center justify-between gap-2 text-2xs text-muted-foreground">
+          <p className="min-w-0 truncate">{time}</p>
+          {button}
+        </div>
+      )}
     </div>
   );
 }

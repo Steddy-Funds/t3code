@@ -1,3 +1,4 @@
+import type { RunId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import type {
@@ -9,6 +10,7 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const FREE_RESET_EXPIRES_SOON_MS = 24 * HOUR_MS;
 const MAX_QUOTED_LENGTH = 160;
+const LEFT_STOPPED = "left-stopped:";
 
 export interface BudgetNews {
   readonly id: string;
@@ -227,6 +229,44 @@ const refusedChangeNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyA
       ]),
     };
   });
+
+export interface LeftStoppedThread {
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly title: string;
+  readonly stoppedAt: DateTime.Utc;
+}
+
+const stopOf = ({ threadId, stoppedAt }: LeftStoppedThread) =>
+  `${threadId}, stopped ${shownTime(stoppedAt)}`;
+
+export const isToldIn = (texts: ReadonlyArray<string>, thread: LeftStoppedThread) =>
+  texts.some((text) => text.includes(stopOf(thread)));
+
+export const leftStoppedNews = (
+  threads: ReadonlyArray<LeftStoppedThread>,
+): ReadonlyArray<BudgetNews> => {
+  const ordered = threads.toSorted(
+    (left, right) =>
+      left.stoppedAt.epochMilliseconds - right.stoppedAt.epochMilliseconds ||
+      left.runId.localeCompare(right.runId),
+  );
+  const last = ordered.at(-1);
+  if (last === undefined) return [];
+  const count = ordered.length === 1 ? "1 thread" : `${ordered.length} threads`;
+  return [
+    {
+      id: `${LEFT_STOPPED}${last.runId}`,
+      atMs: last.stoppedAt.epochMilliseconds,
+      summary: `Left stopped by the budget: ${count}`,
+      text: [
+        `LEFT STOPPED: the gateway's budget stopped ${count} that T3 Code doesn't start again by itself, and no parent hears of it. The budget opened more than a day ago, or the gateway gave no time.`,
+        ...ordered.map((thread) => `- ${stopOf(thread)}: ${quoted(thread.title)}`),
+        "Read each with `t3_thread_read`. Send it a message to go on if its work is still wanted.",
+      ].join("\n"),
+    },
+  ];
+};
 
 export const budgetNews = (
   budgets: GatewayBudgetsOn,

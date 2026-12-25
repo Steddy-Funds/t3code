@@ -7,6 +7,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   RuntimeRequestId,
   ThreadId,
   type GatewayLogins,
@@ -117,10 +118,13 @@ const withServer = <A, E, R>(
       adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
       settings: { gatewayBudget: { ...saved, ...gatewayBudget } },
     });
-    return yield* startServer(cwd).pipe(Effect.flatMap(test), Effect.provide(layer));
+    return yield* startServer(cwd, turns).pipe(Effect.flatMap(test), Effect.provide(layer));
   });
 
-const startServer = Effect.fnUntraced(function* (cwd: string) {
+const startServer = Effect.fnUntraced(function* (
+  cwd: string,
+  turns: ReadonlyArray<McpToolkitSupport.ScriptedStartedTurn>,
+) {
   const gateway = makeFakeBudgetGateway();
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const opened: Array<GatewayBudgetOpenings.GatewayBudgetOpening> = [];
@@ -132,19 +136,93 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
       HttpClient.tapRequest(() => Effect.suspend(() => meanwhile.run)),
     ),
   ).pipe(Layer.provide(gateway.layer));
-  yield* orchestrator.dispatch({
-    type: "thread.create",
-    commandId: CommandId.make("create-managing-thread"),
-    threadId: managingThreadId,
-    projectId: ProjectId.make("project:budget"),
-    title: "Budget",
-    modelSelection,
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    branch: null,
-    worktreePath: cwd,
-    createdBy: "user",
-    creationSource: "web",
+  const createThread = (threadId: ThreadId, title: string) =>
+    orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create:${threadId}`),
+      threadId,
+      projectId: ProjectId.make("project:budget"),
+      title,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: cwd,
+      createdBy: "user",
+      creationSource: "web",
+    });
+  yield* createThread(managingThreadId, "Budget");
+  const refuse = Effect.fnUntraced(function* (
+    title: string,
+    resetAt: string | null,
+    parentThreadId?: ThreadId,
+  ) {
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const events = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`thread:${title}`);
+    yield* createThread(threadId, title);
+    const { thread } = yield* orchestrator.getThreadProjection(threadId);
+    if (parentThreadId !== undefined)
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make(`event:child:${title}`),
+            type: "thread.created",
+            threadId,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...thread,
+              lineage: { ...thread.lineage, parentThreadId, relationshipToParent: "subagent" },
+            },
+          },
+        ],
+      });
+    const from = yield* events.latestSequence();
+    const seen = (isIt: (event: OrchestrationV2DomainEvent) => boolean) =>
+      orchestrator.streamDomainEventsFrom(from).pipe(
+        Stream.filter((event) => event.threadId === threadId && isIt(event)),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`ask:${title}`),
+      threadId,
+      messageId: MessageId.make(`message:${title}`),
+      text: "Go",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* worker.drain();
+    yield* seen(
+      (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+    );
+    const started = turns.findLast(({ turn }) => turn.threadId === threadId);
+    if (started === undefined) return yield* Effect.die("the turn has not started");
+    const { turn } = started;
+    yield* Queue.offer(started.events, {
+      type: "turn.terminal",
+      driver,
+      providerThreadId: turn.providerThread.id,
+      providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+      runOrdinal: turn.runOrdinal,
+      threadDisposition: "reusable",
+      status: "failed",
+      failureItemOrdinal: 1,
+      failure: {
+        class: "usage_limit",
+        outage: "key_budget",
+        message: "You've hit your usage limit.",
+        code: null,
+        retryable: false,
+        resetAt,
+      },
+    });
+    yield* seen((event) => event.type === "run.updated" && event.payload.status === "failed");
+    yield* worker.drain();
+    return threadId;
   });
   const parts = Layer.mergeAll(
     GatewayBudgetConnection.layer,
@@ -203,6 +281,7 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
     show,
     told,
     nextRead,
+    refuse,
   };
 });
 
@@ -352,6 +431,56 @@ describe("GatewayBudgetMessenger", () => {
         );
       }),
     ),
+  );
+
+  it.effect(
+    "tells once of threads the budget left stopped, and of a parent's or a user's not",
+    () =>
+      withServer("left-stopped", ({ orchestrator, startPolling, nextRead, refuse }) =>
+        Effect.gen(function* () {
+          const stops = Effect.map(
+            orchestrator.getThreadProjection(managingThreadId),
+            ({ messages }) =>
+              messages.flatMap(({ text }) =>
+                text.startsWith("LEFT STOPPED") ? [text.split("\n").slice(1, -1)] : [],
+              ),
+          );
+          const poll = yield* startPolling;
+          yield* refuse("first", after(30));
+          const byUser = yield* refuse("by-user", after(30));
+          const { runs } = yield* orchestrator.getThreadProjection(byUser);
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("user-stops"),
+            threadId: byUser,
+            limitRecovery: { runId: runs[0]!.id, resetAt: after(30), autoResume: false },
+          });
+          yield* refuse("child", null, managingThreadId);
+          yield* nextRead(poll, {});
+          assert.deepEqual(yield* stops, []);
+
+          yield* TestClock.adjust("25 hours");
+          yield* orchestrator.settleBudgetPauses;
+          yield* refuse("second", null);
+          const both = [
+            "- thread:first, stopped 2030-01-01T15:00Z: first",
+            "- thread:second, stopped 2030-01-02T16:01Z: second",
+          ];
+          yield* nextRead(poll, {});
+          assert.deepEqual(yield* stops, [both]);
+          const restarted = yield* startPolling;
+          yield* nextRead(restarted, {});
+          yield* nextRead(restarted, {});
+          assert.deepEqual(yield* stops, [both]);
+
+          yield* refuse("third", null);
+          yield* nextRead(restarted, {});
+          assert.deepEqual(yield* stops, [
+            both,
+            ["- thread:third, stopped 2030-01-02T16:04Z: third"],
+          ]);
+        }),
+      ),
   );
 
   it.effect("reads at most once a minute, whatever the gateway answers", () =>

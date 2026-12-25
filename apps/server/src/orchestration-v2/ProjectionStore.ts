@@ -1020,12 +1020,16 @@ export interface ProjectionStoreV2Shape {
     readonly autoResume: boolean;
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
-  /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly getThreadsRefusedByBudget: Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
+    ProjectionStoreV2Error
+  >;
   readonly getUnreadLimitCauses: Effect.Effect<
     ReadonlyArray<UnreadLimitCause>,
     ProjectionStoreV2Error
   >;
+  /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
@@ -7068,6 +7072,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
         return candidates;
       },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getThreadsRefusedByBudget = sql<{
+      readonly thread_id: string;
+      readonly run_id: string;
+    }>`
+      SELECT DISTINCT run.thread_id, run.run_id
+      FROM orchestration_v2_projection_turn_items item
+      INNER JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
+      INNER JOIN orchestration_v2_projection_threads thread ON thread.thread_id = run.thread_id
+      WHERE item.type = 'error' AND item.status = 'failed'
+        AND CASE WHEN json_valid(item.payload_json) THEN
+          json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+          ELSE 0 END
+        AND json_extract(item.payload_json, '$.failure.outage') = 'key_budget'
+        AND run.status = 'failed'
+        AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+        AND CASE WHEN json_valid(thread.payload_json) THEN
+          json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled'
+          ELSE 0 END
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs later
+          WHERE later.thread_id = run.thread_id AND later.ordinal > run.ordinal
+            AND later.status NOT IN ('queued', 'cancelled')
+        )
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map(({ thread_id, run_id }) => ({
+          threadId: ThreadId.make(thread_id),
+          runId: RunId.make(run_id),
+        })),
+      ),
+      Effect.withSpan("ProjectionStore.getThreadsRefusedByBudget"),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
@@ -14147,6 +14185,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
+      getThreadsRefusedByBudget: getThreadsRefusedByBudget.pipe(NodeSqliteClient.readOnly),
       getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),

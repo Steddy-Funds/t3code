@@ -24134,6 +24134,26 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultó el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Consultó el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó consultar el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Intentó consultar el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

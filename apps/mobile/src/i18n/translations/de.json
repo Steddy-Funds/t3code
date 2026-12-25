@@ -15262,6 +15262,26 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gateway-Budget ", ["count"], "-mal geprüft"],
+        "other": ["Gateway-Budget ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu prüfen"],
+        "other": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu prüfen"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

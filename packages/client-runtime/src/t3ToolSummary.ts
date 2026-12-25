@@ -646,6 +646,17 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "gateway-budget": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Checked the gateway budget ${{ count }} time`, other: gtPart`Checked the gateway budget ${{ count }} times` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to check the gateway budget ${{ count }} time`, other: gtPart`Tried to check the gateway budget ${{ count }} times` })}`,
+          );
+      break;
+    }
     case "resource-claims": {
       const count = selected.length;
       label = done

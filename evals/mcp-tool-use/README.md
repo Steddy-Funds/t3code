@@ -146,6 +146,10 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `auto-buckets-groups-unbucketed` runs the built-in Machine buckets task through `productPrompt`: it must group unowned load into rule-based buckets and leave the user's own bucket alone.
 
+## Gateway budget cases
+
+`cases/gateway-budget.ndjson` checks `t3_gateway_budget`. An agent whose sub-agent the gateway refused reads the status and writes to the thread that manages the budget, with the work, the dollars and the time it needs; the managing thread, told of spare tokens, reads the forecast before it starts anything; a Codex agent whose sub-agent "hit your usage limit" reads the status (that case runs in the Codex harness only); and what a thread cost goes to `t3_thread_usage`. The controls edit a file, and look for a budget in the project's own code, without calling the tool.
+
 ## Load schedule cases
 
 `cases/load-schedules.ndjson` checks the `load` schedule. Asked to rerun tests when a slammed machine frees up, an agent schedules a `<=` load task bound to the thread whose prompt deletes the task, never a sleep loop or an interval. The control keeps a nightly request on `fixed_time`.

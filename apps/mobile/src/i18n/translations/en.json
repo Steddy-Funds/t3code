@@ -14954,6 +14954,26 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked the gateway budget ", ["count"], " time"],
+        "other": ["Checked the gateway budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check the gateway budget ", ["count"], " time"],
+        "other": ["Tried to check the gateway budget ", ["count"], " times"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

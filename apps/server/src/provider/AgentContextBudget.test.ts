@@ -28,6 +28,8 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
+import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayBudgetConnection from "../gatewayBudget/GatewayBudgetConnection.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
@@ -375,6 +377,12 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
         pricer: Effect.never,
         callPeer: () => Effect.never,
       }),
+    ),
+  ),
+  Layer.provide(
+    GatewayBudgetConnection.layer.pipe(
+      Layer.provideMerge(GatewayBudgetClient.layer),
+      Layer.provide(layerRuntime),
     ),
   ),
   Layer.provide(

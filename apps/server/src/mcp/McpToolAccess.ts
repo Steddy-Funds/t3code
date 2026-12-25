@@ -238,6 +238,19 @@ export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.E
     () => writingCaller,
   );
 
+export const writesWhenPermitted = <P, Granted, RP, A, E, R>(
+  permit: (params: P) => Effect.Effect<Granted, OrchestratorMcpFailure, RP>,
+  handle: (params: P, granted: Granted, caller: Caller) => Effect.Effect<A, E, R>,
+) =>
+  declare(
+    (params: P) =>
+      Effect.gen(function* () {
+        const granted = yield* permit(params);
+        return yield* handle(params, granted, yield* writingCaller);
+      }),
+    undefined,
+  );
+
 export const writesThreads = <P, A, E, R>(
   threads: (params: P) => ReadonlyArray<ThreadId | undefined>,
   handle: (params: P) => Effect.Effect<A, E, R>,

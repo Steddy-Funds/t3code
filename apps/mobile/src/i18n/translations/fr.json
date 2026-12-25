@@ -15281,6 +15281,26 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Budget de la passerelle consulté ", ["count"], " fois"],
+        "other": ["Budget de la passerelle consulté ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de consultation du budget de la passerelle, ", ["count"], " fois"],
+        "other": ["Tentative de consultation du budget de la passerelle, ", ["count"], " fois"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

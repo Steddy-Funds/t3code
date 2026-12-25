@@ -1777,6 +1777,35 @@ it.layer(
         }).pipe(Effect.scoped, Effect.provide(layerOutageFiles)),
       );
 
+      it.effect("shows the user what is out on their key, and keeps the other keys' apart", () =>
+        Effect.gen(function* () {
+          const agents = { ...loginOut, gatewayKeys: ["own", "spare"] } as const;
+          const users = { ...loginOut, kind: "billing", gatewayKeys: ["user"] } as const;
+          const { gatewayKeys: _, ...shown } = users;
+          const id = cachedProvider.instanceId;
+          const read = Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            return [
+              (yield* registry.getProviders)[0]?.outages,
+              (yield* registry.outagesByKey).get(id),
+            ];
+          });
+          const layer = outageLayers(Effect.succeed(pendingProvider));
+          yield* saveCached([]);
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            yield* registry.setOutages(new Map([[id, [agents]]]));
+            assert.deepStrictEqual(yield* read, [undefined, [agents]]);
+            yield* registry.setOutages(new Map([[id, [agents, users]]]));
+            assert.deepStrictEqual(yield* read, [[shown], [agents, users]]);
+          }).pipe(Effect.provide(layer), Effect.scoped);
+          assert.deepStrictEqual(yield* read.pipe(Effect.provide(layer), Effect.scoped), [
+            [shown],
+            [agents, users],
+          ]);
+        }).pipe(Effect.provide(layerOutageFiles)),
+      );
+
       it.effect("a limit whose end passed while the server was off is over", () =>
         Effect.gen(function* () {
           const limit = {

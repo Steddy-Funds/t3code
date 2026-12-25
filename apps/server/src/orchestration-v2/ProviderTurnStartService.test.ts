@@ -8,6 +8,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
+  type GatewayKeyName,
   CheckpointScopeId,
   ComposerContextId,
   type ComputeBindingStatus,
@@ -85,6 +86,7 @@ const layerWorktreeLocation = (
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly launches?: Partial<DelegateLaunches.DelegateLaunches["Service"]>;
+  readonly gatewayKey?: GatewayKeyName;
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
   readonly computeStore?: Layer.Layer<ComputeStore>;
@@ -184,6 +186,7 @@ function makeLocalCommandHarness(input: {
     rootNodeId,
     activeAttemptId: attemptId,
     status: "starting",
+    ...(input.gatewayKey && { gatewayKey: input.gatewayKey }),
     requestedAt: now,
     startedAt: null,
     completedAt: null,
@@ -1345,6 +1348,37 @@ effectIt.effect(
       expect(harness.detach).toHaveBeenCalledTimes(1);
       expect(harness.startRootRun).not.toHaveBeenCalled();
     }),
+);
+
+effectIt.effect("the gate hears which gateway key a start runs on, and in which folder", () =>
+  Effect.gen(function* () {
+    const heard: unknown[] = [];
+    const harness = makeLocalCommandHarness({
+      text: "Go on",
+      createdBy: "agent",
+      gatewayKey: "user",
+      worktreePath: "/worktrees/feature",
+      launches: {
+        finish: () => Effect.void,
+        isBudgetClosed: (_instanceId, _model, runKey) =>
+          Effect.sync(() => heard.push(runKey)).pipe(Effect.as(true)),
+        acquire: (_instanceId, _parent, _attemptId, { runKey }) =>
+          Effect.sync(() => heard.push(runKey)).pipe(Effect.andThen(Effect.never)),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+      const run = harness.projection().runs.at(-1)!;
+      yield* start({
+        threadId: run.threadId,
+        runId: run.id,
+        launchSlot: { capacity: 1, release: Effect.void },
+      }).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 second");
+    }).pipe(Effect.provide(harness.layerStarting), Effect.scoped);
+    const runKey = { gatewayKey: "user", cwd: "/worktrees/feature" };
+    expect(heard).toEqual([runKey, runKey]);
+  }),
 );
 
 effectIt.effect(

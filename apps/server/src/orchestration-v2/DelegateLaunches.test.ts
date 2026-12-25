@@ -1785,7 +1785,7 @@ describe("where the user's threads have a gateway key of their own", () => {
   it.effect("what stops the logins is asked about on every key, and ends on each", () =>
     Effect.gen(function* () {
       const login = yield* makeLogin(endpoint, onKeys);
-      const { layer, asked, words, serves, outages, nextNews, fail, answer } = login;
+      const { layer, asked, words, serves, outages, fail, answer } = login;
       yield* Effect.gen(function* () {
         for (const name of ["one", "one on user-key"]) words.set(name, loginOut);
         yield* fail("one", loginOut);
@@ -1798,8 +1798,9 @@ describe("where the user's threads have a gateway key of their own", () => {
         ]);
         serves.add("one").add("one on user-key");
         yield* answer("one");
-        yield* nextNews.pipe(Effect.repeat({ until: () => outages().length === 0 }));
+        yield* TestClock.adjust(1).pipe(Effect.repeat({ times: 3 }));
         assert.deepEqual(asked, ["one", "one on user-key", "one on user-key"]);
+        assert.isEmpty(outages());
       }).pipe(Effect.provide(layer));
     }),
   );

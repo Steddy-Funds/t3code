@@ -286,7 +286,7 @@ export interface UnreadLimitCause {
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & {
   readonly latestRunModel: string;
-  readonly latestRunGatewayKey: GatewayKeyName | undefined;
+  readonly latestRunGatewayKey?: GatewayKeyName;
 };
 
 export type ProjectionThreadPullRequests = Pick<
@@ -7072,9 +7072,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
-            latestRunGatewayKey: isGatewayKeyName(row.run_gateway_key)
-              ? row.run_gateway_key
-              : undefined,
+            ...(isGatewayKeyName(row.run_gateway_key) && {
+              latestRunGatewayKey: row.run_gateway_key,
+            }),
             ...(row.is_our_budget === 1 && {
               isOurBudget: true,
               hasMovedModel: thread.modelSelection.model !== row.run_model,

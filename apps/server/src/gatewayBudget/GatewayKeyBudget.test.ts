@@ -1,4 +1,6 @@
 import { assert, it } from "@effect/vitest";
+import { ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,6 +16,8 @@ import {
 } from "../../testkit/FakeBudgetGateway.ts";
 import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
 import * as GatewayKeyBudget from "./GatewayKeyBudget.ts";
+import { limitCauseOf } from "./limitCause.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 
 const NOW = "2030-01-01T15:00:00Z";
 const OPENS = "2030-01-01T15:39:00Z";
@@ -64,4 +68,40 @@ it.effect.each([
       ),
     );
   }),
+);
+
+it.effect.each([
+  ["own", undefined],
+  ["own", "spare"],
+  ["user", "user"],
+] as const)("asks why a run was refused with the %s key when its thread uses %s", ([asks, uses]) =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+    const instance = {
+      gatewayAccess: Effect.succeed({ url: FAKE_GATEWAY_URL, key: Redacted.make("own") }),
+      snapshot: { getSnapshot: Effect.succeed({ models: [] } as unknown as ServerProvider) },
+    } as unknown as ProviderInstance;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    yield* limitCauseOf(
+      { ...instances, getInstance: () => Effect.succeed(instance) },
+      {
+        causeOf: ({ key }) =>
+          Effect.sync(() => {
+            asked.push(Redacted.value(key));
+            return { by: "unknown" } as const;
+          }),
+      },
+      {
+        choiceOf: (_instanceId, name) =>
+          Effect.succeed(
+            name === "user"
+              ? { name, url: FAKE_GATEWAY_URL, key: Redacted.make("user") }
+              : { name: "own" },
+          ),
+      },
+      { providerInstanceId: ProviderInstanceId.make("codex"), model: "one", gatewayKey: uses },
+      0,
+    );
+    assert.deepEqual(asked, [asks]);
+  }).pipe(Effect.provide(ProviderInstanceRegistry.layerEmpty)),
 );

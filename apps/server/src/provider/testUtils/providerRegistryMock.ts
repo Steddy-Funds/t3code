@@ -1,3 +1,4 @@
+import { outagesOnKey, withOutages } from "../outagesOnKey.ts";
 import * as ProviderRegistry from "../ProviderRegistry.ts";
 import type { ServerProvider } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -9,7 +10,11 @@ const makeProviderRegistryMock = (
   providers: ReadonlyArray<ServerProvider>,
   refreshed: ReadonlyArray<ServerProvider>,
 ): ProviderRegistry.ProviderRegistry["Service"] => ({
-  getProviders: Effect.succeed(providers),
+  getProviders: Effect.succeed(
+    providers.map((provider) =>
+      provider.outages ? withOutages(provider, outagesOnKey(provider.outages, "user")) : provider,
+    ),
+  ),
   refresh: () => Effect.succeed(providers),
   refreshInstance: () => Effect.succeed(refreshed),
   reloadSecretsAndRefresh: () => Effect.succeed(providers),
@@ -28,7 +33,13 @@ const makeProviderRegistryMock = (
     Effect.succeed(makeManualOnlyProviderMaintenanceCapabilities({ provider, packageName: null })),
   setProviderMaintenanceActionState: () => Effect.succeed(providers),
   setOutages: () => Effect.void,
-  outagesByKey: Effect.succeed(new Map()),
+  outagesByKey: Effect.succeed(
+    new Map(
+      providers.flatMap(({ instanceId, outages }) =>
+        outages?.some(({ gatewayKeys }) => gatewayKeys) ? [[instanceId, outages]] : [],
+      ),
+    ),
+  ),
   streamChanges: Stream.empty,
 });
 

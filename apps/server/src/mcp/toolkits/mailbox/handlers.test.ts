@@ -1,0 +1,458 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  AuthSessionId,
+  type ComputeFailure,
+  EnvironmentId,
+  MailAlreadyClosedError,
+  type MailDraft,
+  MailId,
+  MailMessageId,
+  MailNotFoundError,
+  ProviderInstanceId,
+  type RuntimeMode,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+
+import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { layerStub } from "../../../compute/ComputeService.testkit.ts";
+import { failure } from "../../../compute/Core.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import * as MailboxHandlers from "./handlers.ts";
+import { MailboxToolkit } from "./tools.ts";
+
+const environmentId = EnvironmentId.make("environment:mail");
+const threadId = ThreadId.make("thread:sender");
+const otherThreadId = ThreadId.make("thread:other");
+const mailId = MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11");
+
+const sentMail: MailOutbox.SentMail = {
+  id: mailId,
+  title: "Does v1.11.1 go to staging?",
+  kind: "decision",
+  sentAt: "2026-12-26T10:00:00.000Z",
+  mailbox: environmentId,
+  status: { state: "queued", stuck: null },
+};
+
+type Client = McpInvocationContext.McpInvocationScope["client"];
+
+const outsideClient = {
+  sessionId: AuthSessionId.make("session:outside"),
+  label: "Laptop agent",
+  access: "full-access",
+} as NonNullable<Client>;
+
+const harness = Effect.fnUntraced(function* (options?: {
+  readonly runtimeMode?: RuntimeMode;
+  readonly client?: Client;
+  readonly title?: () => string;
+  readonly deleted?: boolean;
+  readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
+  readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped();
+  const checkout = path.join(root, "checkout");
+  yield* fs.makeDirectory(checkout);
+  const outside = path.join(root, "outside.png");
+  yield* fs.writeFileString(outside, "png");
+  yield* fs.writeFileString(path.join(checkout, "today.png"), "png");
+  yield* fs.symlink(outside, path.join(checkout, "linked.png"));
+
+  const sent: Array<Parameters<MailOutbox.MailOutbox["Service"]["send"]>[0]> = [];
+  const replied: Array<Parameters<MailOutbox.MailOutbox["Service"]["reply"]>[0]> = [];
+  const asked: Array<MailOutbox.MailCaller> = [];
+  const dependencies = yield* Layer.mergeAll(
+    Layer.succeed(McpInvocationContext.McpInvocationContext, {
+      environmentId,
+      requestNamespace: "provider:mail",
+      ...(options?.client === undefined
+        ? {
+            thread: {
+              threadId,
+              providerSessionId: "provider:mail",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+            client: undefined,
+          }
+        : { thread: undefined, client: options.client }),
+      capabilities: new Set(["orchestration" as const]),
+      issuedAt: 0,
+      ...(options?.sandboxFile === undefined ? {} : { compute: "bound_root" as const }),
+    }),
+    layerStub({
+      readToPublish: (_, { path }) => options!.sandboxFile!(path),
+    }),
+    Layer.effect(
+      ThreadManagement.ThreadManagementService,
+      Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+        ThreadManagement.ThreadManagementService.of({
+          ...real,
+          getThreadShell: (id) =>
+            Effect.succeed(
+              options?.deleted !== true && (id === threadId || id === otherThreadId)
+                ? {
+                    ...liveThreadShell(id, { runtimeMode: options?.runtimeMode ?? "full-access" }),
+                    title: options?.title?.() ?? `Title of ${id}`,
+                    worktreePath: checkout,
+                  }
+                : null,
+            ),
+        }),
+      ),
+    ),
+    Layer.succeed(
+      MailOutbox.MailOutbox,
+      MailOutbox.MailOutbox.of({
+        send: (input) => Effect.sync(() => (sent.push(input), sentMail)),
+        reply: (input) => Effect.sync(() => (replied.push(input), sentMail)),
+        list: ({ caller }) =>
+          Effect.sync(() => {
+            asked.push(caller);
+            return [{ ...sentMail, title: "Older", sentAt: "2026-12-25T10:00:00.000Z" }, sentMail];
+          }),
+        read: () => Effect.succeed({ ...sentMail, messages: [] }),
+        withdraw: () => Effect.succeed(sentMail),
+        ...options?.outbox,
+      }),
+    ),
+  ).pipe(
+    Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mail-tools" })),
+    Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "home"))),
+    Layer.build,
+  );
+  const kit = yield* MailboxToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(MailboxHandlers.layer).pipe(
+        Layer.provide(Layer.succeedContext(dependencies)),
+      ),
+    ),
+  );
+  const call = <Name extends keyof typeof MailboxToolkit.tools>(
+    name: Name,
+    args: Parameters<typeof kit.handle<Name>>[1],
+  ) =>
+    kit.handle(name, args).pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.map((results) => results.at(-1)?.result),
+      Effect.provide(dependencies),
+    );
+  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
+  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, call };
+});
+
+const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
+
+it.layer(NodeServices.layer)("mail tools", (it) => {
+  it.effect("a mail goes out as its own thread's, with files and threads the outbox can use", () =>
+    Effect.gen(function* () {
+      const { checkout, sent, call } = yield* harness();
+      const result = yield* call("t3_mail_send", {
+        ...decision,
+        questions: [
+          {
+            id: "go",
+            header: "Go",
+            question: "Go?",
+            options: [{ label: "Yes" }, { label: "No" }],
+            predicted: "Yes",
+          },
+        ],
+        combined: [{ label: "Yes to all", answers: { go: "Yes" } }],
+        actions: [{ id: "drop", label: "Drop it" }],
+        files: [{ path: "today.png", caption: "Today", group: "Before" }],
+        about: [{ threadId: otherThreadId }],
+        userAskedIn: {},
+        clientRequestId: "mail-1",
+      });
+      expect(result).toMatchObject({ mail: { mailId, status: { state: "queued" } } });
+      expect(sent).toMatchObject([
+        {
+          caller: { origin: "internal", threadId },
+          clientRequestId: "mail-1",
+          draft: {
+            questions: [{ id: "go", predicted: "Yes" }],
+            actions: [{ id: "drop", label: "Drop it" }],
+            files: [{ path: `${checkout}/today.png`, caption: "Today", group: "Before" }],
+            about: [{ environmentId, threadId: otherThreadId }],
+            userAskedIn: { environmentId, threadId },
+          },
+        },
+      ]);
+    }),
+  );
+
+  it.effect("a refused draft says what to change, and nothing goes out", () =>
+    Effect.gen(function* () {
+      const { sent, call } = yield* harness();
+      expect(yield* call("t3_mail_send", { ...decision, kind: "update" })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("pass `userAskedIn`"),
+      });
+      const unanswerable = { id: "why", header: "Why", question: "Why?", options: [] };
+      expect(yield* call("t3_mail_send", { ...decision, questions: [unanswerable] })).toMatchObject(
+        {
+          code: "invalid_request",
+          message: expect.stringContaining("`allowCustomAnswer: true`"),
+        },
+      );
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          about: [{ threadId: ThreadId.make("thread:gone") }],
+          clientRequestId: "mail-1",
+        }),
+      ).toMatchObject({
+        code: "thread_not_found",
+        message: expect.stringContaining("an earlier try"),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          userAskedIn: { environmentId: EnvironmentId.make("environment:other") },
+        }),
+      ).toMatchObject({ message: expect.stringContaining("`threadId`") });
+      expect(sent).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "only full access sends a file from outside the checkout, and none sends T3's own",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const supervised = yield* harness({ runtimeMode: "approval-required" });
+        yield* fs.link(supervised.outside, `${supervised.checkout}/hard.png`);
+        for (const path of [
+          "../outside.png",
+          supervised.outside,
+          "linked.png",
+          "hard.png",
+          "missing.png",
+        ]) {
+          expect(
+            yield* supervised.call("t3_mail_send", { ...decision, files: [{ path }] }),
+          ).toMatchObject({ code: "capability_denied" });
+        }
+        expect(supervised.sent).toEqual([]);
+        yield* supervised.call("t3_mail_send", { ...decision, files: [{ path: "today.png" }] });
+        expect(supervised.sent).toHaveLength(1);
+
+        const full = yield* harness();
+        yield* full.call("t3_mail_send", { ...decision, files: [{ path: "linked.png" }] });
+        expect(full.sent[0]?.draft.files).toEqual([{ path: full.outside, name: "linked.png" }]);
+        const secret = `${full.secretsDir}/key`;
+        yield* fs.makeDirectory(full.secretsDir, { recursive: true });
+        yield* fs.writeFileString(secret, "secret");
+        expect(
+          yield* full.call("t3_mail_send", { ...decision, files: [{ path: secret }] }),
+        ).toMatchObject({ code: "capability_denied" });
+        expect(full.sent).toHaveLength(1);
+      }),
+  );
+
+  it.effect("a retry is the same draft after a thread is renamed", () =>
+    Effect.gen(function* () {
+      let title = "New thread";
+      const { sent, call } = yield* harness({ title: () => title });
+      const update = {
+        ...decision,
+        kind: "update",
+        userAskedIn: {},
+        about: [{ threadId: otherThreadId }],
+        clientRequestId: "mail-1",
+      } as const;
+      yield* call("t3_mail_send", update);
+      title = "Orders move to partitions";
+      yield* call("t3_mail_send", update);
+      expect(sent[1]).toEqual(sent[0]);
+    }),
+  );
+
+  it.effect("a file that can't be sent is named as the agent named it", () =>
+    Effect.gen(function* () {
+      const { checkout, outside, call } = yield* harness({
+        outbox: {
+          send: ({ draft }) =>
+            Effect.fail(
+              new MailOutbox.MailFileUnreadableError({
+                path: draft.files?.flatMap((file) => ("path" in file ? [file.path] : []))[1] ?? "",
+              }),
+            ),
+        },
+      });
+      const files = [{ path: "today.png" }, { path: "linked.png" }];
+      const failed = yield* call("t3_mail_send", { ...decision, files });
+      expect(failed).toMatchObject({ message: expect.stringContaining("`linked.png`") });
+      expect(JSON.stringify(failed)).not.toContain(outside);
+      expect(
+        yield* call("t3_mail_send", { ...decision, files: [{ path: checkout }] }),
+      ).toMatchObject({ code: "invalid_request", message: expect.stringContaining("no file") });
+    }),
+  );
+
+  it.effect("a sandbox's mail takes its files from the sandbox, and its words as written", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const carried: Array<{ readonly path: string; readonly text: string }> = [];
+      const carry = (files: MailDraft["files"]) =>
+        Effect.forEach(files ?? [], (file) =>
+          "path" in file
+            ? Effect.map(fs.readFileString(file.path), (text) =>
+                carried.push({ path: file.path, text }),
+              )
+            : Effect.void,
+        ).pipe(Effect.orDie, Effect.as(sentMail));
+      let sandboxFile: Effect.Effect<Uint8Array, ComputeFailure> = Effect.succeed(
+        new TextEncoder().encode("the sandbox's"),
+      );
+      const { call, stateDir } = yield* harness({
+        sandboxFile: () => sandboxFile,
+        outbox: {
+          send: ({ draft }) => {
+            expect(draft.body).toBe("Publish the post");
+            expect(draft.files).toMatchObject([{ name: "today.png" }]);
+            return carry(draft.files);
+          },
+          reply: ({ said }) => carry(said.files),
+        },
+      });
+      const mail = { ...decision, body: "Publish the post", files: [{ path: "today.png" }] };
+      yield* call("t3_mail_send", mail);
+      yield* call("t3_mail_send", mail);
+      yield* call("t3_mail", { action: "reply", mailId, body: "Done", files: mail.files });
+      expect(carried.map(({ text }) => text)).toEqual(Array(3).fill("the sandbox's"));
+      expect(new Set(carried.map(({ path }) => path)).size).toBe(1);
+      expect(yield* fs.readDirectory(`${stateDir}/mail-from-sandbox`)).toEqual([]);
+
+      for (const [refused, reason] of [
+        [failure("unavailable"), "couldn't be read from the sandbox"],
+        [failure("not_found"), "no file"],
+        [failure("denied", "roots"), "may not leave"],
+        [failure("denied", "saved_value"), "saved for this project"],
+        [failure("invalid_request", "quota"), "over 64 MB"],
+      ] as const) {
+        sandboxFile = refused;
+        expect(yield* call("t3_mail_send", mail)).toMatchObject({
+          message: expect.stringContaining(reason),
+        });
+      }
+      expect(carried).toHaveLength(3);
+    }),
+  );
+
+  it.effect("an outside client mails as itself; a linked machine and a read-only one can't", () =>
+    Effect.gen(function* () {
+      const outside = yield* harness({ client: outsideClient });
+      yield* outside.call("t3_mail_send", decision);
+      expect(outside.sent[0]?.caller).toEqual({
+        origin: "external",
+        sessionId: outsideClient.sessionId,
+        client: "Laptop agent",
+      });
+
+      const linked = yield* harness({ client: { ...outsideClient, linked: true } });
+      const readOnly = yield* harness({ client: { ...outsideClient, access: "read-only" } });
+      for (const { call, sent } of [linked, readOnly]) {
+        expect(yield* call("t3_mail_send", decision)).toMatchObject({ code: "capability_denied" });
+        expect(yield* call("t3_mail", { action: "withdraw", mailId })).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(sent).toEqual([]);
+      }
+      expect(yield* linked.call("t3_mail", { action: "list" })).toMatchObject({
+        code: "capability_denied",
+      });
+    }),
+  );
+
+  it.effect(
+    "a reply writes back in the mail and keeps apart what is left out and what is gone",
+    () =>
+      Effect.gen(function* () {
+        const { replied, call } = yield* harness();
+        expect(yield* call("t3_mail", { action: "reply", mailId })).toMatchObject({
+          message: expect.stringContaining("`body`"),
+        });
+        yield* call("t3_mail", { action: "reply", mailId, body: "Done.", questions: [] });
+        expect(replied).toEqual([
+          {
+            caller: { origin: "internal", threadId },
+            mailId,
+            said: { body: "Done.", questions: [] },
+          },
+        ]);
+      }),
+  );
+
+  it.effect("read numbers the agent's messages, which the user's comments point to", () =>
+    Effect.gen(function* () {
+      const at = "2026-12-26T10:00:00.000Z";
+      const said = { by: "agent", at, body: "Look", files: [] } as const;
+      const { call } = yield* harness({
+        outbox: {
+          read: () =>
+            Effect.succeed({
+              ...sentMail,
+              messages: [
+                { ...said, id: MailMessageId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e21"), seq: 1 },
+                {
+                  ...said,
+                  id: MailMessageId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e22"),
+                  seq: null,
+                },
+              ],
+            }),
+        },
+      });
+      expect(yield* call("t3_mail", { action: "read", mailId })).toMatchObject({
+        messages: [{ seq: 1 }, { seq: null }],
+      });
+    }),
+  );
+
+  it.effect("list and read ask for the caller's own mail, and a refusal keeps its words", () =>
+    Effect.gen(function* () {
+      const { asked, call } = yield* harness({
+        outbox: {
+          read: ({ mailId }) => Effect.fail(new MailNotFoundError({ mailId })),
+          withdraw: ({ mailId }) =>
+            Effect.fail(new MailAlreadyClosedError({ mailId, outcome: "done" })),
+        },
+      });
+      expect(yield* call("t3_mail", { action: "list" })).toMatchObject({
+        mails: [{ title: sentMail.title }, { title: "Older" }],
+      });
+      expect(asked).toEqual([{ origin: "internal", threadId }]);
+      expect(yield* call("t3_mail", { action: "read" })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("`mailId`"),
+      });
+      expect(yield* call("t3_mail", { action: "read", mailId })).toMatchObject({
+        message: "This mail isn't here.",
+      });
+      expect(yield* call("t3_mail", { action: "withdraw", mailId })).toMatchObject({
+        message: "This mail is already closed (done).",
+      });
+
+      const deleted = yield* harness({ deleted: true });
+      for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {
+        expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });
+      }
+    }),
+  );
+});

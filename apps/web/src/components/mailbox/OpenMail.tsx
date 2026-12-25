@@ -32,12 +32,14 @@ import {
   ComposerDockResizeHandle,
   useComposerDockWidthStore,
 } from "../chat/ComposerDockResizeHandle";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { MailCardWorkspaceView } from "./cards/MailCardFullView";
 import { MailCardsProvider } from "./cards/MailCardsContext";
-import { MailboxShell, LoadingMail, MailboxProblem } from "./MailboxShell";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
+import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { changeMailDraft } from "./mailDraft";
@@ -129,10 +131,16 @@ function MailHeader({
           <T context="mailbox">Mail</T>
         </Button>
       ) : null}
-      {icon}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
-        {title}
-      </span>
+      {isMobile ? (
+        <span className="flex flex-1 justify-center">{icon}</span>
+      ) : (
+        <>
+          {icon}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+            {title}
+          </span>
+        </>
+      )}
       {actions}
     </>
   );
@@ -283,7 +291,9 @@ function MailPage({
                 }}
               >
                 <div
-                  className="flex h-full flex-col overflow-y-auto scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+                  tabIndex={-1}
+                  data-workspace-focus-default={isMobile ? "" : undefined}
+                  className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
                   style={
                     {
                       "--chat-composer-dock-size":
@@ -293,7 +303,6 @@ function MailPage({
                 >
                   <div
                     tabIndex={-1}
-                    data-workspace-focus-default={isMobile ? "" : undefined}
                     className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
                   >
                     <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
@@ -324,6 +333,7 @@ function MailPage({
                           isDropping && "opacity-60",
                         )}
                       >
+                        <MailboxAwayNotice />
                         {isSidebarVisible ? null : <MailUndoNotice />}
                         <MailComposer control={control} />
                       </div>
@@ -348,6 +358,7 @@ function MailBody({
   control: MailReplyControl;
   machine: string;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const now = useNowMinuteMs();
   const { environmentId } = control.mailRef;
@@ -358,8 +369,15 @@ function MailBody({
       <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(mail.title)}>
         {mail.title}
       </h1>
-      <p className="mt-1.5 truncate border-b border-border pb-4 text-xs text-muted-foreground">
-        {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+      <p className="mt-1.5 flex min-w-0 items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate">
+          {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+        </span>
+        {mail.origin.claimed.origin === "external" ? (
+          <Badge variant="secondary">
+            {gt({ context: "mail from an agent outside this app" })`External`}
+          </Badge>
+        ) : null}
       </p>
       <div className="pt-4">
         {isBeingWritten ? (

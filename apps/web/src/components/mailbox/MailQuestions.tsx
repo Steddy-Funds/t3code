@@ -44,6 +44,7 @@ import { Kbd } from "../ui/kbd";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { MailCardTrigger } from "./cards/MailCardPreview";
+import { mailQuestionAnchor } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
@@ -278,7 +279,7 @@ function QuestionRow({
     </>
   );
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
+    <div {...mailQuestionAnchor(question.id)} className="flex items-center gap-4 px-4 py-3">
       {card !== undefined && question.card !== undefined ? (
         <MailCardTrigger
           message={message}
@@ -352,7 +353,7 @@ function QuestionSection({
     </>
   );
   return (
-    <section className="group/mail-question px-4 pt-3 pb-3.5">
+    <section {...mailQuestionAnchor(question.id)} className="group/mail-question px-4 pt-3 pb-3.5">
       <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
         <span className="min-w-0 truncate">
           {howMany === null ? header : `${header} · ${howMany}`}

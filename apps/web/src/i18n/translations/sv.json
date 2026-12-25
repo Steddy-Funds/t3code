@@ -13152,6 +13152,7 @@
   "a2f15000cda4d611": ["Svara ", ["agent"], "…"],
   "472d997acb54860e": "Den här anslutningen kan läsa post men inte svara",
   "e3ab2e2511c53475": "Skickar",
+  "fa0a5b9eecf63d72": "Filer laddas fortfarande upp",
   "f31917b6fa995267": "Skicka",
   "cd510d9826cff631": "Fråga",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
@@ -13189,6 +13190,16 @@
   "61a3d1ef248832b0": ["Ladda ner ", ["name"]],
   "edc466b402d35029": "Kom inte fram",
   "8ff27aa69c646f8b": "Kunde inte läsas in",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " fråga"],
+        "other": [["answered"], "/", ["count"], " frågor"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Inget av dessa",
   "b5f87080ee35357e": ["Välj minst ", ["count"]],
   "65ad422d24f5314e": "Välj alla som passar",
@@ -13208,6 +13219,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Åtgärd",
   "94df02aeba320b1d": [["count"], " frågor"],
   "3e6762f90d586d60": "Läser in post",
   "4d469b3fe2d61e01": {
@@ -13224,6 +13236,8 @@
   "d3cefa3c951eb2b9": "Skrivs…",
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
+  "d81f4ac87ffbe784": "Brevlådan är offline",
+  "c899b61965f39f69": "Brevlådan återansluter",
   "93e59a2de869c814": "Ingen av dina datorer kör ett T3 Code med brevlåda. Uppdatera en för att få post.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13265,18 +13279,19 @@
   "260967cda133a309": "Sammanfattas. Tills dess är detta agentens eget meddelande.",
   "a4c443c472b57f99": "Post eller trådar",
   "fb026022fd9b1dc6": ["Post, ", ["count"], " väntar"],
-  "871fb342962363b1": [["mailbox"], " svarar inte. De skickas när den är tillbaka."],
+  "0285cd4060a6c1c4": ["Skickas vidare när ", ["mailbox"], " är tillbaka."],
   "ebe3477ac28e88c4": [["machine"], " har ingen länk till ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " godtar inte längre länken från ", ["machine"], "."],
   "dbaab74eea17a386": ["Länken från ", ["machine"], " till ", ["mailbox"], " kan bara läsa."],
   "81c67441d144d672": [["mailbox"], " behöver en nyare version av T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Finns inte längre på ", ["mailbox"], ". Bara agenten kan skicka igen."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 brev når inte ", ["mailbox"]],
-        "other": [["count"], " brev når inte ", ["mailbox"]]
+        "=1": ["1 brev från ", ["machine"], " når inte ", ["mailbox"]],
+        "other": [["count"], " brev från ", ["machine"], " når inte ", ["mailbox"]]
       }
     ]
   ],

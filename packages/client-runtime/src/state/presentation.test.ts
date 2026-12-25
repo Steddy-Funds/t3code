@@ -1,14 +1,43 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  type ProviderOutage,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
-import { AVAILABLE_CONNECTION_STATE, PrimaryConnectionTarget } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as Persistence from "../platform/persistence.ts";
+import {
+  dismissOutages,
+  type OutageDismissals,
+  outageNotices,
+  outagePlace,
+  settleOutageDismissals,
+} from "../providerOutages.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
 } from "./presentation.ts";
 import type { EnvironmentCatalogState } from "./connections.ts";
+import { createServerEnvironmentAtoms, EnvironmentServers } from "./server.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const FIRST = EnvironmentId.make("first");
 const SECOND = EnvironmentId.make("second");
@@ -47,6 +76,7 @@ function harness() {
     catalogValueAtom: catalog,
     stateAtom: () => state,
     serverConfigValueAtom: configs,
+    connectedProvidersAtom: () => Atom.make(null),
   });
   const summaries = createEnvironmentSummaryAtoms({
     catalogValueAtom: catalog,
@@ -192,4 +222,177 @@ describe("connection subscriptions", () => {
       h.registry.dispose();
     }
   });
+});
+
+const SIGNED_OUT: ProviderOutage = {
+  kind: "sign_in",
+  since: "2026-12-24T14:20:00.000Z",
+  message: "401 Unauthorized",
+};
+
+const configWith = (...outages: ProviderOutage[]) =>
+  ({
+    environment: { label: "studio", serverVersion: "1.0.0", capabilities: {} },
+    settings: {},
+    keybindings: [],
+    issues: [],
+    providers: [
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        auth: { status: "authenticated" },
+        models: [],
+        slashCommands: [],
+        skills: [],
+        outages,
+      },
+    ],
+  }) as unknown as ServerConfig;
+
+const outageClient = Effect.fn("TestOutages.client")(function* (options: {
+  readonly cached: ServerConfig;
+  readonly dismissals?: OutageDismissals;
+}) {
+  const transport = yield* SubscriptionRef.make(Option.none<RpcSession>());
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: entry(FIRST).target,
+    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    session: transport,
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+    _environmentId,
+    stream,
+  ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const runtime = Atom.runtime(
+    EnvironmentServers.layer({}).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+            followStream,
+            entries: yield* SubscriptionRef.make(new Map([[FIRST, entry(FIRST)]])),
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+          Layer.succeed(Persistence.EnvironmentCacheStore, {
+            loadServerConfig: () => Effect.succeedSome(options.cached),
+            saveServerConfig: () => Effect.void,
+          } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+        ),
+      ),
+    ),
+  );
+  const servers = createServerEnvironmentAtoms(runtime, {
+    initialConfigValueAtom: createEnvironmentSessionAtoms(runtime).initialConfigValueAtom,
+  });
+  const { outageCausesAtom, outageMachinesAtom } = createEnvironmentPresentationAtoms({
+    catalogValueAtom: Atom.make<EnvironmentCatalogState>({
+      isReady: true,
+      entries: new Map([[FIRST, entry(FIRST)]]),
+    }),
+    stateAtom: () =>
+      Atom.make(
+        AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" as const }),
+      ),
+    serverConfigValueAtom: servers.configValueAtom,
+    connectedProvidersAtom: servers.connectedProvidersAtom,
+  });
+  const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (atoms) =>
+    Effect.sync(() => atoms.dispose()),
+  );
+  const seen = yield* Queue.unbounded<string>();
+  let dismissals = options.dismissals ?? [];
+  let shown = "";
+  const show = () => {
+    const causes = registry.get(outageCausesAtom);
+    const machines = registry.get(outageMachinesAtom);
+    dismissals = settleOutageDismissals(dismissals, causes, machines);
+    const notices = outageNotices(causes, dismissals).map((cause) => mSource(outagePlace(cause)));
+    const connected = machines.some((machine) => machine.connected);
+    const next = `${connected ? "connected" : "waiting"}: ${notices.join()}`;
+    if (next !== shown) Queue.offerUnsafe(seen, next);
+    shown = next;
+  };
+  yield* Effect.acquireRelease(
+    Effect.sync(() => registry.subscribe(outageMachinesAtom, show, { immediate: true })),
+    (stop) => Effect.sync(stop),
+  );
+  yield* AtomRegistry.getResult(
+    registry,
+    servers.configProjection({ environmentId: FIRST, input: {} }),
+  );
+
+  return {
+    connect: Effect.fn("TestOutages.connect")(function* () {
+      const snapshots = yield* Queue.unbounded<ServerConfig>();
+      const opened = yield* Queue.unbounded<void>();
+      const events = Stream.fromQueue(snapshots).pipe(
+        Stream.map((config): ServerConfigStreamEvent => ({ version: 1, type: "snapshot", config })),
+      );
+      const session = {
+        initialConfig: Effect.never,
+        closed: Effect.never,
+        subscribeServerConfig: () =>
+          Stream.unwrap(Queue.offer(opened, undefined).pipe(Effect.as(events))),
+      } as unknown as RpcSession;
+      yield* SubscriptionRef.set(transport, Option.none());
+      yield* SubscriptionRef.set(transport, Option.some(session));
+      yield* Queue.take(opened);
+      return (config: ServerConfig) => Queue.offer(snapshots, config);
+    }),
+    dismiss: () => {
+      dismissals = dismissOutages(dismissals, registry.get(outageCausesAtom));
+      show();
+    },
+    dismissals: () => dismissals,
+    next: Queue.take(seen),
+  };
+});
+
+describe("outages over a connection", () => {
+  it.effect("keeps a dismissal when the server or the client starts again", () =>
+    Effect.gen(function* () {
+      const before = yield* outageClient({ cached: configWith() });
+      expect(yield* before.next).toBe("waiting: ");
+      const firstSnapshot = yield* before.connect();
+      yield* firstSnapshot(configWith(SIGNED_OUT));
+      expect(yield* before.next).toBe("connected: All models on studio");
+      before.dismiss();
+      expect(yield* before.next).toBe("connected: ");
+
+      const afterServerRestart = yield* before.connect();
+      expect(yield* before.next).toBe("waiting: ");
+      yield* afterServerRestart(configWith(SIGNED_OUT));
+      expect(yield* before.next).toBe("connected: ");
+
+      const after = yield* outageClient({
+        cached: configWith(),
+        dismissals: before.dismissals(),
+      });
+      expect(yield* after.next).toBe("waiting: ");
+      const afterClientRestart = yield* after.connect();
+      yield* afterClientRestart(configWith(SIGNED_OUT));
+      expect(yield* after.next).toBe("connected: ");
+    }),
+  );
+
+  it.effect("shows nothing of an outage that ended while the client was away", () =>
+    Effect.gen(function* () {
+      const client = yield* outageClient({ cached: configWith(SIGNED_OUT) });
+      expect(yield* client.next).toBe("waiting: ");
+      const snapshot = yield* client.connect();
+      yield* snapshot(configWith());
+      expect(yield* client.next).toBe("connected: ");
+
+      yield* snapshot(configWith(SIGNED_OUT));
+      expect(yield* client.next).toBe("connected: All models on studio");
+      const nextSnapshot = yield* client.connect();
+      expect(yield* client.next).toBe("waiting: ");
+      yield* nextSnapshot(configWith());
+      expect(yield* client.next).toBe("connected: ");
+    }),
+  );
 });

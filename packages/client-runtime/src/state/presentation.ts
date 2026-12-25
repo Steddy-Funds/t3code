@@ -116,6 +116,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly connectedProvidersAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<ServerProvider> | null>;
 }) {
   const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -243,14 +246,15 @@ export function createEnvironmentPresentationAtoms<E>(input: {
 
   const outageMachinesAtom = Atom.make((get): ReadonlyArray<OutageMachine> => {
     const next = [...get(presentationsWithProvidersAtom)].map(
-      ([environmentId, { connection, entry, serverConfig }]): OutageMachine => ({
-        environmentId,
-        label: serverConfig?.environment.label ?? entry.target.label,
-        connected: connection.phase === "connected" && serverConfig !== null,
-        providers: (serverConfig?.providers ?? []).filter(
-          (provider) => (provider.outages?.length ?? 0) > 0,
-        ),
-      }),
+      ([environmentId, { entry, serverConfig }]): OutageMachine => {
+        const providers = get(input.connectedProvidersAtom(environmentId));
+        return {
+          environmentId,
+          label: serverConfig?.environment.label ?? entry.target.label,
+          connected: providers !== null,
+          providers: (providers ?? []).filter((provider) => (provider.outages?.length ?? 0) > 0),
+        };
+      },
     );
     const previous = Option.getOrNull(get.self<ReadonlyArray<OutageMachine>>());
     return previous !== null && sameOutageMachines(previous, next) ? previous : next;

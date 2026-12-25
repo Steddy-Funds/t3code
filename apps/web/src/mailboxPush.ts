@@ -207,6 +207,7 @@ function detectDeviceLabel(
     return "iPad";
   }
   if (/Android/i.test(env.userAgent)) return "Android";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- device label stored on the server
   if (/Macintosh|Mac OS/i.test(env.userAgent)) return "Mac";
   if (/Windows/i.test(env.userAgent)) return "Windows";
   if (/Linux/i.test(env.userAgent)) return "Linux";

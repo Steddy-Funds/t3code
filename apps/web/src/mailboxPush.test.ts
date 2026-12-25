@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the static web app manifest and verifies its icon files exist.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

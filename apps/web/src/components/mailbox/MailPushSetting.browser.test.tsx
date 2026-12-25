@@ -1,135 +1,174 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
-import type { ReactNode } from "react";
+import type { MailPushSubscription, MailPushUnsubscribeInput } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import type {
-  MailPushAvailability,
-  MailPushBrowserSubscription,
-  MailPushSubscribeOutcome,
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  type MailPushBrowserSubscription,
+  type MailPushEnvironment,
 } from "../../mailboxPush";
+import { MailPushSettingControl } from "./MailPushSetting";
 
-const allowed = Atom.make(true);
-const denied = Atom.make(false);
+const SAMPLE_VAPID_KEY = bytesToBase64Url(new Uint8Array(65).fill(4).buffer);
+const SAMPLE_P256DH = new Uint8Array(65).fill(9).buffer;
+const SAMPLE_AUTH = new Uint8Array(16).fill(3).buffer;
 
-const mocks = vi.hoisted(() => ({
-  availability: { available: true } as MailPushAvailability,
-  subscription: null as MailPushBrowserSubscription | null,
-  permitted: true,
-  subscribeOutcome: {
-    status: "subscribed",
-    endpoint: "https://web.push.apple.com/Q1",
-  } as MailPushSubscribeOutcome,
-  subscribe: vi.fn(),
-  unsubscribe: vi.fn(),
-  pushKeyResult: { _tag: "Success" as const, value: { publicKey: "BTestKey" } },
-  subscribeResult: { _tag: "Success" as const, value: undefined },
-  unsubscribeResult: { _tag: "Success" as const, value: undefined },
-}));
+function makeEnv(overrides?: Partial<MailPushEnvironment>): {
+  readonly env: MailPushEnvironment;
+  readonly getActiveSubscription: () => MailPushBrowserSubscription | null;
+} {
+  let activeSubscription: MailPushBrowserSubscription | null = null;
+  const makeBrowserSubscription = (): MailPushBrowserSubscription => ({
+    endpoint: "https://web.push.apple.com/QBrowserTest1",
+    options: { applicationServerKey: base64UrlToBytes(SAMPLE_VAPID_KEY).buffer },
+    getKey: (name) => (name === "p256dh" ? SAMPLE_P256DH : SAMPLE_AUTH),
+    unsubscribe: async () => {
+      activeSubscription = null;
+      return true;
+    },
+  });
 
-vi.mock(import("../../mailboxPush"), async () => ({
-  mailboxPushKeyCommand: { label: "mailbox:push-key", permissionAtom: () => allowed },
-  mailboxPushSubscribeCommand: {
-    label: "mailbox:push-subscribe",
-    permissionAtom: () => (mocks.permitted ? allowed : denied),
-  },
-  mailboxPushUnsubscribeCommand: {
-    label: "mailbox:push-unsubscribe",
-    permissionAtom: () => (mocks.permitted ? allowed : denied),
-  },
-  getMailPushAvailability: () => mocks.availability,
-  getMailPushSubscription: async () => mocks.subscription,
-  subscribeMailPush: (input: Parameters<typeof mocks.subscribe>[0]) => mocks.subscribe(input),
-  unsubscribeMailPush: (input: Parameters<typeof mocks.unsubscribe>[0]) => mocks.unsubscribe(input),
-}));
-
-vi.mock(import("../../state/use-atom-command"), () => ({
-  useAtomCommand: ((command: { readonly label: string }) => {
-    if (command.label === "mailbox:push-key") return async () => mocks.pushKeyResult;
-    if (command.label === "mailbox:push-subscribe") return async () => mocks.subscribeResult;
-    return async () => mocks.unsubscribeResult;
-  }) as never,
-}));
-
-vi.mock(import("../settings/settingsLayout"), () => ({
-  SettingsRow: (({
-    title,
-    status,
-    control,
-  }: {
-    title: ReactNode;
-    status?: ReactNode;
-    control?: ReactNode;
-  }) => (
-    <div>
-      <h3>{title}</h3>
-      {status ? <div data-testid="status">{status}</div> : null}
-      {control}
-    </div>
-  )) as never,
-}));
-
-import { MailPushSetting } from "./MailPushSetting";
-
-const ENV_ID = "env-1" as EnvironmentId;
-
-function setup(overrides?: {
-  readonly availability?: MailPushAvailability;
-  readonly subscription?: MailPushBrowserSubscription | null;
-  readonly permitted?: boolean;
-}) {
-  mocks.availability = overrides?.availability ?? { available: true };
-  mocks.subscription = overrides?.subscription ?? null;
-  mocks.permitted = overrides?.permitted ?? true;
-  mocks.subscribe.mockReset().mockImplementation(async () => mocks.subscribeOutcome);
-  mocks.unsubscribe.mockReset().mockResolvedValue({ unsubscribed: true });
+  const env: MailPushEnvironment = {
+    isSecureContext: true,
+    protocol: "https:",
+    origin: "https://steddy-compute.tail.ts.net",
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+    platform: "iPhone",
+    maxTouchPoints: 5,
+    standalone: true,
+    isDesktopApp: false,
+    pushManager: {
+      getSubscription: async () => activeSubscription,
+      subscribe: async () => {
+        activeSubscription = makeBrowserSubscription();
+        return activeSubscription;
+      },
+    },
+    notificationPermission: "default",
+    requestNotificationPermission: async () => "granted",
+    ...overrides,
+  };
+  return { env, getActiveSubscription: () => activeSubscription };
 }
 
 describe("MailPushSetting", () => {
   it.each([
-    ["no_https", "Open T3 Code over HTTPS to turn on notifications."],
-    ["not_home_screen", "Add T3 Code to your Home Screen, then open it from there."],
+    [
+      "no_https",
+      { isSecureContext: false, protocol: "http:", origin: "http://100.64.0.2:3780" },
+      "Open T3 Code over HTTPS to turn on notifications.",
+    ],
+    [
+      "not_home_screen",
+      { standalone: false, pushManager: null, notificationPermission: null },
+      "Add T3 Code to your Home Screen, then open it from there.",
+    ],
     [
       "permission_denied",
+      { notificationPermission: "denied" as const },
       "Notifications are blocked. Allow them in your browser or system settings.",
     ],
-    ["unsupported", "This browser doesn't support push notifications."],
-  ] as const)("keeps the switch disabled and explains %s", async (reason, expectedText) => {
-    setup({ availability: { available: false, reason } });
-    await using screen = await render(<MailPushSetting environmentId={ENV_ID} />);
+    ["unsupported", { pushManager: null }, "This browser doesn't support push notifications."],
+  ] as const)("keeps the switch disabled and explains %s", async (_reason, envOverrides, text) => {
+    const { env } = makeEnv(envOverrides);
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-1"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={async () => undefined}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
 
     await expect.element(screen.getByRole("switch", { name: "Notify me" })).toBeDisabled();
-    await expect.element(screen.getByText(expectedText)).toBeVisible();
+    await expect.element(screen.getByText(text)).toBeVisible();
   });
 
-  it("shows no extra status text when available and toggles subscribe and unsubscribe", async () => {
-    setup();
-    await using screen = await render(<MailPushSetting environmentId={ENV_ID} />);
+  it("shows no extra text when available and toggles subscribe and unsubscribe", async () => {
+    const { env, getActiveSubscription } = makeEnv();
+    const getPublicKey = vi.fn(async () => SAMPLE_VAPID_KEY);
+    const register = vi.fn(async (_subscription: MailPushSubscription) => undefined);
+    const unregister = vi.fn(async (_input: MailPushUnsubscribeInput) => undefined);
+
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-1"
+        getPublicKey={getPublicKey}
+        register={register}
+        unregister={unregister}
+        env={env}
+      />,
+    );
     const toggle = screen.getByRole("switch", { name: "Notify me" });
 
     await expect.element(toggle).toBeEnabled();
     await expect.element(toggle).not.toBeChecked();
-    expect(screen.getByTestId("status").query()).toBeNull();
+    expect(screen.container.textContent?.trim()).toBe("Notify me");
 
     await userEvent.click(toggle);
     await expect.element(toggle).toBeChecked();
-    expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]?.[0].origin).toBe("https://steddy-compute.tail.ts.net");
+    expect(getActiveSubscription()?.endpoint).toBe("https://web.push.apple.com/QBrowserTest1");
 
     await userEvent.click(toggle);
     await expect.element(toggle).not.toBeChecked();
-    expect(mocks.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(unregister).toHaveBeenCalledWith({
+      endpoint: "https://web.push.apple.com/QBrowserTest1",
+    });
+    expect(getActiveSubscription()).toBeNull();
   });
 
   it("disables the switch when the connection lacks operate permission", async () => {
-    setup({ permitted: false });
-    await using screen = await render(<MailPushSetting environmentId={ENV_ID} />);
+    const { env } = makeEnv();
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate={false}
+        hasEnvironment
+        cacheKey="env-1"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={async () => undefined}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
 
     await expect.element(screen.getByRole("switch", { name: "Notify me" })).toBeDisabled();
     await expect
       .element(screen.getByText("This connection can't change notifications on this machine."))
       .toBeVisible();
+  });
+
+  it("shows an alert and keeps the switch off when server registration fails", async () => {
+    const { env, getActiveSubscription } = makeEnv();
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-1"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={async () => {
+          throw new Error("Push endpoint refused");
+        }}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await expect.element(toggle).toBeEnabled();
+
+    await userEvent.click(toggle);
+    await expect.element(toggle).not.toBeChecked();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Push endpoint refused");
+    expect(getActiveSubscription()).toBeNull();
   });
 });

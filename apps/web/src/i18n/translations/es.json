@@ -27371,10 +27371,65 @@
     ", desde ",
     ["time"]
   ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["El presupuesto de esta clave para ", ["model"], " está agotado desde ", ["time"]],
+        "other": [
+          "El presupuesto de esta clave para ",
+          ["count"],
+          " modelos está agotado desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["El presupuesto de esta clave está agotado desde ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "El presupuesto de esta clave para ",
+          ["model"],
+          " está agotado. Disponible de nuevo: ",
+          ["time"]
+        ],
+        "other": [
+          "El presupuesto de esta clave para ",
+          ["count"],
+          " modelos está agotado. Disponible de nuevo: ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": [
     "El presupuesto de esta clave está agotado. Disponible de nuevo: ",
     ["time"]
+  ],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "El presupuesto de esta clave para ",
+          ["model"],
+          " está agotado. Disponible de nuevo aproximadamente: ",
+          ["time"]
+        ],
+        "other": [
+          "El presupuesto de esta clave para ",
+          ["count"],
+          " modelos está agotado. Disponible de nuevo aproximadamente: ",
+          ["time"]
+        ]
+      }
+    ]
   ],
   "d03404fb3df8fdd7": [
     "El presupuesto de esta clave está agotado. Disponible de nuevo aproximadamente: ",

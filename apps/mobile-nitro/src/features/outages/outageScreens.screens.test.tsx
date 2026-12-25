@@ -173,6 +173,31 @@ const inApp = (screen: ReactNode) => (root: Root) =>
   root.render(<RegistryContext value={appAtomRegistry}>{screen}</RegistryContext>);
 const home = inApp(<HomeNotices onOpenThread={vi.fn()} onClearanceChange={vi.fn()} />);
 
+const usedUpBudget: Machine = {
+  label: "studio",
+  providers: [
+    provider(
+      "codex",
+      "Codex",
+      [{ ...signIn, kind: "key_budget", model: "gpt-6" }],
+      ["GPT-6", "GPT-6-mini"],
+    ),
+  ],
+};
+const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+const draftPicker = (
+  label: string,
+  target: Partial<Parameters<typeof openModelPickerForDraft>[0]> = {},
+) =>
+  openModelPickerForDraft({
+    environmentId: EnvironmentId.make(label),
+    projectId: null,
+    selection,
+    runtimeMode: "full-access",
+    onSelectModel: vi.fn(),
+    onUpdateRuntimeMode: vi.fn(),
+    ...target,
+  });
 const since = expect.stringMatching(/^All models on studio · Since Jul 24 /);
 
 describe("a model that can't run", () => {
@@ -221,33 +246,28 @@ describe("a model that can't run", () => {
 
   it("is marked in the model picker and can still be picked", async () => {
     const onSelectModel = vi.fn();
-    await using screen = await open(
-      [
-        {
-          label: "studio",
-          providers: [
-            provider(
-              "codex",
-              "Codex",
-              [{ ...signIn, kind: "usage_limit", model: "gpt-6" }],
-              ["GPT-6", "GPT-6-mini"],
-            ),
-          ],
-        },
-      ],
-      () =>
-        openModelPickerForDraft({
-          environmentId: EnvironmentId.make("studio"),
-          projectId: null,
-          selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-mini" },
-          runtimeMode: "full-access",
-          onSelectModel,
-          onUpdateRuntimeMode: vi.fn(),
-        }),
+    await using screen = await open([usedUpBudget], () =>
+      draftPicker("studio", {
+        selection: { ...selection, model: "gpt-6-mini" },
+        onSelectModel,
+      }),
     );
-    expect(screen.words().slice(0, 4)).toEqual(["Codex", "GPT-6", "Out of usage", "GPT-6-mini"]);
-    await screen.press(screen.controls("button", "GPT-6Out of usage")[0]);
+    expect(screen.words().slice(0, 4)).toEqual([
+      "Codex",
+      "GPT-6",
+      "Key budget used up",
+      "GPT-6-mini",
+    ]);
+    expect(screen.words().filter((word) => word === "Key budget used up")).toHaveLength(1);
+    await screen.press(screen.controls("button", "GPT-6Key budget used up")[0]);
     expect(onSelectModel).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6" }));
+  });
+
+  it("is named in Settings when its budget is used up", async () => {
+    await using screen = await open([usedUpBudget], inApp(<ProvidersScreen />));
+    expect(screen.words()).toContainEqual(
+      expect.stringMatching(/^This key's budget for GPT-6 is used up since Jul 24 /),
+    );
   });
 
   it("is on its provider's row in Settings, with the way out", async () => {

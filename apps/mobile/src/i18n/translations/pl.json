@@ -18144,8 +18144,84 @@
     ]
   ],
   "06e348cb5d3b28af": ["Żadne konto ", ["provider"], " nie działa w ", ["host"], ", od ", ["time"]],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Budżet tego klucza dla ", ["count"], " modeli jest wyczerpany od ", ["time"]],
+        "many": ["Budżet tego klucza dla ", ["count"], " modeli jest wyczerpany od ", ["time"]],
+        "one": ["Budżet tego klucza dla ", ["model"], " jest wyczerpany od ", ["time"]],
+        "other": ["Budżet tego klucza dla ", ["count"], " modelu jest wyczerpany od ", ["time"]]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["Budżet tego klucza jest wyczerpany od ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "many": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "one": [
+          "Budżet tego klucza dla ",
+          ["model"],
+          " jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "other": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modelu jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["Budżet tego klucza jest wyczerpany. Znów dostępny od ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "many": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "one": [
+          "Budżet tego klucza dla ",
+          ["model"],
+          " jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "other": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modelu jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": ["Budżet tego klucza jest wyczerpany. Znów dostępny od około ", ["time"]],
   "c970055802c18e88": "Konto wyłączone",
   "a9ca7617462be623": ["Konto wyłączone w ", ["host"]],

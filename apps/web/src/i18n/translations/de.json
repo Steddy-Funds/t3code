@@ -27450,8 +27450,70 @@
     ", seit ",
     ["time"]
   ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Das Budget dieses Schlüssels für ",
+          ["model"],
+          " ist seit ",
+          ["time"],
+          " aufgebraucht"
+        ],
+        "other": [
+          "Das Budget dieses Schlüssels für ",
+          ["count"],
+          " Modelle ist seit ",
+          ["time"],
+          " aufgebraucht"
+        ]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["Das Budget dieses Schlüssels ist seit ", ["time"], " aufgebraucht"],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Das Budget dieses Schlüssels für ",
+          ["model"],
+          " ist aufgebraucht. Wieder offen ab ",
+          ["time"]
+        ],
+        "other": [
+          "Das Budget dieses Schlüssels für ",
+          ["count"],
+          " Modelle ist aufgebraucht. Wieder offen ab ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Das Budget dieses Schlüssels für ",
+          ["model"],
+          " ist aufgebraucht. Wieder offen ab etwa ",
+          ["time"]
+        ],
+        "other": [
+          "Das Budget dieses Schlüssels für ",
+          ["count"],
+          " Modelle ist aufgebraucht. Wieder offen ab etwa ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": [
     "Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab etwa ",
     ["time"]

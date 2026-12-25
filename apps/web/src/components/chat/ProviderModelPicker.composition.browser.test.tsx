@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderOutage,
   type ResolvedKeybindingsConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -148,53 +149,80 @@ it("locks background scroll on the owning pop-out window instead of the main win
   expect(popout.document.body.style.overflow).toBe("");
 });
 
-it("says why a model can't run, on the button and in the list, and still picks it", async () => {
-  const environmentId = EnvironmentId.make("studio");
-  const snapshot: ServerProvider = {
-    instanceId,
-    driver: ProviderDriverKind.make("codex"),
-    displayName: "Codex",
-    enabled: true,
-    installed: true,
-    version: null,
-    status: "ready",
-    auth: { status: "authenticated" },
-    checkedAt: "2026-01-01T00:00:00.000Z",
-    models: ["original", "target"].map((slug) => ({
-      slug,
-      name: slug,
-      isCustom: false,
-      capabilities: null,
-    })),
-    slashCommands: [],
-    skills: [],
-    outages: [{ kind: "sign_in", since: "2026-01-01T00:00:00.000Z", message: "401" }],
-  };
-  const registry = AtomRegistry.make({
-    initialValues: [
-      [
-        environmentPresentations.outageMachinesAtom,
-        [{ environmentId, label: "studio", connected: true, providers: [snapshot] }],
+const studio = EnvironmentId.make("studio");
+const codex = (
+  outages: ReadonlyArray<ProviderOutage>,
+  overrides: Partial<ServerProvider> = {},
+): ServerProvider => ({
+  instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  displayName: "Codex",
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-01-01T00:00:00.000Z",
+  models: ["original", "target"].map((slug) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: null,
+  })),
+  slashCommands: [],
+  skills: [],
+  outages,
+  ...overrides,
+});
+const signIn: ProviderOutage = {
+  kind: "sign_in",
+  since: "2026-01-01T00:00:00.000Z",
+  message: "401",
+};
+
+function OnStudio({
+  providers,
+  onPick = vi.fn(),
+}: {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly onPick?: (instanceId: ProviderInstanceId, model: string) => void;
+}) {
+  const [registry] = useState(() =>
+    AtomRegistry.make({
+      initialValues: [
+        [
+          environmentPresentations.outageMachinesAtom,
+          [{ environmentId: studio, label: "studio", connected: true, providers }],
+        ],
       ],
-    ],
-  });
-  const onPick = vi.fn();
-  await using _screen = await render(
+    }),
+  );
+  return (
     <RegistryContext value={registry}>
       <ProviderModelPicker
-        environmentId={environmentId}
+        environmentId={studio}
         activeInstanceId={instanceId}
         model="original"
         lockedProvider={null}
-        instanceEntries={deriveProviderInstanceEntries([snapshot])}
+        instanceEntries={deriveProviderInstanceEntries(providers)}
         modelOptionsByInstance={
-          new Map([[instanceId, snapshot.models.map(({ slug, name }) => ({ slug, name }))]])
+          new Map(
+            providers.map((provider) => [
+              provider.instanceId,
+              provider.models.map(({ slug, name }) => ({ slug, name })),
+            ]),
+          )
         }
         triggerAriaLabel="Choose model"
         onInstanceModelChange={onPick}
       />
-    </RegistryContext>,
+    </RegistryContext>
   );
+}
+
+it("says why a model can't run, on the button and in the list, and still picks it", async () => {
+  const onPick = vi.fn();
+  await using _screen = await render(<OnStudio providers={[codex([signIn])]} onPick={onPick} />);
   const button = page.getByRole("button", { name: "Choose model" });
   await expect.element(button).toHaveAccessibleDescription(/^Codex is signed out on studio since /);
   await button.click();
@@ -203,4 +231,20 @@ it("says why a model can't run, on the button and in the list, and still picks i
   await expect.element(page.getByRole("button", { name: "Codex · Signed out" })).toBeVisible();
   await row.click();
   expect(onPick).toHaveBeenCalledWith(instanceId, "target");
+});
+
+it("marks only the model whose budget is used up", async () => {
+  await using _screen = await render(
+    <OnStudio providers={[codex([{ ...signIn, kind: "key_budget", model: "target" }])]} />,
+  );
+  const button = page.getByRole("button", { name: "Choose model" });
+  await expect.element(button).toHaveAccessibleDescription("");
+  await button.click();
+  const mark = page.getByText("Key budget used up");
+  await expect.element(mark).toBeVisible();
+  expect(mark.elements()).toHaveLength(1);
+  await expect
+    .element(page.getByRole("option", { name: /target/ }).getByText("Key budget used up"))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Codex", exact: true })).toBeVisible();
 });

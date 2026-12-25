@@ -752,11 +752,35 @@ export function outageStatus(
     case "key_budget":
       switch (type) {
         case "since":
-          return msg`This key's budget is used up since ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up since ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up since ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up since ${{ time }}`;
         case "until":
-          return msg`This key's budget is used up. Opens again ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up. Opens again ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up. Opens again ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up. Opens again ${{ time }}`;
         case "around":
-          return msg`This key's budget is used up. Opens again around ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up. Opens again around ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up. Opens again around ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up. Opens again around ${{ time }}`;
       }
     case "switched_off":
       return host === null ? msg("Login switched off") : msg`Login switched off at ${{ host }}`;

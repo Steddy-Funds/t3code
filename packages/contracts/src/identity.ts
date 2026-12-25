@@ -37,7 +37,6 @@ const RosterEntryBaseFields = {
   role: RosterRole,
   publicKey: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
-  fingerprint: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
 /** A key pinned manually by the user on this environment (first pin or recovery pin). */
@@ -198,12 +197,12 @@ export const IdentityPinFirstInput = Schema.Struct({
 export type IdentityPinFirstInput = typeof IdentityPinFirstInput.Type;
 
 export const IdentityAppendRosterEntryInput = Schema.Struct({
-  entry: RosterEntry,
+  entry: SignedRosterEntry,
 });
 export type IdentityAppendRosterEntryInput = typeof IdentityAppendRosterEntryInput.Type;
 
 export const IdentitySyncRosterInput = Schema.Struct({
-  entries: Schema.Array(RosterEntry).check(Schema.isMaxLength(500)),
+  entries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
 });
 export type IdentitySyncRosterInput = typeof IdentitySyncRosterInput.Type;
 
@@ -377,7 +376,7 @@ export const DesktopSignRosterEntryInput = Schema.Struct({
 export type DesktopSignRosterEntryInput = typeof DesktopSignRosterEntryInput.Type;
 
 export const DesktopSignRosterEntryResult = Schema.Union([
-  Schema.Struct({ is: Schema.Literal("signed"), entry: RosterEntry }),
+  Schema.Struct({ is: Schema.Literal("signed"), entry: SignedRosterEntry }),
   Schema.Struct({
     is: Schema.Literal("unavailable"),
     why: Schema.Literals(["client", "no_key"]),

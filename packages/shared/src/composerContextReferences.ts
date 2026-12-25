@@ -576,7 +576,17 @@ function formatComposerContextProviderPayload(
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
     case "quote": {
-      const inlineField = (value: string): string => value.replace(/[\r\n]+/g, " ");
+      const inlineField = (value: string): string =>
+        value.replace(/\r\n|[\n\r\v\f\u0085\u2028\u2029]+/g, " ");
+      const indentQuote = (value: string): string =>
+        value
+          .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+          .map((line) => (line.length > 0 ? `  ${line}` : ""))
+          .join("\n");
+      const normalizeSignerKey = (signer: string): string =>
+        signer.startsWith("github:")
+          ? `github:${signer.slice("github:".length).toLowerCase()}`
+          : signer;
       const { quote, request } = record;
       if (quote === undefined) {
         return "messageId" in request
@@ -597,7 +607,7 @@ function formatComposerContextProviderPayload(
           );
         }
         if (quote.text.length > 0) {
-          lines.push("unverified text from sender:", indent(quote.text));
+          lines.push("unverified text from sender:", indentQuote(quote.text));
         }
         return lines.join("\n");
       }
@@ -622,11 +632,15 @@ function formatComposerContextProviderPayload(
               );
             }
             const checkedSet = new Set<string>(
-              verified.checkedSigners ?? verified.github.map((login) => `github:${login}`),
+              (verified.checkedSigners ?? verified.github.map((login) => `github:${login}`)).map(
+                normalizeSignerKey,
+              ),
             );
             const unchecked =
               verified.uncheckedSigners ??
-              signature.statement.signers.filter((signer) => !checkedSet.has(signer));
+              signature.statement.signers.filter(
+                (signer) => !checkedSet.has(normalizeSignerKey(signer)),
+              );
             if (unchecked.length > 0) {
               lines.push(`not checked: ${unchecked.map(inlineField).join(", ")}`);
             }
@@ -679,34 +693,39 @@ function formatComposerContextProviderPayload(
           `status: ${quote.overridden.how} at ${inlineField(quote.overridden.at)} by t3-thread://v2/${inlineField(ref.environmentId)}/${inlineField(ref.threadId)} (message ${inlineField(ref.messageId)})`,
         );
         if (quote.overridden.reason !== undefined && quote.overridden.reason.length > 0) {
-          lines.push("override reason:", indent(quote.overridden.reason));
+          lines.push("override reason:", indentQuote(quote.overridden.reason));
         }
       }
       if (quote.focus !== undefined) {
-        lines.push("focus:", indent(quote.focus));
+        lines.push("focus:", indentQuote(quote.focus));
       }
       for (const answer of quote.answers ?? []) {
         const status = !answer.covered
           ? "(not covered by signature hash)"
           : answer.hashMatches === false
             ? "(answered a different text than the one here)"
-            : "(covered by signature)";
-        lines.push(`in reply to ${inlineField(answer.messageId)} ${status}:`, indent(answer.text));
+            : answer.hashMatches === true
+              ? "(covered by signature)"
+              : "(covered by signature; text match not checked)";
+        lines.push(
+          `in reply to ${inlineField(answer.messageId)} ${status}:`,
+          indentQuote(answer.text),
+        );
       }
       if (quote.found === "original" && quote.carriedText !== undefined) {
         lines.push(
           "warning: The carried text differed from the original stored here.",
           "carried text:",
-          indent(quote.carriedText),
+          indentQuote(quote.carriedText),
         );
       }
       for (const chip of quote.chips ?? []) {
-        lines.push(`attached ${inlineField(chip.kind)}:`, indent(chip.label));
+        lines.push(`attached ${inlineField(chip.kind)}:`, indentQuote(chip.label));
         if (chip.content !== undefined && chip.content.length > 0) {
-          lines.push("attached content:", indent(chip.content));
+          lines.push("attached content:", indentQuote(chip.content));
         }
       }
-      lines.push("text:", indent(quote.text));
+      lines.push("text:", indentQuote(quote.text));
       return lines.join("\n");
     }
   }
@@ -849,6 +868,29 @@ export function remapComposerContextAttachments(
         : record,
     ),
   };
+}
+
+export function stripClientQuoteRecords(
+  records: readonly ComposerContextRecord[],
+): readonly ComposerContextRecord[] {
+  let changed = false;
+  const next = records.map((record) => {
+    if (record.kind === "quote" && "quote" in record && record.quote !== undefined) {
+      changed = true;
+      const { quote: _dropped, ...rest } = record;
+      return rest;
+    }
+    return record;
+  });
+  return changed ? next : records;
+}
+
+export function stripClientQuoteProofs(
+  context: import("@t3tools/contracts").OrchestrationMessageContext | undefined,
+): import("@t3tools/contracts").OrchestrationMessageContext | undefined {
+  if (context === undefined) return undefined;
+  const records = stripClientQuoteRecords(context.records);
+  return records === context.records ? context : { ...context, records };
 }
 
 /** Imports with fresh identities so a pasted record cannot overwrite an existing snapshot. */

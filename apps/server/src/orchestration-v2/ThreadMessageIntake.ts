@@ -1,5 +1,8 @@
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
+import {
+  remapComposerContextAttachments,
+  stripClientQuoteProofs,
+} from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
@@ -145,7 +148,12 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   picked: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
-  const incoming = yield* UserInstanceRouting.routeUserCommand(picked);
+  const routed = yield* UserInstanceRouting.routeUserCommand(picked);
+  const incoming =
+    (routed.type === "message.dispatch" || routed.type === "queued-run.edit") &&
+    routed.context !== undefined
+      ? { ...routed, context: stripClientQuoteProofs(routed.context) }
+      : routed;
   const command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
@@ -345,7 +353,17 @@ export const makeAttachmentSender = Effect.gen(function* () {
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
   picked: ThreadLaunch.ThreadLaunchInput,
 ) {
-  const input = yield* UserInstanceRouting.routeUserLaunch(picked);
+  const routed = yield* UserInstanceRouting.routeUserLaunch(picked);
+  const input =
+    routed.initialMessage?.context !== undefined
+      ? {
+          ...routed,
+          initialMessage: {
+            ...routed.initialMessage,
+            context: stripClientQuoteProofs(routed.initialMessage.context),
+          },
+        }
+      : routed;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
   if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {

@@ -22,10 +22,17 @@ import { stableStringify } from "./relaySigning.ts";
 export class SignedTextFormatError extends Schema.TaggedError<SignedTextFormatError>()(
   "SignedTextFormatError",
   {
-    code: Schema.Literals(["invalid_field", "invalid_armored", "missing_attachment_hash"]),
+    code: Schema.Literals([
+      "invalid_field",
+      "invalid_armored",
+      "missing_attachment_hash",
+      "line_too_long",
+    ]),
     message: Schema.String,
   },
 ) {}
+
+const PGP_MAX_LINE_BYTES = 19_990;
 
 function formatError(code: SignedTextFormatError["code"], message: string): SignedTextFormatError {
   return new SignedTextFormatError({ code, message });
@@ -46,7 +53,8 @@ export interface FoundSignedBlock {
   readonly armored: string;
 }
 
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_DATE_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const FORBIDDEN_ID_CHARS = /[\s\x00-\x1f\x7f"'<>\\,;]/;
 const SIG_BODY_ESCAPE_PATTERN = /^\\*(?:<sig|<\/sig|<pgp|<\/pgp)/i;
 const SIG_BODY_UNESCAPE_PATTERN = /^\\+(?:<sig|<\/sig|<pgp|<\/pgp)/i;
@@ -336,12 +344,9 @@ function encodeIdSegment(value: string, label: string): string {
   return value.replace(/%/g, "%25").replace(/\//g, "%2F");
 }
 
-function decodeIdSegment(encoded: string, label: string): string {
-  if (encoded.length === 0 || FORBIDDEN_ID_CHARS.test(encoded) || encoded.includes("/")) {
-    throw formatError("invalid_field", `Invalid encoded ${label}.`);
-  }
+function decodePercentUtf8(encoded: string, label: string): string {
   const bytes: number[] = [];
-  for (let i = 0; i < encoded.length; i += 1) {
+  for (let i = 0; i < encoded.length;) {
     const ch = encoded[i]!;
     if (ch === "%") {
       const hex = encoded.slice(i + 1, i + 3);
@@ -349,22 +354,76 @@ function decodeIdSegment(encoded: string, label: string): string {
         throw formatError("invalid_field", `Invalid percent escape in ${label}.`);
       }
       bytes.push(Number.parseInt(hex, 16));
-      i += 2;
+      i += 3;
     } else {
-      for (const b of textEncoder.encode(ch)) bytes.push(b);
+      const cp = encoded.codePointAt(i)!;
+      for (const b of textEncoder.encode(String.fromCodePoint(cp))) bytes.push(b);
+      i += cp > 0xffff ? 2 : 1;
     }
   }
-  let decoded: string;
   try {
-    decoded = textDecoder.decode(new Uint8Array(bytes));
+    return textDecoder.decode(new Uint8Array(bytes));
   } catch {
     throw formatError("invalid_field", `Invalid UTF-8 in ${label}.`);
   }
-  return validateId(decoded, label);
+}
+
+function decodeIdSegment(encoded: string, label: string): string {
+  if (encoded.length === 0 || FORBIDDEN_ID_CHARS.test(encoded) || encoded.includes("/")) {
+    throw formatError("invalid_field", `Invalid encoded ${label}.`);
+  }
+  return validateId(decodePercentUtf8(encoded, label), label);
+}
+
+function daysInMonth(year: number, month: number): number {
+  switch (month) {
+    case 2:
+      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    default:
+      return 31;
+  }
+}
+
+function parseIsoDateNanoseconds(value: string): bigint | null {
+  const match = ISO_DATE_PATTERN.exec(value);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const fracRaw = match[7] ?? "";
+  const tzSign = match[9];
+  const tzHour = match[10] !== undefined ? Number(match[10]) : 0;
+  const tzMin = match[11] !== undefined ? Number(match[11]) : 0;
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    tzHour > 23 ||
+    tzMin > 59
+  ) {
+    return null;
+  }
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
+  const tzOffsetMs =
+    (tzHour * 60 + tzMin) * 60_000 * (tzSign === "-" ? 1 : tzSign === "+" ? -1 : 0);
+  const fracNs = BigInt(fracRaw.padEnd(9, "0"));
+  return BigInt(utcMs + tzOffsetMs) * 1_000_000n + fracNs;
 }
 
 function validateIsoDate(value: string, label: string): string {
-  if (!ISO_DATE_PATTERN.test(value)) {
+  if (parseIsoDateNanoseconds(value) === null) {
     throw formatError("invalid_field", `Invalid ISO timestamp for ${label}.`);
   }
   return value;
@@ -401,8 +460,8 @@ function needsFileNameEncoding(codePoint: number): boolean {
 }
 
 function encodeFileName(name: string): string {
-  if (name.length === 0 || name.length > 512) {
-    throw formatError("invalid_field", "File name must be 1 to 512 characters.");
+  if (name.trim().length === 0 || name.length > 512) {
+    throw formatError("invalid_field", "File name must be 1 to 512 non-blank characters.");
   }
   let out = "";
   for (const ch of name) {
@@ -428,27 +487,8 @@ function decodeFileName(encoded: string): string {
       throw formatError("invalid_field", "Unencoded unsafe character in file name.");
     }
   }
-  const bytes: number[] = [];
-  for (let i = 0; i < encoded.length; i += 1) {
-    const ch = encoded[i]!;
-    if (ch === "%") {
-      const hex = encoded.slice(i + 1, i + 3);
-      if (!/^[0-9A-Fa-f]{2}$/.test(hex)) {
-        throw formatError("invalid_field", "Invalid percent escape in file name.");
-      }
-      bytes.push(Number.parseInt(hex, 16));
-      i += 2;
-    } else {
-      for (const b of textEncoder.encode(ch)) bytes.push(b);
-    }
-  }
-  let decoded: string;
-  try {
-    decoded = textDecoder.decode(new Uint8Array(bytes));
-  } catch {
-    throw formatError("invalid_field", "Invalid UTF-8 in encoded file name.");
-  }
-  if (decoded.length === 0 || decoded.length > 512) {
+  const decoded = decodePercentUtf8(encoded, "file name");
+  if (decoded.trim().length === 0 || decoded.length > 512) {
     throw formatError("invalid_field", "Decoded file name out of bounds.");
   }
   return decoded;
@@ -541,13 +581,13 @@ export function buildSignedText(statement: SignedStatement, text: string): strin
 
 /**
  * Canonical RFC 4880 Section 7.1 cleartext bytes hashed by OpenPGP (0x01 canonical text signature):
- * strips trailing spaces/tabs per line, normalizes line endings to CRLF, omits final trailing CRLF.
+ * strips trailing spaces, tabs, and CR per line, normalizes line endings to CRLF, omits final CRLF.
  */
 export function buildSignedBytes(statement: SignedStatement, text: string): Uint8Array {
   const canonical = buildSignedText(statement, text)
     .replace(/\r\n/g, "\n")
     .split("\n")
-    .map((line) => line.replace(/[ \t]+$/, ""))
+    .map((line) => line.replace(/[ \t\r]+$/, ""))
     .join("\r\n");
   return textEncoder.encode(canonical);
 }
@@ -569,14 +609,22 @@ function unescapeSigBodyLine(line: string): string {
 }
 
 function renderPgpBlock(input: SignedMessageRenderInput): string {
-  const headerLines = buildStatementHeaderLines(input.statement);
+  const headerLines = buildStatementHeaderLines(input.statement).map(dashEscapeLine);
   const bodyLines = input.text.split("\n").map(dashEscapeLine);
+  for (const line of [...headerLines, ...bodyLines]) {
+    if (textEncoder.encode(line).length > PGP_MAX_LINE_BYTES) {
+      throw formatError(
+        "line_too_long",
+        `PGP clearsigned lines cannot exceed ${PGP_MAX_LINE_BYTES} UTF-8 bytes.`,
+      );
+    }
+  }
   const armor = armorSignature(input.armored);
   return [
     "-----BEGIN PGP SIGNED MESSAGE-----",
     "Hash: SHA512",
     "",
-    ...headerLines.map(dashEscapeLine),
+    ...headerLines,
     "",
     ...bodyLines,
     armor,
@@ -825,7 +873,7 @@ function parseHeaderLinesToStatement(headerLines: ReadonlyArray<string>): Signed
     return null;
   }
 
-  return {
+  const statement: SignedStatement = {
     version: 1,
     signers,
     to,
@@ -838,6 +886,12 @@ function parseHeaderLinesToStatement(headerLines: ReadonlyArray<string>): Signed
     files,
     ...(contextSha256 !== undefined ? { contextSha256 } : {}),
   };
+  try {
+    validateStatement(statement);
+  } catch {
+    return null;
+  }
+  return statement;
 }
 
 function reconstructBody(
@@ -995,6 +1049,7 @@ function tryParseSigBlock(
           files,
           ...(contextSha256 !== undefined ? { contextSha256 } : {}),
         };
+        validateStatement(statement);
         armored = armorSignature(rawSigBody);
       } catch {
         return null;
@@ -1038,7 +1093,6 @@ function tryParsePgpBlock(
   const blockUsesCrlf = lines[startIndex]!.lineBreak === "\r\n";
 
   let cursor = startIndex + 1;
-  // Armor headers (e.g. Hash: SHA512) up to the blank line.
   while (cursor < lines.length) {
     const stripped = stripQuotePrefix(lines[cursor]!.content, prefix);
     if (stripped === null) return null;
@@ -1197,7 +1251,7 @@ export function buildRosterEntrySignedText(entry: RosterEntrySignable): string {
 export function buildRosterEntrySignedBytes(entry: RosterEntrySignable): Uint8Array {
   const canonical = buildRosterEntrySignedText(entry)
     .split("\n")
-    .map((line) => line.replace(/[ \t]+$/, ""))
+    .map((line) => line.replace(/[ \t\r]+$/, ""))
     .join("\r\n");
   return textEncoder.encode(canonical);
 }
@@ -1264,21 +1318,38 @@ export function parseRosterEntrySignedText(text: string): RosterEntrySignable | 
     return null;
   }
 
-  return { kind, person, github, role, publicKey, signedBy, createdAt };
+  const parsed: RosterEntrySignable = {
+    kind,
+    person,
+    github,
+    role,
+    publicKey,
+    signedBy,
+    createdAt,
+  };
+  try {
+    validateRosterEntrySignable(parsed);
+  } catch {
+    return null;
+  }
+  return parsed;
 }
 
 /**
  * Ordering rule for roster log replay: entries are ordered by their signed `createdAt` instant
- * (UTC epoch milliseconds). For the same instant, `key-remove` orders after `key-add` so a
+ * (UTC epoch nanoseconds). For the same instant, `key-remove` orders after `key-add` so a
  * contemporaneous add cannot resurrect a removed key.
  */
 export function compareRosterEntryOrder(
   left: { readonly createdAt: string; readonly kind: RosterEntryKind },
   right: { readonly createdAt: string; readonly kind: RosterEntryKind },
 ): number {
-  const leftMs = Date.parse(left.createdAt);
-  const rightMs = Date.parse(right.createdAt);
-  if (leftMs !== rightMs) return leftMs - rightMs;
+  const leftNs = parseIsoDateNanoseconds(left.createdAt);
+  const rightNs = parseIsoDateNanoseconds(right.createdAt);
+  if (leftNs === null || rightNs === null) {
+    throw formatError("invalid_field", "Invalid ISO timestamp in compareRosterEntryOrder.");
+  }
+  if (leftNs !== rightNs) return leftNs < rightNs ? -1 : 1;
   if (left.kind === right.kind) return 0;
   return left.kind === "key-add" ? -1 : 1;
 }
@@ -1291,7 +1362,7 @@ export const signedBlock = {
     return findSignedBlocks(text);
   },
   parse(block: string): FoundSignedBlock | null {
-    const trimmed = block.trim();
+    const trimmed = block.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, "");
     const matches = findSignedBlocks(trimmed);
     if (matches.length !== 1) return null;
     const [match] = matches;

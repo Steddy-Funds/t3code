@@ -3775,6 +3775,12 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
+      if (given.quotes !== undefined && given.quotes.length > 0) {
+        return yield* failure(
+          "capability_denied",
+          "Signed quotes are not available yet on this server.",
+        );
+      }
       const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
       if (input.newSandbox && input.place === "machine")
         return yield* failure(
@@ -4328,6 +4334,14 @@ const make = Effect.gen(function* () {
     }),
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
+        if (
+          input.threads.some((thread) => thread.quotes !== undefined && thread.quotes.length > 0)
+        ) {
+          return yield* failure(
+            "capability_denied",
+            "Signed quotes are not available yet on this server.",
+          );
+        }
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
@@ -4701,6 +4715,12 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadListResult;
     }),
     readThread: Effect.fn("OrchestratorMcpService.readThread")(function* (scope, input) {
+      if (input.signed !== undefined) {
+        return yield* failure(
+          "capability_denied",
+          "Signed message blocks are not available yet on this server.",
+        );
+      }
       const requestedRunLimit =
         input.runLimit ??
         (input.itemId !== undefined || input.afterPosition !== undefined
@@ -4847,6 +4867,12 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadReadResult;
     }),
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
+      if (input.quotes !== undefined && input.quotes.length > 0) {
+        return yield* failure(
+          "capability_denied",
+          "Signed quotes are not available yet on this server.",
+        );
+      }
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);

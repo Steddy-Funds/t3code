@@ -539,6 +539,129 @@ describe("roster entry signed text, domain separation and ordering", () => {
     expect(signedBlock.parse(rosterPgp)).toBeNull();
   });
 
+  it("preserves non-BMP emoji in file names, ids, and roster person names across round-trips", () => {
+    const emojiStmt = makeStatement({
+      id: MessageId.make("m🎉"),
+      files: [{ sha256: SHA_2, name: "party 🎉.png" }],
+    });
+    const sig = signedBlock.render(
+      { statement: emojiStmt, text: "emoji metadata", armored: SAMPLE_ARMORED },
+      "sig",
+    );
+    const parsedSig = signedBlock.parse(sig);
+    expect(parsedSig?.statement.id).toBe("m🎉");
+    expect(parsedSig?.statement.files[0]?.name).toBe("party 🎉.png");
+
+    const pgp = signedBlock.render(
+      { statement: emojiStmt, text: "emoji metadata", armored: SAMPLE_ARMORED },
+      "gpg",
+    );
+    const parsedPgp = signedBlock.parse(pgp);
+    expect(parsedPgp?.statement.id).toBe("m🎉");
+    expect(parsedPgp?.statement.files[0]?.name).toBe("party 🎉.png");
+
+    const emojiRoster = { ...rosterEntry, person: "Kim 🎉" };
+    expect(parseRosterEntrySignedText(buildRosterEntrySignedText(emojiRoster))).toEqual(
+      emojiRoster,
+    );
+  });
+
+  it("parses fully indented blocks identically in signedBlock.find and signedBlock.parse", () => {
+    const sig = signedBlock.render(
+      { statement: makeStatement(), text: "indented body", armored: SAMPLE_ARMORED },
+      "sig",
+    );
+    const indented = sig
+      .split("\n")
+      .map((line) => `    ${line}`)
+      .join("\n");
+    expect(signedBlock.find(indented)).toHaveLength(1);
+    expect(signedBlock.parse(indented)?.words).toBe("indented body");
+
+    const indentedQuoted = sig
+      .split("\n")
+      .map((line) => `  > ${line}`)
+      .join("\n");
+    expect(signedBlock.find(indentedQuoted)).toHaveLength(1);
+    expect(signedBlock.parse(indentedQuoted)?.words).toBe("indented body");
+  });
+
+  it("rejects out-of-contract parsed blocks, blank file/person names, and impossible calendar dates", () => {
+    const seventeenSigners = Array.from({ length: 17 }, (_, i) => `Signer: github:u${i}`).join(
+      "\n",
+    );
+    const tooManySignersPgp = [
+      "-----BEGIN PGP SIGNED MESSAGE-----",
+      "Hash: SHA512",
+      "",
+      "T3-Signed: 1 message",
+      seventeenSigners,
+      "To: t3-thread://v2/env-1/thread-1",
+      "Id: message:1",
+      "Date: 2026-12-25T19:32:15.747Z",
+      "",
+      "hi",
+      SAMPLE_ARMORED,
+    ].join("\n");
+    expect(signedBlock.parse(tooManySignersPgp)).toBeNull();
+
+    const sigBody = extractSignatureBody(SAMPLE_ARMORED);
+    const blankFileSig = `<sig by="github:alice" at="2026-12-25T19:32:15.747Z">\nhi\n<pgp to="env-1/thread-1" id="msg-1" files="sha256:${SHA_1} %20%20%20">${sigBody}</pgp>\n</sig>`;
+    expect(signedBlock.parse(blankFileSig)).toBeNull();
+
+    const blankPersonRoster = [
+      "T3-Roster: 1 key-add",
+      "Person: %20%20",
+      "Role: person",
+      "Signed-By: 0123456789ABCDEF0123456789ABCDEF01234567",
+      "Date: 2026-12-25T19:32:15.747Z",
+      "",
+      samplePubKey,
+    ].join("\n");
+    expect(parseRosterEntrySignedText(blankPersonRoster)).toBeNull();
+
+    const impossibleDateRoster = [
+      "T3-Roster: 1 key-add",
+      "Person: Alice",
+      "Role: person",
+      "Signed-By: 0123456789ABCDEF0123456789ABCDEF01234567",
+      "Date: 2026-13-45T99:99:99Z",
+      "",
+      samplePubKey,
+    ].join("\n");
+    expect(parseRosterEntrySignedText(impossibleDateRoster)).toBeNull();
+    expect(() =>
+      buildSignedText(makeStatement({ date: "2026-02-31T00:00:00.000Z" }), "hi"),
+    ).toThrow(SignedTextFormatError);
+
+    expect(
+      compareRosterEntryOrder(
+        { createdAt: "2026-12-25T19:05:00.000000100Z", kind: "key-add" },
+        { createdAt: "2026-12-25T19:05:00.000000200Z", kind: "key-add" },
+      ),
+    ).toBeLessThan(0);
+  });
+
+  it("refuses PGP rendering for lines exceeding GnuPG's line buffer while keeping <sig> working", () => {
+    const longLine = "x".repeat(21_000);
+    const stmt = makeStatement();
+    expect(() =>
+      signedBlock.render({ statement: stmt, text: longLine, armored: SAMPLE_ARMORED }, "gpg"),
+    ).toThrow(SignedTextFormatError);
+    try {
+      signedBlock.render({ statement: stmt, text: longLine, armored: SAMPLE_ARMORED }, "gpg");
+    } catch (error) {
+      expect(error).toBeInstanceOf(SignedTextFormatError);
+      expect((error as SignedTextFormatError).code).toBe("line_too_long");
+    }
+
+    const sig = signedBlock.render(
+      { statement: stmt, text: longLine, armored: SAMPLE_ARMORED },
+      "sig",
+    );
+    expect(signedBlock.parse(sig)?.words).toBe(longLine);
+  });
+
   it("prevents header smuggling in roster entry fields and orders removals after same-instant adds", () => {
     const hostilePerson = { ...rosterEntry, person: "Evil\nRole: person\nSigned-By: FAKE" };
     const encoded = buildRosterEntrySignedText(hostilePerson);
@@ -605,7 +728,23 @@ describe("Gate 1: real gpg --verify interoperability (A6)", () => {
         ]);
         expect(genKey.status, genKey.stderr.toString("utf8")).toBe(0);
 
-        const bodies = makeAdversarialBodies();
+        const bodies = [
+          ...makeAdversarialBodies(),
+          {
+            name: "emoji in file name and id",
+            body: "check attached 🎉",
+            statement: makeStatement({
+              id: MessageId.make("m🎉"),
+              files: [{ sha256: SHA_2, name: "party 🎉.png" }],
+            }),
+          },
+          { name: "trailing bare CR", body: "abc\r" },
+          { name: "double CR before LF", body: "a\r\r\nb" },
+          { name: "mid-line CR", body: "a\rb" },
+          { name: "trailing space then CR", body: "abc \r" },
+          { name: "trailing CR then space", body: "abc\r " },
+          { name: "long line just under GnuPG limit", body: "a".repeat(19_990) },
+        ];
         for (const { name, body, statement } of bodies) {
           const stmt =
             statement ??
@@ -615,9 +754,6 @@ describe("Gate 1: real gpg --verify interoperability (A6)", () => {
               contextSha256: SHA_1,
             });
 
-          // Sign the exact canonical signed bytes as a canonical text (0x01) detached SHA-512 signature.
-          // Note: gpg --clearsign hashes canonicalized text (CRLF, trailing spaces stripped); signing
-          // buildSignedBytes with --textmode produces a standard OpenPGP 0x01 text signature!
           const bytes = buildSignedBytes(stmt, body);
           const signResult = runGpg(
             [
@@ -639,7 +775,6 @@ describe("Gate 1: real gpg --verify interoperability (A6)", () => {
           ).toBe(0);
           const armored = signResult.stdout.toString("utf8");
 
-          // 1. Direct PGP block passes gpg --verify.
           const pgpBlock = signedBlock.render({ statement: stmt, text: body, armored }, "gpg");
           const verifyDirect = runGpg(["--verify"], pgpBlock);
           expect(
@@ -647,7 +782,26 @@ describe("Gate 1: real gpg --verify interoperability (A6)", () => {
             `direct gpg --verify failed for ${name}: ${verifyDirect.stderr.toString("utf8")}`,
           ).toBe(0);
 
-          // 2. Trip through <sig> -> quote/CRLF/rewrap -> parse -> PGP block passes gpg --verify.
+          const clearPath = NodePath.join(gnupgHome, "verify-hash.asc");
+          NodeFS.writeFileSync(clearPath, pgpBlock, "utf8");
+          const debugVerify = NodeChildProcess.spawnSync(
+            "gpg",
+            ["--homedir", gnupgHome, "--batch", "--debug", "hashing", "--verify", clearPath],
+            { env: gpgEnv, cwd: gnupgHome },
+          );
+          expect(debugVerify.status).toBe(0);
+          const hashedFile = NodeFS.readdirSync(gnupgHome).find((file) => file.endsWith(".verify"));
+          expect(hashedFile, `missing gpg hashed bytes dump for ${name}`).toBeDefined();
+          const gpgHashedBytes = NodeFS.readFileSync(NodePath.join(gnupgHome, hashedFile!));
+          for (const dbg of NodeFS.readdirSync(gnupgHome).filter((file) =>
+            file.startsWith("dbgmd-"),
+          )) {
+            NodeFS.unlinkSync(NodePath.join(gnupgHome, dbg));
+          }
+          expect(
+            Buffer.compare(gpgHashedBytes, Buffer.from(bytes)),
+            `buildSignedBytes differed from gpg --verify hashed bytes for ${name}`,
+          ).toBe(0);
           const sigText = signedBlock.render({ statement: stmt, text: body, armored }, "sig");
           const mangledSig = quoteLines(wrapSignatureLines(sigText, 28), "> ").replace(
             /\n/g,

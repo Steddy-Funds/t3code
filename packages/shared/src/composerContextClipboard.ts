@@ -4,6 +4,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { stripClientQuoteRecords } from "./composerContextReferences.ts";
 
 export { COMPOSER_CONTEXT_CLIPBOARD_MIME };
 
@@ -51,7 +52,10 @@ export function decodeComposerContextFragment(
 ): ComposerContextClipboardFragment | null {
   if (!raw || raw.length > MAX_FRAGMENT_CHARS) return null;
   try {
-    return Option.getOrNull(decodeFragment(JSON.parse(raw)));
+    const decoded = Option.getOrNull(decodeFragment(JSON.parse(raw)));
+    if (decoded === null) return null;
+    const records = stripClientQuoteRecords(decoded.records);
+    return records === decoded.records ? decoded : { ...decoded, records };
   } catch {
     return null;
   }

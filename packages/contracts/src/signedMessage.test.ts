@@ -11,6 +11,8 @@ import {
   DesktopSignMessageInput,
   EnvironmentId,
   ExecutionEnvironmentCapabilities,
+  IdentityAppendRosterEntryInput,
+  IdentitySyncRosterInput,
   MessageId,
   MessageSignature,
   OrchestrationV2Command,
@@ -58,6 +60,8 @@ const decodeRosterEntry = Schema.decodeUnknownSync(RosterEntry);
 const decodeFileRef = Schema.decodeUnknownSync(SignedFileRef);
 const decodeOverrideRecord = Schema.decodeUnknownSync(OverrideRecord);
 const decodePeerAttestedQuote = Schema.decodeUnknownSync(PeerAttestedQuote);
+const decodeAppendRosterEntry = Schema.decodeUnknownSync(IdentityAppendRosterEntryInput);
+const decodeSyncRoster = Schema.decodeUnknownSync(IdentitySyncRosterInput);
 const decodeMessageSignature = Schema.decodeUnknownSync(MessageSignature);
 const decodeConversationMessage = Schema.decodeUnknownSync(OrchestrationV2ConversationMessageJson);
 const decodeTurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
@@ -410,5 +414,19 @@ describe("signedMessage & identity contracts (A1, A2)", () => {
     });
     expect(signInput.statement.version).toBe(1);
     expect(() => decodeDesktopSignInput({ rawBytes: "deadbeef" })).toThrow();
+
+    const pinnedEntry = {
+      kind: "key-add",
+      pinned: true,
+      person: "Alice",
+      github: ["alice"],
+      role: "person",
+      publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----",
+      createdAt: "2026-12-25T19:00:00.000Z",
+      signedBy: null,
+      armored: null,
+    };
+    expect(() => decodeAppendRosterEntry({ entry: pinnedEntry })).toThrow();
+    expect(() => decodeSyncRoster({ entries: [pinnedEntry] })).toThrow();
   });
 });

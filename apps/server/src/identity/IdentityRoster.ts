@@ -4,7 +4,7 @@ import {
   type IdentityPinFirstInput,
   type IdentityRosterSnapshot,
   type IdentitySyncRosterResult,
-  type RosterEntry,
+  type SignedRosterEntry,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,9 +27,11 @@ export class IdentityRoster extends Context.Service<
     readonly pinFirst: (
       input: IdentityPinFirstInput,
     ) => Effect.Effect<IdentityRosterSnapshot, IdentityError>;
-    readonly append: (entry: RosterEntry) => Effect.Effect<IdentityRosterSnapshot, IdentityError>;
+    readonly append: (
+      entry: SignedRosterEntry,
+    ) => Effect.Effect<IdentityRosterSnapshot, IdentityError>;
     readonly sync: (
-      entries: ReadonlyArray<RosterEntry>,
+      entries: ReadonlyArray<SignedRosterEntry>,
     ) => Effect.Effect<IdentitySyncRosterResult, IdentityError>;
   }
 >()("t3/identity/IdentityRoster") {}

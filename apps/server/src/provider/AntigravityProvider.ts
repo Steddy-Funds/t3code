@@ -265,7 +265,7 @@ interface AntigravityProviderOptions {
   /** Republishes the snapshot when something `stampIdentity` reads besides the draft changes. */
   readonly snapshotInputChanges?: Stream.Stream<unknown>;
   readonly canInstall?: boolean;
-  readonly auth?: { readonly type: string; readonly label: string };
+  readonly auth?: { readonly type: string; readonly label: string; readonly endpoint?: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
@@ -295,13 +295,18 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   options: AntigravityProviderOptions,
 ) {
   const usesCredentials =
-    options.auth?.type === "gemini-api-key" || options.auth?.type === "agent-platform";
+    options.auth?.type === "gemini-api-key" ||
+    options.auth?.type === "agent-platform" ||
+    options.auth?.type === "gateway";
+  const connection =
+    options.auth?.type === "gateway" ? "to the gateway" : `with ${options.auth?.label}`;
   const signInMessage = usesCredentials
-    ? `Connect with ${options.auth.label} to use Antigravity and load models.`
+    ? `Connect ${connection} to use Antigravity and load models.`
     : SIGN_IN_MESSAGE;
   const authUncheckedMessage = usesCredentials
-    ? `Antigravity is installed. Connect with ${options.auth.label} to load models.`
+    ? `Antigravity is installed. Connect ${connection} to load models.`
     : AUTH_UNCHECKED_MESSAGE;
+  const endpoint = options.auth?.endpoint ? { endpoint: options.auth.endpoint } : {};
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const initialDraft = {
     ...buildServerProvider({
@@ -318,7 +323,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         installed: false,
         version: options.rememberedMetadata?.version ?? null,
         status: "warning",
-        auth: { status: "unknown", ...(options.auth ? { type: options.auth.type } : {}) },
+        auth: {
+          status: "unknown",
+          ...(options.auth ? { type: options.auth.type } : {}),
+          ...endpoint,
+        },
         message: settings.enabled
           ? "Checking Antigravity availability."
           : "Antigravity is disabled in T3 Code settings.",
@@ -653,6 +662,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             status: "authenticated",
             type: options.auth?.type ?? "oauth-personal",
             label: options.auth?.label ?? "Google account",
+            ...endpoint,
             ...(email && !draft.usageLimits?.needsUsageAccess ? { email } : {}),
           },
           checkedAt: updatedAt,

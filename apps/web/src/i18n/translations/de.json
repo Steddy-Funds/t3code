@@ -6104,6 +6104,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread nicht mehr verfügbar",
   "fa3ff3772d3cb1ba": "Thread auf einem anderen Rechner",
+  "2e1faaa18f472048": "App-Aufrufe",
+  "a4fe0feb7507cc1c": ["App-Aufrufe: ", ["label"]],
+  "cb112b6c3c6326b8": "Weitere App-Aufrufe",
   "2a69e5a7c987613a": "Computersteuerung",
   "cade4b3919fbf44c": "JavaScript ausführen",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -6774,6 +6777,7 @@
   ],
   "84a51776fda6da9b": "Der Agent steuert diese Browser gerade. Das Schließen kann die aktuellen Browseraktionen unterbrechen.",
   "88d8ce135f11e28b": "Installiere Antigravity in den Anbietereinstellungen, bevor du sendest.",
+  "53cb2ae3cf7e895e": "Verbinde Antigravity in den Anbietereinstellungen mit dem Gateway, bevor du sendest.",
   "53bacacd1fa6358a": "Melde dich in den Anbietereinstellungen bei Antigravity an, bevor du sendest.",
   "47fd65cf7c3ce204": "Wähle ein Antigravity-Modell, bevor du sendest.",
   "ceedf38fa845ab44": "Aktualisiere die Antigravity-Modelle in den Anbietereinstellungen, bevor du sendest.",
@@ -18531,6 +18535,7 @@
   "1930483bf4818623": "Dein Konto wird geprüft…",
   "134a7d9754fc2217": "Schließe die Anmeldung im Terminal unten ab.",
   "effd613ec02d2f4c": "Gib unten deine Anmeldedaten ein.",
+  "05dd000b5edd3fe8": "Verbunden.",
   "0739a81c1e02a6b3": "Angemeldet.",
   "87db335d17f1a59a": "Anmeldemethoden werden ermittelt…",
   "706a381ab54273c1": "Keine In-App-Anmeldung angeboten. Folge der Dokumentation des Anbieters, um die Einrichtung abzuschließen.",
@@ -18547,6 +18552,13 @@
   "dee7577532a78229": "Konto wechseln",
   "8be9d7f3874364ef": "Anmeldung wiederholen",
   "54696ff0d5fe1b8e": "Verbinden",
+  "3e36097875d3e732": [
+    "Verbindung von ",
+    ["provider"],
+    " auf ",
+    ["environment"],
+    " trennen? Dadurch werden laufende Threads mit dieser Verbindung beendet. Der Thread-Verlauf bleibt erhalten."
+  ],
   "71aecae4e088c882": [
     "Von ",
     ["provider"],
@@ -18708,6 +18720,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR-Pfad",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
   "7fd508716da071e1": "Inaktive Threads komprimieren",
+  "1b7ee6b3a7ea72bf": "Gateway-Adresse",
   "5c23fb5b38762b09": "GCP-Projekt",
   "fddda8ab066bb6b8": "GCP-Standort",
   "ec1c7c1a84bb3b28": "ACP-Quelle",
@@ -18729,7 +18742,7 @@
   "a3b693fb7ca3174e": "Zusätzliche CLI-Argumente, die beim Sitzungsstart übergeben werden.",
   "551d98dc74df638a": "Nach 100.000 bis 1.000.000 Tokens komprimieren. Leer lassen, um den Standard von Claude zu verwenden.",
   "82b13c46005c2eab": "Wann ein inaktiver Thread mit über 200.000 Tokens komprimiert wird: nachdem du zurückkommst, kurz bevor sein Prompt-Cache abläuft, oder nie. Überschreibt den Standard unter Anbieter > Erweitert.",
-  "64565bcf0b25ff9e": "Google-Konto und Gemini Enterprise nutzen deinen bestehenden Tarif. Gemini-API-Schlüssel und Agent Platform rechnen pro Nutzung über deinen Schlüssel oder dein Google-Cloud-Projekt ab.",
+  "9905de3068d82e1e": "Google-Konto und Gemini Enterprise nutzen deinen bestehenden Tarif. Gemini-API-Schlüssel und Agent Platform rechnen pro Nutzung über deinen Schlüssel oder dein Google-Cloud-Projekt ab. Gateway sendet Modellaufrufe ohne Google-Anmeldung an einen CLIProxyAPI-Server.",
   "d7577da004121503": "Express-Schlüssel für Gemini oder Vertex AI. Wird separat auf dem Host gespeichert.",
   "2dffea5b1668724a": "Erforderlich für Gemini Enterprise. Agent Platform verwendet es, wenn kein API-Schlüssel gesetzt ist.",
   "ffa97dd5c4bd21b8": "Region für Gemini Enterprise oder Agent Platform.",
@@ -18743,6 +18756,7 @@
   "55c5e772a15a272b": "Pfad zur OpenCode-Binärdatei.",
   "a52641d13d0ce376": "Leer lassen, damit T3 Code den Server bei Bedarf startet.",
   "85ed7d87f9d82e97": "Wird separat auf dem Host gespeichert.",
+  "186aa73dae26dc4c": "HTTPS oder HTTP für ein Gateway auf diesem Host.",
   "05100e67460b0231": "Pfad zur Binärdatei des Pi-Coding-Agenten.",
   "0cd1d572e8d4d0de": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an pi --mode rpc übergeben werden.",
   "5de5b5e2925cbf52": "Auf ein Repository, Projekt oder einen Arbeitsbereich beschränkt. Erstelle es in den Bitbucket-Einstellungen dieses Elements.",
@@ -18758,6 +18772,7 @@
   "961b28144c57c466": "Nie",
   "03061f8b23d9e122": "Google-Konto",
   "acb057fb20f6832a": "Gemini-API-Schlüssel",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Lokaler Befehl",
   "f22bc7b2110bce2c": "Programm",
   "b3cc9547be2143e3": "Programmname oder Pfad in dieser Umgebung.",
@@ -23373,6 +23388,54 @@
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
   "79183ccad52902e4": "Terminal-Eingabe",
   "44d5235a44eca3e1": "Terminal-Verlauf",
+  "c89c26ff31f00733": "Dieses Artefakt gibt es nicht mehr.",
+  "22c8ab940f3bbd28": "Der Verlauf wird gerade zusammengestellt. Versuche es in einer Minute erneut.",
+  "dc6375c242e5805c": "Der Verlauf wird zusammengestellt, sobald Thread-Protokolle wieder an sind. Aktiviere sie unter Einstellungen → Threads.",
+  "340d70534f2e771a": "Das Artefakt konnte nicht gelesen werden.",
+  "db608cf0ac3c435f": "Das Protokoll dieses Threads beginnt mit deiner zweiten Nachricht oder schon mit der ersten, wenn sie lang ist. Entwürfe und Checklisten, die Agenten speichern, erscheinen auch hier.",
+  "9184dcf746f94016": "Aktiviere „Protokoll zu jedem Thread führen“ unter Einstellungen → Threads.",
+  "b6f8eea2f225061e": [["open"], " von ", ["asks"], " offen"],
+  "5d70d8f4b4a9f151": "Notizen",
+  "046734272c9708c5": "Dateien aus der Sandbox",
+  "318bf9ff411ecb99": "Alle Änderungen",
+  "9a7eeafc5fb4e289": "Alle Artefakte",
+  "e1007f75a5a78492": "Frühere Versionen",
+  "7e175559b6351bd1": ["Version vom ", ["time"]],
+  "1a41cdbff593ada9": "Ältere Versionen anzeigen",
+  "ee5afc78fc432abf": "Noch keine Artefakte",
+  "c3b589c9735095c4": [
+    "Geändert ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "Aktualisierung folgt",
+  "7c2a49f3e90bab97": "nicht bei Cloudflare gespeichert, T3 Code versucht es erneut",
+  "ddf74c645bf6fa59": "Neueste anzeigen",
+  "ca6685e0a8f76859": "Artefakte · Protokoll",
+  "8800bba6b1475f42": [
+    "Artefakte · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " Notiz"],
+        "other": [["notes"], " Notizen"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakte · Protokoll, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " Notiz"],
+        "other": [["notes"], " Notizen"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Folie ", ["number"]],
   "d27c0abf15356201": "Dieser Browser kann keine Folien darstellen.",
   "687612b219717474": "Vorschau nur für Präsentationen mit 1 bis 500 Folien.",
@@ -24563,6 +24626,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Artefakte des Threads anzeigen",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24594,6 +24658,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakte",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24812,6 +24877,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["App-Aufrufe an ", ["model"], " haben keinen Preis"],
   "0701b4cb498eba8a": "Teuerste Threads",
   "6c9aa89730dc32f3": "Nach Modell",
   "354ea2435a38c9a8": "unpriced",

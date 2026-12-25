@@ -1,4 +1,4 @@
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -21,6 +21,7 @@ import type {
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
+import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
   type BackgroundWorkLossCause,
@@ -32,6 +33,7 @@ import {
   isRestartContinuationSource,
   cancelledBeforeStart,
   isRestartNoteSource,
+  latestStartedRun,
   neverStarted,
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
@@ -148,6 +150,43 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     })).turnItems.some((item) => !isLoadPauseInterrupt(item));
   },
 );
+
+/**
+ * Whether a wake ran ahead of this earlier prompt and the usage limit or a restart cut it short.
+ * The prompt goes out in place of the continuation that would have finished the wake's work.
+ */
+export const followsWakeCutShort = Effect.fn("RestartContinuation.followsWakeCutShort")(function* <
+  E,
+>(
+  getThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    fields: ReadonlyArray<K>,
+    filter: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, E>,
+  thread: Pick<ProjectionRuntimeRecoveryState["thread"], "id" | "lineage" | "forkedFrom">,
+  run: OrchestrationV2Run,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) {
+  const previous = latestStartedRun(
+    runs.filter((candidate) => candidate.id !== run.id),
+    run.providerThreadId,
+  );
+  if (
+    previous === undefined ||
+    (previous.status !== "failed" && previous.status !== "cancelled") ||
+    DateTime.toEpochMillis(previous.requestedAt) <= DateTime.toEpochMillis(run.requestedAt)
+  )
+    return false;
+  const { messages, turnItems } = yield* getThreadRecords(thread.id, ["messages", "turnItems"], {
+    messageIds: [previous.userMessageId],
+    turnItemRunIds: [previous.id],
+    turnItemTypes: ["error"],
+  });
+  if (!messages.some(isBufferedProviderNotification)) return false;
+  return previous.status === "failed"
+    ? latestRootProviderFailure(previous, turnItems)?.class === "usage_limit"
+    : !(yield* restartStopRequested(getThreadRecords, thread, previous));
+});
 
 /** App-owned delegations continue in their own threads and report back. */
 function hasOpenAwaitedWork(

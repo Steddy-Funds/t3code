@@ -509,13 +509,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                         JOIN orchestration_v2_projection_runs busy ON busy.run_id = json_extract(running.payload_json, '$.runId')
                         WHERE running.status = 'running' AND running.effect_type IN ('provider-turn.start', 'provider-turn.restart')
                           AND busy.status = 'starting'
-                      ))`
+                      ))
+                      -- isBufferedProviderNotification: the provider is already doing that turn.
+                      AND NOT (json_extract(m.payload_json, '$.creationSource') = 'provider'
+                        AND json_extract(m.payload_json, '$.notification') IS NOT NULL
+                        AND json_extract(m.payload_json, '$.delegatedCompletion') IS NULL)`
                   }
                   AND json_extract(m.payload_json, '$.createdBy') = 'agent'
-                  -- isBufferedProviderNotification: the provider is already doing that turn.
-                  AND NOT (json_extract(m.payload_json, '$.creationSource') = 'provider'
-                    AND json_extract(m.payload_json, '$.notification') IS NOT NULL
-                    AND json_extract(m.payload_json, '$.delegatedCompletion') IS NULL)
                   AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                     OR json_extract(t.payload_json, '$.delegatedFrom') IS NOT NULL)
               )`

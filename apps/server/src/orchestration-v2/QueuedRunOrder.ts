@@ -29,7 +29,24 @@ export function isAutomaticCompletionRun(
   );
 }
 
+/** Its start made way for a provider's own turn, and nobody has held it since. */
+export function awaitsWakeEnd(run: OrchestrationV2Run): boolean {
+  return run.status === "queued" && run.yieldedToWake === true && run.queueHeld !== true;
+}
+
 export function queuedRunsInDeliveryOrder(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+): ReadonlyArray<OrchestrationV2Run> {
+  const queued = queuedRunsByLane(projection);
+  // It started ahead of everything still queued, so it goes first again, unless the user has since
+  // moved another message above it.
+  const head = queued.find((run) => !isAutomaticCompletionRun(projection, run));
+  return head !== undefined && awaitsWakeEnd(head)
+    ? [head, ...queued.filter((run) => run !== head)]
+    : queued;
+}
+
+function queuedRunsByLane(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ): ReadonlyArray<OrchestrationV2Run> {
   const queued = projection.runs.filter((run) => run.status === "queued");

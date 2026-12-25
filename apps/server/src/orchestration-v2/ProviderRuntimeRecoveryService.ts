@@ -38,7 +38,7 @@ import {
   workspacePreparationFailureItem,
 } from "./WorkspacePreparation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { awaitsWakeEnd, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isUnreadSteer } from "./unreadSteer.ts";
 import {
   endOrphanedNativeSubagent,
@@ -529,22 +529,21 @@ export const make = Effect.gen(function* () {
             ),
           )
         : [];
+      const stopRequested = (run: OrchestrationV2Run) =>
+        restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
       for (const run of unattendedRuns) {
-        if (
-          restartContinuationBlocked(projection, run, now, false) ||
-          (yield* restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          ))
-        )
+        if (restartContinuationBlocked(projection, run, now, false) || (yield* stopRequested(run)))
           continue;
         const resendCommandId = CommandId.make(`command:restart-resend:${run.id}`);
         const earlierResends = yield* outbox.listByCommandId(resendCommandId).pipe(
@@ -689,6 +688,8 @@ export const make = Effect.gen(function* () {
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         if (run.id === nextRun?.id) continue;
+        // Sent again as a start that never made way would be: startup starts the queue with it.
+        if (continueAfterRestart && awaitsWakeEnd(run) && !(yield* stopRequested(run))) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",

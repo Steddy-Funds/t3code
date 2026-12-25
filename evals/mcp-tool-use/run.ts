@@ -158,7 +158,10 @@ import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { placePictures } from "../../apps/server/src/pullRequest/pullRequestPictures.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
-import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
+import {
+  elsewhereCommandsNote,
+  WAKE_CUT_SHORT_NOTE,
+} from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -490,6 +493,8 @@ export const McpToolUseCase = Schema.Struct({
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
     precedingScheduledResponse: Schema.optional(Schema.String),
+    /** The turn before `prompt` was cut by a usage limit or a restart: T3 says so ahead of it. */
+    lastTurnCutShort: Schema.optional(Schema.Literal(true)),
     remoteQuestion: Schema.optional(
       Schema.Struct({
         taskId: Schema.String,
@@ -1892,10 +1897,12 @@ export const buildMessages = (sample: Sample) => {
         },
       ])}\n\n`
     : "";
+  const cutShortNote = testCase.setup.lastTurnCutShort ? `${WAKE_CUT_SHORT_NOTE}\n\n` : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
     startNote +
+    cutShortNote +
     elsewhereNote +
     withInlineContext(
       sideChatContext ??

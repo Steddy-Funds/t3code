@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadBudgetId, type ThreadBudget, type ThreadBudgetSettings } from "@t3tools/contracts";
+import { quickActionLabel, quickActionMessage } from "@t3tools/shared/quickActions";
 import * as DateTime from "effect/DateTime";
 
 import { withFigures, withStopMoved } from "./budgetChange.ts";
+import { goOnOfferOf } from "./budgetGoOn.ts";
 import {
   type BudgetAbove,
   figuresAfter,
@@ -241,6 +243,26 @@ describe("letting it go on", () => {
       goOnTargetOf(value, standing(value, { now: at(hour) }), at(hour), settings);
     expect(target(5)).toEqual({ at: at(6.25) });
     expect(target(9)).toEqual({ at: at(10.25) });
+  });
+
+  it("names the moment in the zone of whoever reads it", () => {
+    const now = at(5);
+    const { action } = goOnOfferOf(budget({ dueAt: now }), {
+      now,
+      usedUsd: 0,
+      isTop: true,
+      settings,
+    })!;
+    const read = (timeZone: string) => quickActionLabel(action, now.epochMilliseconds, timeZone);
+    expect(read("UTC")).toBe("Let it go on, to 15:15");
+    expect(read("America/New_York")).toBe("Let it go on, to 11:15");
+    expect(read("Asia/Tokyo")).toBe("Let it go on, to 21 Apr, 00:15");
+    expect(quickActionLabel(action, at(-20).epochMilliseconds, "UTC")).toBe(
+      "Let it go on, to 20 Apr, 15:15",
+    );
+    expect(quickActionMessage(action, "", undefined, now.epochMilliseconds, "UTC").text).toBe(
+      read("UTC"),
+    );
   });
 
   it("always reaches a standing that is not stopped", () => {

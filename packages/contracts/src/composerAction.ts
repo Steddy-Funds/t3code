@@ -1,11 +1,23 @@
 import * as Schema from "effect/Schema";
 
-import { ForwardCompatibleArray, RunId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  IsoDateTime,
+  RunId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+
+export const QuickActionMoment = Schema.Struct({
+  at: IsoDateTime,
+  writtenInLabel: TrimmedNonEmptyString,
+});
+export type QuickActionMoment = typeof QuickActionMoment.Type;
 
 export const ComposerAction = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
   says: Schema.optional(TrimmedNonEmptyString),
+  moment: Schema.optional(QuickActionMoment),
 });
 export type ComposerAction = typeof ComposerAction.Type;
 

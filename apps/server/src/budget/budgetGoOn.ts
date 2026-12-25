@@ -5,6 +5,7 @@ import {
   type ThreadBudget,
   type ThreadBudgetStop,
 } from "@t3tools/contracts";
+import { momentText } from "@t3tools/shared/quickActions";
 import * as DateTime from "effect/DateTime";
 
 import type { BudgetChangeAt } from "./budgetChange.ts";
@@ -21,36 +22,26 @@ export const isStoppedByOwnBudget = (
   budget: Pick<ThreadBudget, "id">,
 ) => pauseOf(thread)?.causes.some(({ type, id }) => type === "budget" && id === budget.id) === true;
 
-const dayAndTime = (at: DateTime.Utc, now: DateTime.Utc, zone: DateTime.TimeZone) => {
-  const local = DateTime.setZone(at, zone);
-  const isToday =
-    DateTime.formatIsoDate(local) === DateTime.formatIsoDate(DateTime.setZone(now, zone));
-  return DateTime.format(local, {
-    locale: "en-GB",
-    ...(!isToday && { day: "numeric", month: "short" }),
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
-};
-
-export const goOnOfferOf = (
-  budget: ThreadBudget,
-  at: BudgetChangeAt,
-  zone: DateTime.TimeZone,
-): GoOnOffer | null => {
+export const goOnOfferOf = (budget: ThreadBudget, at: BudgetChangeAt): GoOnOffer | null => {
   const standing = standingOf(budget, at);
   if (!standing.isOutOfMoney && !standing.isOutOfTime) return null;
   const to = goOnTargetOf(budget, standing, at.now, at.settings);
+  const moment = to.at && {
+    at: DateTime.formatIso(to.at),
+    writtenInLabel: momentText(to.at.epochMilliseconds, at.now.epochMilliseconds, {
+      isNamed: true,
+    }),
+  };
   const agreed = [
     ...(to.usd === undefined ? [] : [usdText(to.usd)]),
-    ...(to.at === undefined ? [] : [dayAndTime(to.at, at.now, zone)]),
+    ...(moment === undefined ? [] : [moment.writtenInLabel]),
   ].join(" and ");
   return {
     to,
     action: {
       id: `budget-go-on:${budget.id}:${to.usd ?? ""}:${to.at?.epochMilliseconds ?? ""}`,
       label: `Let it go on, to ${agreed}`,
+      ...(moment && { moment }),
     },
   };
 };

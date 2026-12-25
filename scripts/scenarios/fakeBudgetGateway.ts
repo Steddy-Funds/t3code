@@ -6,6 +6,8 @@ import * as NodeZlib from "node:zlib";
 
 export type Step =
   | { readonly do: "delegate"; readonly role: string }
+  | { readonly do: "native"; readonly role: string }
+  | { readonly do: "background"; readonly name: string; readonly seconds: number }
   | { readonly do: "work"; readonly seconds?: number }
   | { readonly do: "piece"; readonly name: string; readonly seconds?: number }
   | { readonly do: "say"; readonly text: string; readonly thenClose?: boolean };
@@ -13,6 +15,8 @@ export type Step =
 export interface GatewayCall {
   readonly at: number;
   readonly role: string;
+  readonly key: string;
+  readonly nativeThread: string | undefined;
   readonly path: string;
   readonly model: string;
   readonly status: number;
@@ -43,6 +47,19 @@ const textsOf = (content: unknown): ReadonlyArray<string> =>
     : asList(content).flatMap(({ text, content: inner }) =>
         typeof text === "string" ? [text] : textsOf(inner),
       );
+
+const codexSpawnTool = (body: Json) => {
+  const listed = [
+    ...asList(body.tools),
+    ...asList(body.input).flatMap(({ tools }) => asList(tools)),
+  ];
+  for (const group of listed) {
+    if (String(group.name).includes("spawn")) return { name: String(group.name) };
+    const spawn = asList(group.tools).find(({ name }) => String(name).includes("spawn"));
+    if (spawn) return { name: String(spawn.name), namespace: String(group.name) };
+  }
+  return { name: "spawn_agent" };
+};
 
 interface Conversation {
   readonly finishedCalls: ReadonlyArray<string>;
@@ -121,9 +138,11 @@ export class FakeBudgetGateway {
   #closedBy: ClosedBy = "budget";
   #isBudgetEmpty = false;
   #nextId = 1;
+  closedKey: string | undefined;
   closeAfterSay: () => void = () => {};
   bodiesFile: string | undefined;
   piecesFile = "";
+  url = "";
 
   async listen() {
     await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
@@ -147,7 +166,7 @@ export class FakeBudgetGateway {
   get pieces() {
     return [...this.#plans.values()]
       .flat()
-      .flatMap((step) => (step.do === "piece" ? [step.name] : []));
+      .flatMap((step) => (step.do === "piece" || step.do === "background" ? [step.name] : []));
   }
 
   release(role: string) {
@@ -304,6 +323,8 @@ export class FakeBudgetGateway {
     if (step.do === "work") return this.#released.has(role);
     if (step.do === "say") return answers.some((answer) => answer.includes(step.text));
     if (step.do === "piece") return outputs.some((output) => output.includes(endMark(step.name)));
+    if (step.do === "background")
+      return finishedCalls.some((call) => call.includes(pieceMark(step.name)));
     return finishedCalls.some((call) => call.includes(roleMark(step.role)));
   }
 
@@ -318,7 +339,7 @@ export class FakeBudgetGateway {
     return step;
   }
 
-  #commandOf(step: Extract<Step, { readonly do: "work" | "piece" }>) {
+  #commandOf(step: Extract<Step, { readonly do: "work" | "piece" | "background" }>) {
     const sleep = `sleep ${step.seconds ?? 2}`;
     if (step.do === "work") return sleep;
     const note = (when: string) => `echo '${when} ${step.name}' >> '${this.piecesFile}'`;
@@ -373,9 +394,13 @@ export class FakeBudgetGateway {
           asList(body.tools).map(({ name }) => String(name)),
         );
     }
-    const closedBy = this.#isClosed ? this.#closedBy : this.#refusedRoles.get(role);
+    const key = String(request.headers.authorization).replace("Bearer ", "");
+    const { "thread-id": threadId, "session-id": sessionId } = request.headers;
+    const caller = { role, key, nativeThread: String(threadId ?? sessionId ?? "") || undefined };
+    const isClosedFor = this.#isClosed && (this.closedKey ?? key) === key;
+    const closedBy = isClosedFor ? this.#closedBy : this.#refusedRoles.get(role);
     if (closedBy === "error") {
-      this.#log({ role, path, model, status: 400, answered: "refused" });
+      this.#log({ ...caller, path, model, status: 400, answered: "refused" });
       return json(400, {
         type: "error",
         error: { type: "invalid_request_error", message: "The request could not be processed." },
@@ -383,7 +408,7 @@ export class FakeBudgetGateway {
     }
     if (closedBy === "providerLimit" && isClaude) {
       const reset = String(Math.floor(this.#retryAt() / 1000));
-      this.#log({ role, path, model, status: 429, answered: "refused" });
+      this.#log({ ...caller, path, model, status: 429, answered: "refused" });
       return json(
         429,
         { type: "error", error: { type: "rate_limit_error", message: "Usage limit reached." } },
@@ -399,7 +424,7 @@ export class FakeBudgetGateway {
     }
     if (closedBy !== undefined) {
       const { seconds, body: refusal } = this.#refusal(path, model, closedBy);
-      this.#log({ role, path, model, status: 429, answered: "refused" });
+      this.#log({ ...caller, path, model, status: 429, answered: "refused" });
       return json(429, refusal, { "retry-after": String(seconds), "x-should-retry": "false" });
     }
     this.heard.set(role, new Set([...(this.heard.get(role) ?? []), ...said]));
@@ -416,11 +441,11 @@ export class FakeBudgetGateway {
       names.includes("ToolSearch") &&
       !conversation.finishedCalls.some((call) => call.includes(DELEGATE_TOOL))
     ) {
-      this.#log({ role, path, model, status: 200, answered: "search" });
+      this.#log({ ...caller, path, model, status: 200, answered: "search" });
       return this.#sayClaude(response, body, { do: "search" });
     }
     this.#log({
-      role,
+      ...caller,
       path,
       model,
       status: 200,
@@ -451,11 +476,27 @@ export class FakeBudgetGateway {
               task: `${roleMark(step.role)} Do the work of ${step.role}.`,
             },
           }
-        : step.do === "work" || step.do === "piece"
-          ? { name: "Bash", input: { command: this.#commandOf(step), description: "Work" } }
-          : step.do === "search"
-            ? { name: "ToolSearch", input: { query: `select:${DELEGATE_TOOL}` } }
-            : undefined;
+        : step.do === "work" || step.do === "piece" || step.do === "background"
+          ? {
+              name: "Bash",
+              input: {
+                command: this.#commandOf(step),
+                description: "Work",
+                ...(step.do === "background" && { run_in_background: true }),
+              },
+            }
+          : step.do === "native"
+            ? {
+                name: asList(body.tools).some(({ name }) => name === "Agent") ? "Agent" : "Task",
+                input: {
+                  description: step.role,
+                  prompt: `${roleMark(step.role)} Do the work of ${step.role}.`,
+                  subagent_type: "general-purpose",
+                },
+              }
+            : step.do === "search"
+              ? { name: "ToolSearch", input: { query: `select:${DELEGATE_TOOL}` } }
+              : undefined;
     const id = this.#nextId++;
     const text = step.do === "say" ? step.text : "";
     const stop = call ? "tool_use" : "end_turn";
@@ -500,7 +541,7 @@ export class FakeBudgetGateway {
     response.end();
   }
 
-  #sayCodex(response: NodeHttp.ServerResponse, _body: Json, step: Step) {
+  #sayCodex(response: NodeHttp.ServerResponse, body: Json, step: Step) {
     const id = this.#nextId++;
     const item =
       step.do === "say"
@@ -511,7 +552,7 @@ export class FakeBudgetGateway {
             status: "completed",
             content: [{ type: "output_text", text: step.text, annotations: [] }],
           }
-        : step.do === "work" || step.do === "piece"
+        : step.do === "work" || step.do === "piece" || step.do === "background"
           ? {
               type: "custom_tool_call",
               id: `ctc_fake${id}`,
@@ -519,19 +560,27 @@ export class FakeBudgetGateway {
               status: "completed",
               name: "exec",
               namespace: "functions",
-              input: `const r = await tools.exec_command({cmd: ${JSON.stringify(this.#commandOf(step))}}); text(r.output);`,
+              input: `const r = await tools.exec_command({cmd: ${JSON.stringify(this.#commandOf(step))}${step.do === "background" ? ", yield_time_ms: 1000" : ""}}); text(r.output);`,
             }
           : {
               type: "function_call",
               id: `fc_fake${id}`,
               call_id: `call_fake${id}`,
               status: "completed",
-              name: "delegate_task",
-              namespace: "mcp__t3_code_direct",
-              arguments: JSON.stringify({
-                title: step.role,
-                task: `${roleMark(step.role)} Do the work of ${step.role}.`,
-              }),
+              ...(step.do === "native"
+                ? codexSpawnTool(body)
+                : { name: "delegate_task", namespace: "mcp__t3_code_direct" }),
+              arguments: JSON.stringify(
+                step.do === "native"
+                  ? {
+                      task_name: step.role.toLowerCase(),
+                      message: `${roleMark(step.role)} Do the work of ${step.role}.`,
+                    }
+                  : {
+                      title: step.role,
+                      task: `${roleMark(step.role)} Do the work of ${step.role}.`,
+                    },
+              ),
             };
     const made = { id: `resp_fake${id}` };
     response.writeHead(200, { "content-type": "text/event-stream" });

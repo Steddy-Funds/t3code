@@ -3,10 +3,12 @@ import type { OutageMachine } from "@t3tools/client-runtime/provider-outages";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOutage,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
@@ -31,7 +33,11 @@ const signIn: ProviderOutage = {
 const machine = (
   label: string,
   outages: ReadonlyArray<ProviderOutage>,
-  { driver = "codex", endpoint }: { driver?: string; endpoint?: string } = {},
+  {
+    driver = "codex",
+    endpoint,
+    auth = "unknown",
+  }: { driver?: string; endpoint?: string; auth?: ServerProvider["auth"]["status"] } = {},
 ): OutageMachine => ({
   environmentId: EnvironmentId.make(label),
   label,
@@ -46,7 +52,7 @@ const machine = (
       installed: true,
       version: null,
       status: "ready",
-      auth: { status: "unknown", ...(endpoint ? { endpoint } : {}) },
+      auth: { status: auth, ...(endpoint ? { endpoint } : {}) },
       checkedAt: "2026-07-24T12:00:00.000Z",
       models: [],
       slashCommands: [],
@@ -69,17 +75,26 @@ function reloadedWith(
     initialValues: [
       [environmentPresentations.outageMachinesAtom, machines],
       ...machines.map(
+        ({ environmentId, providers }) =>
+          [serverEnvironment.providersValueAtom(environmentId), providers] as const,
+      ),
+      ...machines.map(
         ({ environmentId }) =>
           [
             environmentSession.sessionStateAtom(environmentId),
             AsyncResult.success({
               authenticated: true,
-              scopes: [mayCheck ? AuthOrchestrationOperateScope : AuthOrchestrationReadScope],
+              scopes: [
+                AuthProvidersManageScope,
+                mayCheck ? AuthOrchestrationOperateScope : AuthOrchestrationReadScope,
+              ],
             }),
           ] as const,
       ),
     ],
   });
+  for (const { environmentId } of machines)
+    registry.mount(serverEnvironment.providersValueAtom(environmentId));
   return (
     <RegistryContext value={registry} key={JSON.stringify(machines)}>
       <SidebarProvider>
@@ -127,6 +142,42 @@ describe("SidebarOutageNotice", () => {
     await card.getByRole("button", { name: "Show 2 more" }).click();
     expect(titles.elements()).toHaveLength(5);
   });
+
+  it.each([
+    {
+      login: "missing",
+      auth: "unauthenticated" as const,
+      opened: (label: string) => `/welcome?setup=codex#agents:${label}`,
+    },
+    {
+      login: "refused",
+      auth: "authenticated" as const,
+      opened: (label: string) => `/settings/providers?environmentId=${label}&instanceId=codex`,
+    },
+  ])(
+    "signs in on the machine it names first when the login is $login, then names those still out",
+    async ({ auth, opened }) => {
+      localStorage.clear();
+      const machines = (studio: ReadonlyArray<ProviderOutage>) =>
+        reloadedWith([
+          machine("studio", studio, { auth: studio.length > 0 ? auth : "authenticated" }),
+          machine("laptop", [signIn], { auth }),
+          machine("attic", [signIn], { auth }),
+        ]);
+      await using screen = await render(machines([signIn]), {
+        router: "/settings/providers?environmentId=attic",
+      });
+      const card = screen.getByRole("region", { name: "Codex is signed out" });
+      await expect.element(card.getByText("All models on studio, laptop, attic")).toBeVisible();
+      await card.getByRole("button", { name: "Sign in" }).click();
+      expect(screen.router?.latestLocation.href).toBe(opened("studio"));
+
+      await screen.rerender(machines([]));
+      await expect.element(card.getByText("All models on laptop, attic")).toBeVisible();
+      await card.getByRole("button", { name: "Sign in" }).click();
+      expect(screen.router?.latestLocation.href).toBe(opened("laptop"));
+    },
+  );
 
   const atGateway = machine("studio", [{ ...signIn, model: "gpt-6.1", vendor: "codex" }], {
     endpoint: "https://gateway.example",

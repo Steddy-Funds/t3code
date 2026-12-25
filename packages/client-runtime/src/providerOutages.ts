@@ -263,13 +263,12 @@ export const withRefusedSignIn = (provider: ServerProvider): ServerProvider =>
     : provider;
 
 export function outageAction(cause: OutageCause): OutageAction | null {
-  const details = { type: "details", standing: cause.standing[0] } as const;
+  const [standing] = cause.standing;
+  const details = { type: "details", standing } as const;
   switch (cause.kind) {
-    case "sign_in": {
+    case "sign_in":
       if (cause.host !== null) return { type: "check" };
-      const standing = cause.standing.find(({ provider }) => canSignInHere(provider));
-      return standing ? { type: "sign_in", standing } : details;
-    }
+      return canSignInHere(standing.provider) ? { type: "sign_in", standing } : details;
     case "billing": {
       const url = cause.standing.find(({ outage }) => outage.fixUrl !== undefined)?.outage.fixUrl;
       return url === undefined ? details : { type: "billing", url };

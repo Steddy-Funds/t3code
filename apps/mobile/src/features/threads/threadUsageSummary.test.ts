@@ -127,6 +127,46 @@ describe("formatThreadUsageSummary", () => {
   });
 });
 
+describe("app calls", () => {
+  const app = (label: string, usd: number, unpricedModels: ReadonlyArray<string> = []) => ({
+    label,
+    usd,
+    calls: 4,
+    unpricedModels,
+  });
+
+  it("gives the dearest a line each and adds up the others", () => {
+    const tree = makeScope({
+      costUsd: 21.42,
+      apps: [app("shell", 8), app("a", 5), app("b", 4), app("c", 2), app("d", 1)],
+    });
+    expect(formatThreadUsageSummary(makeUsage({ tree }))?.line).toBe(
+      [
+        "$21.42 · 412K · 18 turns · 23m",
+        "App calls · $8",
+        "App calls: a · $5",
+        "App calls: b · $4",
+        "Other app calls · $3",
+      ].join("\n"),
+    );
+  });
+
+  it("have a cost where no turn has one, and name a model without a price", () => {
+    const tree = makeScope({
+      unmeasuredTurns: 18,
+      costUsd: 2,
+      apps: [app("shell", 2, ["new-model"])],
+    });
+    expect(formatThreadUsageSummary(makeUsage({ tree }))).toMatchObject({
+      priced: true,
+      line: expect.stringContaining("$2+ "),
+    });
+    expect(formatThreadUsageSummary(makeUsage({ tree }))?.line).toContain(
+      "App calls to new-model have no price",
+    );
+  });
+});
+
 describe("formatThreadCost", () => {
   it.each([
     ["$1.42", {}],

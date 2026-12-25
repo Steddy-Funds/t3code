@@ -1,5 +1,5 @@
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import type { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { THREAD_USAGE_SHELL_APP, type ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -38,7 +38,6 @@ const WHOLE_EVERY = Duration.minutes(10);
 const REFUSED_FOR = { minutes: 10 } as const;
 const REGISTERS_WITHIN = "500 millis";
 const SENDS_AT_ONCE = 8;
-const SHELL_LABEL = "shell";
 
 export interface ThreadAppKey {
   readonly url: string;
@@ -382,8 +381,8 @@ const make = Effect.gen(function* () {
         if (!(yield* rows.hasTaken(parent.gateway))) return null;
       }
       if (yield* rows.isThreadOver(threadId)) return null;
-      const key = yield* secrets.keyOf(threadId, SHELL_LABEL);
-      const ref = yield* enroll(parent, threadId, SHELL_LABEL, null);
+      const key = yield* secrets.keyOf(threadId, THREAD_USAGE_SHELL_APP);
+      const ref = yield* enroll(parent, threadId, THREAD_USAGE_SHELL_APP, null);
       const row = yield* rows.find(ref);
       if (row === undefined || row.refusedAt !== null) return null;
       if (!isSent(row.sent, termsOf(row, yield* DateTime.now))) {
@@ -419,7 +418,7 @@ const make = Effect.gen(function* () {
       readonly label: string;
       readonly usd?: number | undefined;
     }) {
-      if (label === SHELL_LABEL) return yield* refuse("label_taken");
+      if (label === THREAD_USAGE_SHELL_APP) return yield* refuse("label_taken");
       if (yield* rows.isThreadOver(threadId)) return yield* refuse("thread_ended");
       const thread = yield* projections.getThread(threadId);
       const parent = yield* parentOfThread(threadId, thread.modelSelection.instanceId);

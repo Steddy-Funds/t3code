@@ -206,7 +206,8 @@ export const ThreadUsageModel = Schema.Struct({
 });
 export type ThreadUsageModel = typeof ThreadUsageModel.Type;
 
-/** Usage recorded on a set of threads' provider turns, priced at list rates. */
+export const THREAD_USAGE_SHELL_APP = "shell";
+
 export const ThreadUsageApp = Schema.Struct({
   label: Schema.String,
   usd: Schema.Number,
@@ -215,6 +216,7 @@ export const ThreadUsageApp = Schema.Struct({
 });
 export type ThreadUsageApp = typeof ThreadUsageApp.Type;
 
+/** Usage recorded on a set of threads' provider turns, priced at list rates. */
 export const ThreadUsageScope = Schema.Struct({
   threads: NonNegativeInt,
   totals: UsageTokenTotals,

@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   type MailboxSettings,
   type MailboxSnapshot,
+  type MailId,
   type MailOrigin,
   type MailProjectIcon,
   type MailStuck,
@@ -14,7 +15,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { subscribe } from "../rpc/client.ts";
-import { createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
+} from "./runtime.ts";
 
 export type MailIcons = Readonly<Record<string, MailProjectIcon | null>>;
 
@@ -139,8 +144,58 @@ export function createMailboxEnvironmentAtoms<R, E>(
       ),
     ).pipe(Atom.withLabel(`environment-data:mailbox:stuck:${environmentIdsKey}`));
   });
+  const revisionOf = Atom.family((key: string) => {
+    const [environmentId, mailId] = JSON.parse(key) as [EnvironmentId, MailId];
+    return Atom.make((get) =>
+      Option.match(AsyncResult.value(get(mailbox(environmentId))), {
+        onNone: () => null,
+        onSome: ({ mails, closedRevision }) => {
+          const revision = mails.find(({ id }) => id === mailId)?.revision;
+          return revision === undefined ? `closed:${closedRevision}` : `open:${revision}`;
+        },
+      }),
+    ).pipe(Atom.withLabel(`environment-data:mailbox:revision:${key}`));
+  });
   return {
     mailbox,
+    mail: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mailbox:mail",
+      tag: WS_METHODS.mailboxGet,
+      refreshTrigger: ({ environmentId, input }) =>
+        revisionOf(JSON.stringify([environmentId, input.mailId])),
+    }),
+    guidelines: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mailbox:guidelines",
+      tag: WS_METHODS.mailboxGuidelines,
+    }),
+    reply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:reply",
+      tag: WS_METHODS.mailboxReply,
+    }),
+    done: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:done",
+      tag: WS_METHODS.mailboxDone,
+    }),
+    undo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:undo",
+      tag: WS_METHODS.mailboxUndo,
+    }),
+    saveDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:save-draft",
+      tag: WS_METHODS.mailboxSaveDraft,
+    }),
+    addFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:add-file",
+      tag: WS_METHODS.mailboxAddFile,
+    }),
+    opened: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:opened",
+      tag: WS_METHODS.mailboxOpened,
+    }),
+    left: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:left",
+      tag: WS_METHODS.mailboxLeft,
+    }),
     stuckAcross: (environmentIds: ReadonlyArray<EnvironmentId>) =>
       stuckAcross(JSON.stringify(environmentIds)),
   };

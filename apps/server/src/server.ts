@@ -1080,7 +1080,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       ThreadSnoozeLog.layer,
       PendingSettleScripts.layer,
-      UserClock.layer.pipe(Layer.provideMerge(ReportedClock.layer)),
     ),
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
@@ -1190,9 +1189,10 @@ const layerRuntimeDependencies = layerThreadBudgets.pipe(
   Layer.provideMerge(
     Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
       Layer.provideMerge(
-        Layer.merge(
+        Layer.mergeAll(
           BudgetFigures.layer,
           BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
+          UserClock.layer.pipe(Layer.provideMerge(ReportedClock.layer)),
         ),
       ),
     ),

@@ -306,9 +306,6 @@ const KILLED_SIGNALS = new Set<unknown>(["SIGINT", "SIGKILL", "SIGTERM"]);
 const KILLED_CODES = new Set<unknown>([130, 137, 143]);
 const OUT_OF_MEMORY = /\bout of memory\b/iu;
 
-/** On a stored failure: the provider never took the turn, and gave no known reason. */
-export const PROVIDER_NOT_STARTED_CODE = "provider_not_started";
-
 /** Whether the provider itself is why a start failed, not the request, T3 or the machine. */
 export function isProviderStartFault(cause: unknown): boolean {
   const seen = new Set<unknown>();
@@ -451,7 +448,6 @@ export function makeProviderFailure(input: {
   readonly providerText?: string | undefined;
   readonly httpStatus?: number | null | undefined;
   readonly outage?: OrchestrationV2ProviderFailureOutage | undefined;
-  readonly isStartFault?: boolean;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
   const requestTooLarge =
@@ -478,10 +474,7 @@ export function makeProviderFailure(input: {
       ? words.text
       : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  const rawCode =
-    input.isStartFault && reason === undefined
-      ? PROVIDER_NOT_STARTED_CODE
-      : (input.code ?? stringField(input.cause, "code") ?? null);
+  const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));

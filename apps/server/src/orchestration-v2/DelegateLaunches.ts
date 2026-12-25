@@ -37,13 +37,11 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
-import { PROVIDER_NOT_STARTED_CODE } from "@t3tools/provider-core/server/failure";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
-import type { ProjectionStandingFailures } from "./ProjectionStore.ts";
 import {
   type Ask,
   EVERY_MODEL,
@@ -246,13 +244,25 @@ function checkedAt(provider: UsageReport) {
 const isEndpoint = (auth: ServerProvider["auth"] | undefined) =>
   auth?.endpoint !== undefined || auth?.type === "customEndpoint";
 
+function holdByModel(account: Account) {
+  if (account.models) return;
+  account.models = new Map();
+  const out = account.outs.get(EVERY_MODEL);
+  if (!out || out.kind === "key_budget") return;
+  account.outs.delete(EVERY_MODEL);
+  account.outs.set(out.ask.model, out);
+}
+
 function updateLogin(account: Account, report: UsageReport) {
   const { auth } = report;
-  if (auth.status !== "authenticated") return;
   const at = checkedAt(report);
   const previous = account.login;
   if (previous && at <= previous.at) return;
-  const switched = previous && loginChanged(previous.auth, auth);
+  if (isEndpoint(auth)) holdByModel(account);
+  if (auth.status !== "authenticated") return;
+  const switched = previous
+    ? loginChanged(previous.auth, auth)
+    : account.models !== undefined && !isEndpoint(auth);
   if (switched) {
     // Only unaccepted starts still occupy a worker. Accepted attempts are
     // observation samples for the previous login.
@@ -272,7 +282,7 @@ function updateLogin(account: Account, report: UsageReport) {
   }
   // A failed allowance probe can still confirm the email but omit the workspace.
   account.login = { auth: switched ? auth : { ...previous?.auth, ...auth }, at };
-  if (isEndpoint(account.login.auth)) account.models ??= new Map();
+  if (isEndpoint(account.login.auth)) holdByModel(account);
 }
 
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
@@ -401,11 +411,19 @@ interface Account {
 
 // OpenCode routes provider/model names to separate upstream credentials.
 // Its Console usage snapshot cannot lift another provider's deadline.
+const isOpenCode = (key: string) => key.startsWith("opencode:");
+
 function launchKey(binding: string, model: string | undefined) {
-  if (!binding.startsWith("opencode:") || !model?.includes("/")) return binding;
+  if (!isOpenCode(binding) || !model?.includes("/")) return binding;
   const upstream = model.slice(0, model.indexOf("/"));
   return upstream === "opencode" ? binding : `${binding}\0${upstream}`;
 }
+
+const isPerModel = (account: Account, key: string) =>
+  account.models !== undefined || isOpenCode(key);
+
+const scopeOf = (account: Account, key: string, kind: Out["kind"], model: string) =>
+  isPerModel(account, key) && kind !== "key_budget" ? model : EVERY_MODEL;
 
 function openCodePools(instanceId: ProviderInstanceId, window: ServerProviderUsageWindow) {
   const models = window.modelIds ?? window.providerIds?.map((id) => `${id}/`) ?? ["opencode-go/"];
@@ -544,6 +562,12 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
   }
 }
 
+function endUsageLimits({ models, outs }: Account, covers: (model: string) => boolean) {
+  if (models) return;
+  for (const [model, { kind }] of outs)
+    if (kind === "usage_limit" && covers(model)) outs.delete(model);
+}
+
 function scheduleLook(account: Account, model: string, now: number) {
   const state = account.models?.get(model);
   const out = outFor(account, model);
@@ -618,7 +642,6 @@ export class DelegateLaunches extends Context.Service<
       readonly options?: ModelSelection["options"];
       readonly failure: OrchestrationV2ProviderFailure;
     }) => Effect.Effect<void>;
-    readonly restore: (standing: ProjectionStandingFailures) => Effect.Effect<void>;
     readonly check: (
       instanceId: ProviderInstanceId,
       model: string,
@@ -683,18 +706,30 @@ const make = Effect.gen(function* () {
   const authStatuses = new Map<ProviderInstanceId, ServerProvider["auth"]["status"]>();
   let published: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>> = new Map();
   const knownAccounts = new WeakMap<ProviderInstance, string>();
+  const endpointKeys = new Set<string>();
   const wake = yield* Queue.sliding<void>(1);
   const quiescence = yield* Quiescence.Quiescence;
   const signal = Queue.offer(wake, undefined).pipe(Effect.asVoid);
+  const instanceKey = (id: ProviderInstanceId) => `instance:\0${id}`;
+  const noteEndpoint = (key: string, auth: ServerProvider["auth"] | undefined) => {
+    if (isEndpoint(auth)) {
+      endpointKeys.add(key);
+      const account = accounts.get(key);
+      if (account) holdByModel(account);
+    } else if (auth?.status === "authenticated") endpointKeys.delete(key);
+  };
   const accountKey = Effect.fn("DelegateLaunches.accountKey")(function* (
     id: ProviderInstanceId,
     cached?: ServerProvider,
   ) {
     const instance = yield* instances.getInstance(id);
     const binding = instance?.auth?.credentialBinding;
-    const individual = `instance:\0${id}`;
+    const individual = instanceKey(id);
     if (instance?.driverKind === "opencode") return { key: `opencode:\0${id}`, provider: cached };
-    if (!instance || !binding) return { key: individual, provider: cached };
+    if (!instance || !binding) {
+      noteEndpoint(individual, cached?.auth);
+      return { key: individual, provider: cached };
+    }
     const shared = `binding:\0${instance.driverKind}\0${binding.owner}\0${instance.usageLimitKey ?? binding.key}`;
     if (binding.owner === "t3")
       return { key: shared, provider: cached ?? (yield* instance.snapshot.getSnapshot) };
@@ -721,6 +756,7 @@ const make = Effect.gen(function* () {
       (auth.status === "unknown" || auth.email || auth.workspaceId || auth.profileId)
         ? shared
         : individual;
+    noteEndpoint(key, auth);
     const previous = known && known !== key ? accounts.get(known) : undefined;
     if (previous && !previous.login) {
       // First discovery can move this instance between API key and subscription queues.
@@ -734,8 +770,10 @@ const make = Effect.gen(function* () {
           previous.pressure.blockedUntil > account.pressure.blockedUntil)
       )
         account.pressure = previous.pressure;
-      for (const [model, out] of previous.outs)
-        if (!account.outs.has(model)) account.outs.set(model, out);
+      for (const [model, out] of previous.outs) {
+        const scope = scopeOf(account, key, out.kind, model || out.ask.model);
+        if (!account.outs.has(scope)) account.outs.set(scope, out);
+      }
       previous.outs.clear();
     }
     knownAccounts.set(instance, key);
@@ -755,6 +793,7 @@ const make = Effect.gen(function* () {
       loginSwitches: 0,
       pending: new Set(),
       launches: new Map(),
+      ...(endpointKeys.has(key) && { models: new Map() }),
     };
     accounts.set(key, account);
     return account;
@@ -865,6 +904,7 @@ const make = Effect.gen(function* () {
       if (next) modelResets.set(key, next);
       else {
         modelResets.delete(key);
+        endUsageLimits(account, (model) => holdsModel(key, hold, model));
         if (account.pending.size) limit(account, now);
       }
     }
@@ -932,6 +972,7 @@ const make = Effect.gen(function* () {
         if (quota.reset && account.pressure.phase !== "recovering") limit(account, now);
       } else {
         delete account.quota;
+        endUsageLimits(account, (model) => model === EVERY_MODEL);
         account.pressure = transition(account.pressure, now, { type: "quota-opened" });
       }
     }
@@ -948,7 +989,7 @@ const make = Effect.gen(function* () {
   const accountsOf = (key: string | undefined) =>
     key === undefined
       ? []
-      : key.startsWith("opencode:")
+      : isOpenCode(key)
         ? [...accounts].flatMap(([pool, account]) =>
             pool === key || pool.startsWith(`${key}\0`) ? [account] : [],
           )
@@ -980,12 +1021,6 @@ const make = Effect.gen(function* () {
     if (models.some(({ slug }) => slug === model)) return model;
     return (models.find(({ aliases }) => aliases?.includes(model))?.slug ?? model) as Model;
   });
-
-  const isPerModel = (account: Account, key: string) =>
-    account.models !== undefined || key.startsWith("opencode:");
-
-  const scopeOf = (account: Account, key: string, kind: Out["kind"], model: string) =>
-    isPerModel(account, key) && kind !== "key_budget" ? model : EVERY_MODEL;
 
   const joined = Effect.fnUntraced(function* (
     looking: Map<string, Deferred.Deferred<void>>,
@@ -1170,7 +1205,7 @@ const make = Effect.gen(function* () {
     const plan = accounts.get(key);
     if (plan?.models) return [];
     const message = "Usage limit reached.";
-    const isPool = key.startsWith("opencode:");
+    const isPool = isOpenCode(key);
     if (!isPool && plan?.quota && plan.quota.reset > now) {
       const { at, reset } = plan.quota;
       return [[undefined, { since: at, resetsAt: reset, message: plan.limitMessage ?? message }]];
@@ -1216,11 +1251,17 @@ const make = Effect.gen(function* () {
       key,
       now,
     );
+    const isListed = (limited: string | undefined) =>
+      outages.some(
+        ({ kind, model }) => kind === "usage_limit" && (model === undefined || model === limited),
+      );
     return [
       ...(isOut(stuck) ? [toProviderOutage(stuck, undefined, now, waitMs)] : []),
       ...outages,
-      ...limits.map(([model, limited]) =>
-        toProviderOutage({ kind: "usage_limit", ...limited }, model, now, waitMs),
+      ...limits.flatMap(([model, limited]) =>
+        isListed(model)
+          ? []
+          : [toProviderOutage({ kind: "usage_limit", ...limited }, model, now, waitMs)],
       ),
     ];
   });
@@ -1407,7 +1448,6 @@ const make = Effect.gen(function* () {
         Effect.timeoutOption(Math.min(86_400_000, Math.max(1, deadline - now))),
       );
   });
-  yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
 
   const usageReads = new Map<string, Deferred.Deferred<void>>();
   const usageReadAt = new Map<ProviderInstanceId, number>();
@@ -1602,7 +1642,7 @@ const make = Effect.gen(function* () {
     const model = yield* canonicalModel(instanceId, failed.model);
     const previous = startFailures.get(instanceId);
     const threads = (previous?.threads ?? new Set<ThreadId>()).add(threadId);
-    const isStuck = threads.size >= 2;
+    const isStuck = isOut(previous) || threads.size >= 2;
     startFailures.set(instanceId, {
       kind: "not_starting",
       message: failure.message,
@@ -1621,64 +1661,77 @@ const make = Effect.gen(function* () {
     yield* signal;
   });
 
-  const restore = Effect.fn("DelegateLaunches.restore")(function* ({
-    modelSelection: { instanceId, ...selected },
-    failure,
-    failures,
-    instanceAnsweredAt,
-  }: Parameters<DelegateLaunches["Service"]["restore"]>[0]) {
+  const restoreOutage = Effect.fnUntraced(function* (
+    { instanceId, models }: ServerProvider,
+    { kind, model: scope, message, since: startedAt, resetsAt: endsAt }: ProviderOutage,
+  ) {
     const now = yield* Clock.currentTimeMillis;
-    const model = yield* canonicalModel(instanceId, selected.model);
-    const { options } = selected;
-    const failed = failures.map(({ at, threadId }) => ({
-      at: DateTime.toEpochMillis(at),
-      threadId,
-    }));
-    const [first, latest] = [failed[0]!.at, failed.at(-1)!.at];
-    const reason = failureOut(failure, now, latest);
-    if (!reason) {
-      const threads = new Set(failed.map(({ threadId }) => threadId));
-      if (failure.code !== PROVIDER_NOT_STARTED_CODE) return;
-      startFailures.set(instanceId, {
-        kind: "not_starting",
-        message: failure.message,
-        since: first,
-        resetsAt: undefined,
-        standing: threads.size >= 2 ? "byRuns" : "suspected",
-        failures: threads.size,
-        refusedAt: latest,
-        lookedAt: latest,
+    const since = Date.parse(startedAt);
+    const resetsAt = endsAt === undefined ? undefined : Date.parse(endsAt);
+    const known = {
+      kind,
+      message,
+      since,
+      resetsAt,
+      failures: 2,
+      refusedAt: since,
+      lookedAt: -Infinity,
+      tries: 0,
+    };
+    const listed = models.map(({ slug }) => slug);
+    const asked = scope ?? listed[0] ?? EVERY_MODEL;
+    if (kind === "not_starting")
+      return void startFailures.set(instanceId, {
+        ...known,
+        standing: "byRuns",
         nextAt: Infinity,
-        tries: 0,
         trialAt: now,
-        ask: { instanceId, model, options },
-        threads,
+        ask: { instanceId, model: asked, options: undefined },
+        threads: new Set(),
       });
-      return yield* signal;
+    const instance = yield* instances.getInstance(instanceId);
+    const isOneModels = scope !== undefined && kind !== "usage_limit";
+    if (isOneModels && instance && instance.driverKind !== "opencode") {
+      const { auth } = yield* instance.snapshot.getSnapshot;
+      if (auth.status !== "authenticated") {
+        knownAccounts.set(instance, instanceKey(instanceId));
+        endpointKeys.add(instanceKey(instanceId));
+      }
     }
-    if (failure.resetAt != null && reason.resetsAt === undefined) return;
-    yield* noteFailure({ instanceId, model, options }, (account, key, ask) => {
-      const scope = scopeOf(account, key, reason.kind, ask.model);
-      const answeredAt =
-        scope === EVERY_MODEL && instanceAnsweredAt
-          ? DateTime.toEpochMillis(instanceAnsweredAt)
-          : -Infinity;
-      const standing = failed.filter(({ at }) => at > answeredAt);
-      if (!standing[0] || account.outs.has(scope)) return;
-      account.outs.set(scope, {
-        ...reason,
-        since: standing[0].at,
-        standing: "restored",
-        failures: standing.length,
-        refusedAt: latest,
-        lookedAt: -Infinity,
-        nextAt: now,
-        tries: 0,
-        trialAt: 0,
-        ask,
+    const { key: binding } = yield* accountKey(instanceId);
+    const isPooled = scope === undefined && kind === "usage_limit" && isOpenCode(binding);
+    for (const model of isPooled ? listed : [asked])
+      yield* noteFailure({ instanceId, model }, (account, key, ask) => {
+        const isUnconfirmed = !account.login && !isOpenCode(key);
+        if (kind !== "usage_limit" || resetsAt === undefined || account.models || isUnconfirmed) {
+          account.outs.set(scope ?? scopeOf(account, key, kind, ask.model), {
+            ...known,
+            standing: "restored",
+            nextAt: now,
+            trialAt: 0,
+            ask,
+          });
+          return;
+        }
+        const hold = { at: since, reset: resetsAt, auth: account.login?.auth };
+        account.limitMessage = message;
+        account.limitedAt = since;
+        if (scope === undefined && !isPooled) account.quota = hold;
+        else account.modelResets.set(ask.model, { ...hold, model: ask.model });
       });
-    });
   });
+
+  if (providers) {
+    const known = yield* providers.getProviders;
+    published = new Map(
+      known.flatMap(({ instanceId, outages }) =>
+        outages?.length ? [[instanceId, outages] as const] : [],
+      ),
+    );
+    for (const provider of known)
+      for (const outage of provider.outages ?? []) yield* restoreOutage(provider, outage);
+  }
+  yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
 
   return DelegateLaunches.of({
     quotaBlocks: Effect.gen(function* () {
@@ -1815,7 +1868,6 @@ const make = Effect.gen(function* () {
       },
     ),
     startFailed,
-    restore,
     check,
     lookNow,
     accepted: Effect.fn("DelegateLaunches.accepted")(function* (attemptId, instanceId) {
@@ -1875,7 +1927,7 @@ const make = Effect.gen(function* () {
       )
         return yield* signal;
       // It can pass on one full account's time although others behind it still serve.
-      if (isEndpoint(auth)) account.models ??= new Map();
+      if (isEndpoint(auth)) holdByModel(account);
       const isOnAnotherKey = account.models !== undefined && context?.isProviderSubagent === true;
       const ask = model ? { instanceId, model, options: context?.options } : undefined;
       const failures = isRetrying ? 0 : 1;

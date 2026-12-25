@@ -1290,7 +1290,6 @@ export const layer: Layer.Layer<
             message: failed.message ?? startFailureMessage(failed.error),
             class: failed.class ?? "provider_error",
             code: failed.code,
-            isStartFault,
           });
           const written = yield* writeBeforeStart({
             run,

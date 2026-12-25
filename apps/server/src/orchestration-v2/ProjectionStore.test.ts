@@ -13,7 +13,6 @@ import {
   ContextHandoffId,
   MessageId,
   type ModelSelection,
-  type OrchestrationV2ProviderFailure,
   type OrchestrationV2DelegatedFrom,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
@@ -10474,96 +10473,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
       assert.include(yield* projectionStore.getRecoveryThreadIds("runtime"), childThreadId);
-    }),
-  );
-
-  it.effect("finds the starts a provider refused since a model last completed a run", () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const instanceId = ProviderInstanceId.make("standing");
-      const record = Effect.fnUntraced(function* (
-        name: string,
-        model: string,
-        minute: number,
-        failure?: Partial<OrchestrationV2ProviderFailure>,
-      ) {
-        const threadId = yield* addRolledBackRecoveryCandidate(`standing-${name}`);
-        const run = (yield* store.getThreadProjection(threadId)).runs[0]!;
-        const at = DateTime.makeUnsafe(Date.UTC(2026, 0, 2, 0, minute));
-        const status = failure ? ("failed" as const) : ("completed" as const);
-        const event = { threadId, occurredAt: at };
-        yield* store.apply({
-          ...event,
-          id: EventId.make(`event:standing:${name}:run`),
-          type: "run.updated",
-          payload: {
-            ...run,
-            providerInstanceId: instanceId,
-            modelSelection: { instanceId, model },
-            status,
-            completedAt: at,
-          },
-        });
-        if (failure)
-          yield* store.apply({
-            ...event,
-            id: EventId.make(`event:standing:${name}:error`),
-            type: "turn-item.updated",
-            payload: {
-              id: TurnItemId.make(`item:standing:${name}`),
-              threadId,
-              runId: run.id,
-              nodeId: run.rootNodeId,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 2,
-              status: "failed",
-              title: "Provider turn failed",
-              startedAt: at,
-              completedAt: at,
-              updatedAt: at,
-              type: "error",
-              failure: {
-                class: "provider_error",
-                message: name,
-                code: null,
-                retryable: null,
-                ...failure,
-              },
-            },
-          });
-      });
-      const loginOut = { outage: "no_usable_login" } as const;
-      const notStarted = { code: "provider_not_started" };
-      yield* record("old", "one", 1, loginOut);
-      yield* record("answered", "one", 2);
-      yield* record("refused", "one", 3, loginOut);
-      yield* record("unopened", "two", 4, notStarted);
-      yield* record("other-answered", "three", 5);
-      yield* record("refused-again", "one", 6, loginOut);
-      yield* record("ordinary", "one", 7, {});
-      yield* record("unopened-again", "three", 8, notStarted);
-
-      const since = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
-      const standing = (yield* store.getStandingFailures({ since })).filter(
-        ({ modelSelection }) => modelSelection.instanceId === instanceId,
-      );
-      assert.deepEqual(
-        standing.map(({ modelSelection, failure, failures, instanceAnsweredAt }) => [
-          modelSelection.model,
-          failure.message,
-          failures.map(({ at }) => DateTime.toPartsUtc(at).minute),
-          instanceAnsweredAt && DateTime.toPartsUtc(instanceAnsweredAt).minute,
-        ]),
-        [
-          ["one", "refused-again", [3, 6], 5],
-          ["three", "unopened-again", [8], 5],
-        ],
-      );
-      const later = DateTime.makeUnsafe("2026-01-02T00:30:00.000Z");
-      assert.isEmpty(yield* store.getStandingFailures({ since: later }));
     }),
   );
 

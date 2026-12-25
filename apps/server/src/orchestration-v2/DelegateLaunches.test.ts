@@ -29,6 +29,7 @@ const threadId = ThreadId.make("thread:launches");
 const providerThreadId = ProviderThreadId.make("provider-thread:launches");
 const limited = ProviderInstanceId.make("limited");
 const endpoint = { status: "authenticated", endpoint: "https://endpoint.test" } as const;
+const uncheckedEndpoint = { status: "unknown", endpoint: endpoint.endpoint } as const;
 const plan = { status: "authenticated", type: "max", email: "person@example.test" } as const;
 
 const loginOut =
@@ -42,6 +43,9 @@ const billOpen =
   "API error 402: Billing verification failed. Go here: https://pay.example.test/bill (billing_error)";
 const keyBudget =
   "API Error: Request rejected (429) · Gateway budget: key one has used its pace. Opens 15:39Z. (reset after 30m0s)";
+const usedUpWithoutEnd = "unexpected status 429 Too Many Requests: You've hit your usage limit.";
+const keyBudgetWithoutEnd =
+  "API Error: Request rejected (429) · Gateway budget: key one has used its pace.";
 const overloaded = "unexpected status 503 Service Unavailable: upstream is busy";
 
 const makeLogin = Effect.fnUntraced(function* (
@@ -51,7 +55,9 @@ const makeLogin = Effect.fnUntraced(function* (
     supportsTextGeneration = true,
     sourceResetsAt = null,
     isChecked = true,
+    known = {},
   }: {
+    readonly known?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
     readonly isChecked?: boolean;
     readonly others?: ReadonlyArray<string>;
     readonly supportsTextGeneration?: boolean;
@@ -61,12 +67,13 @@ const makeLogin = Effect.fnUntraced(function* (
   const ids = [limited, ...others.map((id) => ProviderInstanceId.make(id))];
   const asked: string[] = [];
   const started: string[] = [];
-  const shown: Array<readonly [model: string, until: number | null]> = [];
+  const heldUntil: Array<readonly [model: string, until: number | null]> = [];
   const serves = new Set<string>();
   const silent = new Set<string>();
   const words = new Map<string, string>();
   const published: Array<ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>> = [];
-  const models: ServerProvider["models"] = [];
+  const models = known.limited ? [{ slug: "one" }, { slug: "two" }] : [];
+  let shown: ReadonlyMap<string, ReadonlyArray<ProviderOutage>> = new Map(Object.entries(known));
   let auth = initial;
   let checkedAt = "1970-01-01T00:00:00.000Z";
   let usageLimits: ServerProvider["usageLimits"];
@@ -79,8 +86,11 @@ const makeLogin = Effect.fnUntraced(function* (
       models,
       supportsTextGeneration,
       ...(usageLimits && { usageLimits }),
-    }) as ServerProvider;
-  const reports = () => ids.map(report);
+    }) as unknown as ServerProvider;
+  const reports = () =>
+    [...new Set([...ids, ...Object.keys(known).map((id) => ProviderInstanceId.make(id))])].map(
+      (instanceId) => ({ ...report(instanceId), outages: shown.get(instanceId) ?? [] }),
+    );
   const changes = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
   const providers = ids.map(
     (instanceId) =>
@@ -133,13 +143,15 @@ const makeLogin = Effect.fnUntraced(function* (
           streamChanges: Stream.fromQueue(changes),
           refreshUsageLimits: () => Effect.void,
           setOutages: (outages: (typeof published)[number]) =>
-            Effect.sync(() => void published.push(outages)),
+            Effect.sync(() => {
+              shown = outages;
+              published.push(outages);
+            }),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
       ),
     ),
   );
-  const outages = (id: string = limited) =>
-    published.at(-1)?.get(ProviderInstanceId.make(id)) ?? [];
+  const outages = (id: string = limited) => shown.get(id) ?? [];
   const publish = Effect.fnUntraced(function* (usedPercent: number, resetsAt: string) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const window = {
@@ -221,7 +233,7 @@ const makeLogin = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const setLimitedUntil = (until: number | null) =>
-        Effect.sync(() => void shown.push([model, until]));
+        Effect.sync(() => void heldUntil.push([model, until]));
       const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
       const attempt = RunAttemptId.make(id);
       const { valid } = yield* launches.acquire(limited, threadId, attempt, slot, model);
@@ -243,7 +255,7 @@ const makeLogin = Effect.fnUntraced(function* (
     layer,
     asked,
     started,
-    shown,
+    shown: heldUntil,
     serves,
     silent,
     words,
@@ -712,99 +724,221 @@ it.effect("two starts in a row that never open mark the instance, in two threads
   }),
 );
 
-it.effect("an outage from before a restart shows at once, and T3 looks at once", () =>
+const week = "1970-01-08T00:00:00.000Z";
+const knownLogin = {
+  kind: "no_usable_login",
+  since: "1970-01-01T00:00:05.000Z",
+  message: loginOutWords,
+  vendors: ["codex"],
+} satisfies ProviderOutage;
+
+it.effect.each([
+  { name: "", isChecked: true },
+  { name: ", also while its endpoint's status is still loading", isChecked: false },
+])("a model that was out before a restart still is, however long$name", ({ isChecked }) =>
   Effect.gen(function* () {
-    const { layer, asked, silent, serves, outages, check } = yield* makeLogin(endpoint);
+    yield* TestClock.adjust("8 days");
+    const known = { limited: [{ ...knownLogin, model: "one" }] };
+    const { layer, asked, silent, serves, published, outages, check } = yield* makeLogin(endpoint, {
+      isChecked,
+      known,
+    });
     yield* Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
-      yield* TestClock.adjust("1 hour");
       silent.add("one");
-      yield* launches.restore({
-        modelSelection: { instanceId: limited, model: "one" },
-        failure: makeProviderFailure({ message: loginOut, providerText: loginOut }),
-        failures: [5_000, 6_000, 7_000].map((at) => ({
-          at: DateTime.makeUnsafe(at),
-          threadId: ThreadId.make("a"),
-        })),
-      });
       const starting = yield* check("one").pipe(Effect.forkScoped);
       yield* TestClock.adjust(1);
-      assert.deepInclude(outages()[0], {
-        kind: "no_usable_login",
-        since: "1970-01-01T00:00:05.000Z",
-      });
-      assert.deepEqual(asked, ["one"]);
+      assert.deepEqual([asked, published, outages()], [["one"], [], known.limited]);
       yield* TestClock.adjust("20 seconds");
-      assert.isDefined(yield* Fiber.join(starting));
+      assert.deepEqual(yield* Fiber.join(starting), known.limited[0]);
       yield* TestClock.adjust("40 seconds");
+      assert.deepEqual(outages(), known.limited);
       silent.clear();
       serves.add("one");
       assert.isEmpty(yield* launches.lookNow(limited, "one"));
+      yield* TestClock.adjust(1);
+      assert.deepEqual(published, [new Map()]);
     }).pipe(Effect.provide(layer));
   }),
 );
 
-it.effect("a restored outage keeps to its model while the endpoint's status is still loading", () =>
+it.effect.each([
+  { name: "its endpoint's login can't be told", auth: uncheckedEndpoint, isChecked: true },
+  { name: "its status is still loading", auth: uncheckedEndpoint, isChecked: false },
+  { name: "its last check had failed", auth: { status: "unknown" } as const, isChecked: true },
+])(
+  "after a restart only the model that was out is out, and a start on the other goes through: $name",
+  ({ auth, isChecked }) =>
+    Effect.gen(function* () {
+      const known = { limited: [{ ...knownLogin, model: "one" }] };
+      const { layer, words, serves, started, outages, check, start } = yield* makeLogin(auth, {
+        isChecked,
+        known,
+      });
+      yield* Effect.gen(function* () {
+        words.set("one", loginOut);
+        serves.add("two");
+        yield* TestClock.adjust(1);
+        assert.deepEqual(outages(), known.limited);
+        assert.isUndefined(yield* check("two"));
+        yield* start("two");
+        yield* TestClock.adjust(1);
+        yield* TestClock.adjust("1 minute");
+        assert.deepEqual([started, outages()], [["two"], known.limited]);
+        assert.deepInclude(yield* check("one"), { kind: "no_usable_login", model: "one" });
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect.each([
+  { name: "from its first failure on", auth: uncheckedEndpoint },
+  { name: "also when it failed before the first check", auth: { status: "unknown" } as const },
+])("an outage at an endpoint whose login can't be told is one model's, $name", ({ auth }) =>
   Effect.gen(function* () {
-    const { layer, silent, outages } = yield* makeLogin(endpoint, { isChecked: false });
+    const { layer, words, serves, outages, signIn, fail, check } = yield* makeLogin(auth);
     yield* Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
-      silent.add("one");
-      yield* TestClock.adjust("1 hour");
-      yield* launches.restore({
-        modelSelection: { instanceId: limited, model: "one" },
-        failure: makeProviderFailure({ message: loginOut, providerText: loginOut }),
-        failures: [{ at: DateTime.makeUnsafe(5_000), threadId: ThreadId.make("a") }],
-        instanceAnsweredAt: DateTime.makeUnsafe(6_000),
-      });
-      yield* TestClock.adjust(1);
-      assert.deepInclude(outages()[0], { kind: "no_usable_login", model: "one" });
+      words.set("one", loginOut);
+      serves.add("two");
+      yield* fail("one", loginOut);
+      yield* signIn(uncheckedEndpoint);
+      yield* TestClock.adjust("1 second");
+      assert.lengthOf(outages(), 1);
+      assert.propertyVal(outages()[0], "model", "one");
+      assert.isUndefined(yield* check("two"));
+      const looked = yield* launches.lookNow(limited);
+      assert.deepEqual(
+        looked.map(({ model }) => model),
+        ["one"],
+      );
     }).pipe(Effect.provide(layer));
   }),
 );
 
-it.effect("a login that answered after its refusal is not restored as out", () =>
+it.effect("after a restart a login that is out holds back every model on it", () =>
   Effect.gen(function* () {
-    const { layer, asked, outages } = yield* makeLogin(plan);
+    const signIn = { ...knownLogin, kind: "sign_in", message: signedOut } as const;
+    const { layer, asked, words, outages, check } = yield* makeLogin(plan, {
+      known: { limited: [signIn] },
+    });
     yield* Effect.gen(function* () {
-      const launches = yield* DelegateLaunches.DelegateLaunches;
-      yield* TestClock.adjust("1 hour");
-      yield* launches.restore({
-        modelSelection: { instanceId: limited, model: "one" },
-        failure: makeProviderFailure({ message: signedOut, providerText: signedOut }),
-        failures: [{ at: DateTime.makeUnsafe(5_000), threadId: ThreadId.make("a") }],
-        instanceAnsweredAt: DateTime.makeUnsafe(6_000),
-      });
+      words.set("one", signedOut);
       yield* TestClock.adjust(1);
-      assert.deepEqual([asked, outages()], [[], []]);
+      assert.deepEqual(asked, ["one"]);
+      assert.propertyVal(yield* check("two"), "kind", "sign_in");
+      assert.lengthOf(outages(), 1);
+      assert.deepInclude(outages()[0], { kind: "sign_in", since: signIn.since });
+      assert.notProperty(outages()[0], "model");
     }).pipe(Effect.provide(layer));
   }),
 );
 
 it.effect("an instance whose sessions never opened is still out after a restart", () =>
   Effect.gen(function* () {
-    const { layer, outages, check } = yield* makeLogin(plan);
+    const { since } = knownLogin;
+    const stuck = { kind: "not_starting", message: "No answer.", since } satisfies ProviderOutage;
+    const { layer, outages, check } = yield* makeLogin(plan, { known: { limited: [stuck] } });
     yield* Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
-      const failure = makeProviderFailure({ message: "No answer.", isStartFault: true });
-      yield* TestClock.adjust("1 hour");
-      yield* launches.restore({
-        modelSelection: { instanceId: limited, model: "one" },
-        failure,
-        failures: ["a", "b"].map((id, index) => ({
-          at: DateTime.makeUnsafe(5_000 + index),
-          threadId: ThreadId.make(id),
-        })),
-      });
       yield* TestClock.adjust(1);
-      assert.deepInclude(outages()[0], {
-        kind: "not_starting",
-        message: "No answer.",
-        since: "1970-01-01T00:00:05.000Z",
-      });
       assert.isUndefined(yield* check("one"));
       assert.isDefined(yield* check("one"));
+      yield* launches.startFailed({
+        instanceId: limited,
+        threadId: ThreadId.make("a"),
+        model: "one",
+        failure: makeProviderFailure({ message: "No answer." }),
+      });
+      yield* TestClock.adjust(1);
+      assert.deepEqual(outages(), [stuck]);
+      yield* launches.accepted(RunAttemptId.make("opened"), limited);
+      yield* TestClock.adjust(1);
+      assert.isEmpty(outages());
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect.each(["usage_limit", "key_budget"] as const)(
+  "after a restart a %s at an endpoint keeps its end, and is over with it",
+  (kind) =>
+    Effect.gen(function* () {
+      const limit = {
+        ...knownLogin,
+        kind,
+        ...(kind === "usage_limit" && { model: "one" }),
+        resetsAt: "1970-01-01T04:00:00.000Z",
+      } satisfies ProviderOutage;
+      const { layer, words, serves, started, outages, check, start } = yield* makeLogin(endpoint, {
+        known: { limited: [limit] },
+      });
+      yield* Effect.gen(function* () {
+        words.set("one", kind === "key_budget" ? keyBudgetWithoutEnd : usedUpWithoutEnd);
+        yield* start("one");
+        yield* TestClock.adjust(1);
+        assert.deepInclude(outages()[0], { kind, since: limit.since, resetsAt: limit.resetsAt });
+        assert.propertyVal(yield* check("one"), "resetsAt", limit.resetsAt);
+        yield* TestClock.adjust("3 hours");
+        assert.isEmpty(started);
+        serves.add("one");
+        yield* TestClock.adjust("1 hour");
+        yield* TestClock.adjust("40 seconds");
+        assert.deepEqual([started, outages()], [["one"], []]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("a plan's usage limit is one outage after a restart, until its report has room", () =>
+  Effect.gen(function* () {
+    const resetsAt = week;
+    const limit = { ...knownLogin, kind: "usage_limit", message: "Limit reached.", resetsAt };
+    const { layer, asked, started, outages, publish, refuse, check, start } = yield* makeLogin(
+      plan,
+      { known: { limited: [limit as ProviderOutage] } },
+    );
+    yield* Effect.gen(function* () {
+      yield* start("one");
+      yield* TestClock.adjust("1 minute");
+      assert.deepInclude(outages()[0], { since: limit.since, resetsAt });
+      yield* publish(100, resetsAt);
+      yield* refuse("one", resetsAt);
+      yield* check("one");
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(outages(), 1);
+      assert.deepInclude(outages()[0], { since: limit.since, resetsAt });
+      assert.isEmpty(started);
+      yield* publish(20, resetsAt);
+      yield* TestClock.adjust("40 seconds");
+      assert.deepEqual([outages(), started, asked], [[], ["one"], []]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a look that a plan's limit refuses adds no second outage", () =>
+  Effect.gen(function* () {
+    const { layer, asked, words, outages, publish, refuse, check } = yield* makeLogin(plan);
+    yield* Effect.gen(function* () {
+      const resetsAt = "1970-01-01T04:00:00.000Z";
+      words.set("one", usedUpWithoutEnd);
+      yield* refuse("one", resetsAt);
+      yield* TestClock.adjust("2 minutes");
+      yield* check("one");
+      yield* TestClock.adjust(1);
+      assert.deepEqual(asked, ["one"]);
+      assert.lengthOf(outages(), 1);
+      yield* publish(20, resetsAt);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(outages(), []);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("an outage of an instance that is gone after a restart is cleared", () =>
+  Effect.gen(function* () {
+    const { layer, published } = yield* makeLogin(plan, { known: { gone: [knownLogin] } });
+    yield* TestClock.adjust(1).pipe(
+      Effect.andThen(Effect.sync(() => assert.deepEqual(published, [new Map()]))),
+      Effect.provide(layer),
+    );
   }),
 );
 

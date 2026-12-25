@@ -1337,7 +1337,6 @@ effectIt.effect(
       expect(harness.projection().runs.at(-1)?.status).toBe("failed");
       const error = harness.projection().turnItems.at(-1);
       const failure = {
-        code: "provider_not_started",
         message:
           "The provider did not open a session within the 5 minutes a start has, so T3 Code gave up on it. Send the message again; if it keeps failing, check the provider and the server logs.",
       };

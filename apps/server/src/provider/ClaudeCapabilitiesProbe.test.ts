@@ -16,6 +16,7 @@ import {
   buildClaudeCapabilitiesProbeQueryOptions,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
+  readClaudeApiAddress,
 } from "./ClaudeProvider.ts";
 
 const hostPath = process.env.PATH;
@@ -251,4 +252,97 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
     });
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  { from: "its environment", environment: "https://gw.example", isKnown: true },
+  { from: "its settings", settings: "https://gw.example", isKnown: true },
+  {
+    from: "both",
+    environment: "https://gw.example",
+    settings: "https://gw.example",
+    isKnown: true,
+  },
+  { from: "none", isKnown: false },
+  {
+    from: "settings that go elsewhere",
+    environment: "https://gw.example",
+    settings: "https://other.example",
+    isKnown: false,
+  },
+  {
+    from: "launch arguments that go elsewhere",
+    environment: "https://gw.example",
+    launch: "https://other.example",
+    isKnown: false,
+  },
+  {
+    from: "a project that goes elsewhere",
+    environment: "https://gw.example",
+    project: { ANTHROPIC_BASE_URL: "https://other.example" },
+    isKnown: false,
+  },
+  {
+    from: "a project with a token of its own",
+    environment: "https://gw.example",
+    project: { ANTHROPIC_AUTH_TOKEN: "made-up" },
+    isKnown: false,
+  },
+  {
+    from: "a project that says nothing about it",
+    environment: "https://gw.example",
+    project: {},
+    isKnown: true,
+  },
+  {
+    from: "launch arguments that name a file of the project",
+    environment: "https://gw.example",
+    launchFile: ".claude/launch.json",
+    isKnown: false,
+  },
+  {
+    from: "launch arguments that name a file that isn't there",
+    environment: "https://gw.example",
+    launchFile: "missing.json",
+    isKnown: false,
+  },
+  {
+    from: "settings with a token, which goes first",
+    environment: "https://gw.example",
+    settings: "https://gw.example",
+    token: "made-up",
+    isKnown: false,
+  },
+])(
+  "knows Claude's address from $from",
+  ({ environment, settings, launch, launchFile, project, token, isKnown }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped();
+      const envOf = (address: string | undefined) =>
+        address === undefined ? {} : { ANTHROPIC_BASE_URL: address };
+      yield* fileSystem.writeFileString(
+        `${homePath}/settings.json`,
+        JSON.stringify({ env: { ...envOf(settings), ANTHROPIC_AUTH_TOKEN: token } }),
+      );
+      const cwd = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.makeDirectory(`${cwd}/.claude`);
+      yield* fileSystem.writeFileString(
+        `${cwd}/.claude/settings.local.json`,
+        JSON.stringify({ env: project }),
+      );
+      yield* fileSystem.writeFileString(
+        `${cwd}/.claude/launch.json`,
+        JSON.stringify({ env: envOf("https://other.example") }),
+      );
+      const launched =
+        launchFile ?? (launch === undefined ? "" : `'${JSON.stringify({ env: envOf(launch) })}'`);
+      const launchArgs = launched === "" ? "" : `--settings ${launched}`;
+      const address = yield* readClaudeApiAddress(
+        yield* decodeClaudeSettings({ launchArgs }),
+        { ...envOf(environment), CLAUDE_CONFIG_DIR: homePath },
+        cwd,
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, homePath));
+      assert.equal(address, isKnown ? "https://gw.example" : undefined);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

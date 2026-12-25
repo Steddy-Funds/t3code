@@ -796,6 +796,8 @@
   "a7c7e020c4e22e3b": "Konfigurowanie",
   "a64bf8a49e0b84ca": "Działające",
   "9842880493c5d4b3": "Oczekujące",
+  "08f6272d66e5836b": "Wstrzymano",
+  "b64cfe2756d48473": "Sprawdzanie",
   "9a8534c8e2ca9b28": "Ograniczone",
   "ceaaa8a697aee9fd": "Cel",
   "52faf41995975ee3": "Gotowe",
@@ -9529,6 +9531,9 @@
     ]
   ],
   "45fefda8ed839d5d": "Nie udało się zsynchronizować wątku.",
+  "d00254b7e1b8fd9d": "Wstrzymano, budżet wkrótce się otworzy",
+  "15572010935739a5": ["Wstrzymano, budżet otworzy się około: ", ["time"]],
+  "eddd94c45d38bcf1": "Zatrzymano, sprawdzanie przyczyny",
   "da591440b6b0d949": "Nie udało się wczytać wcześniejszej aktywności.",
   "716d2957c562c136": "Historia pracy uległa zmianie. Spróbuj wczytać ją ponownie.",
   "97041f24cb34b781": "Nie udało się użyć kredytu resetu.",

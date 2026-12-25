@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { estimateJsonBytes, estimateSerializedBytes, jsonStringBytes } from "./LiveStreamBudget.ts";
+import { openCompletionWakes } from "./NotificationMailbox.ts";
 import { WORKSPACE_PREPARATION_INPUT } from "./WorkspacePreparation.ts";
 
 /**
@@ -1283,8 +1284,8 @@ function messagesForBoundedProjection(
     }
   }
   for (const run of projection.runs) {
-    if (run.delegatedCompletion?.delivery?.messageId !== undefined) {
-      retainedMessageIds.add(String(run.delegatedCompletion.delivery.messageId));
+    for (const wake of openCompletionWakes(run.delegatedCompletion)) {
+      retainedMessageIds.add(String(wake.messageId));
     }
     const runId = String(run.id);
     if (!latestAssistantRunIds.has(runId) && !turnItemRunIds.has(runId)) continue;

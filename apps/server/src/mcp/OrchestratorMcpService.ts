@@ -142,7 +142,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
-import { goesOnByItself } from "../gatewayBudget/budgetStop.ts";
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

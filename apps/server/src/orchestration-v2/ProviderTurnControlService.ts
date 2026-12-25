@@ -23,7 +23,7 @@ import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { messageTextForProvider, typedLengthOf } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
-import { withMessageReferences } from "./NotificationMailbox.ts";
+import { openCompletionWakes, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
@@ -418,9 +418,12 @@ export const layer: Layer.Layer<
             )?.delegatedCompletion;
             if (
               cohort?.disposition !== "open" ||
-              cohort.delivery?.messageId !== input.messageId ||
-              cohort.delivery.generation !== ownership.generation ||
-              cohort.delivery.taskIds.length === 0
+              !openCompletionWakes(cohort).some(
+                (wake) =>
+                  wake.messageId === input.messageId &&
+                  wake.generation === ownership.generation &&
+                  wake.taskIds.length > 0,
+              )
             )
               return;
           }

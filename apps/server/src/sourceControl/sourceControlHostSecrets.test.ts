@@ -142,6 +142,8 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     cache.set("simlock#token", "stale");
     cache.set("browser-run#token", "stale");
     cache.set("gateway-budget#key", "stale");
+    cache.set("gateway-user#key", "stale");
+    cache.set("gateway-spare#key", "stale");
     cache.set("thread-records#token", "stale");
     assert.deepEqual((yield* read()).bitbucket, {
       email: "me@example.test",
@@ -159,7 +161,14 @@ it.effect("reads a collected reference again once it is invalidated", () =>
           elevenlabs: "",
         },
         browserRun: { enabled: true, accountId: "", apiToken: source("browser-run#token") },
-        gatewayBudget: { url: "", key: source("gateway-budget#key"), managingThreadId: "" },
+        gatewayBudget: {
+          url: "",
+          key: source("gateway-budget#key"),
+          managingThreadId: "",
+          userKey: source("gateway-user#key"),
+          spareKey: source("gateway-spare#key"),
+          standingThreadIds: [],
+        },
         threadRecords: {
           enabled: true,
           accountId: "",
@@ -177,6 +186,8 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     assert.isFalse(cache.has("simlock#token"));
     assert.isFalse(cache.has("browser-run#token"));
     assert.isFalse(cache.has("gateway-budget#key"));
+    assert.isFalse(cache.has("gateway-user#key"));
+    assert.isFalse(cache.has("gateway-spare#key"));
     assert.isFalse(cache.has("thread-records#token"));
     assert.deepEqual((yield* read()).bitbucket, {
       email: "me@example.test",

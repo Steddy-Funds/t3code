@@ -2,7 +2,7 @@ import { RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { resolveBackgroundThreadRequest } from "@t3tools/client-runtime/state/thread-notifications";
 import { resolveBackgroundThreadRunStatus } from "./backgroundThreadAnnouncement";
-import { RunId } from "@t3tools/contracts";
+import { type OrchestrationV2BudgetStop, RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -192,6 +192,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
     }>;
     readonly latestRunBackgroundWake?: boolean;
     readonly latestRunStopRequested?: boolean;
+    readonly budgetStop?: OrchestrationV2BudgetStop;
   }) => {
     const pendingBackgroundTasks = overrides?.pendingBackgroundTasks ?? [];
     return resolveBackgroundThreadRunStatus({
@@ -201,9 +202,20 @@ describe("resolveBackgroundThreadRunStatus", () => {
         pendingBackgroundTasks,
         latestRunBackgroundWake: overrides?.latestRunBackgroundWake ?? false,
         latestRunStopRequested: overrides?.latestRunStopRequested ?? false,
+        budgetStop: overrides?.budgetStop,
       },
     });
   };
+
+  it("keeps a budget pause quiet, and says that a stop which stays has failed", () => {
+    const ofStop = (state: OrchestrationV2BudgetStop["state"]) =>
+      threadStatus({ status: "failed", budgetStop: { state } });
+    expect([ofStop("paused"), ofStop("checking"), ofStop("stopped")]).toEqual([
+      null,
+      null,
+      "failed",
+    ]);
+  });
 
   it("suppresses Done while awaited background work or a monitor wake holds completion, or when stop was requested", () => {
     const heldCases = [

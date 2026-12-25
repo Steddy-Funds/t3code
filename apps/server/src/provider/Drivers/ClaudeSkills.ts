@@ -793,6 +793,7 @@ const resolveClaudeConfigDirPath = Effect.fn("resolveClaudeConfigDirPath")(funct
 });
 
 const SettingsEnv = Schema.Struct({
+  ANTHROPIC_AUTH_TOKEN: Schema.optional(Schema.Unknown),
   ANTHROPIC_BASE_URL: Schema.optional(Schema.String),
   CLAUDE_CODE_ENTRYPOINT: Schema.optional(Schema.String),
   CLAUDE_CODE_PLUGIN_DIRS: Schema.optional(Schema.String),
@@ -835,13 +836,14 @@ export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function
   config: Pick<ClaudeSettings, "homePath">,
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
+  projectPath?: string,
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
   return yield* readEnvAt(
     decodeSettingsEnv,
-    claudeSettingsPaths(path, configDirPath, undefined, platform, environment),
+    claudeSettingsPaths(path, configDirPath, projectPath, platform, environment),
   );
 });
 

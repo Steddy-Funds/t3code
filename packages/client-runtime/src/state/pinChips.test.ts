@@ -272,6 +272,21 @@ describe("resolvePinChips", () => {
       expect(chipOf(chips, "pin").owed).toEqual([key("limited"), key("plan")]);
     });
 
+    it("owes nothing while the budget pauses a run, and again once it stays stopped", () => {
+      const until = "2026-06-20T04:00:00.000Z";
+      const limit = { lastErrorClass: "usage_limit" as const };
+      const chips = resolve([
+        shell("paused", { overrides: { ...limit, budgetStop: { state: "paused", until } } }),
+        shell("checking", { overrides: { ...limit, budgetStop: { state: "checking" } } }),
+        shell("stopped", { overrides: { ...limit, budgetStop: { state: "stopped" } } }),
+      ]);
+      expect(chipOf(chips, "pin")).toMatchObject({
+        working: [key("paused"), key("checking")],
+        attention: [key("stopped")],
+        owed: [key("stopped")],
+      });
+    });
+
     it("owes nothing for a run that completed after an earlier usage limit", () => {
       const chips = resolve([
         shell("recovered", {

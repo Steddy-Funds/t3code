@@ -369,4 +369,125 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       Story.runs(child, ["failed"]),
     ),
   );
+
+  describe("closed for over two hours in the middle of a wave, with restarts in it", () => {
+    const root = Thread.ref("swarm-root");
+    const lead = Thread.ref("swarm-lead");
+    const builders = Array.from({ length: 8 }, (_, index) => Thread.ref(`swarm-builder-${index}`));
+    const [first, second, third, ...waiting] = builders as [
+      ThreadId,
+      ThreadId,
+      ThreadId,
+      ...Array<ThreadId>,
+    ];
+    const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-test" };
+    const claude = { instanceId: ProviderInstanceId.make("claude"), model: "claude-test" };
+
+    it.effect.each([
+      ["on the closed budget too", codex, false],
+      ["on a budget that stays open", claude, true],
+    ] as const)("ends every piece once, with its lead %s", ([, leadModel, told]) => {
+      let minute = 0;
+      let opensAt = 0;
+      let refusedStarts = 0;
+      const heard = new Map<ThreadId, string>();
+      const isClosed = (threadId: ThreadId) =>
+        minute < opensAt && (leadModel === codex || builders.includes(threadId));
+      const work = (threadId: ThreadId) => [
+        Provider.assistantMessage(threadId, `DONE ${threadId}.`),
+        Provider.turnCompleted(threadId),
+      ];
+      const run = Story.runTurns((threadId, text) => {
+        if (isClosed(threadId)) {
+          refusedStarts += 1;
+          return [Provider.turnFailed(threadId, refusedByCodex)];
+        }
+        heard.set(threadId, `${heard.get(threadId) ?? ""}\n${text}`);
+        return work(threadId);
+      });
+      const note = (change: () => void) => Story.projection(root, change);
+      const minutes = (count: number) =>
+        Array.from({ length: count }, () => [
+          note(() => {
+            minute += 1;
+          }),
+          Story.advance("1 minute"),
+          run,
+        ]).flat();
+      const timesHeard = (threadId: ThreadId, text: RegExp) =>
+        heard.get(threadId)?.match(new RegExp(text, "g"))?.length ?? 0;
+      const delegate = (builder: ThreadId) =>
+        Story.when(
+          Thread.delegate(lead, `Build ${builder}`, { as: builder, modelSelection: codex }),
+        );
+      return Story.make({
+        name: "budget-swarm",
+        defaultModel: leadModel,
+        continueThreadsAfterServerUpdate: false,
+        gatewayCause: (id) =>
+          id === "codex" && opensAt > 0 ? { by: "keyBudget", opensAt: opensAt * MINUTE_MS } : open,
+        providers: { claude: { driver: "claudeAgent" }, codex: { driver: "codex" } },
+      })(
+        Story.runningTurn(root, "Lead the work"),
+        Story.when(Thread.delegate(root, "Split the work", { as: lead })),
+        Story.turnStarts(lead),
+        Story.emit(Provider.turnCompleted(root)),
+        [first, second, third].flatMap((builder) => [
+          delegate(builder),
+          ...Story.turnStarts(builder),
+        ]),
+        note(() => {
+          opensAt = 60;
+        }),
+        Story.emit(Provider.turnFailed(first, refusedByCodex)),
+        waiting.map(delegate),
+        Story.emit(Provider.turnCompleted(lead)),
+        minutes(2),
+        Story.emit(Provider.turnFailed(second, refusedByCodex)),
+        work(third).map(Story.emit),
+        run,
+        minutes(38),
+        Story.reconcile("startup"),
+        minutes(15),
+        note(() => {
+          opensAt = 160;
+        }),
+        minutes(20),
+        Story.reconcile("shutdown"),
+        Story.reconcile("startup"),
+        minutes(50),
+        note(() => {
+          for (const builder of builders) assert.isUndefined(heard.get(builder));
+          assert.isAtMost(refusedStarts, 1);
+          assert.equal(timesHeard(lead, /(is|are) paused, because/), told ? 3 : 0);
+          assert.equal(timesHeard(lead, /are still paused, because/), told ? 1 : 0);
+          assert.equal(timesHeard(lead, /To take it back: task_cancel/), told ? 6 : 0);
+        }),
+        minutes(45),
+        builders.map((builder) =>
+          Story.projection(builder, ({ runs }) => {
+            const ends = runs.map(({ status }) => status);
+            assert.deepEqual(
+              ends.filter((status) => status !== "failed" && status !== "cancelled"),
+              ["completed"],
+            );
+            assert.equal(ends.at(-1), "completed");
+          }),
+        ),
+        Story.projection(lead, ({ subagents }) => {
+          assert.deepEqual(
+            subagents.map(({ status }) => status),
+            builders.map(() => "completed" as const),
+          );
+          for (const builder of builders)
+            assert.equal(timesHeard(lead, new RegExp(`DONE ${builder}\\.`)), 1, builder);
+          assert.equal(timesHeard(lead, /usage limit/), 0);
+        }),
+        Story.projection(root, ({ subagents }) => {
+          assert.equal(subagents[0]?.status, "completed");
+          assert.equal(timesHeard(root, /usage limit/), 0);
+        }),
+      );
+    });
+  });
 });

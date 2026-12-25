@@ -17,6 +17,7 @@ export const Story = {
   succeed: Step.succeed,
   fail: Step.fail,
   emit: Step.emit,
+  runTurns: Step.runTurns,
   projection: Step.projection,
   shell: Step.shell,
   events: Step.events,

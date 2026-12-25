@@ -27,6 +27,8 @@ import { type CommandBuilder, Thread } from "./ThreadCommands.ts";
 
 export type RunStatusSpec = OrchestrationV2Run["status"] | `${OrchestrationV2Run["status"]}:held`;
 
+export type TurnEvents = (threadId: ThreadId, text: string) => ReadonlyArray<ProviderEventBuilder>;
+
 export type RejectionTag = Orchestrator.OrchestratorV2Error["_tag"];
 
 export type Step =
@@ -40,6 +42,7 @@ export type Step =
       readonly answer: (calls: Calls) => Effect.Effect<void, StepFailed>;
     }
   | { readonly _tag: "Emit"; readonly event: ProviderEventBuilder }
+  | { readonly _tag: "RunTurns"; readonly eventsOf: TurnEvents }
   | {
       readonly _tag: "Projection";
       readonly threadId: ThreadId;
@@ -127,6 +130,9 @@ export const fail = <Name extends ProviderOpName>(
   answer(op, "fail", (view) => Exit.fail(typeof error === "function" ? error(view) : error));
 
 export const emit = (event: ProviderEventBuilder): Step => ({ _tag: "Emit", event });
+
+/** Starts every turn the provider was asked for, in any order, and those that follow from them. */
+export const runTurns = (eventsOf: TurnEvents): Step => ({ _tag: "RunTurns", eventsOf });
 
 export const projection = (
   threadId: ThreadId,

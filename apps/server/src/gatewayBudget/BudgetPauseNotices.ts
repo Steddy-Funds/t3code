@@ -1,12 +1,7 @@
-import {
-  CommandId,
-  type MessageId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type OrchestrationV2Run, type ThreadId } from "@t3tools/contracts";
 import { routineSpan } from "@t3tools/shared/observability";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,10 +14,23 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { budgetPauseMessageId, budgetPauseText, type PauseNotice } from "./budgetPauseText.ts";
+import {
+  budgetPauseMessageId,
+  budgetPauseText,
+  isBudgetPauseMessage,
+  type NoticeKind,
+  type PausedTask,
+} from "./budgetPauseText.ts";
 
 const AFTER_FIRST_TIME_GIVEN_MS = 60 * 60_000;
 const ASK_AGAIN_MS = 60_000;
+
+interface PauseNotice extends PausedTask {
+  readonly parentThreadId: ThreadId;
+  readonly childThreadId: ThreadId;
+  readonly kind: NoticeKind;
+  readonly firstRun: OrchestrationV2Run;
+}
 
 const firstRunOf = (runs: ReadonlyArray<OrchestrationV2Run>, latest: OrchestrationV2Run) => {
   const byId = new Map(runs.map((run) => [run.id, run]));
@@ -67,35 +75,12 @@ const makeSweep = Effect.gen(function* () {
     return (yield* launches.check(instanceId, model, options)) === undefined;
   });
 
-  const tell = Effect.fn("BudgetPauseNotices.tell")(function* (
-    task: OrchestrationV2Subagent,
-    childThreadId: ThreadId,
-    messageId: MessageId,
-    notice: PauseNotice,
-  ) {
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make(`server:${messageId}`),
-      threadId: task.threadId,
-      messageId,
-      text: budgetPauseText(task, notice),
-      notification: {
-        source: { kind: "delegated_task", taskIds: [task.id], childThreadId },
-        outcome: "updated",
-        summary: `Delegated task${task.title == null ? "" : ` "${task.title}"`} is paused`,
-      },
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "agent",
-      creationSource: "server",
-    });
-  });
-
   const lookAt = Effect.fn("BudgetPauseNotices.lookAt")(function* (
     childThreadId: ThreadId,
     nowMs: number,
     waitMs: number,
   ) {
+    const nothing = { dueAt: Infinity, notices: [] };
     const shell = yield* projections.getThreadShell(childThreadId);
     const { budgetStop: stop, lineage } = shell ?? {};
     if (
@@ -104,16 +89,16 @@ const makeSweep = Effect.gen(function* () {
       lineage?.relationshipToParent !== "subagent" ||
       lineage.parentThreadId === null
     )
-      return Infinity;
-    const untilMs = Date.parse(stop.until);
-    if (untilMs - nowMs <= waitMs) return Infinity;
+      return nothing;
+    const { parentThreadId } = lineage;
+    if (Date.parse(stop.until) - nowMs <= waitMs) return nothing;
     const { runs, turnItems } = yield* projections.getThreadRecords(
       childThreadId,
       ["runs", "turnItems"],
       { turnItemTypes: ["error"], turnItemStatuses: ["failed"] },
     );
     const latest = latestExecutedRun(runs);
-    if (latest === null || (runs.length === 1 && latest.status === "starting")) return Infinity;
+    if (latest === null) return nothing;
     const first = firstRunOf(runs, latest);
     const firstFailure = turnItems.findLast(
       (item) => item.type === "error" && item.runId === first.id,
@@ -124,26 +109,81 @@ const makeSweep = Effect.gen(function* () {
         : DateTime.toEpochMillis(first.requestedAt) + AFTER_FIRST_TIME_GIVEN_MS;
     const secondAtMs = firstGivenMs + AFTER_FIRST_TIME_GIVEN_MS;
     const isStill = nowMs >= secondAtMs;
-    const { subagents } = yield* projections.getThreadRecords(
-      lineage.parentThreadId,
-      ["subagents"],
-      { subagentChildThreadIds: [childThreadId] },
-    );
+    const dueAt = isStill ? Infinity : secondAtMs;
+    const toldWhenDelegated = runs.length === 1 && latest.status === "starting";
+    if (toldWhenDelegated && !isStill) return { dueAt, notices: [] };
+    const { subagents } = yield* projections.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentChildThreadIds: [childThreadId],
+    });
     const task = subagents.findLast(
       (candidate) =>
         candidate.origin === "app_owned" &&
         candidate.result === null &&
         candidate.cancelledRunId === undefined,
     );
-    if (task === undefined) return Infinity;
-    const messageId = budgetPauseMessageId(task.id, first.id, isStill ? "still" : "first");
-    const { messages } = yield* projections.getThreadRecords(lineage.parentThreadId, ["messages"], {
-      messageIds: [messageId],
+    if (task === undefined) return nothing;
+    const kind: NoticeKind = isStill ? "still" : "first";
+    const notice: PauseNotice = {
+      parentThreadId,
+      childThreadId,
+      task,
+      kind,
+      until: stop.until,
+      firstRun: first,
+    };
+    return { dueAt, notices: [notice] };
+  });
+
+  const told = new Set<string>();
+  const keyOf = ({ kind, task, firstRun }: PauseNotice) => `${kind}:${task.id}:${firstRun.id}`;
+
+  const tell = Effect.fn("BudgetPauseNotices.tell")(function* (
+    parentThreadId: ThreadId,
+    kind: NoticeKind,
+    notices: ReadonlyArray<PauseNotice>,
+  ) {
+    const { messages } = yield* projections.getThreadRecords(parentThreadId, ["messages"], {
+      messageRoles: ["user"],
     });
-    if (messages.length > 0) return isStill ? Infinity : secondAtMs;
-    if (!(yield* canRun(lineage.parentThreadId))) return nowMs + ASK_AGAIN_MS;
-    yield* tell(task, childThreadId, messageId, { until: stop.until, isStill });
-    return isStill ? Infinity : secondAtMs;
+    const isTold = ({ task, firstRun }: PauseNotice) =>
+      messages.some(
+        ({ id, createdAt, notification }) =>
+          isBudgetPauseMessage(id, kind) &&
+          notification?.source.kind === "delegated_task" &&
+          notification.source.taskIds.includes(task.id) &&
+          DateTime.isGreaterThanOrEqualTo(createdAt, firstRun.requestedAt),
+      );
+    for (const notice of notices) if (isTold(notice)) told.add(keyOf(notice));
+    const untold = notices.filter((notice) => !told.has(keyOf(notice)));
+    const [lead] = untold;
+    if (lead === undefined) return true;
+    if (!(yield* canRun(parentThreadId))) return false;
+    const messageId = budgetPauseMessageId(lead.task.id, lead.firstRun.id, kind);
+    const { title } = lead.task;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:${messageId}`),
+      threadId: parentThreadId,
+      messageId,
+      text: budgetPauseText(untold, kind),
+      notification: {
+        source: {
+          kind: "delegated_task",
+          taskIds: untold.map(({ task }) => task.id),
+          ...(untold.length === 1 && { childThreadId: lead.childThreadId }),
+        },
+        outcome: "updated",
+        summary:
+          untold.length === 1
+            ? `Delegated task${title == null ? "" : ` "${title}"`} is paused`
+            : `${untold.length} delegated tasks are paused`,
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+    return true;
   });
 
   return Effect.fn("BudgetPauseNotices.sweep", { attributes: routineSpan })(function* () {
@@ -162,15 +202,27 @@ const makeSweep = Effect.gen(function* () {
       ...armed.flatMap(({ id, isOurBudget }) => (isOurBudget ? [id] : [])),
       ...(yield* projections.getThreadsHeldByBudget),
     ]);
-    const dueAts = yield* Effect.forEach(paused, (threadId) =>
+    const askAgainAt = (threadId: ThreadId) => (cause: Cause.Cause<unknown>) =>
+      Effect.logWarning("gateway-budget.pause-not-told", { threadId, cause }).pipe(
+        Effect.as({ dueAt: nowMs + ASK_AGAIN_MS, notices: [] }),
+      );
+    const looks = yield* Effect.forEach(paused, (threadId) =>
       lookAt(threadId, nowMs, delegateLimitWaitMinutes * 60_000).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("gateway-budget.pause-not-told", { threadId, cause }).pipe(
-            Effect.as(nowMs + ASK_AGAIN_MS),
-          ),
-        ),
+        Effect.catchCause(askAgainAt(threadId)),
       ),
     );
+    const byMessage = Map.groupBy(
+      looks.flatMap(({ notices }) => notices.filter((notice) => !told.has(keyOf(notice)))),
+      ({ parentThreadId, kind }) => `${kind} ${parentThreadId}`,
+    );
+    const answers = yield* Effect.forEach(byMessage.values(), (notices) => {
+      const [{ parentThreadId, kind }] = notices as [PauseNotice, ...Array<PauseNotice>];
+      return tell(parentThreadId, kind, notices).pipe(
+        Effect.map((isTold) => ({ dueAt: isTold ? Infinity : nowMs + ASK_AGAIN_MS })),
+        Effect.catchCause(askAgainAt(parentThreadId)),
+      );
+    });
+    const dueAts = [...looks, ...answers].map(({ dueAt }) => dueAt);
     yield* due.record(version, Math.min(Infinity, ...dueAts), nowMs);
   });
 });

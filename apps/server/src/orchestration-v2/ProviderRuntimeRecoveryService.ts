@@ -2,6 +2,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   isProviderNativeSubagentThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
@@ -167,6 +168,16 @@ function resolveStaleBackgroundItemProviderInstanceId(
   }
   return projection.providerThreads[0]?.providerInstanceId ?? projection.thread.providerInstanceId;
 }
+
+const waitsForBudget = (
+  run: OrchestrationV2Run,
+  message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "delegatedCompletion">,
+) =>
+  run.limitedByBudget === true &&
+  run.usageLimitContinuationOfRunId === undefined &&
+  run.restartContinuationOfRunId === undefined &&
+  message.createdBy === "agent" &&
+  message.delegatedCompletion === undefined;
 
 const cancelledItem = (
   item: OrchestrationV2ThreadProjection["turnItems"][number],
@@ -516,19 +527,19 @@ export const make = Effect.gen(function* () {
                 ),
               )).turnItems.filter((item) => item.type === "user_message");
       // Nobody reviews a delegated, agent-sent or scheduled prompt, so it is sent again instead.
-      const unattendedRuns = continueAfterRestart
-        ? unstartedRuns.filter((run) =>
-            queuedMessages.some(
-              (message) =>
-                message.id === run.userMessageId &&
-                (waited.some(({ id }) => id === run.id) ||
-                  (!retryableMessageIds.has(message.id) &&
-                    (message.notification === undefined || isOwnNext(run)) &&
-                    message.delegatedCompletion === undefined &&
-                    (message.scheduledTaskId !== undefined || message.creationSource === "mcp"))),
-            ),
-          )
-        : [];
+      const unattendedRuns = unstartedRuns.filter((run) =>
+        queuedMessages.some(
+          (message) =>
+            message.id === run.userMessageId &&
+            ((continueAfterRestart &&
+              (waited.some(({ id }) => id === run.id) ||
+                (!retryableMessageIds.has(message.id) &&
+                  (message.notification === undefined || isOwnNext(run)) &&
+                  message.delegatedCompletion === undefined &&
+                  (message.scheduledTaskId !== undefined || message.creationSource === "mcp")))) ||
+              waitsForBudget(run, message)),
+        ),
+      );
       const stopRequested = (run: OrchestrationV2Run) =>
         restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
           Effect.mapError(
@@ -557,7 +568,10 @@ export const make = Effect.gen(function* () {
           ),
         );
         // A prompt whose start keeps crashing the server would otherwise be sent forever.
-        if (earlierResends.filter((effect) => effect.attemptCount > 0).length >= MAX_RESENDS) {
+        if (
+          run.limitedByBudget !== true &&
+          earlierResends.filter((effect) => effect.attemptCount > 0).length >= MAX_RESENDS
+        ) {
           yield* Effect.logWarning("Not resending a prompt that restarts cut too many times", {
             threadId: projection.thread.id,
             runId: run.id,

@@ -8,7 +8,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   TextGenerationError,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Cause from "effect/Cause";
@@ -48,7 +48,7 @@ import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
 import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
 import { describeStep, renderReport, StepFailed, type StepReport, StoryFailure } from "./Report.ts";
-import type { Step, Steps } from "./Step.ts";
+import { emit, type Step, type Steps, turnStarts } from "./Step.ts";
 import * as StubAdapter from "./StubAdapter.ts";
 import { type CommandContext, projectionOf } from "./ThreadCommands.ts";
 
@@ -342,7 +342,9 @@ const run = Effect.fn("Story.run")(function* (
   let lastOutcome: StepOutcome | undefined;
   let unasserted: { readonly step: number; readonly error: string } | undefined;
 
-  const execute = Effect.fn("Story.execute")(function* (step: Step, index: number) {
+  const execute: (step: Step, index: number) => Effect.Effect<void, StepFailed> = Effect.fn(
+    "Story.execute",
+  )(function* (step, index) {
     if (unasserted !== undefined && step._tag !== "Rejected") {
       return yield* new StepFailed({
         message: `step ${unasserted.step} was rejected with ${unasserted.error}, which no step asserts`,
@@ -424,6 +426,17 @@ const run = Effect.fn("Story.run")(function* (
         else if (built.end !== undefined) yield* Queue.fail(turn.session, built.end);
         if (built.ingested !== undefined) yield* awaitRecorded(afterSequence, built.ingested);
         return yield* settle;
+      }
+      case "RunTurns": {
+        for (;;) {
+          const next = calls.pending().find(({ op, checked }) => op === "startTurn" && !checked);
+          if (next?.op !== "startTurn") return;
+          const { threadId: startedId, text } = next.view;
+          const alias = [...aliases].find(([, threadId]) => threadId === startedId)?.[0];
+          const threadId = alias === undefined ? startedId : ThreadId.make(alias);
+          const turn = [...turnStarts(threadId), ...step.eventsOf(threadId, text).map(emit)];
+          for (const part of turn) yield* execute(part, index);
+        }
       }
       case "Projection": {
         const threadId = resolve(step.threadId);

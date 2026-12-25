@@ -1634,10 +1634,10 @@ describe("a delegated task that the gateway's budget paused", () => {
           listed.threads.find(({ threadId }) => threadId === childThreadId)?.budgetStop,
           "paused",
         );
-        const notice = budgetPauseText(yield* steps.taskNow, {
-          until: "1970-01-01T01:00:00.000Z",
-          isStill: false,
-        });
+        const notice = budgetPauseText(
+          [{ task: yield* steps.taskNow, until: "1970-01-01T01:00:00.000Z" }],
+          "first",
+        );
         const [, call] = /call task_cancel (\{[^}]+\})/u.exec(notice) ?? [];
         const input = decodeCancelInput(call);
         assert.deepEqual(yield* service.cancelTask(scope, input), {

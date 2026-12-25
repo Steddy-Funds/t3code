@@ -2914,6 +2914,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return false;
     const source = notification.source;
     const threadId = projection.thread.id;
+    if (isBudgetPauseMessage(messageId))
+      return yield* projectionStore
+        .getThreadRecords(threadId, ["subagents"], { subagentIds: source.taskIds })
+        .pipe(
+          Effect.flatMap(({ subagents }) =>
+            Effect.forEach(subagents, ({ result, childThreadId }) =>
+              result === null && childThreadId !== null
+                ? projectionStore.getThreadShell(childThreadId)
+                : Effect.succeed(null),
+            ),
+          ),
+          Effect.map((children) =>
+            children.every((child) => child?.budgetStop?.state !== "paused"),
+          ),
+          Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+        );
     const task =
       projection.subagents.find((candidate) => source.taskIds.includes(candidate.id)) ??
       // Command projections omit settled tasks whose result was already handed over.
@@ -2927,16 +2943,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (["completed", "failed", "cancelled", "interrupted"].includes(task.status)) return true;
     // The linked task's follower withdraws its wake when the request closes there.
     if (childThreadId === null) return task.remoteChild === undefined;
-    if (isBudgetPauseMessage(messageId)) {
-      const shell = yield* projectionStore
-        .getThreadShell(childThreadId)
-        .pipe(
-          Effect.mapError(
-            (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
-          ),
-        );
-      return shell?.budgetStop?.state !== "paused";
-    }
     const child = yield* projectionStore
       .getThreadRecords(childThreadId, ["runtimeRequests"])
       .pipe(

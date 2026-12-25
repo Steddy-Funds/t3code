@@ -373,9 +373,11 @@ function ProviderAccount({
     !active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate);
   const showCallback =
     Boolean(url) && (interaction?.type === "browser" ? interaction.acceptsCallback : !interaction);
+  const usesGateway = provider.driver === "antigravity" && provider.auth.type === "gateway";
   const usesCredentials =
-    provider.driver === "antigravity" &&
-    (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+    usesGateway ||
+    (provider.driver === "antigravity" &&
+      (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform"));
   const status =
     active || state?.phase === "failed" || (state?.phase === "cancelled" && !isOutHere)
       ? state.message
@@ -384,7 +386,9 @@ function ProviderAccount({
         : !provider.enabled
           ? gt`Turned off`
           : signedIn
-            ? gt`Signed in`
+            ? usesGateway
+              ? gt`Connected`
+              : gt`Signed in`
             : isDiscovering
               ? gt`Discovering sign-in methods…`
               : needsExternalSetup
@@ -419,12 +423,14 @@ function ProviderAccount({
   }
   function signOut() {
     Dialog.alert(
-      gt`Sign out?`,
-      gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
+      usesGateway ? gt`Disconnect?` : gt`Sign out?`,
+      usesGateway
+        ? gt`Running threads that use this connection on ${{ environment: environment.label }} will stop. Thread history is kept.`
+        : gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {
-          text: gt`Sign out`,
+          text: usesGateway ? gt`Disconnect` : gt`Sign out`,
           style: "destructive",
           onPress: () => {
             void run(() => logout(target));
@@ -462,7 +468,7 @@ function ProviderAccount({
       ? [
           {
             id: "change",
-            title: gt`Change account`,
+            title: usesGateway ? gt`Reconnect` : gt`Change account`,
             image: "person.crop.circle",
             attributes: { disabled: signInDisabled },
             ...(methodActions.length > 1
@@ -480,7 +486,7 @@ function ProviderAccount({
       ? [
           {
             id: "signOut",
-            title: gt`Sign out`,
+            title: usesGateway ? gt`Disconnect` : gt`Sign out`,
             image: "rectangle.portrait.and.arrow.right",
             attributes: { destructive: true, disabled: disabled || state === null },
           },

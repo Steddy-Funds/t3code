@@ -38,9 +38,11 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
@@ -61,6 +63,7 @@ import {
   legacyAntigravityFamily,
   OPEN_MODEL_ACCESS_RELEASE,
 } from "../acp/AntigravityConfig.ts";
+import { checkAntigravityGateway } from "../antigravityGateway.ts";
 import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { isLauncherExecutable } from "../localBinaryProbe.ts";
@@ -70,6 +73,7 @@ import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
+  antigravityGatewayAddress,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
@@ -379,6 +383,7 @@ export type AntigravityDriverEnv =
   | Digest.Digest
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
+  | HttpClient.HttpClient
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | ModelCatalog.ModelCatalog
@@ -409,6 +414,7 @@ export const AntigravityDriver: ProviderDriver<
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const http = yield* HttpClient.HttpClient;
     const host = yield* ProviderHost.ProviderHost;
     const selfInvocation = yield* resolveSelfInvocation();
     const driverScope = yield* Effect.scope;
@@ -422,10 +428,14 @@ export const AntigravityDriver: ProviderDriver<
       authMethod: settings.authMethod,
       // The instance registry has already read a referenced key from its secret provider.
       apiKey: settingsSecretLiteral(settings.apiKey),
+      gatewayUrl: antigravityGatewayAddress(settings.gatewayUrl) ?? "",
+      gatewayKey: settingsSecretLiteral(settings.gatewayKey),
       gcpProject: settings.gcpProject,
       gcpLocation: settings.gcpLocation,
     };
     const authConfigIssue = antigravityAuthConfigIssue(auth);
+    const gatewayAddress =
+      auth.authMethod === "gateway" && authConfigIssue === null ? auth.gatewayUrl : undefined;
     const processEnvironment = yield* withVendorCliInstallPath(
       yield* mergeProviderInstanceEnvironment(environment),
     );
@@ -625,7 +635,10 @@ export const AntigravityDriver: ProviderDriver<
     const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
-      profileMcpLogFile?: string,
+      options: {
+        readonly profileMcpLogFile?: string | undefined;
+        readonly gatewayKey?: Redacted.Redacted<string> | undefined;
+      } = {},
     ): Effect.fn.Return<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
@@ -641,6 +654,18 @@ export const AntigravityDriver: ProviderDriver<
           operation: "configure",
           detail: authConfigIssue,
         });
+      }
+      const processAuth =
+        options.gatewayKey === undefined
+          ? auth
+          : { ...auth, gatewayKey: Redacted.value(options.gatewayKey) };
+      if (gatewayAddress !== undefined) {
+        yield* checkAntigravityGateway(gatewayAddress, processAuth.gatewayKey ?? "").pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.mapError(
+            ({ detail }) => new ProviderSetupError({ instanceId, operation: "configure", detail }),
+          ),
+        );
       }
       // Thread variables affect the child environment, while health and startup select the same provider executable.
       const executable = yield* installation.acquire(settings.binaryPath, processEnvironment).pipe(
@@ -682,12 +707,12 @@ export const AntigravityDriver: ProviderDriver<
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       );
       const logFile =
-        profileMcpLogFile === undefined
+        options.profileMcpLogFile === undefined
           ? undefined
           : yield* fileSystem
-              .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
+              .makeDirectory(path.dirname(options.profileMcpLogFile), { recursive: true })
               .pipe(
-                Effect.as(profileMcpLogFile),
+                Effect.as(options.profileMcpLogFile),
                 Effect.orElseSucceed(() => undefined),
               );
       return {
@@ -698,7 +723,7 @@ export const AntigravityDriver: ProviderDriver<
           profile,
           cwd,
           baseEnv,
-          auth,
+          auth: processAuth,
           logFile,
         }),
       };
@@ -755,6 +780,15 @@ export const AntigravityDriver: ProviderDriver<
       | { readonly identity: ExternalExecutableIdentity; readonly version: string }
       | undefined;
 
+    const gatewayNotUsed = (cause: AcpErrors.AcpError) => {
+      const detail =
+        "Antigravity asked for a Google sign-in although it is set to the gateway. Update Antigravity, then retry.";
+      return new AcpErrors.AcpTransportError({
+        detail,
+        cause: new ProviderSetupError({ instanceId, operation: "runtime", detail, cause }),
+      });
+    };
+
     const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
       input: AntigravityAdapterRuntimeInput,
     ): Effect.fn.Return<
@@ -764,13 +798,18 @@ export const AntigravityDriver: ProviderDriver<
     > {
       // `buildAntigravityAcpSpawnInput` sets `extendEnv: false`, so thread variables only reach the
       // agent's shell through `baseEnv`.
-      const { processEnvironment: threadEnvironment, profileMcpLogFile, ...runtimeInput } = input;
+      const {
+        processEnvironment: threadEnvironment,
+        profileMcpLogFile,
+        gatewayKey,
+        ...runtimeInput
+      } = input;
       const { executable, spawn, profileMcpNames } = yield* prepareSpawn(
         runtimeInput.cwd,
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
-        profileMcpLogFile,
+        { profileMcpLogFile, gatewayKey },
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
@@ -809,6 +848,11 @@ export const AntigravityDriver: ProviderDriver<
           ),
         start: () =>
           startCompatible().pipe(
+            Effect.mapError((cause) =>
+              auth.authMethod === "gateway" && isAntigravitySignInRequiredError(cause)
+                ? gatewayNotUsed(cause)
+                : cause,
+            ),
             Effect.tapError((cause): Effect.Effect<void> =>
               runtimeInput.onAuthorizationUrl === undefined &&
               isAntigravitySignInRequiredError(cause)
@@ -987,6 +1031,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
       onSignedOut: Effect.suspend(() => provider.onSignedOut),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
+      gateway: auth.authMethod === "gateway",
       codeLogin,
     });
 
@@ -1156,7 +1201,11 @@ export const AntigravityDriver: ProviderDriver<
       usageAccess,
       clearUsage: usage.clear,
       readAccountEmail: usage.accountEmail,
-      auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
+      auth: {
+        type: auth.authMethod,
+        label: antigravityAuthLabel(auth.authMethod),
+        ...(gatewayAddress === undefined ? {} : { endpoint: new URL(gatewayAddress).origin }),
+      },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>
         writeFileStringAtomically({
@@ -1229,6 +1278,7 @@ export const AntigravityDriver: ProviderDriver<
           makeRuntime,
           withProcess: authFlow.withProcess,
           defaultModel,
+          gateway: auth.authMethod === "gateway",
           supportsNativeGoals,
           profileDirectory,
           onSessionStarted: (started, cwd, session) =>
@@ -1260,11 +1310,13 @@ export const AntigravityDriver: ProviderDriver<
           makeAntigravityTextGeneration({
             profileDirectory,
             defaultModel,
+            gateway: auth.authMethod === "gateway",
             withProcess: authFlow.withProcess,
-            makeRuntime: (cwd) =>
+            makeRuntime: (cwd, gatewayKey) =>
               makeRuntime({
                 cwd,
                 mcpServers: [],
+                gatewayKey,
               }),
           }),
         ),
@@ -1294,7 +1346,10 @@ export const AntigravityDriver: ProviderDriver<
             new ProviderDriverError({
               driver: DRIVER,
               instanceId,
-              detail: "Antigravity model refresh timed out. Try again or check Google sign-in.",
+              detail:
+                auth.authMethod === "gateway"
+                  ? "Antigravity model refresh timed out. Try again."
+                  : "Antigravity model refresh timed out. Try again or check Google sign-in.",
             }),
           ),
       }),
@@ -1366,6 +1421,12 @@ export const AntigravityDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       auth: authFlow.controller,
+      apiAddress: () => Effect.succeed(gatewayAddress),
+      gatewayAccess: Effect.succeed(
+        gatewayAddress && auth.gatewayKey
+          ? { url: gatewayAddress, key: Redacted.make(auth.gatewayKey) }
+          : undefined,
+      ),
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,
     } satisfies ProviderInstance;

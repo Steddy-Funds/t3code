@@ -9,10 +9,12 @@ import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { MailQuestionCount } from "./MailQuestionCount";
+import type { MailReplyControl } from "./useMailReply";
 
 const SHOWN_AT_FIRST = 2;
 
-export function MailCommentStrip() {
+export function MailCommentStrip({ control }: { readonly control: MailReplyControl }) {
   const gt = useGT();
   const { canComment, comments, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
@@ -50,13 +52,14 @@ export function MailCommentStrip() {
               {gt`${plural({ count }, { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` })}`}
             </span>
           </ComposerBanner.Content>
-          {canComment ? (
-            <ComposerBanner.Actions>
+          <ComposerBanner.Actions>
+            <MailQuestionCount control={control} />
+            {canComment ? (
               <Button size="xs" variant="ghost-muted" onClick={clear}>
                 <T context="verb, removes every waiting comment">Clear</T>
               </Button>
-            </ComposerBanner.Actions>
-          ) : null}
+            ) : null}
+          </ComposerBanner.Actions>
         </ComposerBanner.Row>
         <ComposerBanner.Scroll>
           <ComposerBanner.Children>

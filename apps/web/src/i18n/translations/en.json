@@ -1489,6 +1489,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Offered quick actions",
+  "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3075,6 +3077,7 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "8926458a96d123cb": "That quick action is no longer offered. Nothing was sent.",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -3533,6 +3536,14 @@
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
   "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
   "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "6ab220a47fc9da98": "Shells and other programs use this name themselves. Choose another.",
+  "7ca8872969111be0": "T3 Code or an agent uses this name itself. Choose another.",
+  "abbcb5a546445722": "Enter a path that starts with / and has only letters, digits and . _ ~ / -",
+  "d9cd1defd2829680": "The thread’s own key",
+  "05f2a29daf51d07e": "The gateway’s address",
+  "d8ba83559e598953": "An empty value",
+  "2ba71d4b421cd138": "T3 Code doesn’t set this value. Use the key, the address or nothing.",
+  "ce0698ebfef7e6fb": ["The gateway’s address, then ", ["path"]],
   "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
   "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "919ef6f81dd41eb6": "Asleep",
@@ -6012,6 +6023,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread no longer available",
   "fa3ff3772d3cb1ba": "Thread on another machine",
+  "2e1faaa18f472048": "App calls",
+  "a4fe0feb7507cc1c": ["App calls: ", ["label"]],
+  "cb112b6c3c6326b8": "Other app calls",
   "2a69e5a7c987613a": "Computer use",
   "cade4b3919fbf44c": "Run JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -6643,6 +6657,7 @@
   ],
   "84a51776fda6da9b": "The agent is actively controlling these browsers. Closing them may interrupt the current browser actions.",
   "88d8ce135f11e28b": "Install Antigravity in provider settings before sending.",
+  "53cb2ae3cf7e895e": "Connect Antigravity to the gateway in provider settings before sending.",
   "53bacacd1fa6358a": "Sign in to Antigravity in provider settings before sending.",
   "47fd65cf7c3ce204": "Choose an Antigravity model before sending.",
   "ceedf38fa845ab44": "Refresh Antigravity models in provider settings before sending.",
@@ -12985,6 +13000,7 @@
   "a2f15000cda4d611": ["Reply to ", ["agent"], "…"],
   "472d997acb54860e": "This connection can read mail, not answer it",
   "e3ab2e2511c53475": "Sending",
+  "fa0a5b9eecf63d72": "Files are still uploading",
   "f31917b6fa995267": "Send",
   "cd510d9826cff631": "Question",
   "cd3b0a50129211f8": ["Goes to ", ["machine"], " when it's back"],
@@ -13022,6 +13038,16 @@
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "None of these",
   "b5f87080ee35357e": ["Select at least ", ["count"]],
   "65ad422d24f5314e": "Select all that apply",
@@ -13041,6 +13067,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Fix",
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "4d469b3fe2d61e01": {
@@ -13057,6 +13084,8 @@
   "d3cefa3c951eb2b9": "Writing…",
   "2d975d1454c5c380": "Sent",
   "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
+  "d81f4ac87ffbe784": "The mailbox is offline",
+  "c899b61965f39f69": "The mailbox is reconnecting",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
   "30e84c0696a5f8d9": [["machine"], " needs a newer T3 Code to hold your mail."],
   "c5d43eebe657e264": "The mailbox machine",
@@ -13095,18 +13124,19 @@
   "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
   "a4c443c472b57f99": "Mail or threads",
   "fb026022fd9b1dc6": ["Mail, ", ["count"], " waiting"],
-  "871fb342962363b1": [["mailbox"], " doesn't answer. They go when it's back."],
+  "0285cd4060a6c1c4": ["On its way again when ", ["mailbox"], " is back."],
   "ebe3477ac28e88c4": [["machine"], " has no link to ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " no longer accepts the link from ", ["machine"], "."],
   "dbaab74eea17a386": ["The link from ", ["machine"], " to ", ["mailbox"], " can only read."],
   "81c67441d144d672": [["mailbox"], " needs a newer T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Gone from ", ["mailbox"], ". Only the agent can send it again."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 mail can't reach ", ["mailbox"]],
-        "other": [["count"], " mails can't reach ", ["mailbox"]]
+        "=1": ["1 mail from ", ["machine"], " can't reach ", ["mailbox"]],
+        "other": [["count"], " mails from ", ["machine"], " can't reach ", ["mailbox"]]
       }
     ]
   ],
@@ -18284,6 +18314,9 @@
   "cd2acbace965052d": "One or two letters or numbers.",
   "fc10b8da35c8560e": "Or paste any emoji",
   "4051af9bdf152942": "Save icon",
+  "1adf67467381f999": "Variables for apps",
+  "7ac188b474401a46": "Could not save the variables",
+  "a8436e3ceab80365": ["Change ", ["name"]],
   "b752d257b98e76e8": "Git repository",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Missing",
@@ -18312,6 +18345,25 @@
   "745ae24b44c20aea": ["Replace the value of ", ["name"]],
   "81ab183754e08ba1": ["Let agents use ", ["name"]],
   "9ae3279ec45de26c": ["This project already has ", ["name"], "."],
+  "fd7771222f22f843": "Change",
+  "a59881f41996f82a": "Remove",
+  "18b571e9c92a129a": [
+    "The variables in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " are off for this project."
+  ],
+  "87ffe02f81c711d3": "Add a variable",
+  "1a7279d9b40bef27": [
+    "Change ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Threads get it the next time their agent starts.",
   "c978eb836bac1834": "Paste the login or key",
   "9a8be057d0a6aea3": "Add value",
   "b7088cd1c566d9c9": "Replace",
@@ -18328,6 +18380,8 @@
   "e178160e3f691fbf": "These settings never show it again. Agents can use it as soon as it is saved, for anything the key allows. If a command writes it to a file, people who can open the thread’s files see it there.",
   "d42a5963d29c7bdf": "Also revoke the old key where it came from, since a sandbox can still hold a copy.",
   "5e30f0a44711f04a": "Name",
+  "8927bbb505465027": "Value",
+  "5a26ff6ca8c32058": "Path after the address (optional)",
   "1c7e271fa4073c8d": "Value",
   "0aed6e958d5fffcd": "Could not save grouping rule",
   "15acc9e2fc4d0919": ["Grouping rule for ", ["path"], " on ", ["environment"]],
@@ -18423,6 +18477,7 @@
   "1930483bf4818623": "Checking your account…",
   "134a7d9754fc2217": "Complete sign-in in the terminal below.",
   "effd613ec02d2f4c": "Enter your credentials below.",
+  "05dd000b5edd3fe8": "Connected.",
   "0739a81c1e02a6b3": "Signed in.",
   "87db335d17f1a59a": "Discovering sign-in methods…",
   "706a381ab54273c1": "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
@@ -18439,6 +18494,13 @@
   "dee7577532a78229": "Change account",
   "8be9d7f3874364ef": "Retry sign-in",
   "54696ff0d5fe1b8e": "Connect",
+  "3e36097875d3e732": [
+    "Disconnect ",
+    ["provider"],
+    " on ",
+    ["environment"],
+    "? This stops running threads that use this connection. Thread history is kept."
+  ],
   "71aecae4e088c882": [
     "Sign out of ",
     ["provider"],
@@ -18599,6 +18661,7 @@
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR path",
   "edc61db5a86061b3": "Auto-compact after",
   "7fd508716da071e1": "Compact idle threads",
+  "1b7ee6b3a7ea72bf": "Gateway address",
   "5c23fb5b38762b09": "GCP project",
   "fddda8ab066bb6b8": "GCP location",
   "ec1c7c1a84bb3b28": "ACP source",
@@ -18620,7 +18683,7 @@
   "a3b693fb7ca3174e": "Additional CLI arguments passed on session start.",
   "551d98dc74df638a": "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
   "82b13c46005c2eab": "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
-  "64565bcf0b25ff9e": "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+  "9905de3068d82e1e": "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project. Gateway sends model calls to a CLIProxyAPI server, without a Google sign-in.",
   "d7577da004121503": "Gemini or Vertex AI express key. Stored separately on the host.",
   "2dffea5b1668724a": "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
   "ffa97dd5c4bd21b8": "Region for Gemini Enterprise or Agent Platform.",
@@ -18634,6 +18697,7 @@
   "55c5e772a15a272b": "Path to the OpenCode binary.",
   "a52641d13d0ce376": "Leave blank to let T3 Code spawn the server when needed.",
   "85ed7d87f9d82e97": "Stored separately on the host.",
+  "186aa73dae26dc4c": "HTTPS, or HTTP for a gateway on this host.",
   "05100e67460b0231": "Path to the Pi coding agent binary.",
   "0cd1d572e8d4d0de": "Additional CLI arguments passed to pi --mode rpc on session start.",
   "5de5b5e2925cbf52": "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",
@@ -18649,6 +18713,7 @@
   "961b28144c57c466": "Never",
   "03061f8b23d9e122": "Google account",
   "acb057fb20f6832a": "Gemini API key",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Local command",
   "f22bc7b2110bce2c": "Executable",
   "b3cc9547be2143e3": "Executable name or path on this environment.",
@@ -21724,6 +21789,7 @@
   "2188f8c4a49df39f": "pull request pr guided review guide preferences taste prompt custom",
   "461a015c5a76d153": "commands scripts setup run dev server checkout worktree t3.json import",
   "fa837fdbe5649031": "tracked folders multi repo workspace code-workspace rescan add folder",
+  "d80a2a9cd65693f8": "model gateway key address environment variable eval script cost thread t3.json modelEnv",
   "d842bbb512f50220": "sandbox secret login key token password environment variable npm private registry",
   "56530cce23d87a06": "Environment icon",
   "1101a5eddb2993e3": "machine glyph sidebar mac mini studio laptop desktop server cloud vm",
@@ -23219,6 +23285,54 @@
   "819c3ca502415a0b": "The local environment is disabled.",
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
+  "c89c26ff31f00733": "This artifact is no longer there.",
+  "22c8ab940f3bbd28": "The history is being put together. Try again in a minute.",
+  "dc6375c242e5805c": "The history is put together once thread records are on again. Turn them on in Settings → Threads.",
+  "340d70534f2e771a": "The artifact could not be read.",
+  "db608cf0ac3c435f": "This thread's record starts with your second message, or your first when it is long. Designs and checklists that agents save show up here too.",
+  "9184dcf746f94016": "Turn on Keep a record of each thread in Settings → Threads.",
+  "b6f8eea2f225061e": [["open"], " of ", ["asks"], " not done"],
+  "5d70d8f4b4a9f151": "Notes",
+  "046734272c9708c5": "Files from the sandbox",
+  "318bf9ff411ecb99": "All changes",
+  "9a7eeafc5fb4e289": "All artifacts",
+  "e1007f75a5a78492": "Earlier versions",
+  "7e175559b6351bd1": ["Version of ", ["time"]],
+  "1a41cdbff593ada9": "Show older versions",
+  "ee5afc78fc432abf": "No artifacts yet",
+  "c3b589c9735095c4": [
+    "Changed ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "update on its way",
+  "7c2a49f3e90bab97": "not saved to Cloudflare, T3 Code tries again",
+  "ddf74c645bf6fa59": "Show the latest",
+  "ca6685e0a8f76859": "Artifacts · record",
+  "8800bba6b1475f42": [
+    "Artifacts · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artifacts · record, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " note"],
+        "other": [["notes"], " notes"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Slide ", ["number"]],
   "d27c0abf15356201": "This browser cannot draw slides.",
   "687612b219717474": "Preview limited to presentations with 1 to 500 slides.",
@@ -24256,6 +24370,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Made ", ["count"], " app key"],
+        "other": ["Made ", ["count"], " app keys"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to make ", ["count"], " app key"],
+        "other": ["Tried to make ", ["count"], " app keys"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24340,6 +24474,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "For an app that calls models itself, such as an eval or a script. An agent’s shell gets these variables, with a gateway key of the thread’s own, so the app’s calls count on that thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24367,6 +24502,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Show thread artifacts",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24398,6 +24534,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artifacts",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24616,6 +24753,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["App calls to ", ["model"], " have no price"],
   "0701b4cb498eba8a": "Most expensive threads",
   "6c9aa89730dc32f3": "By model",
   "354ea2435a38c9a8": "unpriced",

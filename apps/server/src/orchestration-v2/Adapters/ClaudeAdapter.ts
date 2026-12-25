@@ -1,5 +1,7 @@
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { withClaudeKey, withoutOwnClaudeKey } from "../../gatewayBudget/GatewayKeys.ts";
+import { claudeShell } from "../../modelEnv/claudeShell.ts";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -4498,6 +4500,8 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** `runtimePolicyEnvironmentKey`: a process keeps the variables it started with. */
     readonly environmentKey?: string;
+    readonly gatewayKeyDigest?: string;
+    readonly shellEnvironmentKey?: string;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4505,6 +4509,8 @@ export function claudeEffectiveQueryPolicyKey(
   return JSON.stringify({
     workspace,
     environment: mcpOverrides.environmentKey ?? "[]",
+    gatewayKey: mcpOverrides.gatewayKeyDigest,
+    shellEnvironment: mcpOverrides.shellEnvironmentKey,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -5617,7 +5623,7 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
 }
 
 function isClaudeProviderContinuationTurn(
-  input: ProviderAdapter.ProviderAdapterTurnInput,
+  input: Pick<ProviderAdapter.ProviderAdapterTakeGatewayKeyInput, "message">,
 ): boolean {
   return input.message.createdBy === "agent" && input.message.creationSource === "provider";
 }
@@ -6224,6 +6230,7 @@ interface ClaudeLiveQueryContext {
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
+  readonly gatewayKey: string;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -15637,7 +15644,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            { ...mcpOverrides, environmentKey },
+            {
+              ...mcpOverrides,
+              environmentKey,
+              gatewayKeyDigest: ProviderAdapter.gatewayKeyDigest(turnInput.runtimePolicy),
+              shellEnvironmentKey: ProviderAdapter.shellEnvironmentKey(turnInput.runtimePolicy),
+            },
             turnInput.runtimePolicy.workspace,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(queryPolicy, {
@@ -15871,6 +15883,29 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const keyedSettings =
+            turnInput.runtimePolicy.gatewayKey === undefined
+              ? sdkSettings
+              : withoutOwnClaudeKey(sdkSettings);
+          const shell = yield* claudeShell({
+            variables: ProviderAdapter.shellEnvironment(turnInput.runtimePolicy),
+            stateDir: adapterOptions.stateDir,
+            usersFile: readSettingsSnapshot(turnInput.runtimePolicy.cwd, launchArgSettings).pipe(
+              Effect.map(({ readEnv }) => readEnv("CLAUDE_ENV_FILE")),
+            ),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.catch((cause) =>
+              Effect.logWarning("Claude starts without the project's modelEnv", { cause }).pipe(
+                Effect.as(null),
+              ),
+            ),
+          );
+          const shellSettings =
+            shell === null
+              ? keyedSettings
+              : { ...keyedSettings, env: { ...keyedSettings?.env, ...shell.settings } };
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -15888,12 +15923,16 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
-            ...(sdkSettings === undefined ? {} : { sdkSettings }),
+            ...(shellSettings === undefined ? {} : { sdkSettings: shellSettings }),
             environment: claudeQueryEnvironment(
-              {
-                ...adapterOptions.environment,
-                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-              },
+              withClaudeKey(
+                {
+                  ...adapterOptions.environment,
+                  ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+                  ...shell?.process,
+                },
+                { key: turnInput.runtimePolicy.gatewayKey },
+              ),
               turnInput.appThread,
               !adapterOptions.isolated &&
                 turnInput.appThread.lineage.relationshipToParent === "subagent"
@@ -16011,6 +16050,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             queryPolicyKeyWithoutWorkspace,
+            gatewayKey: ProviderAdapter.gatewayKeyDigest(turnInput.runtimePolicy),
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
@@ -17260,6 +17300,26 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           );
         });
 
+        const takeGatewayKey = Effect.fn("ClaudeAdapter.takeGatewayKey")(function* (
+          input: ProviderAdapter.ProviderAdapterTakeGatewayKeyInput,
+        ) {
+          const wanted = ProviderAdapter.gatewayKeyDigest(input.runtimePolicy);
+          const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
+          const live = yield* Ref.get(queryContext);
+          if (
+            nativeThreadId == null ||
+            live === null ||
+            live.stopping ||
+            live.nativeThreadId !== resolveAdoptedNativeThreadId(nativeThreadId)
+          )
+            return wanted;
+          const keepsProcess =
+            isClaudeProviderContinuationTurn(input) ||
+            (yield* liveProcessRunsBackgroundWork(live)) ||
+            (yield* owedWakeTasksForNativeThread(live.nativeThreadId)).length > 0;
+          return keepsProcess ? live.gatewayKey : wanted;
+        });
+
         const readTranscript = Effect.fn("ClaudeAdapter.readTranscript")(function* (
           nativeThreadId: string,
         ) {
@@ -17712,6 +17772,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             return false;
           }),
           hasPendingBackgroundWorkForThread,
+          takeGatewayKey,
           ensureThread: Effect.fn("ClaudeAdapter.ensureThread")(
             function* (threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput) {
               const createdAt = yield* DateTime.now;
@@ -18680,7 +18741,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       return isolatedRuntime(
         yield* isolated.openSession(input),
         compute,
-        { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs, log },
+        {
+          modelSelection: input.modelSelection,
+          gatewayKey: ProviderAdapter.gatewayKeyDigest(input.runtimePolicy),
+          signedInUntilMs: profile.signedInUntilMs,
+          log,
+        },
         preamble,
       );
     },
@@ -18695,6 +18761,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   return ProviderAdapter.ProviderAdapter.of({
     ...adapter,
     computeV1: true,
+    keepsShellEnvironmentFromItsProcess: true,
     computeSignIn: readSignIn().pipe(
       Effect.flatMap(({ home, source }) => canSignIn(fileSystem, "claude", source, home)),
       Effect.orElseSucceed(() => false),

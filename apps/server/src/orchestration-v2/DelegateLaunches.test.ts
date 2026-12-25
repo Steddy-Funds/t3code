@@ -3,6 +3,7 @@ import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type GatewayKeyName,
   ProviderInstanceId,
   type ProviderOutage,
   ProviderThreadId,
@@ -24,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -40,6 +42,7 @@ import { codexGatewayAccess } from "../compute/CodexRoute.ts";
 import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetOpenings from "../gatewayBudget/GatewayBudgetOpenings.ts";
 import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
+import { type GatewayKeyChoice, GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -71,6 +74,12 @@ const keyBudgetWithoutEnd =
 const tooMany = "exceeded retry limit, last status: 429 Too Many Requests";
 const overloaded = "unexpected status 503 Service Unavailable: upstream is busy";
 
+const settle = TestClock.adjust(1).pipe(Effect.repeat({ times: 24 }));
+
+type OtherKeys = Partial<Record<Exclude<GatewayKeyName, "own">, string>>;
+type Login = Effect.Success<ReturnType<typeof makeLogin>>;
+const LOCKED = "in a vault that waits to be unlocked";
+
 const makeLogin = Effect.fnUntraced(function* (
   initial: ServerProvider["auth"],
   {
@@ -82,7 +91,11 @@ const makeLogin = Effect.fnUntraced(function* (
     known = {},
     gatewayAccess,
     layerKeyBudget = Layer.empty,
+    otherKeys = {},
+    areKeysSet = true,
   }: {
+    readonly otherKeys?: OtherKeys;
+    readonly areKeysSet?: boolean;
     readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
     readonly layerKeyBudget?: Layer.Layer<never>;
     readonly known?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
@@ -99,6 +112,7 @@ const makeLogin = Effect.fnUntraced(function* (
   const heldUntil: Array<readonly [model: string, until: number | null]> = [];
   const serves = new Set<string>();
   const silent = new Set<string>();
+  const slow = new Set<string>();
   const words = new Map<string, string>();
   const resets = new Map<string, string>();
   const published: Array<ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>> = [];
@@ -121,6 +135,27 @@ const makeLogin = Effect.fnUntraced(function* (
     [...new Set([...ids, ...Object.keys(known).map((id) => ProviderInstanceId.make(id))])].map(
       (instanceId) => ({ ...report(instanceId), outages: shown.get(instanceId) ?? [] }),
     );
+  let keys = otherKeys;
+  const keyChanges = yield* Queue.unbounded<void>();
+  const setKeys = Effect.fnUntraced(function* (next: OtherKeys, isAnnounced = true) {
+    keys = next;
+    if (isAnnounced) yield* Queue.offer(keyChanges, undefined);
+    yield* settle;
+  });
+  const keysAsked: Array<GatewayKeyName> = [];
+  const instanceReads: Array<ProviderInstanceId> = [];
+  const choiceOf = (_id: ProviderInstanceId, name: GatewayKeyName) =>
+    Effect.suspend((): Effect.Effect<GatewayKeyChoice> => {
+      keysAsked.push(name);
+      if (name !== "own" && keys[name] === LOCKED) return Effect.never;
+      return Effect.succeed(choice(name));
+    });
+  const choice = (name: GatewayKeyName): GatewayKeyChoice => {
+    const key = name === "own" ? undefined : keys[name];
+    return name === "own" || key === undefined
+      ? { name: "own" }
+      : { name, url: FAKE_GATEWAY_URL, key: Redacted.make(key) };
+  };
   const changes = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
   const news = yield* Queue.unbounded<void>();
   const providers = ids.map(
@@ -138,19 +173,24 @@ const makeLogin = Effect.fnUntraced(function* (
           isAwaitingFirstCheck: Effect.succeed(isAwaitingFirstCheck),
         },
         textGeneration: {
-          generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
+          generateThreadTitle: ({ modelSelection, gatewayKey }: ThreadTitleGenerationInput) =>
             Effect.suspend(() => {
+              const model = gatewayKey
+                ? `${modelSelection.model} on ${Redacted.value(gatewayKey)}`
+                : modelSelection.model;
               asked.push(model);
               if (silent.has(model)) return Effect.never;
-              if (serves.has(model)) return Effect.succeed({ title: "Hello" });
               const resetAt = resets.get(model);
-              return Effect.fail(
-                new TextGenerationError({
-                  operation: "generateThreadTitle",
-                  ...(resetAt && { resetAt }),
-                  detail: `Codex CLI command failed: ERROR: ${words.get(model) ?? "API Error: Request rejected (429) · Limit reached."}`,
-                }),
-              );
+              const answer = serves.has(model)
+                ? Effect.succeed({ title: "Hello" })
+                : Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateThreadTitle",
+                      ...(resetAt && { resetAt }),
+                      detail: `Codex CLI command failed: ERROR: ${words.get(model) ?? "API Error: Request rejected (429) · Limit reached."}`,
+                    }),
+                  );
+              return slow.has(model) ? Effect.delay(answer, "5 seconds") : answer;
             }),
         },
       }) as unknown as ProviderInstance,
@@ -158,6 +198,16 @@ const makeLogin = Effect.fnUntraced(function* (
   const layer = GatewayBudgetOpenings.layer.pipe(
     Layer.provideMerge(DelegateLaunches.layer),
     Layer.provide(layerKeyBudget),
+    Layer.provide(
+      Layer.succeed(GatewayKeys, {
+        areSet: Effect.succeed(areKeysSet),
+        nameFor: () => Effect.succeed("own"),
+        nameForStart: () => Effect.succeed("own"),
+        choiceOf,
+        spareAccess: Effect.undefined,
+        changes: Stream.fromQueue(keyChanges),
+      }),
+    ),
     Layer.provide(
       Layer.succeed(UsageLimitResetFallback, {
         resetAt: (_driver, source, model) =>
@@ -171,7 +221,10 @@ const makeLogin = Effect.fnUntraced(function* (
           Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
             ...empty,
             getInstance: (id: ProviderInstanceId) =>
-              Effect.succeed(providers.find(({ instanceId }) => instanceId === id)),
+              Effect.sync(() => {
+                instanceReads.push(id);
+                return providers.find(({ instanceId }) => instanceId === id);
+              }),
             listInstances: Effect.succeed(providers),
           })),
         ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
@@ -179,6 +232,10 @@ const makeLogin = Effect.fnUntraced(function* (
           getProviders: Effect.sync(reports),
           streamChanges: Stream.fromQueue(changes),
           refreshUsageLimits: () => Effect.void,
+          outagesByKey: Effect.sync(
+            () =>
+              new Map([...shown].filter(([, outages]) => outages.some((out) => out.gatewayKeys))),
+          ),
           setOutages: (outages: (typeof published)[number]) =>
             Effect.suspend(() => {
               shown = outages;
@@ -243,6 +300,7 @@ const makeLogin = Effect.fnUntraced(function* (
       readonly isRetrying?: boolean;
       readonly code?: string;
       readonly isProviderSubagent?: boolean;
+      readonly gatewayKey?: GatewayKeyName;
     } = {},
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
@@ -272,36 +330,47 @@ const makeLogin = Effect.fnUntraced(function* (
     );
     yield* TestClock.adjust(1);
   });
-  const check = Effect.fnUntraced(function* (model: string, id: string = limited) {
+  const check = Effect.fnUntraced(function* (
+    model: string,
+    id: string = limited,
+    gatewayKey?: GatewayKeyName,
+  ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
-    return yield* launches.check(ProviderInstanceId.make(id), model);
+    return yield* launches.check(ProviderInstanceId.make(id), model, undefined, gatewayKey);
   });
   /** The start of a sub-agent. One that is not accepted keeps the login in use. */
-  const start = (model: string, id = model, isAccepted = true, isRoots = false) =>
+  const start = (
+    model: string,
+    id = model,
+    isAccepted = true,
+    isRoots = false,
+    wantedKey: GatewayKeyName = "own",
+  ) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const setLimitedUntil = (until: number | null) =>
         Effect.sync(() => void heldUntil.push([model, until]));
       const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
       const attempt = RunAttemptId.make(id);
+      const readGatewayKey = Effect.map(choiceOf(limited, wantedKey), ({ name }) => name);
       const { valid } = yield* launches.acquire(
         limited,
         threadId,
         attempt,
-        { ...slot, waitsForBudgetOnly: isRoots },
+        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey },
         model,
       );
-      assert.isTrue(yield* valid);
+      assert.isTrue(yield* valid(yield* readGatewayKey));
       started.push(id);
       if (isAccepted) yield* launches.accepted(attempt);
       return yield* Effect.never;
     }).pipe(Effect.scoped, Effect.forkScoped);
   /** A turn of a top-level thread that starts now and is answered. */
-  const answer = Effect.fnUntraced(function* (model: string) {
+  const answer = Effect.fnUntraced(function* (model: string, gatewayKey?: GatewayKeyName) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     yield* TestClock.adjust(1);
     const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-    const turn = { instanceId: limited, model, startedAt };
+    const turn = { instanceId: limited, model, startedAt, gatewayKey };
     yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
     yield* TestClock.adjust("40 seconds");
   });
@@ -314,9 +383,13 @@ const makeLogin = Effect.fnUntraced(function* (
     shown: heldUntil,
     serves,
     silent,
+    slow,
     words,
     resets,
     outages,
+    keysAsked,
+    instanceReads,
+    setKeys,
     publish,
     signIn,
     refuse,
@@ -426,6 +499,113 @@ it.effect("what a custom endpoint answered releases nothing on the API key that 
       yield* start("one", "second");
       yield* TestClock.adjust("40 seconds");
       assert.deepEqual(started, ["first"]);
+    }).pipe(Effect.provide(login.layer));
+  }),
+);
+
+const distrusted = Effect.fnUntraced(function* (login: Login) {
+  const { words, serves, refuse, check, answer } = login;
+  const resetAt = "1970-01-01T04:00:00.000Z";
+  yield* refuse("one", resetAt);
+  serves.add("one");
+  yield* TestClock.adjust("1 minute");
+  yield* refuse("one", resetAt, true);
+  yield* TestClock.adjust("2 minutes");
+  yield* answer("one");
+  yield* refuse("one", resetAt, true);
+  serves.clear();
+  words.set("one", loginOut);
+  yield* TestClock.adjust("61 seconds");
+  assert.propertyVal(yield* check("one"), "kind", "no_usable_login");
+  serves.add("one");
+});
+
+it.effect("a start waits until an answer counts, without asking for it over and over", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { layer, asked, started, start } = login;
+    yield* Effect.gen(function* () {
+      yield* distrusted(login);
+      yield* TestClock.adjust("61 seconds");
+      asked.length = 0;
+      yield* start("one");
+      yield* settle;
+      assert.isAtMost(asked.length, 1);
+      assert.isEmpty(started);
+      yield* TestClock.adjust("15 minutes").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a start is refused at once where the model is still out, trusted or not", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      yield* distrusted(login);
+      yield* TestClock.adjust("61 seconds");
+      login.serves.clear();
+      const slot = { capacity: 4, release: Effect.void };
+      const start = yield* launches
+        .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* settle;
+      assert.isDefined(start.pollUnsafe());
+    }).pipe(Effect.scoped, Effect.provide(login.layer));
+  }),
+);
+
+it.effect("a new sign-in counts at once, also where T3 trusted no answer for a while", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { layer, started, signIn, start } = login;
+    yield* Effect.gen(function* () {
+      yield* distrusted(login);
+      yield* signIn({ ...endpoint, status: "unauthenticated" });
+      yield* signIn(endpoint);
+      yield* start("one");
+      yield* TestClock.adjust("40 seconds").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("the user's check is answered by a look from after they asked", () =>
+  Effect.gen(function* () {
+    const { layer, asked, words, serves, slow, fail } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      words.set("one", loginOut);
+      yield* fail("one", loginOut);
+      yield* TestClock.adjust("59 seconds");
+      slow.add("one");
+      yield* TestClock.adjust("2 seconds");
+      assert.lengthOf(asked, 2);
+      serves.add("one");
+      const shown = yield* launches.lookNow(limited, "one").pipe(Effect.forkScoped);
+      yield* TestClock.adjust("20 seconds").pipe(Effect.andThen(settle));
+      assert.isEmpty(yield* Fiber.join(shown));
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a start right after a new sign-in waits for the look with it", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { started, words, serves, slow, signIn, fail, start } = login;
+    yield* Effect.gen(function* () {
+      words.set("one", signedOut);
+      yield* fail("one", signedOut);
+      yield* settle;
+      yield* signIn({ ...endpoint, status: "unauthenticated" });
+      serves.add("one");
+      slow.add("one");
+      yield* signIn(endpoint);
+      yield* start("one");
+      yield* settle;
+      yield* TestClock.adjust("10 seconds").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
     }).pipe(Effect.provide(login.layer));
   }),
 );
@@ -1663,3 +1843,779 @@ it.effect.each([
     }).pipe(Effect.provide(layer.pipe(Layer.provide(settings))));
   }),
 );
+
+describe("where the user's threads have a gateway key of their own", () => {
+  const after = (time: `${number} ${"second" | "seconds" | "minute" | "minutes" | "hour"}`) =>
+    settle.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(settle));
+  const onKeys = { otherKeys: { user: "user-key" }, known: { limited: [] } };
+  const ends = { since: "1970-01-01T00:00:00.000Z", resetsAt: "1970-01-01T04:00:00.000Z" } as const;
+  const closed = { kind: "key_budget", model: "one", ...ends } as const satisfies ProviderOutage;
+  const heard = (outages: ReadonlyArray<ProviderOutage>) =>
+    outages.map(({ kind, model, gatewayKeys }) => [kind, model, gatewayKeys]);
+
+  it.effect("the agents' closed budget holds their starts, and nothing of the user's", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, started, words, serves, outages, fail, check, start, answer } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["own", "spare"]]]);
+        assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
+        assert.isFalse(yield* launches.isBudgetClosed(limited, "one", "user"));
+        assert.propertyVal(yield* check("one"), "kind", "key_budget");
+        assert.isUndefined(yield* check("one", limited, "user"));
+        assert.isEmpty(yield* launches.lookNow(limited, "two").pipe(Effect.provide(layer)));
+        assert.deepEqual(yield* launches.quotaBlocks, [
+          [limited, null, "own"],
+          [limited, null, "spare"],
+        ]);
+        assert.deepEqual(yield* launches.budgetBlocks, [
+          [limited, "one", "own"],
+          [limited, "one", "spare"],
+        ]);
+        yield* start("one", "agent's");
+        yield* start("one", "user's", true, true, "user");
+        yield* after("1 second");
+        assert.deepEqual(started, ["user's"]);
+        yield* answer("one", "user");
+        assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
+        assert.deepEqual(started, ["user's"]);
+        assert.notInclude(asked, "one on user-key");
+        serves.add("one");
+        yield* answer("one");
+        assert.isEmpty(outages());
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["user's", "agent's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("the user's closed budget holds no agent, and the user hears of it", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, started, words, outages, fail, start } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        assert.deepEqual(asked, ["one on user-key"]);
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
+        const [shown] = yield* launches.lookNow(limited, "one");
+        assert.propertyVal(shown, "kind", "key_budget");
+        assert.notProperty(shown, "gatewayKeys");
+        assert.deepEqual(asked, ["one on user-key", "one on user-key"]);
+        yield* start("one", "agent's");
+        yield* after("1 second");
+        assert.deepEqual(started, ["agent's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("what stops the logins is asked about on every key, and ends on each", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, words, serves, outages, fail, answer } = login;
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on user-key"]) words.set(name, loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        assert.deepEqual(asked, ["one", "one on user-key"]);
+        assert.deepEqual(heard(outages()), [
+          ["no_usable_login", "one", ["own", "spare"]],
+          ["no_usable_login", "one", ["user"]],
+        ]);
+        serves.add("one").add("one on user-key");
+        yield* answer("one");
+        yield* settle;
+        assert.deepEqual(asked, ["one", "one on user-key", "one on user-key"]);
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a refusal of one key alone is out on that key alone", () =>
+    Effect.gen(function* () {
+      const { layer, asked, words, serves, outages, fail } = yield* makeLogin(endpoint, onKeys);
+      yield* Effect.gen(function* () {
+        words.set("one", signedOut);
+        serves.add("one on user-key");
+        yield* fail("one", signedOut);
+        yield* settle;
+        assert.deepEqual(asked, ["one", "one on user-key"]);
+        assert.deepEqual(heard(outages()), [["sign_in", "one", ["own", "spare"]]]);
+        yield* after("1 hour");
+        assert.lengthOf(
+          asked.filter((name) => name === "one on user-key"),
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that is taken away or replaced takes what was known about it along", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        yield* start("one", "first", true, true, "user");
+        yield* after("1 second");
+        assert.isEmpty(started);
+        serves.add("one on new-key");
+        yield* setKeys({ user: "new-key" });
+        yield* after("40 seconds");
+        yield* settle;
+        assert.deepEqual(asked, ["one on user-key", "one on new-key"]);
+        assert.deepEqual([started, outages()], [["first"], []]);
+
+        serves.clear();
+        words.set("one on new-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        yield* start("one", "second", true, true, "user");
+        yield* after("1 second");
+        assert.deepEqual(started, ["first"]);
+        yield* setKeys({});
+        yield* after("40 seconds");
+        assert.deepEqual([started, outages()], [["first", "second"], []]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that can't be read for a while keeps what was known about it", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        serves.add("one");
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        yield* setKeys({});
+        assert.isEmpty(outages());
+        assert.isEmpty(yield* launches.budgetBlocks);
+        yield* after("20 minutes");
+        assert.deepEqual(asked, ["one on user-key"]);
+        yield* setKeys({ user: "user-key" });
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
+        yield* start("one", "user's", true, true, "user");
+        yield* after("1 second");
+        assert.isEmpty(started);
+        assert.deepEqual(yield* launches.budgetBlocks, [[limited, "one", "user"]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that comes back frees no start while the logins are out", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });
+      const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        yield* start("one", "before", true, false, "spare");
+        yield* after("1 second");
+        yield* setKeys({});
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* start("one", "after", true, false, "spare");
+        yield* after("1 second");
+        assert.deepEqual([started, asked], [["before"], ["one"]]);
+        yield* setKeys({ spare: "spare-key" });
+        yield* after("50 seconds");
+        assert.deepEqual([started, asked], [["before"], ["one", "one on spare-key"]]);
+        assert.deepEqual(heard(outages()), [
+          ["usage_limit", "one", ["own", "user"]],
+          ["usage_limit", "one", ["spare"]],
+        ]);
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["before", "after"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each<[string, ReadonlyArray<GatewayKeyName>]>([
+    ["that had a key of its own", ["own", "user"]],
+    ["that shared the provider's key", ["own", "user", "spare"]],
+  ])("a name %s and can't be read right after a restart frees no start later", ([, gatewayKeys]) =>
+    Effect.gen(function* () {
+      const saved = { ...closed, kind: "usage_limit", gatewayKeys } as const;
+      const login = yield* makeLogin(endpoint, { known: { limited: [saved] }, otherKeys: {} });
+      const { layer, asked, started, words, serves, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("40 seconds");
+        assert.deepEqual([started, asked], [[], ["one"]]);
+        yield* setKeys({ spare: "spare-key" });
+        yield* after("40 seconds");
+        assert.isEmpty(started);
+        assert.include(asked, "one on spare-key");
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that comes back while the logins are out still has the budget it had", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });
+      const { layer, started, words, silent, outages, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "spare" });
+        yield* settle;
+        yield* setKeys({});
+        yield* fail("one", usedUp);
+        yield* settle;
+        silent.add("one on spare-key");
+        yield* setKeys({ spare: "spare-key" });
+        yield* start("one", "user's", true, true, "spare");
+        yield* after("30 seconds");
+        assert.isEmpty(started);
+        assert.deepEqual(heard(outages()), [
+          ["usage_limit", "one", ["own", "user"]],
+          ["key_budget", "one", ["spare"]],
+        ]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start that brings a key nobody has read yet waits while the logins are out", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, asked, started, words, serves, fail, check, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp).set("one on spare-key", usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* setKeys({ spare: "spare-key" }, false);
+        assert.propertyVal(yield* check("one", limited, "spare"), "kind", "usage_limit");
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("50 seconds");
+        assert.include(asked, "one on spare-key");
+        assert.isEmpty(started);
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each<[string, OtherKeys, GatewayKeyName]>([
+    ["added", {}, "own"],
+    ["replaced", { spare: "old-key" }, "spare"],
+  ])("a start on a key that was just %s waits for the look with it", ([, otherKeys, refused]) =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys });
+      const { layer, started, words, serves, slow, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", signedOut).set("one on old-key", signedOut);
+        yield* fail("one", signedOut, { gatewayKey: refused });
+        yield* settle;
+        serves.add("one on spare-key");
+        slow.add("one on spare-key");
+        yield* setKeys({ spare: "spare-key" });
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("10 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "a key nobody announced frees the user's starts within a minute, though none waits",
+    () =>
+      Effect.gen(function* () {
+        const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+        const { layer, words, fail, setKeys } = login;
+        yield* Effect.gen(function* () {
+          const launches = yield* DelegateLaunches.DelegateLaunches;
+          words.set("one", keyBudget);
+          yield* fail("one", keyBudget);
+          yield* settle;
+          assert.deepEqual(yield* launches.budgetBlocks, [[limited, "one", null]]);
+          yield* setKeys({ user: "user-key" }, false);
+          yield* after("1 minute");
+          assert.deepEqual(yield* launches.budgetBlocks, [
+            [limited, "one", "own"],
+            [limited, "one", "spare"],
+          ]);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("a server without other keys never looks for one by itself", () =>
+    Effect.gen(function* () {
+      const { layer, keysAsked } = yield* makeLogin(endpoint, { areKeysSet: false });
+      yield* Effect.gen(function* () {
+        yield* settle;
+        keysAsked.length = 0;
+        yield* after("1 hour");
+        assert.isEmpty(keysAsked);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a run that fails on a key nobody announced has T3 read that key", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, words, outages, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        yield* settle;
+        yield* setKeys({ user: "user-key" }, false);
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a limit of the instance's own sign-in is none of the user's key", () =>
+    Effect.gen(function* () {
+      const { layer, outages, publish, refuse } = yield* makeLogin(plan, onKeys);
+      yield* Effect.gen(function* () {
+        const resetsAt = "1970-01-01T04:00:00.000Z";
+        yield* publish(100, resetsAt);
+        yield* refuse("one", resetsAt);
+        yield* settle;
+        assert.deepEqual(heard(outages()), [["usage_limit", undefined, ["own", "spare"]]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  const loginsAreBack = Effect.fnUntraced(function* () {
+    const launches = yield* DelegateLaunches.DelegateLaunches;
+    yield* TestClock.adjust(1);
+    const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+    const turn = { instanceId: limited, model: "one", startedAt };
+    yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
+  });
+
+  it.effect("once the logins are back on one key, a start on another waits for a new look", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, asked, started, words, serves, slow, fail, start } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", loginOut).set("one on spare-key", loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        assert.deepEqual(asked, ["one", "one on spare-key"]);
+        serves.add("one").add("one on spare-key");
+        slow.add("one on spare-key");
+        yield* loginsAreBack();
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("10 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a refusal from before the logins came back is asked about again at once", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, serves, slow, outages, fail, check } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", loginOut).set("one on spare-key", loginOut);
+        yield* fail("one", loginOut);
+        yield* after("1 hour");
+        yield* after("2 minutes");
+        slow.add("one on spare-key");
+        const checked = yield* check("one", limited, "spare").pipe(Effect.forkScoped);
+        yield* after("1 second");
+        serves.add("one").add("one on spare-key");
+        yield* loginsAreBack();
+        yield* after("10 seconds");
+        assert.isUndefined(yield* Fiber.join(checked));
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("the logins being back for one model takes nothing from a look at another", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, asked, words, serves, slow, fail, check } = login;
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on spare-key", "two on spare-key"])
+          words.set(name, loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        slow.add("two on spare-key");
+        const checked = yield* check("two", limited, "spare").pipe(Effect.forkScoped);
+        yield* after("1 second");
+        serves.add("one").add("one on spare-key");
+        yield* loginsAreBack();
+        yield* after("10 seconds");
+        assert.propertyVal(yield* Fiber.join(checked), "kind", "no_usable_login");
+        assert.lengthOf(
+          asked.filter((name) => name === "two on spare-key"),
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each<
+    [string, (login: Login) => Effect.Effect<unknown, never, DelegateLaunches.DelegateLaunches>]
+  >([
+    [
+      "the user's check",
+      () => Effect.flatMap(DelegateLaunches.DelegateLaunches, ({ lookNow }) => lookNow(limited)),
+    ],
+    ["a start", ({ check }) => check("one", limited, "user")],
+  ])("%s asks with a key that nobody said was replaced", ([, askNow]) =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, words, serves, outages, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one on user-key", signedOut);
+        yield* fail("one", signedOut, { gatewayKey: "user" });
+        yield* settle;
+        serves.add("one on new-key");
+        yield* setKeys({ user: "new-key" }, false);
+        yield* askNow(login);
+        yield* settle;
+        assert.deepEqual(asked, ["one on user-key", "one", "one on new-key"]);
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a vault that locks later on holds up no look on the own key", () =>
+    Effect.gen(function* () {
+      const keys = { user: "user-key", spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, started, words, serves, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on user-key", "one on spare-key"]) words.set(name, usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* start("one");
+        yield* setKeys({ user: LOCKED, spare: LOCKED }, false);
+        yield* after("5 minutes");
+        serves.add("one");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["one"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start on a key that only its folder gives waits for no look nobody can make", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one on spare-key", keyBudgetWithoutEnd);
+        yield* fail("one", keyBudgetWithoutEnd, { gatewayKey: "spare" });
+        yield* settle;
+        yield* setKeys({});
+        const readGatewayKey = Effect.succeed("spare" as const);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const start = yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* after("40 seconds");
+        assert.isDefined(start.pollUnsafe());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start held on a key T3 can't read leaves T3 at rest", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, instanceReads, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one on spare-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "spare" });
+        yield* settle;
+        yield* setKeys({});
+        const readGatewayKey = Effect.succeed("spare" as const);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const start = yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* after("2 minutes");
+        assert.isUndefined(start.pollUnsafe());
+        instanceReads.length = 0;
+        yield* settle;
+        assert.isEmpty(instanceReads);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a held start is asked for its key once a minute, also for a key T3 can't read", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        let reads = 0;
+        const readGatewayKey = Effect.sync((): GatewayKeyName => {
+          reads++;
+          return "user";
+        });
+        const slot = { capacity: 0, release: Effect.void, readGatewayKey };
+        yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("held"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* settle;
+        assert.isAtMost(reads, 3);
+        const before = reads;
+        yield* after("50 seconds");
+        assert.strictEqual(reads, before);
+        yield* after("10 seconds");
+        assert.strictEqual(reads, before + 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a key that waits for its vault holds up no start that changes to another key", () =>
+    Effect.gen(function* () {
+      const keys = { user: LOCKED, spare: "spare-key" } as const;
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, serves, fail } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        serves.add("one on spare-key");
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        let wanted: GatewayKeyName = "own";
+        let isStarted = false;
+        const readGatewayKey = Effect.sync(() => wanted);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        yield* launches.acquire(limited, threadId, RunAttemptId.make("held"), slot, "one").pipe(
+          Effect.tap(() => Effect.sync(() => void (isStarted = true))),
+          Effect.forkScoped,
+        );
+        yield* after("1 second");
+        wanted = "spare";
+        yield* after("40 seconds");
+        assert.isFalse(isStarted);
+        yield* after("40 seconds");
+        assert.isTrue(isStarted);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a granted start goes only with the key it was granted on", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* makeLogin(endpoint, onKeys);
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        let wanted: GatewayKeyName = "own";
+        const readGatewayKey = Effect.sync(() => wanted);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const attempt = RunAttemptId.make("one");
+        const { valid, retry } = yield* launches.acquire(limited, threadId, attempt, slot, "one");
+        assert.isFalse(yield* valid("user"));
+        assert.isTrue(yield* valid("own"));
+        wanted = "user";
+        yield* retry;
+        assert.isFalse(yield* valid("own"));
+        assert.isTrue(yield* valid("user"));
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start waits on its own key within a minute, though nobody announced the key", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, started, words, serves, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        serves.add("one on user-key");
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        yield* start("one", "agent's");
+        yield* start("one", "user's", true, true, "user");
+        yield* after("1 second");
+        yield* setKeys({ user: "user-key" }, false);
+        yield* after("30 seconds");
+        assert.isEmpty(started);
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["user's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a new key frees no start that a dead login held before T3 has looked with it", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+      const { layer, asked, started, words, serves, silent, outages } = login;
+      const { fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp);
+        yield* fail("one", usedUp);
+        yield* settle;
+        yield* start("one", "spare", true, false, "spare");
+        yield* after("1 second");
+        assert.isEmpty(started);
+        silent.add("one on spare-key");
+        yield* setKeys({ spare: "spare-key" });
+        yield* after("50 seconds");
+        assert.include(asked, "one on spare-key");
+        assert.isEmpty(started);
+        assert.deepEqual(heard(outages()), [
+          ["usage_limit", "one", ["own", "user"]],
+          ["usage_limit", "one", ["spare"]],
+        ]);
+        silent.clear();
+        serves.add("one on spare-key");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["spare"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("the answer to a look with a key that was replaced meanwhile says nothing", () =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, started, words, serves, silent, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one on user-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        yield* start("one", "user's", true, true, "user");
+        silent.add("one on user-key");
+        yield* after("61 seconds");
+        assert.lengthOf(asked, 2);
+        serves.add("one on new-key");
+        yield* setKeys({ user: "new-key" });
+        yield* after("1 minute");
+        yield* after("40 seconds");
+        assert.deepEqual(asked.slice(2), ["one on new-key"]);
+        assert.deepEqual(started, ["user's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a change that leaves the keys as they are asks nobody", () =>
+    Effect.gen(function* () {
+      const { layer, asked, words, fail, setKeys } = yield* makeLogin(endpoint, onKeys);
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on user-key"]) words.set(name, loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        yield* setKeys({ user: "user-key" });
+        yield* after("30 seconds");
+        assert.deepEqual(asked, ["one", "one on user-key"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a vault that waits for its owner holds up nobody's start on the own key", () =>
+    Effect.gen(function* () {
+      const users = ["one", "two"].map((model) => ({ ...closed, model, gatewayKeys: ["user"] }));
+      const login = yield* makeLogin(endpoint, {
+        known: { limited: users as unknown as ReadonlyArray<ProviderOutage> },
+        otherKeys: { user: LOCKED },
+      });
+      const { layer, started, words, serves, outages, fail, start } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        assert.lengthOf(outages(), 3);
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        yield* Effect.forkScoped(launches.lookNow(limited));
+        yield* start("one");
+        serves.add("one");
+        yield* after("16 minutes");
+        yield* after("40 seconds");
+        assert.deepEqual(started, ["one"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("the reason for a limit is asked with the key that was refused", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeBudgetGateway();
+      gateway.budgets = {
+        ...fakeBudgets,
+        now: "2030-01-01T15:00:00.6Z",
+        keys: (fakeBudgets.keys as ReadonlyArray<Schema.JsonObject>).map((line) => ({
+          ...line,
+          last_refused: [refusedNow],
+        })),
+      };
+      const { layer, words, outages, fail } = yield* makeLogin(endpoint, {
+        ...onKeys,
+        otherKeys: { user: FAKE_READER_KEY },
+        gatewayAccess: Effect.succeed({
+          url: FAKE_GATEWAY_URL,
+          key: Redacted.make(FAKE_MANAGER_KEY),
+        }),
+        layerKeyBudget: GatewayKeyBudget.layer.pipe(
+          Layer.provide(GatewayBudgetClient.layer),
+          Layer.provide(gateway.layer),
+        ),
+      });
+      yield* Effect.gen(function* () {
+        words.set(`one on ${FAKE_READER_KEY}`, usedUpWithoutEnd);
+        yield* fail("one", usedUpWithoutEnd, { gatewayKey: "user" });
+        yield* settle;
+        assert.deepEqual(
+          gateway.requests.map(({ key }) => key),
+          [FAKE_READER_KEY],
+        );
+        assert.deepEqual(heard(outages()), [["key_budget", "one", ["user"]]]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  const dead = { kind: "no_usable_login", model: "one", since: ends.since } as const;
+  it.effect.each<[string, ReadonlyArray<ProviderOutage>, OtherKeys, ReadonlyArray<string>]>([
+    ["of the agents' key", [{ ...closed, gatewayKeys: ["own"] }], { user: "user-key" }, ["one"]],
+    [
+      "of the user's key",
+      [{ ...closed, gatewayKeys: ["user"] }],
+      { user: "user-key" },
+      ["one on user-key"],
+    ],
+    [
+      "of the logins, found with the agents' key alone",
+      [{ ...dead, gatewayKeys: ["own", "spare"] }],
+      { user: "user-key" },
+      ["one"],
+    ],
+    ["of a key that is gone", [{ ...closed, gatewayKeys: ["user"] }], {}, []],
+    ["of the only key there was", [closed], { user: "user-key" }, ["one"]],
+    [
+      "of the logins, from when there was one key",
+      [dead],
+      { user: "user-key" },
+      ["one", "one on user-key"],
+    ],
+  ])("after a restart an outage %s is asked about where it was", ([, limited, otherKeys, asks]) =>
+    Effect.gen(function* () {
+      const { layer, asked, words } = yield* makeLogin(endpoint, { known: { limited }, otherKeys });
+      const said = limited[0]!.kind === "key_budget" ? keyBudget : loginOut;
+      for (const name of ["one", "one on user-key"]) words.set(name, said);
+      yield* settle.pipe(Effect.provide(layer));
+      assert.deepEqual(asked, asks);
+    }),
+  );
+});

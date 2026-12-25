@@ -1514,6 +1514,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
+  "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3130,6 +3132,7 @@
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
+  "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -3589,6 +3592,14 @@
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
   "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
   "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "6ab220a47fc9da98": "Skal och andra program använder själva det här namnet. Välj ett annat.",
+  "7ca8872969111be0": "T3 Code eller en agent använder själv det här namnet. Välj ett annat.",
+  "abbcb5a546445722": "Ange en sökväg som börjar med / och bara har bokstäver, siffror och . _ ~ / -",
+  "d9cd1defd2829680": "Trådens egen nyckel",
+  "05f2a29daf51d07e": "Gatewayens adress",
+  "d8ba83559e598953": "Ett tomt värde",
+  "2ba71d4b421cd138": "T3 Code anger inte det här värdet. Använd nyckeln, adressen eller inget.",
+  "ce0698ebfef7e6fb": ["Gatewayens adress, sedan ", ["path"]],
   "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
   "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "919ef6f81dd41eb6": "Vilar",
@@ -6090,6 +6101,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -6721,6 +6735,7 @@
   ],
   "84a51776fda6da9b": "Agenten styr aktivt de här webbläsarna. Om du stänger dem kan de pågående webbläsaråtgärderna avbrytas.",
   "88d8ce135f11e28b": "Installera Antigravity i leverantörsinställningarna innan du skickar.",
+  "53cb2ae3cf7e895e": "Anslut Antigravity till gatewayen i leverantörsinställningarna innan du skickar.",
   "53bacacd1fa6358a": "Logga in på Antigravity i leverantörsinställningarna innan du skickar.",
   "47fd65cf7c3ce204": "Välj en Antigravity-modell innan du skickar.",
   "ceedf38fa845ab44": "Uppdatera Antigravity-modellerna i leverantörsinställningarna innan du skickar.",
@@ -13137,6 +13152,7 @@
   "a2f15000cda4d611": ["Svara ", ["agent"], "…"],
   "472d997acb54860e": "Den här anslutningen kan läsa post men inte svara",
   "e3ab2e2511c53475": "Skickar",
+  "fa0a5b9eecf63d72": "Filer laddas fortfarande upp",
   "f31917b6fa995267": "Skicka",
   "cd510d9826cff631": "Fråga",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
@@ -13174,6 +13190,16 @@
   "61a3d1ef248832b0": ["Ladda ner ", ["name"]],
   "edc466b402d35029": "Kom inte fram",
   "8ff27aa69c646f8b": "Kunde inte läsas in",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " fråga"],
+        "other": [["answered"], "/", ["count"], " frågor"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Inget av dessa",
   "b5f87080ee35357e": ["Välj minst ", ["count"]],
   "65ad422d24f5314e": "Välj alla som passar",
@@ -13193,6 +13219,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Åtgärd",
   "94df02aeba320b1d": [["count"], " frågor"],
   "3e6762f90d586d60": "Läser in post",
   "4d469b3fe2d61e01": {
@@ -13209,6 +13236,8 @@
   "d3cefa3c951eb2b9": "Skrivs…",
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
+  "d81f4ac87ffbe784": "Brevlådan är offline",
+  "c899b61965f39f69": "Brevlådan återansluter",
   "93e59a2de869c814": "Ingen av dina datorer kör ett T3 Code med brevlåda. Uppdatera en för att få post.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13250,18 +13279,19 @@
   "260967cda133a309": "Sammanfattas. Tills dess är detta agentens eget meddelande.",
   "a4c443c472b57f99": "Post eller trådar",
   "fb026022fd9b1dc6": ["Post, ", ["count"], " väntar"],
-  "871fb342962363b1": [["mailbox"], " svarar inte. De skickas när den är tillbaka."],
+  "0285cd4060a6c1c4": ["Skickas vidare när ", ["mailbox"], " är tillbaka."],
   "ebe3477ac28e88c4": [["machine"], " har ingen länk till ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " godtar inte längre länken från ", ["machine"], "."],
   "dbaab74eea17a386": ["Länken från ", ["machine"], " till ", ["mailbox"], " kan bara läsa."],
   "81c67441d144d672": [["mailbox"], " behöver en nyare version av T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Finns inte längre på ", ["mailbox"], ". Bara agenten kan skicka igen."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 brev når inte ", ["mailbox"]],
-        "other": [["count"], " brev når inte ", ["mailbox"]]
+        "=1": ["1 brev från ", ["machine"], " når inte ", ["mailbox"]],
+        "other": [["count"], " brev från ", ["machine"], " når inte ", ["mailbox"]]
       }
     ]
   ],
@@ -18413,6 +18443,9 @@
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",
   "4051af9bdf152942": "Spara ikon",
+  "1adf67467381f999": "Variabler för appar",
+  "7ac188b474401a46": "Kunde inte spara variablerna",
+  "a8436e3ceab80365": ["Ändra ", ["name"]],
   "b752d257b98e76e8": "Git-repo",
   "bf3283f05a785a2d": "Mapp",
   "e9e59cea46148bff": "Saknas",
@@ -18441,6 +18474,25 @@
   "745ae24b44c20aea": ["Ersätt värdet för ", ["name"]],
   "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
   "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "fd7771222f22f843": "Ändra",
+  "a59881f41996f82a": "Ta bort",
+  "18b571e9c92a129a": [
+    "Variablerna i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är avstängda för det här projektet."
+  ],
+  "87ffe02f81c711d3": "Lägg till en variabel",
+  "1a7279d9b40bef27": [
+    "Ändra ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Trådar får den nästa gång deras agent startar.",
   "c978eb836bac1834": "Klistra in inloggningen eller nyckeln",
   "9a8be057d0a6aea3": "Lägg till värde",
   "b7088cd1c566d9c9": "Ersätt",
@@ -18457,6 +18509,8 @@
   "e178160e3f691fbf": "De här inställningarna visar det aldrig igen. Agenter kan använda det så snart det har sparats, till allt som nyckeln tillåter. Om ett kommando skriver det till en fil kan alla som får öppna trådens filer se det där.",
   "d42a5963d29c7bdf": "Återkalla även den gamla nyckeln där den skapades, eftersom en sandlåda fortfarande kan ha en kopia.",
   "5e30f0a44711f04a": "Namn",
+  "8927bbb505465027": "Värde",
+  "5a26ff6ca8c32058": "Sökväg efter adressen (valfritt)",
   "1c7e271fa4073c8d": "Värde",
   "0aed6e958d5fffcd": "Kunde inte spara grupperingsregeln",
   "15acc9e2fc4d0919": ["Grupperingsregel för ", ["path"], " på ", ["environment"]],
@@ -18557,6 +18611,7 @@
   "1930483bf4818623": "Kontrollerar ditt konto…",
   "134a7d9754fc2217": "Slutför inloggningen i terminalen nedan.",
   "effd613ec02d2f4c": "Ange dina autentiseringsuppgifter nedan.",
+  "05dd000b5edd3fe8": "Ansluten.",
   "0739a81c1e02a6b3": "Inloggad.",
   "87db335d17f1a59a": "Söker efter inloggningsmetoder…",
   "706a381ab54273c1": "Ingen inloggning i appen erbjuds. Följ leverantörens dokumentation för att slutföra konfigurationen.",
@@ -18573,6 +18628,13 @@
   "dee7577532a78229": "Byt konto",
   "8be9d7f3874364ef": "Försök logga in igen",
   "54696ff0d5fe1b8e": "Anslut",
+  "3e36097875d3e732": [
+    "Koppla från ",
+    ["provider"],
+    " på ",
+    ["environment"],
+    "? Det stoppar pågående trådar som använder den här anslutningen. Trådhistoriken behålls."
+  ],
   "71aecae4e088c882": [
     "Logga ut från ",
     ["provider"],
@@ -18734,6 +18796,7 @@
   "1133859d617c8eea": "Sökväg för CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
   "7fd508716da071e1": "Komprimera inaktiva trådar",
+  "1b7ee6b3a7ea72bf": "Gatewayadress",
   "5c23fb5b38762b09": "GCP-projekt",
   "fddda8ab066bb6b8": "GCP-plats",
   "ec1c7c1a84bb3b28": "ACP-källa",
@@ -18755,7 +18818,7 @@
   "a3b693fb7ca3174e": "Extra CLI-argument som skickas när sessionen startar.",
   "551d98dc74df638a": "Komprimera efter 100 000 till 1 000 000 token. Lämna tomt för att använda Claudes standard.",
   "82b13c46005c2eab": "När en inaktiv tråd över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Åsidosätter standardvärdet i Leverantörer > Avancerat.",
-  "64565bcf0b25ff9e": "Google-konto och Gemini Enterprise använder din befintliga plan. Gemini API-nyckel och Agent Platform debiteras per användning via din nyckel eller ditt Google Cloud-projekt.",
+  "9905de3068d82e1e": "Google-konto och Gemini Enterprise använder din befintliga plan. Gemini API-nyckel och Agent Platform debiteras per användning via din nyckel eller ditt Google Cloud-projekt. Gateway skickar modellanrop till en CLIProxyAPI-server, utan Google-inloggning.",
   "d7577da004121503": "Express-nyckel för Gemini eller Vertex AI. Lagras separat på värden.",
   "2dffea5b1668724a": "Krävs för Gemini Enterprise. Agent Platform använder den när ingen API-nyckel är angiven.",
   "ffa97dd5c4bd21b8": "Region för Gemini Enterprise eller Agent Platform.",
@@ -18769,6 +18832,7 @@
   "55c5e772a15a272b": "Sökväg till OpenCode-binären.",
   "a52641d13d0ce376": "Lämna tomt för att låta T3 Code starta servern vid behov.",
   "85ed7d87f9d82e97": "Lagras separat på värden.",
+  "186aa73dae26dc4c": "HTTPS, eller HTTP för en gateway på den här värden.",
   "05100e67460b0231": "Sökväg till binären för kodagenten Pi.",
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
   "5de5b5e2925cbf52": "Begränsad till ett repo, projekt eller en arbetsyta. Skapa den i Bitbucket-inställningarna för det objektet.",
@@ -18784,6 +18848,7 @@
   "961b28144c57c466": "Aldrig",
   "03061f8b23d9e122": "Google-konto",
   "acb057fb20f6832a": "Gemini API-nyckel",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Lokalt kommando",
   "f22bc7b2110bce2c": "Körbar fil",
   "b3cc9547be2143e3": "Namn eller sökväg för den körbara filen i den här miljön.",
@@ -21892,6 +21957,7 @@
   "2188f8c4a49df39f": "pull request pr guidad granskning guide inställningar smak prompt anpassad",
   "461a015c5a76d153": "kommandon skript konfiguration kör dev-server utcheckning worktree t3.json importera",
   "fa837fdbe5649031": "spårade mappar multi repo arbetsyta code-workspace skanna om lägg till mapp",
+  "d80a2a9cd65693f8": "modell gateway nyckel adress miljövariabel eval skript kostnad tråd t3.json modelEnv",
   "d842bbb512f50220": "sandlåda hemlighet inloggning nyckel token lösenord miljövariabel npm privat register",
   "56530cce23d87a06": "Miljöns ikon",
   "1101a5eddb2993e3": "dator symbol sidofält mac mini studio laptop skrivbord server moln vm",
@@ -23377,6 +23443,54 @@
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
+  "c89c26ff31f00733": "Den här artefakten finns inte längre.",
+  "22c8ab940f3bbd28": "Historiken förbereds. Försök igen om en minut.",
+  "dc6375c242e5805c": "Historiken förbereds när trådregister är på igen. Slå på dem i Inställningar → Trådar.",
+  "340d70534f2e771a": "Det gick inte att läsa artefakten.",
+  "db608cf0ac3c435f": "Trådens register börjar med ditt andra meddelande, eller med det första om det är långt. Utkast och checklistor som agenter sparar visas också här.",
+  "9184dcf746f94016": "Slå på ”För register över varje tråd” i Inställningar → Trådar.",
+  "b6f8eea2f225061e": [["open"], " av ", ["asks"], " inte klara"],
+  "5d70d8f4b4a9f151": "Anteckningar",
+  "046734272c9708c5": "Filer från sandlådan",
+  "318bf9ff411ecb99": "Alla ändringar",
+  "9a7eeafc5fb4e289": "Alla artefakter",
+  "e1007f75a5a78492": "Tidigare versioner",
+  "7e175559b6351bd1": ["Version från ", ["time"]],
+  "1a41cdbff593ada9": "Visa äldre versioner",
+  "ee5afc78fc432abf": "Inga artefakter än",
+  "c3b589c9735095c4": [
+    "Ändrad ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "uppdatering på väg",
+  "7c2a49f3e90bab97": "inte sparat i Cloudflare, T3 Code försöker igen",
+  "ddf74c645bf6fa59": "Visa den senaste",
+  "ca6685e0a8f76859": "Artefakter · register",
+  "8800bba6b1475f42": [
+    "Artefakter · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakter · register, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Bild ", ["number"]],
   "d27c0abf15356201": "Den här webbläsaren kan inte rita bilder.",
   "687612b219717474": "Förhandsvisningen är begränsad till presentationer med 1 till 500 bilder.",
@@ -24413,6 +24527,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skapade ", ["count"], " appnyckel"],
+        "other": ["Skapade ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skapa ", ["count"], " appnyckel"],
+        "other": ["Försökte skapa ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24497,6 +24631,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "För en app som själv anropar modeller, till exempel en eval eller ett skript. En agents skal får de här variablerna med en egen gateway-nyckel för tråden, så appens anrop räknas på den tråden.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24524,6 +24659,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Visa trådens artefakter",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24555,6 +24691,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakter",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24773,6 +24910,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "0701b4cb498eba8a": "Dyraste trådarna",
   "6c9aa89730dc32f3": "Per modell",
   "354ea2435a38c9a8": "unpriced",
@@ -24835,10 +24973,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Svara på agentens fråga först.",
+  "7fea305c127e112d": "Svara på det väntande godkännandet först.",
+  "dd363128300f4cb9": "Den valda modellen kan inte ta emot ett meddelande just nu.",
+  "916e8f2b3e934b62": "Redigera klart det köade meddelandet först.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

@@ -84,9 +84,7 @@ function MailDetails({ mail }: { mail: MailDetail }) {
           {mail.risk === undefined ? null : (
             <DetailRow icon={ShieldIcon} what={gt`Risk`}>
               <span className="shrink-0">{gt`Risk`}</span>
-              <span className="ml-auto min-w-0 text-end font-normal wrap-anywhere text-muted-foreground">
-                {mail.risk}
-              </span>
+              <RiskValue risk={mail.risk} />
             </DetailRow>
           )}
         </div>
@@ -103,6 +101,19 @@ function MailDetails({ mail }: { mail: MailDetail }) {
     </>
   );
 }
+
+const LONGEST_RISK_CHIP = 24;
+
+const RiskValue = ({ risk }: { risk: string }) =>
+  risk.length > LONGEST_RISK_CHIP ? (
+    <span className="ml-auto min-w-0 text-end font-normal wrap-anywhere text-muted-foreground">
+      {risk}
+    </span>
+  ) : (
+    <Badge variant="secondary" className="ml-auto">
+      {risk}
+    </Badge>
+  );
 
 function DetailRow({
   icon: Icon,

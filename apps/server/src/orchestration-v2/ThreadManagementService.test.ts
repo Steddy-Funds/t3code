@@ -133,6 +133,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    gatewayKey: "spare",
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -145,6 +146,21 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("gatewayKey");
+  const fork = ThreadManagementService.withCreationProvenance(
+    {
+      type: "thread.fork",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("command:thread-management:fork"),
+      sourceThreadId: command.threadId,
+      targetThreadId: ThreadId.make("thread:thread-management:fork"),
+      sourcePoint: { type: "latest_stable" },
+      gatewayKey: "spare",
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(fork).not.toHaveProperty("gatewayKey");
 
   const dispatchMode = {
     type: "defer_start",

@@ -5,7 +5,11 @@ import {
   formatTokens,
   formatUsd,
 } from "@t3tools/shared/usageFormat";
-import { threadUsageGaps } from "@t3tools/shared/threadUsageCopy";
+import {
+  isThreadUsagePriced,
+  threadUsageAppRows,
+  threadUsageGaps,
+} from "@t3tools/shared/threadUsageCopy";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
@@ -66,7 +70,6 @@ export function ThreadDetailsCost({
   // Older servers only sum the whole lineage.
   const scope = usage.tree ?? usage.lineage;
   if (scope.providerTurns === 0) return null;
-  const pricingKnown = usage.pricing.status !== "unavailable";
   const title =
     scope.threads > 1
       ? usage.tree
@@ -91,7 +94,6 @@ export function ThreadDetailsCost({
           usage={usage}
           title={title}
           nested={shell?.lineage.parentThreadId != null}
-          pricingKnown={pricingKnown}
         />
         <Separator />
         <Segment
@@ -139,19 +141,16 @@ function CostSegment({
   usage,
   title,
   nested,
-  pricingKnown,
 }: {
   readonly label: string;
   readonly scope: ThreadUsageScope;
   readonly usage: ThreadUsage;
   readonly title: string;
   readonly nested: boolean;
-  readonly pricingKnown: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const measured = scope.providerTurns - scope.unmeasuredTurns;
-  const priced = pricingKnown && measured > scope.unpricedTurns;
+  const priced = isThreadUsagePriced(usage, scope);
   const cost = formatUsd(scope.costUsd);
   const gaps = threadUsageGaps(scope, usage.uncounted).map((gap) => m(gap));
   const largest = (usage.largest ?? []).slice(0, LARGEST_SHOWN);
@@ -223,6 +222,9 @@ function CostSegment({
                 {model.costUsd === null ? gt`unpriced` : formatUsd(model.costUsd)}
               </span>
             </span>
+          ))}
+          {threadUsageAppRows(scope).map((app) => (
+            <CostRow key={app.key} label={m(app.label)} costUsd={app.costUsd} />
           ))}
           {gaps.map((gap) => (
             <span key={gap} className="text-muted-foreground">

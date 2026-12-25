@@ -213,6 +213,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | An agent whose fork or side chat is refused is told why, such as that a subagent cannot start a side chat                                                                                        | #314                                                             | a7bdb4b |
 | A child's result reaches its parent in the turn another child's result started, not after it, and still only once. Children with `settled_only` still wait for the turn's end                    | #313                                                             | 4cb7f36 |
 | A thread's artifacts open beside it: record, notes, all changes, earlier versions (`capabilities.threadArtifacts`; builds on #181)                                                               | #332                                                             | 4f39a77 |
+| Calls that an agent's scripts, evals and apps make count on its thread: `modelEnv` in `t3.json` or project settings, `t3_app_key` for one run with a cap. Needs a gateway with child keys        | #336, #340 (#358)                                                | b2d50fb |
+| Agents offer quick actions above the composer (`t3_quick_actions`): one click sends the message. Web, desktop and both phone apps, in chip rows of their own                                     | #326, #328, #343                                                 | f3bf207 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

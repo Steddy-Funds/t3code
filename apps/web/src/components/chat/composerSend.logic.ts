@@ -1,7 +1,9 @@
 import type {
+  ComposerAction,
   EnvironmentId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
+  ThreadQuickActions,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
@@ -9,6 +11,7 @@ import {
   collectInlineContextIds,
   ensureInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { QuickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
 import {
   imageContextReference,
@@ -55,6 +58,12 @@ export type DirectComposerSend =
       readonly images?: ReadonlyArray<ComposerImageAttachment> | undefined;
       /** The caller keeps the comments when the send does not go; they never enter the draft. */
       readonly keepOutOfDraft?: boolean | undefined;
+    }
+  | {
+      readonly kind: "quick-action";
+      readonly offer: ThreadQuickActions;
+      readonly action: ComposerAction;
+      readonly reading: QuickActionReading;
     };
 
 /**

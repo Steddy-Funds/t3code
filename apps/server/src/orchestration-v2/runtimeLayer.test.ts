@@ -5,6 +5,7 @@ import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as AppKeys from "../appKeys/AppKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -402,7 +403,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
 );
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
@@ -423,7 +424,7 @@ const layerTest = Layer.mergeAll(
 );
 
 const layerLegacyImportTest = Layer.merge(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   layerProjectionReplayTest,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -506,7 +507,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
 );
 
 const layerBaseRuntime = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
@@ -515,7 +516,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
-  Layer.provide(layerUnbound),
+  Layer.provide([layerUnbound, AppKeys.layerNone]),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -6141,7 +6142,7 @@ const queueResumeDisabledInstanceProjectId = ProjectId.make(
 );
 
 const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,

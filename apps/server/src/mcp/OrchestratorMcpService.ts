@@ -141,6 +141,8 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import { goesOnByItself } from "../gatewayBudget/budgetStop.ts";
+import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -1171,6 +1173,7 @@ function listItemFromShell(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
+    ...threadBudgetStop(shell),
     pinned: false,
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
@@ -1226,6 +1229,11 @@ function threadDetailPullRequests(
   }
   return summary;
 }
+
+const threadBudgetStop = ({ budgetStop }: Pick<OrchestrationV2ThreadShell, "budgetStop">) =>
+  budgetStop === undefined || budgetStop.state === "checking"
+    ? {}
+    : { budgetStop: budgetStop.state };
 
 function threadDetail(
   scope: McpInvocationScope,
@@ -1294,6 +1302,7 @@ function threadDetail(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
+    ...threadBudgetStop(shell),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
@@ -2429,24 +2438,39 @@ const make = Effect.gen(function* () {
     const workState =
       task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
+    const mayBePaused =
+      task.result === null &&
+      task.cancelledRunId === undefined &&
+      childControls.runs.some(
+        ({ status, limitedByBudget }) =>
+          status === "failed" || (status === "starting" && limitedByBudget),
+      );
+    const budgetStop = mayBePaused
+      ? (yield* threadManagement
+          .getThreadShell(task.childThreadId)
+          .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
+      : undefined;
+    const paused = workState === "working" && goesOnByItself(budgetStop) ? budgetStop : undefined;
     const status =
-      task.result !== null
-        ? taskStatusForRun(
-            task.status === "completed" ||
-              task.status === "failed" ||
-              task.status === "cancelled" ||
-              task.status === "interrupted"
-              ? { status: task.status }
-              : childRun,
-          )
-        : workState === "result_available"
-          ? // A cancelled task's finished turn settles it as interrupted.
-            task.cancelledRunId !== undefined && runStatus === "completed"
-            ? "interrupted"
-            : runStatus
-          : runStatus === "queued" || runStatus === "starting"
-            ? runStatus
-            : "running";
+      paused !== undefined
+        ? "paused"
+        : task.result !== null
+          ? taskStatusForRun(
+              task.status === "completed" ||
+                task.status === "failed" ||
+                task.status === "cancelled" ||
+                task.status === "interrupted"
+                ? { status: task.status }
+                : childRun,
+            )
+          : workState === "result_available"
+            ? // A cancelled task's finished turn settles it as interrupted.
+              task.cancelledRunId !== undefined && runStatus === "completed"
+              ? "interrupted"
+              : runStatus
+            : runStatus === "queued" || runStatus === "starting"
+              ? runStatus
+              : "running";
     // Fetch assistant transcript records only when deriving an unstored result or a distinct follow-up summary.
     const summaryRun =
       task.result === null && isTerminalTaskStatus(status) ? taskResultRun : undefined;
@@ -2574,8 +2598,9 @@ const make = Effect.gen(function* () {
         ? result
         : {
             ...result,
-            next:
-              executionRun?.status === "starting" && executionRun.limitedUntil
+            next: paused
+              ? pausedTaskNext(task.id, paused)
+              : executionRun?.status === "starting" && executionRun.limitedUntil
                 ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
                 : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
           };
@@ -4029,6 +4054,14 @@ const make = Effect.gen(function* () {
       const scope = yield* requireThreadScope(callerScope, "task_cancel");
       const current = yield* readTask(scope, input.taskId);
       const childThreadId = current.childThreadId;
+      const onlyIfPaused = input.onlyIfPaused === true;
+      if (onlyIfPaused && isTerminalTaskStatus(current.status))
+        return { taskId: input.taskId, status: current.status };
+      if (onlyIfPaused && childThreadId === null)
+        return yield* failure(
+          "invalid_request",
+          "onlyIfPaused works only for a task on this machine. This one runs in a linked environment.",
+        );
       if (childThreadId === null) {
         // The task runs in a linked environment: its thread there is stopped through the link.
         const subagents = yield* loadTasks(scope.thread.threadId, [input.taskId]);
@@ -4105,8 +4138,9 @@ const make = Effect.gen(function* () {
           stopDelegatedTasks: false,
           reason,
         };
-        yield* threadManagement
+        const isStopped = yield* threadManagement
           .cancelDelegatedTask({
+            onlyIfPaused,
             parentThreadId: scope.thread.threadId,
             taskId: input.taskId,
             command,
@@ -4126,6 +4160,7 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
+        if (isStopped === false) return false;
         const stopped = yield* threadManagement
           .getThreadRecords(childThreadId, ["runs", "messages"], { messageRoles: ["user"] })
           .pipe(Effect.mapError(threadManagementFailure));
@@ -4157,6 +4192,7 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.mapError(threadManagementFailure));
         }
+        return true;
       });
       // Checked above; a user raising one of these threads meanwhile is
       // caught again under that thread's lock, which leaves it running.
@@ -4215,8 +4251,20 @@ const make = Effect.gen(function* () {
           status: cancelled ? "cancelled" : current.status,
         } satisfies OrchestratorMcpTaskCancelResult;
       }
+      if (onlyIfPaused) {
+        if (!(yield* stopWithinLimit)) {
+          const { status } = yield* readTask(scope, input.taskId);
+          return {
+            taskId: input.taskId,
+            status: isTerminalTaskStatus(status) ? status : "already_running",
+          };
+        }
+        yield* disposeCompletionDelivery;
+        return { taskId: input.taskId, status: "cancelled" };
+      }
       const child = yield* loadThreadRecords(childThreadId, ["runs"]);
       if (
+        current.status !== "paused" &&
         current.workState !== "waiting_for_children" &&
         ThreadManagementService.latestActiveRun(child) === undefined &&
         !child.runs.some(

@@ -1,4 +1,9 @@
-import { MessageId, type OrchestrationV2Subagent, type RunId } from "@t3tools/contracts";
+import {
+  MessageId,
+  type OrchestrationV2BudgetStop,
+  type OrchestrationV2Subagent,
+  type RunId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 const MESSAGE_PREFIX = "message:budget-pause:";
@@ -21,6 +26,14 @@ export const aroundUtc = (iso: string) =>
 
 export const cancelIfPausedCall = (taskId: OrchestrationV2Subagent["id"]) =>
   `task_cancel ${JSON.stringify({ taskId, onlyIfPaused: true })}`;
+
+export const pausedTaskNext = (
+  taskId: OrchestrationV2Subagent["id"],
+  { state, until }: OrchestrationV2BudgetStop,
+) =>
+  state === "checking"
+    ? "A usage limit stopped it, and T3 Code is still reading whether that was the gateway's budget. You hear when it goes on or has failed. Do not wait on it or poll it."
+    : `It is paused, because the gateway's budget is used up for its model. T3 Code goes on with it by itself${until === undefined ? "" : ` around ${aroundUtc(until)}`}, and its completion wakes this thread. Do not wait on it or poll it. Before you give the piece to another model, call ${cancelIfPausedCall(taskId)}.`;
 
 export const budgetPauseText = (
   { id, title }: Pick<OrchestrationV2Subagent, "id" | "title">,

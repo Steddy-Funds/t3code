@@ -15,6 +15,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  OrchestratorMcpTaskCancelInput,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
@@ -41,6 +42,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -52,6 +54,7 @@ import {
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
 import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
+import { budgetPauseText } from "../gatewayBudget/budgetPauseText.ts";
 import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -1527,6 +1530,179 @@ describe("what a run tells the launch gate", () => {
           for (const text of [...stored, limitFile, loginFile])
             assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
         }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+});
+
+const decodeCancelInput = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestratorMcpTaskCancelInput),
+);
+
+describe("a delegated task that the gateway's budget paused", () => {
+  const paused = Effect.fnUntraced(function* (name: string) {
+    const sweeps = new Map<string, Effect.Effect<void>>();
+    const harness = yield* makeDelegationLayer({
+      name,
+      settings: { autoResumeLimitedThreads: false },
+    });
+    const layer = UsageLimitRecoveryWorker.layer.pipe(
+      Layer.provide(
+        Layer.succeed(Scheduler.Scheduler, {
+          register: <E, R>(source: string, work: Effect.Effect<void, E, R>) =>
+            Effect.gen(function* () {
+              const context = yield* Effect.context<R>();
+              sweeps.set(source, work.pipe(Effect.provideContext(context), Effect.orDie));
+            }),
+        }),
+      ),
+      Layer.provideMerge(harness.layer),
+    );
+    const run = Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const steps = yield* delegationSteps(harness.cwd);
+      const { orchestrator, watch, turnRunning, startParent } = steps;
+      const parentRunning = yield* turnRunning();
+      const delegation = yield* startParent;
+      yield* worker.drain();
+      yield* Fiber.join(parentRunning);
+      const childRunning = yield* turnRunning();
+      yield* orchestrator.dispatch(delegation);
+      yield* worker.drain();
+      yield* Fiber.join(childRunning);
+      const parentThreadId = delegation.parentThreadId;
+      const taskNow = Effect.map(
+        orchestrator.getThreadProjection(parentThreadId),
+        ({ subagents }) => subagents[0]!,
+      );
+      const { id: taskId, childThreadId } = yield* taskNow;
+      const child = harness.turns.find(({ turn }) => turn.threadId === childThreadId)!;
+      const isArmed = yield* watch(
+        (event) =>
+          event.type === "thread.metadata-updated" &&
+          event.threadId === childThreadId &&
+          event.payload.limitRecovery?.autoResume === true,
+      );
+      const limit = usageLimit(DateTime.add(yield* DateTime.now, { minutes: 60 }));
+      yield* endTurn(child, { ...limit, failure: { ...limit.failure, outage: "key_budget" } });
+      yield* Fiber.join(isArmed);
+      yield* worker.drain();
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make(`environment:${name}`),
+        requestNamespace: `provider-session:${name}`,
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: `provider-session:${name}`,
+          providerInstanceId: instanceId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const childTurns = () =>
+        harness.turns.filter(({ turn }) => turn.threadId === childThreadId).length;
+      return {
+        ...steps,
+        childThreadId: childThreadId!,
+        childTurns,
+        parentThreadId,
+        scope,
+        service,
+        taskId,
+        taskNow,
+        goOn: Effect.suspend(() => sweeps.get("usage-limit-recovery")!).pipe(
+          Effect.andThen(worker.drain()),
+        ),
+        takeBack: service.cancelTask(scope, { taskId, onlyIfPaused: true }),
+      };
+    });
+    return { harness, layer, run };
+  });
+
+  it.effect("is taken back by a parent that follows the notice to the letter", () =>
+    Effect.gen(function* () {
+      const { layer, run } = yield* paused("budget-notice-call");
+      yield* Effect.gen(function* () {
+        const steps = yield* run;
+        const { childThreadId, childTurns, scope, service } = steps;
+        const status = yield* service.taskStatus(scope, steps.taskId);
+        assert.equal(status.status, "paused");
+        assert.isNull(status.summary);
+        assert.include(status.next, "1970-01-01 01:00 UTC");
+        const listed = yield* service.listThreads(scope, { includeSubagents: true });
+        assert.equal(
+          listed.threads.find(({ threadId }) => threadId === childThreadId)?.budgetStop,
+          "paused",
+        );
+        const notice = budgetPauseText(yield* steps.taskNow, {
+          until: "1970-01-01T01:00:00.000Z",
+          isStill: false,
+        });
+        const [, call] = /call task_cancel (\{[^}]+\})/u.exec(notice) ?? [];
+        const input = decodeCancelInput(call);
+        assert.deepEqual(yield* service.cancelTask(scope, input), {
+          taskId: steps.taskId,
+          status: "cancelled",
+        });
+        yield* TestClock.adjust("2 hours");
+        yield* steps.goOn;
+        assert.equal(childTurns(), 1);
+        const task = yield* steps.taskNow;
+        assert.equal(task.completionDelivery?.state, "disposed");
+        assert.deepEqual(yield* service.cancelTask(scope, input), {
+          taskId: steps.taskId,
+          status: "failed",
+        });
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("is left alone when it has started again before its parent asks", () =>
+    Effect.gen(function* () {
+      const { layer, run } = yield* paused("budget-started-first");
+      yield* Effect.gen(function* () {
+        const steps = yield* run;
+        const goesOn = yield* steps.turnRunning();
+        yield* TestClock.adjust("61 minutes");
+        yield* steps.goOn;
+        yield* Fiber.join(goesOn);
+        assert.deepEqual(yield* steps.takeBack, {
+          taskId: steps.taskId,
+          status: "already_running",
+        });
+        assert.equal(steps.childTurns(), 2);
+        const { runs } = yield* steps.orchestrator.getThreadProjection(steps.childThreadId);
+        assert.deepEqual(
+          runs.map(({ status }) => status),
+          ["failed", "running"],
+        );
+        assert.equal((yield* steps.taskNow).status, "running");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each(["just before its start", "at the same moment as its start"] as const)(
+    "runs its piece once when the cancel comes %s",
+    (when) =>
+      Effect.gen(function* () {
+        const { layer, run } = yield* paused("budget-cancel-and-start");
+        yield* Effect.gen(function* () {
+          const steps = yield* run;
+          yield* TestClock.adjust("61 minutes");
+          const [{ status }] = yield* Effect.all([steps.takeBack, steps.goOn], {
+            concurrency: when === "just before its start" ? 1 : "unbounded",
+          });
+          if (when === "just before its start") assert.equal(status, "cancelled");
+          const { runs } = yield* steps.orchestrator.getThreadProjection(steps.childThreadId);
+          assert.deepEqual(
+            [runs.length, steps.childTurns()],
+            status === "cancelled" ? [1, 1] : [2, 2],
+          );
+          if (status !== "cancelled") {
+            assert.equal(status, "already_running");
+            assert.notInclude(["interrupted", "cancelled"], runs[1]?.status);
+          }
+        }).pipe(Effect.provide(layer));
       }),
   );
 });

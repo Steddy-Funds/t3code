@@ -553,9 +553,9 @@ export interface OrchestratorV2Shape {
     threadId: ThreadId,
     options?: { readonly sourceRunId?: RunId; readonly completedRunId?: RunId },
   ) => Effect.Effect<void, OrchestratorProjectionError>;
-  /** Commits cancellation with the child's Stop after descendants accept stopping. */
   readonly settleBudgetPauses: Effect.Effect<void>;
   readonly limitCauseRead: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Commits cancellation with the child's Stop after descendants accept stopping. */
   readonly cancelDelegatedTask: <E, R>(input: {
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;
@@ -563,7 +563,8 @@ export interface OrchestratorV2Shape {
     readonly stopDescendants: (
       dispatch: OrchestratorV2Shape["dispatch"],
     ) => Effect.Effect<void, E, R>;
-  }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
+    readonly onlyIfPaused?: boolean | undefined;
+  }) => Effect.Effect<boolean | void, E | OrchestratorV2Error, R>;
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
@@ -21651,16 +21652,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const followUpRun = child.runs
           .filter((run) => run.delegatedTaskId === input.taskId)
           .toSorted((a, b) => b.ordinal - a.ordinal)[0];
+        const isPaused = projectionStore.getThreadShell(command.threadId).pipe(
+          Effect.map((shell) => goesOnByItself(shell?.budgetStop)),
+          mapDispatchError(command),
+        );
         const unsettled =
-          followUpRun === undefined
+          (yield* isPaused) ||
+          (followUpRun === undefined
             ? child.thread.forkedFrom?.type === "node" &&
               child.thread.forkedFrom.nodeId === input.taskId &&
               progressAfterTurn(child).state !== "result_available"
             : delegatedTaskTerminalStatus(runOutcome(followUpRun)) === null ||
-              delegatedTaskAwaitsWork(delegatedTaskRuns(child, input.taskId), child);
-        yield* threadDispatch.withLock(
+              delegatedTaskAwaitsWork(delegatedTaskRuns(child, input.taskId), child));
+        const isStopped = yield* threadDispatch.withLock(
           command.threadId,
           Effect.gen(function* () {
+            if (input.onlyIfPaused && !(yield* isPaused)) return false;
             // Hold intake closed until descendants stop and this thread's Stop commits.
             yield* input.stopDescendants((command) =>
               commandThreadId(command) === input.command.threadId
@@ -21688,9 +21695,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
             yield* dispatchWithReceiptEffect(command, [], cancelledTask);
+            return true;
           }),
         );
-        yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));
+        if (isStopped)
+          yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));
+        return isStopped;
       }),
     );
   });

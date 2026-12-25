@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  CalendarRangeIcon,
   ChartNoAxesColumnIcon,
   CpuIcon,
   SettingsIcon,
@@ -53,6 +54,7 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { useCapableMachines } from "~/components/nodeResources/capableMachines";
+import { useRoadmapCapableEnvironments } from "../../state/roadmap";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -264,6 +266,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const machinesSupported = useCapableMachines().length > 0;
+  const roadmapSupported = useRoadmapCapableEnvironments().length > 0;
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -296,6 +299,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const handleMachinesClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/machines" });
+  };
+
+  const handleRoadmapClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/roadmap" });
   };
 
   const handleBackClick = () => {
@@ -358,6 +366,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<CpuIcon />}
               label={gt`Machines`}
               onClick={handleMachinesClick}
+            />
+          ) : null}
+          {roadmapSupported ? (
+            <SidebarUtilityItem
+              icon={<CalendarRangeIcon />}
+              label={gt`Roadmap`}
+              onClick={handleRoadmapClick}
             />
           ) : null}
         </>

@@ -57,6 +57,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
 import { SandboxBadge } from "../compute/SandboxCard";
+import { ThreadProgressHeader } from "../roadmap/ThreadProgressHeader";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -505,6 +506,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread ? (
+        <ThreadProgressHeader
+          environmentId={activeThreadEnvironmentId}
+          threadId={activeThreadId}
+          onOpenThread={onOpenThread}
+        />
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

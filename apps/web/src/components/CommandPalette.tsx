@@ -94,6 +94,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  CalendarRangeIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { useCapableMachines } from "./nodeResources/capableMachines";
@@ -2280,6 +2281,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:roadmap",
+    searchTerms: ["roadmap", "gantt", "timeline", "initiatives", "progress", "points"],
+    title: gt`Open roadmap`,
+    icon: <CalendarRangeIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/roadmap" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

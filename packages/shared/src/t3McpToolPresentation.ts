@@ -481,6 +481,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_site_publish: tool(["Publish", "Publishing", "Published", "a site"], "site-publish"),
   t3_site_list: tool(["List", "Listing", "Listed", "published sites"], "site-list"),
   t3_site_stop: tool(["Stop", "Stopping", "Stopped", "a published site"], "site-stop"),
+  t3_thread_progress_update: tool(
+    ["Update", "Updating", "Updated", "thread progress"],
+    "thread-update",
+  ),
+  t3_thread_progress_get: tool(["Read", "Reading", "Read", "thread progress"], "thread-read"),
+  t3_roadmap_manage: tool(["Manage", "Managing", "Managed", "the roadmap"], "project-update"),
   t3_record_read: tool(["Read", "Reading", "Read", "thread record"], "thread-read"),
   t3_record_history: tool(["Read", "Reading", "Read", "thread record history"], "thread-read"),
   t3_record_list: tool(["List", "Listing", "Listed", "thread records"], "thread-search"),

@@ -220,6 +220,19 @@ import {
   OrchestrationGetTurnDiffFileContentsError,
 } from "./checkpointDiff.ts";
 import {
+  RoadmapAddCheckpointInput,
+  RoadmapDeleteInitiativeInput,
+  RoadmapError,
+  RoadmapGetThreadProgressInput,
+  RoadmapInitiativeSummary,
+  RoadmapSetInitiativeThreadsInput,
+  RoadmapSnapshot,
+  RoadmapToggleCheckpointInput,
+  RoadmapUpdateThreadProgressInput,
+  RoadmapUpsertInitiativeInput,
+  ThreadProgressRollup,
+} from "./roadmap.ts";
+import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
   WorktreeSetupStreamEvent,
@@ -765,6 +778,15 @@ export const WS_METHODS = {
   servedSitesStop: "servedSites.stop",
   servedSitesDismiss: "servedSites.dismiss",
   servedSitesTakeDown: "servedSites.takeDown",
+
+  roadmapSubscribe: "roadmap.subscribe",
+  roadmapGetThreadProgress: "roadmap.getThreadProgress",
+  roadmapUpdateThreadProgress: "roadmap.updateThreadProgress",
+  roadmapAddCheckpoint: "roadmap.addCheckpoint",
+  roadmapToggleCheckpoint: "roadmap.toggleCheckpoint",
+  roadmapUpsertInitiative: "roadmap.upsertInitiative",
+  roadmapDeleteInitiative: "roadmap.deleteInitiative",
+  roadmapSetInitiativeThreads: "roadmap.setInitiativeThreads",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2664,6 +2686,54 @@ const WsServedSitesTakeDownRpc = Rpc.make(WS_METHODS.servedSitesTakeDown, {
   error: Schema.Union([ServedSiteError, EnvironmentAuthorizationError]),
 });
 
+const WsRoadmapSubscribeRpc = Rpc.make(WS_METHODS.roadmapSubscribe, {
+  payload: Schema.Struct({}),
+  success: RoadmapSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsRoadmapGetThreadProgressRpc = Rpc.make(WS_METHODS.roadmapGetThreadProgress, {
+  payload: RoadmapGetThreadProgressInput,
+  success: Schema.NullOr(ThreadProgressRollup),
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapUpdateThreadProgressRpc = Rpc.make(WS_METHODS.roadmapUpdateThreadProgress, {
+  payload: RoadmapUpdateThreadProgressInput,
+  success: ThreadProgressRollup,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapAddCheckpointRpc = Rpc.make(WS_METHODS.roadmapAddCheckpoint, {
+  payload: RoadmapAddCheckpointInput,
+  success: ThreadProgressRollup,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapToggleCheckpointRpc = Rpc.make(WS_METHODS.roadmapToggleCheckpoint, {
+  payload: RoadmapToggleCheckpointInput,
+  success: ThreadProgressRollup,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapUpsertInitiativeRpc = Rpc.make(WS_METHODS.roadmapUpsertInitiative, {
+  payload: RoadmapUpsertInitiativeInput,
+  success: RoadmapInitiativeSummary,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapDeleteInitiativeRpc = Rpc.make(WS_METHODS.roadmapDeleteInitiative, {
+  payload: RoadmapDeleteInitiativeInput,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
+const WsRoadmapSetInitiativeThreadsRpc = Rpc.make(WS_METHODS.roadmapSetInitiativeThreads, {
+  payload: RoadmapSetInitiativeThreadsInput,
+  success: RoadmapInitiativeSummary,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscoveredLocalServers, {
   payload: Schema.Struct({
     configuredUrls: Schema.optional(ConfiguredLocalServerUrls),
@@ -3493,6 +3563,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsServedSitesStopRpc,
   WsServedSitesDismissRpc,
   WsServedSitesTakeDownRpc,
+  WsRoadmapSubscribeRpc,
+  WsRoadmapGetThreadProgressRpc,
+  WsRoadmapUpdateThreadProgressRpc,
+  WsRoadmapAddCheckpointRpc,
+  WsRoadmapToggleCheckpointRpc,
+  WsRoadmapUpsertInitiativeRpc,
+  WsRoadmapDeleteInitiativeRpc,
+  WsRoadmapSetInitiativeThreadsRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

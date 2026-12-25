@@ -273,6 +273,7 @@ export const make = Effect.gen(function* () {
       sideChats: true,
       imageComments: true,
       threadArtifacts: true,
+      roadmapProgress: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,

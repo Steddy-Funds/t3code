@@ -18,6 +18,7 @@ open beside the thread, on every device that reaches the machine the thread is o
 once the thread has a record or a note.
 
 The clock button shows the earlier versions of the record or a note. Pick one to read it as it was.
+**All changes** lists every change of the thread's artifacts, and is the way to a deleted note.
 
 You can also ask the agent in the thread, for example "what is left from this thread?".
 

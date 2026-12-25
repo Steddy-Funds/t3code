@@ -1839,12 +1839,12 @@ export function createServerEnvironmentAtoms<R, E>(
     threadArtifact: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:thread-artifact",
       tag: WS_METHODS.serverReadThreadArtifact,
-      staleTimeMs: 5_000,
+      staleTimeMs: 0,
     }),
     threadArtifactHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:thread-artifact-history",
       tag: WS_METHODS.serverGetThreadArtifactHistory,
-      staleTimeMs: 5_000,
+      staleTimeMs: 0,
     }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",

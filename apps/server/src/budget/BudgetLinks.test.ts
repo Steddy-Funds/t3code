@@ -790,9 +790,13 @@ describe("a budget over an agent on a linked machine", () => {
 
   it.effect("keeps a launched thread stopped when the thread that launched it is deleted", () =>
     Effect.gen(function* () {
-      const { laptop, box, top, child } = yield* stoppedWhileCutOff;
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
       const launched = yield* newThread(box, "launched", { senderThreadId: child });
-      yield* look(box);
+      yield* give(laptop, top, 100);
+      yield* spend(box, child, 101);
+      yield* look(laptop, box);
       assert.isTrue(yield* isStopped(box, launched));
 
       yield* Context.get(box.context, Orchestrator.OrchestratorV2).dispatch({

@@ -50,7 +50,7 @@ export function useThreadBudgetMenu(
   );
   if (view === null || thread === null) return null;
   const { due, money } = view;
-  const line = { group: "budget", on: false, disabled: !mayChange || !connected };
+  const line = { group: "thread", on: false, disabled: !mayChange || !connected };
   return {
     items: [
       ...(due === null

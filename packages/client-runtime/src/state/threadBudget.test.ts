@@ -28,6 +28,7 @@ import {
   whereItStopsWords,
   type BudgetedThread,
 } from "./threadBudget.ts";
+import { stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
 import { threadBudgetNoticeLine, threadBudgetNoticeText } from "./threadBudgetNotice.ts";
@@ -130,6 +131,15 @@ describe("where a budget stops", () => {
     expect(stops({ dueAt: DUE, hard: true })).toEqual({ usd: 600, at: DUE });
     expect(stops({ dueAt: DUE, usd: null })).toEqual({ usd: null, at: DUE });
     expect(stops({ dueAt: DUE, usd: null }, false)).toEqual({ usd: null, at: null });
+  });
+
+  it("is at once for a late top thread that loses its amount", () => {
+    const input = { overPercent: 25, isTopThread: true, nowMs: NOW };
+    expect(stopsWithoutAmount(budget({ dueAt: DUE }), input)).toBe(true);
+    expect(stopsWithoutAmount(budget({ dueAt: LATER }), input)).toBe(false);
+    expect(stopsWithoutAmount(budget({ dueAt: DUE }), { ...input, isTopThread: false })).toBe(
+      false,
+    );
   });
 
   it("moves with a thread that went on, and so does its due date", () => {

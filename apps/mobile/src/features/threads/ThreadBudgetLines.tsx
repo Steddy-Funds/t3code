@@ -28,7 +28,7 @@ import {
   type ThreadBudgetAgent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, use, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -240,7 +240,7 @@ function ByAgent(props: {
         onPress={() => props.onFold(isOpen ? "folded" : "open")}
       >
         <Text className="text-sm text-foreground-muted">
-          {gt({ context: "heading, what each agent of a thread cost" })`By agent`}
+          {gt({ context: "what each agent under a thread cost" })`By agent`}
         </Text>
         <SymbolView
           name={isOpen ? "chevron.up" : "chevron.down"}
@@ -306,8 +306,8 @@ function ByAgentRows(props: {
       {more === null ? null : (
         <CostRow
           label={gt({
-            context: "row for the agents not listed, with their number",
-          })`${{ count: more.count }} more`}
+            context: "agents folded away",
+          })`${plural({ count: more.count }, { one: part`${{ count: more.count }} more`, other: part`${{ count: more.count }} more` })}`}
           cost={formatBudgetUsd(more.usedUsd)}
           onPress={more.canOpen ? props.onShowAll : undefined}
         />
@@ -315,7 +315,7 @@ function ByAgentRows(props: {
       {apps === null ? null : (
         <CostRow
           label={gt({
-            context: "row for the cost of apps that agents called",
+            context: "model calls made by the user's own apps",
           })`App calls`}
           detail={{ text: String(apps.calls), isLate: false }}
           cost={formatBudgetUsd(apps.usedUsd)}
@@ -347,7 +347,7 @@ function AgentRow(props: {
           text: isLate
             ? timeLeftWords(DateTime.toEpochMillis(agent.dueAt) - props.nowMs, m)
             : gt({
-                context: "an agent's due date in a list, lower case",
+                context: "when an agent's work is due",
               })`due ${{ time: format(DateTime.formatIso(agent.dueAt)) }}`,
         };
   return <CostRow label={agent.title} detail={detail} cost={formatBudgetUsd(agent.usedUsd)} />;

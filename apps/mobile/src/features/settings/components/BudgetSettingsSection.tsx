@@ -24,8 +24,9 @@ export function BudgetSettingsSection(props: {
   const reference = targets[0];
   if (reference === undefined) return null;
 
-  const over = (percent: number) => gt`${{ percent }}% over`;
-  const plain = (percent: number) => gt`${{ percent }}%`;
+  const over = (percent: number) =>
+    gt({ context: "that far over a thread's budget" })`${{ percent }}% over`;
+  const plain = (percent: number) => `${percent}%`;
   const row = (
     key: keyof ThreadBudgetSettings,
     label: string,
@@ -86,8 +87,8 @@ export function BudgetSettingsSection(props: {
       )}
       {row(
         "overPercent",
-        gt`Pause a thread at`,
-        gt`Its agents stop with it. A due date with no amount pauses it on time.`,
+        gt`Stop a thread at`,
+        gt`Its agents stop with it. A due date with no amount stops it on time.`,
         OVER_CHOICES,
         over,
       )}

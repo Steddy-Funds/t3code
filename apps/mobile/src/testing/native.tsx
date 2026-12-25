@@ -125,6 +125,7 @@ export const AccessibilityInfo = {
   announceForAccessibility: noop,
   isReduceMotionEnabled: async () => false,
 };
+export const Alert = { alert: noop, prompt: noop };
 export const AppState = { currentState: "active", addEventListener: listen };
 export const Appearance = { getColorScheme: () => "light", addChangeListener: listen };
 export const BackHandler = { addEventListener: listen };

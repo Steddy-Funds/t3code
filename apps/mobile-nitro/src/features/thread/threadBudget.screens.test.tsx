@@ -1,0 +1,297 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionCatalogEntry,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import {
+  type EnvironmentThreadShell,
+  presentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "@t3tools/client-runtime/thread-row-layout";
+import {
+  AuthOrchestrationOperateScope,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  type ServerConfig,
+  type ThreadBudget,
+  ThreadBudgetId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { T3UIKit } from "app-t3uikit";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+import { connectionAtomRuntime } from "../../connection/runtime.ts";
+import { environmentCatalog } from "../../state/environments.ts";
+import { preferencesLoadedAtom } from "../../state/preferences.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentSession, serverEnvironment } from "../../state/server.ts";
+import { threadBudgets } from "../../state/threadBudgets.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
+import { ThreadListRow } from "../home/ThreadListRow.tsx";
+import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
+
+const environmentId = EnvironmentId.make("studio");
+const threadId = ThreadId.make("thread");
+const thread = { environmentId, threadId };
+const HOUR_MS = 3_600_000;
+const NOW = Date.parse("2026-01-05T18:00:00Z");
+const START = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+const inHours = (hours: number) => DateTime.makeUnsafe(NOW + hours * HOUR_MS);
+
+const budgetOf = (fields: Partial<ThreadBudget>): ThreadBudget => ({
+  id: ThreadBudgetId.make("budget"),
+  startedAt: START,
+  changedAt: START,
+  offsetUsd: 0,
+  usd: 600,
+  dueAt: null,
+  hard: false,
+  wentOnTo: {},
+  usedUsd: 500,
+  warnedPercent: { usd: 0, due: 0 },
+  linked: [],
+  ...fields,
+});
+
+type Phone = {
+  readonly budget: Partial<ThreadBudget>;
+  readonly usedUsd?: number;
+  readonly stoppedBy?: string;
+  readonly mayChange?: boolean;
+  readonly serverHasBudgets?: boolean;
+};
+
+const shellOf = ({ budget, stoppedBy }: Phone): EnvironmentThreadShell => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const raw: OrchestrationV2ThreadShell & { readonly pause?: object } = {
+    id: threadId,
+    projectId: ProjectId.make("project"),
+    title: "Thread",
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model: "gpt-6" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "mobile",
+    latestRunId: null,
+    activeRunId: null,
+    status: "idle",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: START,
+    updatedAt: START,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    budget: budgetOf(budget),
+    ...(stoppedBy === undefined ? {} : { pause: { causes: [{ type: "budget", id: stoppedBy }] } }),
+  };
+  return presentThreadShell(environmentId, raw);
+};
+
+async function open(phone: Phone, screen: (shell: EnvironmentThreadShell) => ReactNode) {
+  const { mayChange = true, serverHasBudgets = true, usedUsd = 552 } = phone;
+  const shell = shellOf(phone);
+  const holds = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+    appAtomRegistry.ensureNode(atom).setInitialValue(value);
+    appAtomRegistry.mount(atom);
+  };
+  const entry: ConnectionCatalogEntry = {
+    target: new PrimaryConnectionTarget({
+      environmentId,
+      label: "studio",
+      httpBaseUrl: "https://example.test",
+      wsBaseUrl: "wss://example.test",
+    }),
+    enabled: true,
+    profile: Option.none(),
+  };
+  holds(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
+  holds(preferencesLoadedAtom, true);
+  holds(environmentCatalog.catalogValueAtom, {
+    isReady: true,
+    entries: new Map([[environmentId, entry]]),
+  });
+  holds(
+    environmentCatalog.stateAtom(environmentId),
+    AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+  );
+  holds(serverEnvironment.configValueAtom(environmentId), {
+    environment: {
+      environmentId,
+      label: "studio",
+      capabilities: serverHasBudgets ? { threadBudgets: true } : {},
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "0.0.0",
+    },
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [],
+  } as unknown as ServerConfig);
+  holds(
+    environmentSession.sessionStateAtom(environmentId),
+    AsyncResult.success({
+      authenticated: true,
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["bearer-access-token"],
+        sessionCookieName: "session",
+      },
+      scopes: mayChange ? [AuthOrchestrationOperateScope] : [],
+    }),
+  );
+  holds(environmentThreadShells.threadShellAtom(thread), shell);
+  holds(threadBudgets.amountsAtom(thread), {
+    threadId,
+    budgetId: ThreadBudgetId.make("budget"),
+    usedUsd,
+    usedIsPartial: false,
+    stopUsd: 750,
+    stopAt: null,
+  });
+
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.setSystemTime(NOW);
+  const sent: unknown[] = [];
+  const set = vi
+    .spyOn(threadBudgets.set, "run")
+    .mockImplementation((_, change) => Effect.sync(() => void sent.push(change)) as never);
+  const clear = vi
+    .spyOn(threadBudgets.clear, "run")
+    .mockImplementation(
+      (_, change) => Effect.sync(() => void sent.push({ clear: change })) as never,
+    );
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(<RegistryContext value={appAtomRegistry}>{screen(shell)}</RegistryContext>),
+  );
+  return {
+    sent,
+    text: () => container.textContent,
+    press: (id: string) => act(async () => container.querySelector<HTMLElement>(`#${id}`)!.click()),
+    [Symbol.asyncDispose]: async () => {
+      await act(async () => root.unmount());
+      appAtomRegistry.reset();
+      container.remove();
+      for (const spy of [set, clear]) spy.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+function Menu({ shell }: { readonly shell: EnvironmentThreadShell }) {
+  const menu = useThreadBudgetMenu(environmentId, shell);
+  return menu?.items.map(({ id, title, subtitle, disabled }) => (
+    <button key={id} id={id} disabled={disabled} onClick={() => menu.onSelect(id)}>
+      {`${title}, ${subtitle}`}
+    </button>
+  ));
+}
+const menu = (shell: EnvironmentThreadShell) => <Menu shell={shell} />;
+const row = (shell: EnvironmentThreadShell) => (
+  <ThreadListRow
+    {...({
+      item: { type: "thread", item: { thread: shell, variant: "card", snoozed: false } },
+      context: {
+        project: null,
+        canOperate: true,
+        operateDenied: false,
+        environmentLabel: null,
+        providerInstance: null,
+        searchQuery: "",
+        titleQuery: "",
+        rowLayout: DEFAULT_SIDEBAR_ROW_LAYOUT,
+        threadSwipes: {},
+      },
+    } as unknown as ComponentProps<typeof ThreadListRow>)}
+  />
+);
+
+const answers = (typed: ReadonlyArray<string>, isSure = true) => {
+  const left = [...typed];
+  const dialogs = {
+    prompt: vi.fn(async (..._: ReadonlyArray<unknown>) => left.shift()),
+    confirm: vi.fn(async (..._: ReadonlyArray<unknown>) => isSure),
+  };
+  Object.assign(T3UIKit.prototype, dialogs);
+  return dialogs;
+};
+
+it("sends the amount typed for this thread, and asks again before one that is spent", async () => {
+  await using screen = await open({ budget: {} }, menu);
+  expect(screen.text()).toBe("$552 of $600, $48 left");
+
+  answers(["800"]);
+  await screen.press("budget-usd");
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, usd: 800 } }]);
+
+  const { confirm } = answers(["400"]);
+  await screen.press("budget-usd");
+  expect(confirm.mock.lastCall![1]).toBe("$552 is spent, so this stops the thread.");
+  expect(screen.sent.at(-1)).toEqual({ environmentId, input: { threadId, usd: 400 } });
+
+  answers(["300"], false);
+  await screen.press("budget-usd");
+  expect(screen.sent).toHaveLength(2);
+});
+
+it("takes off only the amount when it is left empty, or the budget when that was all", async () => {
+  answers(["", ""]);
+  {
+    await using screen = await open({ budget: { dueAt: inHours(2) } }, menu);
+    await screen.press("budget-usd");
+    expect(screen.sent).toEqual([{ environmentId, input: { threadId, usd: null } }]);
+  }
+  await using screen = await open({ budget: {} }, menu);
+  await screen.press("budget-usd");
+  expect(screen.sent).toEqual([{ clear: { environmentId, input: { threadId } } }]);
+});
+
+it("shows the amount to who may not change it", async () => {
+  const { prompt } = answers(["800"]);
+  await using screen = await open({ budget: {}, mayChange: false }, menu);
+  await screen.press("budget-usd");
+  expect(screen.text()).toBe("$552 of $600, $48 left");
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {
+  const marks = ["$48 left", "Out of budget", "Past due"];
+  const shown = async (phone: Phone) => {
+    await using screen = await open(phone, row);
+    expect(screen.text()).toContain("Thread");
+    return marks.filter((mark) => screen.text()?.includes(mark));
+  };
+  expect(await shown({ budget: {} })).toEqual(["$48 left"]);
+  expect(await shown({ budget: { usedUsd: 760 }, usedUsd: 760, stoppedBy: "budget" })).toEqual([
+    "Out of budget",
+  ]);
+  expect(await shown({ budget: { usd: null, dueAt: inHours(-1) }, stoppedBy: "budget" })).toEqual([
+    "Past due",
+  ]);
+  expect(await shown({ budget: {}, stoppedBy: "budget-above" })).toEqual([]);
+  expect(await shown({ budget: {}, serverHasBudgets: false })).toEqual([]);
+});

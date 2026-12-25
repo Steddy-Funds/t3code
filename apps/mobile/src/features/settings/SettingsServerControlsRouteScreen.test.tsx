@@ -340,11 +340,11 @@ describe("SettingsServerControlsRouteScreen", () => {
           `[role="menu"][aria-label="${menu}"] button`,
         ),
       ].find((button) => button.textContent === title)!;
-    const pauseAtHalfOver = choice("Pause a thread at", "50% over");
+    const stopAtHalfOver = choice("Stop a thread at", "50% over");
     const warnEveryTen = choice("Warn the agent every", "10%");
 
     act(() => {
-      pauseAtHalfOver.click();
+      stopAtHalfOver.click();
       warnEveryTen.click();
     });
     await act(async () => pending.resolve(AsyncResult.success(undefined)));

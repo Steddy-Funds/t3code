@@ -1,0 +1,124 @@
+import { machinesWithAnotherMailbox } from "@t3tools/client-runtime/state/mailbox";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import { useState } from "react";
+
+import {
+  useCanChooseMailbox,
+  useMailboxEnvironmentId,
+  useMailboxMachines,
+  useMailboxState,
+  useStuckMail,
+} from "~/state/mailbox";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+
+import { StuckMailNotice } from "../mailbox/StuckMailNotice";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { toastManager } from "../ui/toast";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
+
+export function MailboxSettings() {
+  const gt = useGT();
+  const { id, title } = useSearchableSetting()("mailbox");
+  const machines = useMailboxMachines();
+  const chosen = useMailboxEnvironmentId();
+  const canChoose = useCanChooseMailbox();
+  const mailbox = useMailboxState();
+  const stuck = useStuckMail();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const [saving, setSaving] = useState(false);
+  if (chosen === null || !canChoose) return null;
+
+  const connected = machines.filter((machine) => machine.connected);
+  const differing = machinesWithAnotherMailbox(connected, chosen);
+  const items = machines.map(({ environmentId, label }) => ({ value: environmentId, label }));
+  if (!items.some(({ value }) => value === chosen)) {
+    const known = "name" in mailbox ? mailbox.name : null;
+    items.unshift({ value: chosen, label: known ?? gt`A machine this app isn't connected to` });
+  }
+  const chosenLabel = items.find(({ value }) => value === chosen)?.label;
+
+  const pickOnEveryMachine = async (environmentId: EnvironmentId) => {
+    setSaving(true);
+    const results = await Promise.all(
+      machinesWithAnotherMailbox(connected, environmentId).map(async (machine) => ({
+        machine,
+        result: await updateSettings({
+          environmentId: machine.environmentId,
+          input: { patch: { mailbox: { environmentId } } },
+        }),
+      })),
+    );
+    setSaving(false);
+    const failed = results.filter(
+      ({ result }) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
+    );
+    if (failed.length === 0) return;
+    toastManager.add({
+      type: "error",
+      title: gt`Could not change the mailbox on ${{
+        machines: failed.map(({ machine }) => machine.label).join(", "),
+      }}`,
+    });
+  };
+
+  return (
+    <SettingsSection id={id} title={title}>
+      <SettingsRow
+        title={<T>Mailbox machine</T>}
+        description={<T>Agents on every machine send your mail here.</T>}
+        control={
+          <Select
+            items={items}
+            value={chosen}
+            disabled={saving}
+            onValueChange={(next) => {
+              if (next !== null) void pickOnEveryMachine(next);
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-48" aria-label={gt`Mailbox machine`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {items.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      {differing.length > 0 ? (
+        <SettingsRow
+          title={gt`Mail from ${{
+            machines: differing.map(({ label }) => label).join(", "),
+          }} goes somewhere else`}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={() => void pickOnEveryMachine(chosen)}
+            >
+              {gt`Send it to ${{ machine: chosenLabel ?? "" }}`}
+            </Button>
+          }
+        />
+      ) : null}
+      {stuck.length > 0 ? (
+        <div className="px-3 py-2.5 sm:px-4">
+          {stuck.map((entry) => (
+            <StuckMailNotice key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
+          ))}
+        </div>
+      ) : null}
+    </SettingsSection>
+  );
+}

@@ -669,6 +669,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
     readonly onUsageLimits?: CodexAdapter.CodexAdapterOptions["onUsageLimits"];
     readonly models?: CodexAdapter.CodexAdapterOptions["models"];
+    readonly keyProvider?: CodexAdapter.CodexAdapterOptions["keyProvider"];
     readonly sampleUsage?: CodexAdapter.CodexAdapterOptions["sampleUsage"];
     readonly promptSuggestions?: Effect.Effect<boolean>;
     readonly backgroundCompaction?: Effect.Effect<boolean>;
@@ -707,6 +708,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
     ...(options.models === undefined ? {} : { models: options.models }),
+    ...(options.keyProvider === undefined ? {} : { keyProvider: options.keyProvider }),
     digest: yield* Digest.Digest,
     fileSystem: yield* FileSystem.FileSystem,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
@@ -6621,12 +6623,14 @@ describe("CodexAdapter gateway key", () => {
     const askedWith: Array<string> = [];
     const askedWithout: Array<string> = [];
     let isStuck = false;
+    let isUnreadable = false;
     const keyIn = (params: unknown) => {
       const token = configOf(params, TOKEN);
       return typeof token === "string" ? token : LOGIN;
     };
     const opened = yield* openCodexHarness({
       scenario: "gateway-key",
+      keyProvider: Effect.sync(() => (isUnreadable ? undefined : "gw")),
       runtimePolicy,
       client: {
         ...client,
@@ -6636,8 +6640,6 @@ describe("CodexAdapter gateway key", () => {
             if (keyIn(params) === LOGIN) askedWithout.push(method);
           }
           switch (method) {
-            case "config/read":
-              return Effect.succeed({ config: { model_provider: "gw" }, origins: {} });
             case "thread/start":
             case "thread/fork":
               return fallback().pipe(
@@ -6683,6 +6685,9 @@ describe("CodexAdapter gateway key", () => {
       askedWithout,
       keepLoaded: () => {
         isStuck = true;
+      },
+      loseProvider: () => {
+        isUnreadable = true;
       },
     };
   });
@@ -6761,6 +6766,19 @@ describe("CodexAdapter gateway key", () => {
         controller.requests().filter(({ method }) => method === "thread/unsubscribe"),
         1,
       );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts no turn on another key when the provider can't be read", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith, loseProvider } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      loseProvider();
+      const refused = yield* Effect.flip(
+        thread.startTurn("on the user's key", { runtimePolicy: keyed("key-user") }),
+      );
+      assert.equal(refused._tag, "ProviderAdapterTurnStartError");
+      assert.deepEqual(askedWith, [LOGIN]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

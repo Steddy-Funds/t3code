@@ -853,7 +853,6 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
   displayName: Schema.NullOr(Schema.String),
-  runsOnProviderInstanceId: Schema.optional(ProviderInstanceId),
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,

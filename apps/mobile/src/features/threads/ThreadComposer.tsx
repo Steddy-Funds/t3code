@@ -29,7 +29,6 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
@@ -87,10 +86,8 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import {
-  messageRoute,
   modelOutage,
   outageTone,
-  providerForMessage,
   threadOutageText,
 } from "@t3tools/client-runtime/provider-outages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -403,24 +400,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId) ??
     null;
   const outageFormat = useOutageFormat();
-  const runningProvider = providerForMessage(
-    selectedProviderStatus,
-    currentModelSelection.model,
-    messageRoute(
-      workspaceConfig,
-      props.selectedThread.projectId,
-      threadStartedByUser(props.selectedThread.source),
-    ),
-  );
-  const outage = modelOutage(runningProvider, currentModelSelection.model);
+  const outage = modelOutage(selectedProviderStatus, currentModelSelection.model);
   const modelOutageMark =
-    workspaceConfig && runningProvider && outage
+    workspaceConfig && selectedProviderStatus && outage
       ? {
           tone: outageTone(outage),
           text: messages(
             threadOutageText(
               {
-                provider: runningProvider,
+                provider: selectedProviderStatus,
                 machine: workspaceConfig.environment.label,
                 outage,
               },

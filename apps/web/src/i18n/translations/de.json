@@ -16580,41 +16580,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " ist deaktiviert, daher können Agenten hier keine weiteren starten."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " existiert nicht mehr, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " existiert nicht mehr, daher können Agenten hier keine weiteren starten."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " bietet nicht an: ",
-    ["models"],
-    ". Nachrichten mit einem dieser Modelle bleiben auf ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Hier gestartete Agenten laufen auf",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " ist nicht installiert oder nicht angemeldet, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " ist deaktiviert, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "t3 konnte nicht installiert werden",
   "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
   "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
@@ -18260,7 +18225,6 @@
       "c": "Mehr Infos"
     }
   ],
-  "e2f95efd342f60f1": "Deine Nachrichten hier laufen auf",
   "b98758fde5f1896b": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange T3 Code geöffnet ist.",
   "8f3543ce0f2efc8f": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
   "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",

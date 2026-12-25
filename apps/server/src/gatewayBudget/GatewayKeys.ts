@@ -9,7 +9,6 @@ import {
 } from "@t3tools/contracts";
 import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -78,6 +77,12 @@ export interface NextTurn {
     readonly notification?: unknown;
   };
 }
+
+const isStartedByUser = (thread: OrchestrationV2AppThread) =>
+  thread.createdBy === "user" &&
+  thread.delegatedFrom === undefined &&
+  thread.workflowRun === undefined &&
+  thread.lineage.relationshipToParent !== "subagent";
 
 const isTypedByUser = ({ id, ...message }: NextTurn["message"]) =>
   message.createdBy === "user" &&
@@ -152,14 +157,13 @@ export const layer = Layer.effect(
           standingThreadIds.includes(threadId)
         )
           return { name: "user" } as const;
-        const isStartedByUser = threadStartedByUser(thread);
-        if (!isStartedByUser && !isListedAppThread(thread)) return OWN;
+        if (!isStartedByUser(thread) && !isListedAppThread(thread)) return OWN;
         const words = yield* projections.getUserWords(threadId);
         const isOpenedBySchedule =
           words.isOpenedBySchedule ?? next?.message.scheduledTaskId !== undefined;
         return words.isTypedIn ||
           (next !== undefined && isTypedByUser(next.message)) ||
-          (isStartedByUser && !isOpenedBySchedule)
+          (isStartedByUser(thread) && !isOpenedBySchedule)
           ? ({ name: "user" } as const)
           : OWN;
       },

@@ -21,7 +21,6 @@ import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
 import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import * as UserInstanceRouting from "./UserInstanceRouting.ts";
 
 // These failures precede commitCommand; generic dispatch errors can follow commits and remain ambiguous.
 function dispatchWasNotAccepted(
@@ -142,10 +141,9 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  * that keeps its attachments is the one case decided here.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  picked: OrchestrationV2Command,
+  incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
-  const incoming = yield* UserInstanceRouting.routeUserCommand(picked);
   const command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
@@ -343,9 +341,8 @@ export const makeAttachmentSender = Effect.gen(function* () {
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
-  picked: ThreadLaunch.ThreadLaunchInput,
+  input: ThreadLaunch.ThreadLaunchInput,
 ) {
-  const input = yield* UserInstanceRouting.routeUserLaunch(picked);
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
   if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {

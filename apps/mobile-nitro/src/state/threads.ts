@@ -33,8 +33,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { draftModelPickRunsOnThread } from "@t3tools/shared/namedProviderInstance";
+import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -332,9 +331,8 @@ export function reconcileAnswerModel(ref: ThreadRef, pick: ModelSelection, seque
       get(threadEnvironment.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)
     )
       return "pending";
-    const saved = snapshot.threads.find((thread) => thread.id === ref.threadId);
-    const instances = get(serverEnvironment.configValueAtom(ref.environmentId));
-    return saved && draftModelPickRunsOnThread(pick, saved, instances) ? "saved" : "unused";
+    const saved = snapshot.threads.find((thread) => thread.id === ref.threadId)?.modelSelection;
+    return saved && draftModelPickMatchesThread(pick, saved) ? "saved" : "unused";
   });
   const reconcile = () => {
     const state = appAtomRegistry.get(outcome);

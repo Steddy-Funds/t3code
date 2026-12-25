@@ -442,6 +442,11 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         expect(encodedPayload.notification.navigate).toBe(
           "https://box.tail1234.ts.net/mailbox/mail%2Fwith%20space%261",
         );
+        const hugeEscaped = buildDeclarativePushPayload(
+          sampleNotice({ message: "\u0001".repeat(600) }),
+          "https://box.tail1234.ts.net",
+        );
+        expect(hugeEscaped.byteLength).toBeLessThanOrEqual(3993);
         expect(Object.keys(decrypted1).toSorted()).toEqual([
           "app_badge",
           "notification",

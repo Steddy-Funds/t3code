@@ -311,17 +311,26 @@ function truncateText(text: string, maxChars: number): string {
 
 export function buildDeclarativePushPayload(notice: MailNotice, origin: string): Uint8Array {
   const title = truncateText(notice.title, PUSH_MAX_TITLE_CHARS) || "New mail";
-  const body = truncateText(notice.message, PUSH_MAX_BODY_CHARS);
+  let body = truncateText(notice.message, PUSH_MAX_BODY_CHARS);
   const openCount = Math.max(0, Math.trunc(notice.openCount));
   const navigate = new URL(`/mailbox/${encodeURIComponent(notice.mailId)}`, origin).href;
-  const payload = {
-    web_push: 8030,
-    app_badge: openCount,
-    notification: {
-      title,
-      ...(body === "" ? {} : { body }),
-      navigate,
-    },
-  };
-  return new Uint8Array(Buffer.from(JSON.stringify(payload), "utf8"));
+  const encode = (currentBody: string) =>
+    Buffer.from(
+      JSON.stringify({
+        web_push: 8030,
+        app_badge: openCount,
+        notification: {
+          title,
+          ...(currentBody === "" ? {} : { body: currentBody }),
+          navigate,
+        },
+      }),
+      "utf8",
+    );
+  let bytes = encode(body);
+  while (bytes.byteLength > AES128GCM_MAX_PLAINTEXT_BYTES && body.length > 0) {
+    body = truncateText(body, Math.floor(body.length / 2));
+    bytes = encode(body);
+  }
+  return new Uint8Array(bytes);
 }

@@ -192,6 +192,7 @@ interface Machine {
   readonly interrupted: Array<ThreadId>;
   readonly sets: Array<number>;
   readonly complaints: Array<unknown>;
+  probes: number;
   holdsBudgets: boolean;
   isReachable: boolean;
   isCounting: boolean;
@@ -215,6 +216,7 @@ const makeMachine = (name: string) =>
       interrupted: [],
       sets: [],
       complaints: [],
+      probes: 0,
       holdsBudgets: true,
       isReachable: true,
       isCounting: true,
@@ -323,6 +325,7 @@ const layerNetwork = (from: Machine) => {
       resolve: (environmentId) =>
         Effect.suspend(() => {
           const link = linkTo(environmentId);
+          if (link !== undefined) link.machine.probes += 1;
           return link === undefined || !link.machine.isReachable
             ? Effect.fail(noAnswer())
             : Effect.succeed({
@@ -464,7 +467,11 @@ const look = (...machines: ReadonlyArray<Machine>) =>
     { discard: true },
   );
 
-const pair = (from: Machine, to: Machine, options: { readonly isNamed?: boolean } = {}) =>
+const pair = (
+  from: Machine,
+  to: Machine,
+  options: { readonly isNamed?: boolean; readonly claims?: EnvironmentId } = {},
+) =>
   Effect.gen(function* () {
     const auth = Context.get(to.context, EnvironmentAuth.EnvironmentAuth);
     const { sessionId, token } = yield* auth.issueMcpClientSession({
@@ -472,7 +479,8 @@ const pair = (from: Machine, to: Machine, options: { readonly isNamed?: boolean 
       access: "full-access",
       peerLink: true,
       client: { deviceType: "bot" },
-      ...(options.isNamed !== false && { peerEnvironmentId: from.id }),
+      ...(options.isNamed !== false && { peerEnvironmentId: options.claims ?? from.id }),
+      previousLinkToken: from.links.get(to.id)?.token,
     });
     const link: Link = { machine: to, sessionId, token, incarnation: sessionId };
     from.links.set(to.id, link);
@@ -820,9 +828,16 @@ describe("a budget over an agent on a linked machine", () => {
       yield* spend(laptop, top, 5);
       yield* look(laptop);
       assert.equal((yield* lineAbove(box, child))?.stopUsd, 100);
+      const { probes, sets } = box;
+      const sent = sets.length;
+      yield* look(laptop, laptop);
+      assert.deepEqual([box.probes, sets.length], [probes, sent]);
       yield* spend(laptop, top, 5);
       yield* look(laptop);
       assert.equal((yield* lineAbove(box, child))?.stopUsd, 90);
+      yield* give(laptop, top, 99);
+      yield* look(laptop);
+      assert.equal((yield* lineAbove(box, child))?.stopUsd, 89);
     }).pipe(Effect.scoped),
   );
 
@@ -844,6 +859,7 @@ describe("a budget over an agent on a linked machine", () => {
       });
       yield* look(box);
       assert.isTrue(yield* isStopped(box, launched));
+      assert.equal(yield* stoppedThreadsOn(box, link), 1);
 
       box.isReachable = true;
       yield* look(laptop, box);
@@ -916,8 +932,8 @@ describe("a budget over an agent on a linked machine", () => {
   it.effect("never runs between two pairings, and takes the new link's set in one step", () =>
     Effect.gen(function* () {
       const { laptop, box, link, top, child } = yield* stoppedWhileCutOff;
-      yield* revoke(link);
       const again = yield* pair(laptop, box);
+      yield* revoke(link);
       yield* look(box);
       assert.isTrue(yield* isStopped(box, child));
 
@@ -933,6 +949,60 @@ describe("a budget over an agent on a linked machine", () => {
       yield* look(laptop, box);
       assert.isFalse(yield* isStopped(box, child));
       assert.lengthOf((yield* threadOf(box, child)).budgetsAbove ?? [], 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a link revoked before the new pairing hands nothing over, and its threads go on", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link, child } = yield* stoppedWhileCutOff;
+      yield* revoke(link);
+      yield* pair(laptop, box);
+      box.isReachable = true;
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, child))?.linkSessionId, link.sessionId);
+      yield* TestClock.adjust("2 minutes");
+      yield* look(box);
+      assert.isUndefined(yield* lineAbove(box, child));
+      assert.isFalse(yield* isStopped(box, child));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("pairing again takes the threads along, also when the old link was never ended", () =>
+    Effect.gen(function* () {
+      const { laptop, box, top, child } = yield* stoppedWhileCutOff;
+      const again = yield* pair(laptop, box);
+      const third = yield* pair(laptop, box);
+      box.isReachable = true;
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, child))?.linkSessionId, third.sessionId);
+      assert.lengthOf((yield* threadOf(box, child)).budgetsAbove ?? [], 1);
+      assert.notEqual(again.sessionId, third.sessionId);
+      yield* letGoOn(laptop, top, 200);
+      yield* look(laptop, box);
+      assert.isFalse(yield* isStopped(box, child));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a manager sets a date and hears it is late over the link that replaced its own", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      const again = yield* pair(laptop, box);
+      yield* revoke(link);
+      yield* serverOf(box).budgets.set(
+        {
+          type: "agent",
+          environmentId: laptop.id,
+          threadId: top,
+          linkSessionId: again.sessionId,
+        },
+        { threadId: child, dueAt: DateTime.add(yield* DateTime.now, { minutes: 20 }) },
+      );
+      yield* TestClock.adjust("21 minutes");
+      yield* look(box, laptop);
+      yield* look(box, laptop);
+      assert.lengthOf(yield* heardBy(laptop, top), 1);
     }).pipe(Effect.scoped),
   );
 
@@ -959,7 +1029,7 @@ describe("a budget over an agent on a linked machine", () => {
         assert.deepEqual(yield* lineAbove(box, child), own);
         assert.isTrue(yield* isStopped(box, child));
       });
-      const named = yield* pair(other, box);
+      const named = yield* pair(other, box, { claims: laptop.id });
       const unnamed = yield* pair(other, box, { isNamed: false });
       for (const { sessionId } of [named, unnamed]) {
         const answer = yield* sends(sessionId, [asLaptop]);
@@ -969,7 +1039,7 @@ describe("a budget over an agent on a linked machine", () => {
       }
 
       yield* TestClock.adjust("29 days");
-      const later = yield* pair(other, box);
+      const later = yield* pair(other, box, { claims: laptop.id });
       yield* TestClock.adjust("2 days");
       assert.deepEqual((yield* sends(later.sessionId, [asLaptop])).refusedThreadIds, [child]);
       yield* isHeldAsBefore;
@@ -979,6 +1049,135 @@ describe("a budget over an agent on a linked machine", () => {
       yield* look(box);
       assert.isFalse(yield* isStopped(box, child));
       assert.notEqual(back.sessionId, link.sessionId);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("goes on after a raise when its agents delegate back to where the budget is", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const back = yield* pair(box, laptop);
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      const returned = yield* delegate(box, child, back, "returned");
+      const far = yield* delegate(laptop, returned, link, "far");
+      const agents = [
+        [box, child],
+        [laptop, returned],
+        [box, far],
+      ] as const;
+      const round = look(laptop, box, laptop, box, laptop);
+      const areStopped = Effect.forEach(agents, ([machine, id]) => isStopped(machine, id));
+
+      yield* give(laptop, top, 100);
+      yield* spend(laptop, top, 101);
+      yield* round;
+      assert.deepEqual(yield* areStopped, [true, true, true]);
+      yield* letGoOn(laptop, top, 500);
+      yield* round;
+      assert.deepEqual(yield* areStopped, [false, false, false]);
+      yield* spend(box, far, 400);
+      yield* round;
+      assert.deepEqual(yield* areStopped, [true, true, true]);
+
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: top, usd: null, dueAt: null },
+      );
+      yield* round;
+      assert.deepEqual(yield* areStopped, [false, false, false]);
+      for (const [machine, id] of agents) assert.isUndefined(yield* lineAbove(machine, id));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("goes on after a raise when two other machines delegate to each other", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const third = yield* makeMachine("third");
+      yield* start(third);
+      const there = yield* pair(box, third);
+      const back = yield* pair(third, box);
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      const onThird = yield* delegate(box, child, there, "on-third");
+      const returned = yield* delegate(third, onThird, back, "returned");
+      const again = yield* delegate(box, returned, there, "again");
+      const agents = [
+        [box, child],
+        [third, onThird],
+        [box, returned],
+        [third, again],
+      ] as const;
+      const round = look(laptop, box, third, box, third, box);
+      const areStopped = Effect.forEach(agents, ([machine, id]) => isStopped(machine, id));
+
+      yield* give(laptop, top, 100);
+      yield* spend(laptop, top, 101);
+      yield* round;
+      assert.deepEqual(yield* areStopped, [true, true, true, true]);
+      yield* letGoOn(laptop, top, 500);
+      yield* round;
+      assert.deepEqual(yield* areStopped, [false, false, false, false]);
+
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: top, usd: null, dueAt: null },
+      );
+      yield* round;
+      yield* round;
+      for (const [machine, id] of agents) assert.isUndefined(yield* lineAbove(machine, id));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hears of a raise after a restart, also while that machine doesn't count", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      yield* give(laptop, top, 100);
+      yield* spend(box, child, 101);
+      yield* look(laptop, box);
+      assert.isTrue(yield* isStopped(box, child));
+
+      box.isCounting = false;
+      yield* start(laptop);
+      const uncounted = yield* newThread(laptop, "uncounted");
+      const unknown = yield* delegate(laptop, uncounted, link, "unknown");
+      const dueAt = DateTime.add(yield* DateTime.now, { minutes: 20 });
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: uncounted, usd: 50, dueAt, hard: true },
+      );
+      yield* letGoOn(laptop, top, 500);
+      yield* look(laptop, box);
+      assert.isFalse(yield* isStopped(box, child));
+      assert.equal((yield* lineAbove(box, child))?.stopUsd, 500);
+      assert.deepInclude(yield* lineAbove(box, unknown), { stopUsd: null, dueAt });
+
+      box.isCounting = true;
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, unknown))?.stopUsd, 50);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps its stop when the server above restarts and a machine under it is off", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const third = yield* makeMachine("third");
+      yield* start(third);
+      const there = yield* pair(box, third);
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      const onThird = yield* delegate(box, child, there, "on-third");
+      yield* give(laptop, top, 100);
+      yield* spend(box, child, 50);
+      yield* spend(third, onThird, 10);
+      yield* look(laptop, box, laptop);
+      assert.equal((yield* lineAbove(box, child))?.stopUsd, 100);
+
+      third.isReachable = false;
+      yield* start(laptop);
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, child))?.stopUsd, 100);
     }).pipe(Effect.scoped),
   );
 

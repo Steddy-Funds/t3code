@@ -416,6 +416,7 @@ export class SessionStore extends Context.Service<
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
       readonly peerEnvironmentId?: EnvironmentId;
+      readonly replacesLinkSessionId?: AuthSessionId;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
@@ -654,7 +655,7 @@ const make = Effect.gen(function* () {
     Stream.runForEach((sessionId) =>
       loadActiveSession(sessionId).pipe(
         Effect.flatMap((session) =>
-          Option.isSome(session) ? emitUpsert(session.value) : Effect.void,
+          Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
         ),
         Effect.catch((error) => Effect.logWarning("auth.stopped-threads-not-sent", { error })),
       ),
@@ -788,6 +789,9 @@ const make = Effect.gen(function* () {
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(input?.peerEnvironmentId ? { peerEnvironmentId: input.peerEnvironmentId } : {}),
+        ...(input?.replacesLinkSessionId
+          ? { replacesLinkSessionId: input.replacesLinkSessionId }
+          : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod

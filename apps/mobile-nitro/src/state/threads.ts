@@ -24,6 +24,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type ChatAttachment,
+  type ComposerAction,
   type EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -31,6 +32,8 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ThreadId,
+  type ReaderClock,
+  type ThreadQuickActions,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -359,6 +362,12 @@ const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
+export interface OfferedQuickAction {
+  readonly offer: ThreadQuickActions;
+  readonly action: ComposerAction;
+  readonly clock: ReaderClock;
+}
+
 /**
  * Sends `text` into an existing thread with the composer's picks, else the thread's own; a busy
  * thread gets the follow-up setting (queue or steer).
@@ -379,6 +388,7 @@ export function sendMessage(
     readonly compactFirst?: boolean;
     /** The model the composer shows; without it, the composer's pick. */
     readonly modelSelection?: ModelSelection | null;
+    readonly quickAction?: OfferedQuickAction;
   },
 ) {
   const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(input));
@@ -440,6 +450,16 @@ export function sendMessage(
         interactionMode,
         dispatchMode,
         ...(input.freshContext ? { freshContext: true } : {}),
+        ...(input.quickAction
+          ? {
+              quickAction: {
+                offer: input.quickAction.offer,
+                actionId: input.quickAction.action.id,
+                clock: input.quickAction.clock,
+                typed: input.text,
+              },
+            }
+          : {}),
       },
     });
   return (

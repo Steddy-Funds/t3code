@@ -22,7 +22,7 @@ import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import { withFigures } from "./budgetChange.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
-import { isHeldOut } from "./budgetLines.ts";
+import { isHeldOut, withoutLoops } from "./budgetLines.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
 import type { LinkedCount } from "./budgetMachines.ts";
@@ -32,13 +32,15 @@ import {
   type BudgetStanding,
   dueOf,
   figuresDueBy,
+  goOnToOf,
+  isSameStop,
   managerWakeOf,
   standingOf,
   stepsReached,
   userEventsOf,
   warningOf,
 } from "./budgetPolicy.ts";
-import { oversOf } from "./budgetSets.ts";
+import { leftUsdOf, oversOf } from "./budgetSets.ts";
 import {
   type BudgetStop,
   lineStopsOf,
@@ -62,6 +64,7 @@ import {
   type BudgetTree,
   childrenOf,
   COUNT_AT_REST_EVERY_MS,
+  countedAtRest,
   dueAboveOf,
   isTopThread,
   managersOf,
@@ -195,7 +198,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     for (const id of countedAt.keys()) if (!tree.has(id)) countedAt.delete(id);
-    for (const id of counts.keys()) countedAt.set(id, now.epochMilliseconds);
+    for (const [id, count] of counts) countedAt.set(id, countedAtRest(count, now));
     return yield* Effect.forEach(threads, (thread) =>
       Effect.gen(function* () {
         const budget = yield* pullForward(tree, thread, settings, now).pipe(
@@ -231,18 +234,32 @@ export const make = Effect.gen(function* () {
   });
 
   const recordStop = Effect.fn("ThreadBudgetWorker.recordStop")(function* (
+    tree: BudgetTree,
     one: Budgeted,
     isStopped: ReadonlySet<string>,
     settings: ThreadBudgetSettings,
+    now: DateTime.Utc,
   ) {
     const { thread, budget, standing } = one;
-    if (!isOut(one)) return one;
+    const { goOnTo: offered, ...unoffered } = budget;
+    const goOnTo = goOnToOf(budget, standing, now, settings, dueAboveOf(tree, thread));
+    const isNewOffer = !isSameStop(offered, goOnTo);
+    if (!isOut(one)) {
+      if (!isNewOffer) return one;
+      yield* write(thread.id, budget, unoffered);
+      return { ...one, budget: unoffered };
+    }
     const reached = stepsReached(standing, settings);
     const isNewStep =
       reached.usd > budget.warnedPercent.usd || reached.due > budget.warnedPercent.due;
     const isStopping = !isStopped.has(pairKey({ threadId: thread.id, budgetId: budget.id }));
-    if (!isNewStep && !(isStopping && standing.usedUsd > budget.usedUsd)) return one;
-    const next = { ...budget, usedUsd: standing.usedUsd, warnedPercent: reached };
+    if (!isNewStep && !isNewOffer && !(isStopping && standing.usedUsd > budget.usedUsd)) return one;
+    const next = {
+      ...unoffered,
+      usedUsd: standing.usedUsd,
+      warnedPercent: reached,
+      ...(goOnTo && { goOnTo }),
+    };
     yield* write(thread.id, budget, next);
     return { ...one, budget: next };
   });
@@ -266,9 +283,9 @@ export const make = Effect.gen(function* () {
     );
     yield* Effect.forEach(
       [...wanted].filter(([key]) => !isStopped.has(key)),
-      ([, { at, thread, isTop, key, text, notice }]) =>
+      ([, { at, thread, key, text, notice }]) =>
         Effect.gen(function* () {
-          if (thread.isAtWork || (isTop && !thread.isSettled))
+          if (thread.isAtWork || !thread.isSettled)
             yield* messages.line(thread.id, {
               key,
               title: "Budget",
@@ -393,7 +410,7 @@ export const make = Effect.gen(function* () {
     const { budgets: settings } = yield* serverSettings.getSettings;
     const now = yield* DateTime.now;
     const tree = yield* store.treeOf([...new Set([...budgetIds, ...linedIds])]);
-    const held = yield* here.held(tree, now);
+    const lines = yield* here.held(tree, now);
     const all = yield* readBudgets(tree, budgetIds, settings, now);
     yield* figures.keep(
       all.map(({ thread, budget, standing, isPartial }): ThreadBudgetAmounts => ({
@@ -405,13 +422,23 @@ export const make = Effect.gen(function* () {
         stopAt: standing.stopAt,
       })),
     );
+    const held = withoutLoops(
+      hereId,
+      lines,
+      new Map(
+        all.map(({ budget, standing }) => [
+          budget.id,
+          { ...standing, via: [], changedAt: budget.changedAt, leftUsd: leftUsdOf(standing) },
+        ]),
+      ),
+    );
     const isStopped = new Set(stopped.map(pairKey));
     const outNow = all.filter(isOut);
     const outIds = new Set(outNow.map(({ thread }) => thread.id));
     const heldOut = held.filter(isHeldOut);
     const underHeldOut = new Set(heldOut.flatMap(lineThreadsOf).map(({ id }) => id));
     const recorded = yield* Effect.forEach(all, (one) =>
-      recordStop(one, isStopped, settings).pipe(
+      recordStop(tree, one, isStopped, settings, now).pipe(
         Effect.map((after) => [after]),
         Effect.catch((error) =>
           Effect.logWarning("thread-budget.stop-waits", { threadId: one.thread.id, error }).pipe(

@@ -19,13 +19,19 @@ export const layerNone = Layer.succeed(BudgetAppKeys, {
 
 const NO_STOP: ThreadStop = { stopUsd: null, stopAt: null };
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const appKeys = yield* AppKeys.AppKeys;
   const given = new Map<ThreadId, ThreadStop>();
 
-  const threadsWithKeys = sql<{ readonly thread_id: string; readonly limited: number }>`
-    SELECT thread_id, MAX(budget_cap_usd IS NOT NULL OR stop_at IS NOT NULL) AS limited
+  const threadsWithKeys = sql<{
+    readonly thread_id: string;
+    readonly some_limited: number;
+    readonly all_limited: number;
+  }>`
+    SELECT thread_id,
+      MAX(budget_cap_usd IS NOT NULL OR stop_at IS NOT NULL) AS some_limited,
+      MIN(budget_cap_usd IS NOT NULL OR stop_at IS NOT NULL) AS all_limited
     FROM thread_app_keys GROUP BY thread_id
   `;
 
@@ -33,18 +39,19 @@ export const make = Effect.gen(function* () {
     sync: Effect.fn("BudgetAppKeys.sync")(
       function* (overs) {
         const stops = stopsByThread(overs);
-        const keyed = new Map(
-          (yield* threadsWithKeys).map((row) => [ThreadId.make(row.thread_id), row.limited === 1]),
+        const keyed = yield* threadsWithKeys;
+        const isNewKeyIn = new Set(
+          keyed.flatMap((row) => (row.all_limited === 1 ? [] : [ThreadId.make(row.thread_id)])),
         );
         for (const [threadId, stop] of stops) {
           const before = given.get(threadId) ?? NO_STOP;
           const isSame = before.stopUsd === stop.stopUsd && sameTime(before.stopAt, stop.stopAt);
-          if (isSame && !keyed.has(threadId)) continue;
+          if (isSame && !isNewKeyIn.has(threadId)) continue;
           yield* appKeys.setLimits(threadId, stop);
           given.set(threadId, stop);
         }
-        const limited = [...keyed].flatMap(([threadId, isLimited]) =>
-          isLimited ? [threadId] : [],
+        const limited = keyed.flatMap((row) =>
+          row.some_limited === 1 ? [ThreadId.make(row.thread_id)] : [],
         );
         for (const threadId of new Set([...given.keys(), ...limited])) {
           if (stops.has(threadId)) continue;

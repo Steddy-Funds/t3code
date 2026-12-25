@@ -56,6 +56,7 @@ export const ThreadBudget = Schema.Struct({
   dueAt: Schema.NullOr(Time),
   hard: Schema.Boolean,
   wentOnTo: ThreadBudgetStop,
+  goOnTo: ForwardCompatibleOptional(ThreadBudgetStop),
   usedUsd: Usd,
   warnedPercent: ThreadBudgetWarnedPercent,
   linked: ForwardCompatibleArray(ThreadBudgetLinkedMachine),
@@ -75,6 +76,8 @@ export const ThreadBudgetAbove = Schema.Struct({
   startedAt: Time,
   stopUsd: Schema.NullOr(Usd),
   dueAt: Schema.NullOr(Time),
+  via: Schema.optionalKey(Schema.Array(EnvironmentId)),
+  changedAt: Schema.optionalKey(Time),
   revision: NonNegativeInt,
   linkSessionId: AuthSessionId,
 });

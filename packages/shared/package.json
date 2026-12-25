@@ -39,6 +39,10 @@
       "types": "./src/threadBudgetAlert.ts",
       "import": "./src/threadBudgetAlert.ts"
     },
+    "./threadBudgetGoOn": {
+      "types": "./src/threadBudgetGoOn.ts",
+      "import": "./src/threadBudgetGoOn.ts"
+    },
     "./quickActions": {
       "types": "./src/quickActions.ts",
       "import": "./src/quickActions.ts"

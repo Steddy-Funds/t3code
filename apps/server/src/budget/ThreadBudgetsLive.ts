@@ -29,7 +29,7 @@ import {
   type BudgetActor,
   dueOf,
   figuresAfter,
-  goOnTargetOf,
+  goOnToOf,
   isAhead,
   isRaise,
   isSameFigures,
@@ -118,12 +118,16 @@ export const make = Effect.gen(function* () {
     if (thread === undefined || thread.isDeleted)
       return yield* refuse("threadNotFound", `There is no thread ${threadId} here.`);
     const managers = managersOf(tree, threadId);
+    const callerSessions =
+      by.type === "agent" && by.linkSessionId !== undefined
+        ? yield* store.linkSessionsBehind(by.linkSessionId)
+        : new Set<string>();
     return {
       tree,
       thread,
       managers,
       isTop: isTopThread(tree, thread),
-      actor: actorOf(by, thread, managers, hereId),
+      actor: actorOf(by, thread, managers, hereId, callerSessions),
     };
   });
 
@@ -442,7 +446,7 @@ export const make = Effect.gen(function* () {
     const dueAbove = dueAboveOf(place.tree, place.thread);
     const asked: ThreadBudgetStop =
       usd === undefined && at === undefined
-        ? goOnTargetOf(current, standing, now.now, settings, dueAbove)
+        ? (goOnToOf(current, standing, now.now, settings, dueAbove) ?? {})
         : { ...(usd !== undefined && { usd }), ...(at !== undefined && { at }) };
     const to: ThreadBudgetStop = {
       ...(asked.usd !== undefined &&

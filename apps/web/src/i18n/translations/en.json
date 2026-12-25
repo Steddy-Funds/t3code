@@ -1407,6 +1407,8 @@
   "6783923ca6581fcb": "Tried to read TalkTo",
   "75d7bfffbbe16453": "Left TalkTo",
   "519f58bd17a2e607": "Tried to leave TalkTo",
+  "e4a7f1518d581cbb": "Offered quick actions",
+  "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -2993,6 +2995,7 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "8926458a96d123cb": "That quick action is no longer offered. Nothing was sent.",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -23682,6 +23685,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "fa895ba7c209a3e5": [
     "Your session on ",
     {

@@ -18,7 +18,7 @@ import {
 import {
   ensurePeerLinkSessions,
   holdsBudgetLines,
-  recordPairedMachine,
+  recordPairing,
 } from "../auth/peerLinkSessions.ts";
 import {
   type AuthSessionRepositoryError,
@@ -60,6 +60,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
   peerEnvironmentId: Schema.optionalKey(EnvironmentId),
+  replacesLinkSessionId: Schema.optionalKey(AuthSessionId),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -435,9 +436,9 @@ export const make = Effect.gen(function* () {
       .withTransaction(
         createSessionRow(input).pipe(
           Effect.andThen(
-            input.peerEnvironmentId === undefined
+            input.peerEnvironmentId === undefined && input.replacesLinkSessionId === undefined
               ? Effect.void
-              : recordPairedMachine(sql, input.sessionId, input.peerEnvironmentId),
+              : recordPairing(sql, input),
           ),
         ),
       )

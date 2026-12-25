@@ -8,6 +8,7 @@ import {
   ANOTHER_ADDRESS,
   type LinkPairingInput,
   linkPairing,
+  oldLinkLeftNotice,
   staleLinkChoices,
   linkRequestFailureMessage,
 } from "@t3tools/client-runtime/link-request";
@@ -578,6 +579,9 @@ export function LinkEnvironmentDialog({
           back?.kind === "linked"
             ? gt`Linked ${{ source: names.source }} and ${{ target: names.target }} both ways`
             : gt`Linked ${{ label: result.value.label }}`,
+        ...(result.value.oldLinkLeftThere && {
+          description: (await getMessages())(oldLinkLeftNotice(result.value.label)),
+        }),
       });
       if (back?.kind === "failed") {
         failureToast(

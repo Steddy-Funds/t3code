@@ -8,6 +8,7 @@ import {
   managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
   type PeerLink,
+  type PeerLinkCreated,
   type PeerLinkCreateInput,
   PeerLinkError,
   type PeerLinkName,
@@ -79,6 +80,9 @@ const certificateErrorCode = (error: unknown) => {
 };
 
 /** A usable link: where to reach the peer and the token to send there. */
+export const oldLinkLeftText = (label: string) =>
+  `The old link is still on ${label}. Revoke it there in Settings → Sharing & access.`;
+
 export interface ResolvedPeerLink {
   readonly link: PeerLink;
   readonly incarnation?: string;
@@ -103,14 +107,17 @@ export class PeerLinks extends Context.Service<
   {
     /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
     readonly disabled?: string | undefined;
-    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
+    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLinkCreated, PeerLinkError>;
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
      */
     readonly linkUnlessLinked: (
       input: PeerLinkCreateInput,
-    ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
+    ) => Effect.Effect<
+      { readonly link: PeerLinkCreated; readonly alreadyLinked: boolean },
+      PeerLinkError
+    >;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
@@ -383,6 +390,7 @@ const make = Effect.gen(function* () {
       input: PeerLinkCreateInput,
       clientName: string,
       ownId: EnvironmentId,
+      previousToken: Option.Option<string>,
     ) {
       const client = yield* clientFor(origin);
       // Only the peer's own refusals are rejections. A dropped connection or
@@ -462,6 +470,9 @@ const make = Effect.gen(function* () {
             client_id: registered.client_id,
             code_verifier: Redacted.make(verifier),
             resource,
+            ...(Option.isSome(previousToken) && {
+              t3_previous_link_token: Redacted.make(previousToken.value),
+            }),
           },
         })
         .pipe(
@@ -612,11 +623,21 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a T3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
+    const earlier = yield* readRow(peer.environmentId);
+    const knowsAddress =
+      Option.isSome(earlier) && (yield* toLink(earlier.value)).urls.includes(primary);
+    const previousToken = !knowsAddress
+      ? Option.none()
+      : yield* secrets.get(earlier.value.secret_name).pipe(
+          Effect.map(Option.map((token) => new TextDecoder().decode(token))),
+          Effect.orElseSucceed(() => Option.none<string>()),
+        );
     const issued = yield* signIn(
       primary,
       input,
       `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
       self.environmentId,
+      previousToken,
     );
     const now = yield* DateTime.now;
     const linked: PeerLink = {
@@ -672,21 +693,26 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
     // Linking again replaces the old token and ends its session there, as unlinking does.
     // A racing link may leave its own behind; it is unused either way.
+    let oldLinkLeftThere = false;
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
       const token = yield* secrets
         .get(previous.value.secret_name)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
-      if (Option.isSome(token)) {
-        yield* revokeAtPeer(
+      const hasEnded =
+        Option.isSome(token) &&
+        (yield* revokeAtPeer(
           peer.environmentId,
           previous.value.urls_json,
           new TextDecoder().decode(token.value),
-          origins,
-        );
-      }
+        ));
+      oldLinkLeftThere =
+        !hasEnded && DateTime.isGreaterThan((yield* toLink(previous.value)).expiresAt, now);
     }
-    return { link: linked, alreadyLinked: false };
+    return {
+      link: { ...linked, ...(oldLinkLeftThere && { oldLinkLeftThere }) },
+      alreadyLinked: false,
+    };
   });
 
   const link: PeerLinks["Service"]["link"] = (input) =>
@@ -756,14 +782,8 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (
-      environmentId: EnvironmentId,
-      urlsJson: string,
-      token: string,
-      /** Where it was linked again, since it may have moved there. */
-      movedTo: ReadonlyArray<string> = [],
-    ) {
-      const urls = [...new Set([...(yield* decodeUrls(urlsJson)), ...movedTo])];
+    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
+      const urls = yield* decodeUrls(urlsJson);
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(

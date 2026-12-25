@@ -29,6 +29,7 @@ import {
   ensurePeerLinkSessions,
   type PeerLinkSession,
   peerLinkSessions,
+  replacedLinkSessions,
   setHoldsBudgetLines,
 } from "../auth/peerLinkSessions.ts";
 import * as LinkStops from "../auth/LinkStops.ts";
@@ -55,7 +56,7 @@ import {
   silentUsdOf,
   summedCosts,
 } from "./budgetMachines.ts";
-import { areAtRest, type BudgetTree, COUNT_AT_REST_EVERY_MS } from "./budgetTree.ts";
+import { areAtRest, type BudgetTree, COUNT_AT_REST_EVERY_MS, countedAtRest } from "./budgetTree.ts";
 
 const ENDS_AFTER = { minutes: 2 } as const;
 const KEEP_SHARE = 0.05;
@@ -141,10 +142,7 @@ const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
 const hasEnded = ({ revokedAt, expiresAt }: PeerLinkSession) =>
   revokedAt !== null || expiresAt === null;
 
-const hasExpired = ({ expiresAt }: PeerLinkSession, now: DateTime.Utc) =>
-  expiresAt !== null && Date.parse(expiresAt) <= now.epochMilliseconds;
-
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { dispatch } = yield* Orchestrator.OrchestratorV2;
   const counting = yield* BudgetCounting.BudgetCounting;
@@ -272,18 +270,6 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const endedSessionsOfSameMachine = Effect.fnUntraced(function* (
-    sessionId: AuthSessionId,
-    now: DateTime.Utc,
-  ) {
-    const [own] = yield* peerLinkSessions(sql, { sessionIds: [sessionId] });
-    if (own === undefined || own.environmentId === null) return [];
-    const sessions = yield* peerLinkSessions(sql, { machine: own.environmentId });
-    return sessions
-      .filter((one) => one.sessionId !== sessionId && (hasEnded(one) || hasExpired(one, now)))
-      .map((one) => one.sessionId);
-  });
-
   const answer = Effect.fnUntraced(function* (
     sessionId: AuthSessionId,
     set: Pick<ThreadBudgetLinesResult, "revision" | "isTaken" | "refusedThreadIds">,
@@ -292,9 +278,13 @@ export const make = Effect.gen(function* () {
     const [own] = yield* peerLinkSessions(sql, { sessionIds: [sessionId] }).pipe(
       Effect.orElseSucceed(() => []),
     );
+    const replaced = yield* replacedLinkSessions(sql, sessionId).pipe(
+      Effect.orElseSucceed(() => []),
+    );
+    const isTheirs = new Set<string>([sessionId, ...replaced.map((one) => one.sessionId)]);
     const managed = managedElsewhere.filter(
       ({ linkSessionId, environmentId }) =>
-        linkSessionId === sessionId &&
+        isTheirs.has(linkSessionId) &&
         (own === undefined || own.environmentId === null || own.environmentId === environmentId),
     );
     const coming = managed.flatMap(({ dueAt }) =>
@@ -319,8 +309,9 @@ export const make = Effect.gen(function* () {
         { revision: known, isTaken: false, refusedThreadIds: [] },
         now,
       );
-    const replaced = yield* endedSessionsOfSameMachine(sessionId, now);
-    const replaces = [sessionId, ...replaced];
+    const replaced = yield* replacedLinkSessions(sql, sessionId);
+    const replaces = [sessionId, ...replaced.map((one) => one.sessionId)];
+    const heldBefore = replaced.flatMap((one) => (one.holdsBudgetLines ? [one.sessionId] : []));
     const isTheirs = new Set<string | null>(replaces);
     const asked = [...new Set(lines.flatMap(({ threadIds }) => threadIds))];
     const rows = new Map((yield* rowsOf(asked)).map((row) => [row.thread_id, row]));
@@ -341,21 +332,24 @@ export const make = Effect.gen(function* () {
     for (const row of yield* linedRows)
       if (linesOf(row).some(({ linkSessionId }) => isTheirs.has(linkSessionId)))
         rows.set(row.thread_id, row);
-    if (lines.length > 0) yield* setHoldsBudgetLines(sql, sessionId, true);
-    yield* takeOverUse(sessionId, replaced, new Set(lines.map(({ id }) => id)));
+    if (nextLines.size > 0) yield* setHoldsBudgetLines(sql, sessionId, true);
+    if (heldBefore.length > 0)
+      yield* takeOverUse(sessionId, heldBefore, new Set(lines.map(({ id }) => id)));
     yield* Effect.forEach(
       [...rows.values()].filter(({ thread_id }) => !isRefused.has(ThreadId.make(thread_id))),
       (row) =>
         write(row, replaces, [...(nextLines.get(ThreadId.make(row.thread_id))?.values() ?? [])]),
       { discard: true },
     );
-    yield* forgetSessions(replaced);
-    if (lines.length === 0) yield* forgetSessions([sessionId]);
-    yield* sql`
-      INSERT INTO budget_line_sets (session_id, revision) VALUES (${sessionId}, ${revision})
-      ON CONFLICT (session_id) DO UPDATE SET revision = excluded.revision
-    `;
-    if (revision !== known) yield* figures.askToLook;
+    yield* forgetSessions(heldBefore);
+    if (nextLines.size === 0) yield* forgetSessions([sessionId]);
+    if (revision !== known) {
+      yield* sql`
+        INSERT INTO budget_line_sets (session_id, revision) VALUES (${sessionId}, ${revision})
+        ON CONFLICT (session_id) DO UPDATE SET revision = excluded.revision
+      `;
+      yield* figures.askToLook;
+    }
     return yield* answer(sessionId, { revision, isTaken: true, refusedThreadIds }, now);
   });
 
@@ -443,7 +437,7 @@ export const make = Effect.gen(function* () {
           now.epochMilliseconds - (countedAtMs.get(key) ?? -Infinity) >= COUNT_AT_REST_EVERY_MS,
       ),
     );
-    for (const key of counts.keys()) countedAtMs.set(key, now.epochMilliseconds);
+    for (const [key, { there }] of counts) countedAtMs.set(key, countedAtRest(there, now));
     return yield* Effect.forEach(groups, (group) =>
       useAfter(group, counts.get(group.key) ?? NOT_COUNTED, now),
     ).pipe(oneAtATime.withPermits(1));

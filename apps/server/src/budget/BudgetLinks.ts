@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
@@ -32,6 +33,7 @@ import {
   isOver,
   lineOf,
   linesByMachine,
+  linesThatFit,
   type RemoteThread,
   type WantedLine,
   type WantedLines,
@@ -62,6 +64,9 @@ export const layerNone = Layer.succeed(BudgetLinks, {
 const Lines = Schema.fromJsonString(Schema.Array(ThreadBudgetLine));
 const decodeLines = Schema.decodeUnknownOption(Lines);
 const encodeLines = Schema.encodeSync(Lines);
+const Used = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number));
+const decodeUsed = Schema.decodeUnknownOption(Used);
+const encodeUsed = Schema.encodeSync(Used);
 const encodeInput = Schema.encodeSync(Schema.toCodecJson(ThreadBudgetLinesInput));
 const decodeResult = Schema.decodeUnknownEffect(Schema.toCodecJson(ThreadBudgetLinesResult));
 
@@ -69,6 +74,7 @@ interface SentSet {
   readonly incarnation: string;
   readonly revision: number;
   readonly lines: ReadonlyArray<ThreadBudgetLine>;
+  readonly usedUsd: Readonly<Record<string, number>>;
   readonly isConfirmed: boolean;
 }
 
@@ -76,8 +82,10 @@ interface MachineMemory {
   askAtMs: number;
   isAtWork: boolean;
   next: WantedLines | null;
+  tooOldLink: string | null;
+  notHeldThere: ReadonlySet<ThreadId>;
   readonly stoppedAtUsd: Map<ThreadId, number>;
-  readonly usedUsd: Map<string, number>;
+  usedUsd: Map<string, number> | null;
 }
 
 const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
@@ -88,6 +96,7 @@ const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
       incarnation TEXT NOT NULL,
       revision INTEGER NOT NULL,
       lines_json TEXT NOT NULL,
+      used_json TEXT NOT NULL,
       confirmed INTEGER NOT NULL
     ) WITHOUT ROWID
   `;
@@ -106,7 +115,7 @@ const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   `;
 });
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const links = yield* PeerLinks.PeerLinks;
   const peers = yield* PeerMcpClient.PeerMcpClient;
@@ -127,22 +136,29 @@ export const make = Effect.gen(function* () {
       askAtMs: 0,
       isAtWork: false,
       next: null,
+      tooOldLink: null,
+      notHeldThere: new Set(),
       stoppedAtUsd: new Map(),
-      usedUsd: new Map(),
+      usedUsd: null,
     };
     memories.set(environmentId, memory);
     return memory;
   };
 
-  const usedThere = ({ usedUsd }: MachineMemory, { id, threadIds, ...counted }: WantedLine) => {
-    const known = threadIds.flatMap((threadId) => {
-      const key = `${id} ${threadId}`;
-      const usd = Math.max(counted.usedUsd.get(threadId) ?? -1, usedUsd.get(key) ?? -1);
-      if (usd < 0) return [];
-      usedUsd.set(key, usd);
-      return [usd];
-    });
-    return known.length === 0 ? null : known.reduce((sum, usd) => sum + usd, 0);
+  const usedNowThere = (memory: MachineMemory, saved: SentSet | undefined, wanted: WantedLines) => {
+    const before = memory.usedUsd ?? new Map(Object.entries(saved?.usedUsd ?? {}));
+    const usedUsd = new Map<string, number>();
+    memory.usedUsd = usedUsd;
+    for (const { id, threadIds, usedUsd: counted } of wanted.values())
+      for (const threadId of threadIds) {
+        const key = `${id} ${threadId}`;
+        const usd = Math.max(counted.get(threadId) ?? -1, before.get(key) ?? -1);
+        if (usd >= 0) usedUsd.set(key, usd);
+      }
+    return ({ id, threadIds }: WantedLine) => {
+      const known = threadIds.flatMap((threadId) => usedUsd.get(`${id} ${threadId}`) ?? []);
+      return known.length === 0 ? null : known.reduce((sum, usd) => sum + usd, 0);
+    };
   };
 
   const isDeparted = sql.literal(
@@ -205,6 +221,7 @@ export const make = Effect.gen(function* () {
       readonly incarnation: string;
       readonly revision: number;
       readonly lines_json: string;
+      readonly used_json: string;
       readonly confirmed: number;
     }>`SELECT * FROM budget_line_sends WHERE environment_id = ${environmentId}`;
     return rows.map((row): SentSet => {
@@ -213,22 +230,31 @@ export const make = Effect.gen(function* () {
         incarnation: row.incarnation,
         revision: row.revision,
         lines: Option.getOrElse(lines, () => []),
+        usedUsd: Option.getOrElse(decodeUsed(row.used_json), () => ({})),
         isConfirmed: row.confirmed === 1 && Option.isSome(lines),
       };
     })[0];
   });
 
   const save = (environmentId: EnvironmentId, set: SentSet) => sql`
-    INSERT INTO budget_line_sends (environment_id, incarnation, revision, lines_json, confirmed)
+    INSERT INTO budget_line_sends (
+      environment_id, incarnation, revision, lines_json, used_json, confirmed
+    )
     VALUES (
       ${environmentId}, ${set.incarnation}, ${set.revision}, ${encodeLines(set.lines)},
-      ${set.isConfirmed ? 1 : 0}
+      ${encodeUsed(set.usedUsd)}, ${set.isConfirmed ? 1 : 0}
     )
     ON CONFLICT (environment_id) DO UPDATE SET
       incarnation = excluded.incarnation,
       revision = excluded.revision,
       lines_json = excluded.lines_json,
+      used_json = excluded.used_json,
       confirmed = excluded.confirmed
+  `;
+
+  const saveUsed = (environmentId: EnvironmentId, usedUsd: SentSet["usedUsd"]) => sql`
+    UPDATE budget_line_sends SET used_json = ${encodeUsed(usedUsd)}
+    WHERE environment_id = ${environmentId}
   `;
 
   const linkNow = Effect.fnUntraced(function* (environmentId: EnvironmentId) {
@@ -304,6 +330,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(expiresAt)) yield* links.recordExpiry(environmentId, expiresAt.value);
       return yield* response.json.pipe(Effect.flatMap(decodeResult));
     }).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.scoped,
       Effect.timeout(timeout),
       Effect.catch((error) =>
@@ -374,28 +401,43 @@ export const make = Effect.gen(function* () {
     const isOwed = sent !== undefined && (sent.lines.length > 0 || !sent.isConfirmed);
     if (wanted.size === 0 && !isOwed && !isAsking) return;
 
+    if (memory.tooOldLink === incarnation && !isAsking)
+      return yield* stopOneByOne(environmentId, wanted, () => true);
+
+    const isNamed = wanted.size > 0 && (yield* mayReadHere(environmentId));
+    const usedThere = usedNowThere(memory, sent, wanted);
+    const all = [...wanted.values()].flatMap((over): ReadonlyArray<ThreadBudgetLine> => {
+      const usedThereUsd = usedThere(over);
+      const line = lineOf({ ...over, title: isNamed ? over.title : null }, usedThereUsd ?? 0);
+      if (usedThereUsd !== null || line.stopUsd === null || line.stopUsd === 0) return [line];
+      const stopUsd = sent?.lines.find(({ id }) => id === over.id)?.stopUsd ?? null;
+      return stopUsd === null && line.dueAt === null ? [] : [{ ...line, stopUsd }];
+    });
+    const lines = linesThatFit(all, wanted);
+    const isSameLink = sent?.incarnation === incarnation;
+    const usedUsd = Object.fromEntries(memory.usedUsd ?? []);
+    const isChanged = sent === undefined || !isSameLink || isAnotherSet(sent.lines, lines, wanted);
+    const isUsedSaved =
+      sent === undefined ||
+      Object.entries(usedUsd).every(([key, usd]) => sent.usedUsd[key] === usd);
+    if (!isChanged && !isUsedSaved) yield* saveUsed(environmentId, usedUsd);
+    if (!isChanged && sent.isConfirmed && !isAsking)
+      return yield* stopOneByOne(environmentId, wanted, (id) => memory.notHeldThere.has(id));
+
     const resolved = yield* links.resolve(environmentId).pipe(Effect.option);
     if (Option.isNone(resolved)) return;
     if (resolved.value.capabilities.threadBudgets !== true) {
+      memory.tooOldLink = incarnation;
       memory.askAtMs = (yield* Clock.currentTimeMillis) + ASK_EVERY_MS;
       return yield* stopOneByOne(environmentId, wanted, () => true);
     }
-
-    const isNamed = wanted.size > 0 && (yield* mayReadHere(environmentId));
-    const lines: Array<ThreadBudgetLine> = [];
-    for (const over of wanted.values()) {
-      const hasLeft = over.leftUsd !== null && over.leftUsd > 0;
-      const usedThereUsd = usedThere(memory, over);
-      if (hasLeft && usedThereUsd === null) return;
-      lines.push(lineOf({ ...over, title: isNamed ? over.title : null }, usedThereUsd ?? 0));
-    }
-    const isSameLink = sent?.incarnation === incarnation;
-    const isChanged = sent === undefined || !isSameLink || isAnotherSet(sent.lines, lines, wanted);
-    if (!isChanged && sent.isConfirmed && !isAsking) return;
+    memory.tooOldLink = null;
+    if (isChanged && lines !== all)
+      yield* Effect.logWarning("thread-budget.lines-too-many", { environmentId });
 
     let set: SentSet = isChanged
-      ? { incarnation, revision: (sent?.revision ?? 0) + 1, lines, isConfirmed: false }
-      : sent;
+      ? { incarnation, revision: (sent?.revision ?? 0) + 1, lines, usedUsd, isConfirmed: false }
+      : { ...sent, usedUsd };
     if (isChanged) yield* save(environmentId, set);
     let answer = yield* post(environmentId, resolved.value, set);
     if (answer !== null && !answer.isTaken) {
@@ -410,8 +452,14 @@ export const make = Effect.gen(function* () {
       nowMs + ASK_EVERY_MS,
       answer.nextDueAt?.epochMilliseconds ?? Infinity,
     );
-    const isRefused = new Set(answer.refusedThreadIds);
-    yield* stopOneByOne(environmentId, wanted, (threadId) => isRefused.has(threadId));
+    const isSent = new Set(lines.flatMap(({ threadIds }) => threadIds));
+    memory.notHeldThere = new Set([
+      ...answer.refusedThreadIds,
+      ...(lines === all ? [] : all.flatMap(({ threadIds }) => threadIds)).filter(
+        (threadId) => !isSent.has(threadId),
+      ),
+    ]);
+    yield* stopOneByOne(environmentId, wanted, (id) => memory.notHeldThere.has(id));
     yield* wakeManagers(environmentId, answer.late);
   });
 

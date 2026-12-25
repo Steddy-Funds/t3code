@@ -668,6 +668,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
       readonly peerEnvironmentId?: EnvironmentId | undefined;
+      readonly previousLinkToken?: string | undefined;
       readonly client: AuthClientMetadata;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
@@ -1755,9 +1756,26 @@ export const make = Effect.gen(function* () {
     return revocable !== null && (yield* revokeSession(revocable));
   });
 
+  const linkSessionOf = (token: string) =>
+    sessions.verify(token).pipe(
+      Effect.map((session) => (session.peerLink === true ? session.sessionId : null)),
+      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, (error) =>
+        Effect.succeed(
+          error._tag === "SessionTokenExpiredError" && error.peerLink === true
+            ? error.sessionId
+            : null,
+        ),
+      ),
+    );
+
   const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
-    const issue = sessions
-      .issue({
+    const { previousLinkToken } = input;
+    const previousLink =
+      input.peerLink && previousLinkToken !== undefined
+        ? linkSessionOf(previousLinkToken)
+        : Effect.succeed(null);
+    const issueWith = (replacesLinkSessionId: AuthSessionId | null) =>
+      sessions.issue({
         subject: MCP_CLIENT_SUBJECT,
         method: "bearer-access-token",
         scopes: mcpClientScopes(input.access),
@@ -1768,16 +1786,18 @@ export const make = Effect.gen(function* () {
           input.peerEnvironmentId !== undefined && {
             peerEnvironmentId: input.peerEnvironmentId,
           }),
+        ...(replacesLinkSessionId !== null && { replacesLinkSessionId }),
         client: { ...input.client, label: input.label, deviceType: "bot" },
-      })
-      .pipe(
-        Effect.map((issued) => ({
-          sessionId: issued.sessionId,
-          token: issued.token,
-          expiresAt: issued.expiresAt,
-        })),
-        Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-      );
+      });
+    const issue = previousLink.pipe(
+      Effect.flatMap(issueWith),
+      Effect.map((issued) => ({
+        sessionId: issued.sessionId,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+      })),
+      Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
+    );
     return (
       input.approvedAtRevocationCount === undefined
         ? issue

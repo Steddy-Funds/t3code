@@ -1442,6 +1442,8 @@
   "6783923ca6581fcb": "Tentou ler o TalkTo",
   "75d7bfffbbe16453": "Saiu do TalkTo",
   "519f58bd17a2e607": "Tentou sair do TalkTo",
+  "e4a7f1518d581cbb": "Ofereceu ações rápidas",
+  "bc2470c18eff3d91": "Tentou oferecer ações rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3050,6 +3052,7 @@
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
+  "8926458a96d123cb": "Essa ação rápida não está mais disponível. Nada foi enviado.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
   "6e7f53f8debf9323": "URL",
@@ -24021,6 +24024,11 @@
   "9a0dec0467a9d35e": ["Não foi possível conectar a ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " não está online no T3 Code."],
   "8b02d3cdb4d6ac64": "Inicie o T3 Code lá e reconecte para vincular sem um código de pareamento.",
+  "308cc6f4ce992c57": [
+    "O vínculo antigo ainda está em ",
+    ["label"],
+    ". Revogue-o lá em Configurações → Compartilhamento e acesso."
+  ],
   "fa895ba7c209a3e5": [
     "Sua sessão em ",
     {

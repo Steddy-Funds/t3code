@@ -1,4 +1,8 @@
-import { type OrchestrationV2Command, WS_METHODS } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  WS_METHODS,
+} from "@t3tools/contracts";
 
 export interface FeatureUsage {
   readonly feature: string;
@@ -75,6 +79,7 @@ const METHOD_FEATURES: Readonly<Record<string, (payload: Payload) => FeatureUsag
   [WS_METHODS.sourceControlSignInStart]: () => ({ feature: "source_control.sign_in" }),
   [WS_METHODS.serverUpsertKeybinding]: () => ({ feature: "keybinding.customize" }),
   [WS_METHODS.guestShareCreate]: () => ({ feature: "guest_share.create" }),
+  [ORCHESTRATION_V2_WS_METHODS.sendQuickAction]: () => ({ feature: "quick_action.send" }),
 };
 
 /** The feature a dispatched command uses, or undefined when it is not a tracked feature. */

@@ -2225,7 +2225,7 @@ describe("where the user's threads have a gateway key of their own", () => {
     Effect.gen(function* () {
       const keys = { spare: "spare-key" };
       const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
-      const { layer, words, serves, slow, fail, check } = login;
+      const { layer, asked, words, serves, slow, fail, check } = login;
       yield* Effect.gen(function* () {
         for (const name of ["one", "one on spare-key", "two on spare-key"])
           words.set(name, loginOut);
@@ -2238,6 +2238,10 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* loginsAreBack();
         yield* after("10 seconds");
         assert.propertyVal(yield* Fiber.join(checked), "kind", "no_usable_login");
+        assert.lengthOf(
+          asked.filter((name) => name === "two on spare-key"),
+          1,
+        );
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -1365,52 +1365,56 @@ effectIt.effect(
     }),
 );
 
-effectIt.effect("a start that waits takes the gateway key its thread has by then", () =>
-  Effect.gen(function* () {
-    let wanted: GatewayKeyName = "own";
-    const folders = new Set<string | undefined>();
-    const closedFor: unknown[] = [];
-    const held = yield* Deferred.make<Effect.Effect<GatewayKeyName>>();
-    const harness = makeLocalCommandHarness({
-      text: "Go on",
-      createdBy: "agent",
-      worktreePath: "/worktrees/feature",
-      gatewayKeys: {
-        nameFor: () => Effect.sync(() => wanted),
-        choiceOf: (_instanceId, name, cwd) =>
-          Effect.sync(() => {
-            folders.add(cwd);
-            return name === "own"
-              ? { name }
-              : { name, url: "https://gateway.test", key: Redacted.make("their-key") };
-          }),
-      },
-      launches: {
-        finish: () => Effect.void,
-        isBudgetClosed: (_instanceId, _model, gatewayKey) =>
-          Effect.sync(() => closedFor.push(gatewayKey)).pipe(Effect.as(true)),
-        acquire: (_instanceId, _parent, _attemptId, { readGatewayKey }) =>
-          Deferred.succeed(held, readGatewayKey!).pipe(Effect.andThen(Effect.never)),
-      },
-    });
-    yield* Effect.gen(function* () {
-      const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
-      const run = () => harness.projection().runs.at(-1)!;
-      yield* start({
-        threadId: run().threadId,
-        runId: run().id,
-        launchSlot: { capacity: 1, release: Effect.void },
-      }).pipe(Effect.forkScoped);
-      const readKey = yield* Deferred.await(held);
-      for (const name of ["user", "own"] as const) {
-        wanted = name;
-        expect(yield* readKey).toBe(name);
-        expect(run().gatewayKey).toBe(name);
-      }
-    }).pipe(Effect.provide(harness.layerStarting), Effect.scoped);
-    expect(closedFor).toEqual(["own"]);
-    expect([...folders]).toEqual(["/worktrees/feature"]);
-  }),
+effectIt.effect(
+  "the gate is asked about the key a start chose, not the one stored with its run",
+  () =>
+    Effect.gen(function* () {
+      let wanted: GatewayKeyName = "user";
+      const folders = new Set<string | undefined>();
+      const closedFor: unknown[] = [];
+      const held = yield* Deferred.make<Effect.Effect<GatewayKeyName>>();
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        createdBy: "agent",
+        worktreePath: "/worktrees/feature",
+        gatewayKeys: {
+          nameFor: () => Effect.sync(() => wanted),
+          choiceOf: (_instanceId, name, cwd) =>
+            Effect.sync(() => {
+              folders.add(cwd);
+              return name === "own"
+                ? { name }
+                : { name, url: "https://gateway.test", key: Redacted.make("their-key") };
+            }),
+        },
+        launches: {
+          finish: () => Effect.void,
+          isBudgetClosed: (_instanceId, _model, gatewayKey) =>
+            Effect.sync(() => closedFor.push(gatewayKey)).pipe(Effect.as(true)),
+          acquire: (_instanceId, _parent, _attemptId, { readGatewayKey }) =>
+            Deferred.succeed(held, readGatewayKey!).pipe(Effect.andThen(Effect.never)),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        const run = () => harness.projection().runs.at(-1)!;
+        expect(run().gatewayKey).toBeUndefined();
+        yield* start({
+          threadId: run().threadId,
+          runId: run().id,
+          launchSlot: { capacity: 1, release: Effect.void },
+        }).pipe(Effect.forkScoped);
+        const readKey = yield* Deferred.await(held);
+        expect(closedFor).toEqual(["user"]);
+        expect(run().gatewayKey).toBe("user");
+        for (const name of ["own", "user"] as const) {
+          wanted = name;
+          expect(yield* readKey).toBe(name);
+          expect(run().gatewayKey).toBe(name);
+        }
+      }).pipe(Effect.provide(harness.layerStarting), Effect.scoped);
+      expect([...folders]).toEqual(["/worktrees/feature"]);
+    }),
 );
 
 effectIt.effect(

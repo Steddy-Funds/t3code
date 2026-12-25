@@ -878,6 +878,12 @@ svg[data-machine-icon="unreachable-stressed"] {
   body[data-citation-comment-highlights] ::highlight(t3-assistant-citation-comment) {
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
+  body[data-mail-text-comment-highlights] ::highlight(t3-mail-text-comment) {
+    background-color: color-mix(in oklab, var(--primary) 20%, transparent);
+  }
+  body[data-mail-text-comment-active-highlights] ::highlight(t3-mail-text-comment-active) {
+    background-color: color-mix(in oklab, var(--primary) 42%, transparent);
+  }
   :root {
     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */
@@ -2237,6 +2243,14 @@ code {
 
 .chat-markdown tr[data-swipe-reply-section] {
   background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
+.chat-markdown tr[data-mail-commented-row] {
+  background-color: color-mix(in oklab, var(--primary) 9%, transparent);
+}
+
+.chat-markdown tr[data-mail-comment-active-row] {
+  background-color: color-mix(in oklab, var(--primary) 16%, transparent);
 }
 
 .chat-markdown table:has(tr[data-swipe-reply-section], tr[data-swipe-reply-release]) {

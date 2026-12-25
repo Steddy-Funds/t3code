@@ -13259,6 +13259,50 @@
   "c9cae7bac5f42342": "Charger plus",
   "54f59582f641cbaf": "Tickets",
   "5e187b57c02408b8": "Tickets qui me sont assignés",
+  "359ff224b44b0637": ["Ligne : ", ["row"]],
+  "b1e5351adc95a635": ["Commenter ", ["label"]],
+  "d5d93ddde8c5c21a": "La sélection est trop longue pour être commentée",
+  "153421f623c848b2": "Commenter",
+  "eaf015ff5fdf4932": "Commenter la ligne du tableau",
+  "8f836df9bf16df0b": "Commenter la section",
+  "75c60f9bec8d5b56": "Commenter une section ou une ligne de tableau",
+  "9deafbf3c01aebeb": [
+    "Ligne ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "f44703237d1a452d": [
+    "Ligne de tableau (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Vous pouvez joindre jusqu'à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " commentaires par réponse."
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Accès",
   "11940688ec3a7047": "Connexion",

@@ -13312,6 +13312,50 @@
   "c9cae7bac5f42342": "Mehr laden",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Mir zugewiesene Issues",
+  "359ff224b44b0637": ["Zeile: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentar zu ", ["label"]],
+  "d5d93ddde8c5c21a": "Auswahl ist zu lang für einen Kommentar",
+  "153421f623c848b2": "Kommentieren",
+  "eaf015ff5fdf4932": "Tabellenzeile kommentieren",
+  "8f836df9bf16df0b": "Abschnitt kommentieren",
+  "75c60f9bec8d5b56": "Abschnitt oder Tabellenzeile kommentieren",
+  "9deafbf3c01aebeb": [
+    "Zeile ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Abschnitt ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "f44703237d1a452d": [
+    "Tabellenzeile (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "4484f44ea2e44d9d": [
+    "Abschnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
+  "b7beed1b816a67ee": [
+    "Du kannst bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kommentare pro Antwort anhängen."
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Zugriff",
   "11940688ec3a7047": "Verbinden",

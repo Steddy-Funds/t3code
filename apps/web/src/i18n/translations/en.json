@@ -12971,6 +12971,50 @@
   "c9cae7bac5f42342": "Load more",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues Assigned to Me",
+  "359ff224b44b0637": ["Row: ", ["row"]],
+  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "d5d93ddde8c5c21a": "Selection is too long to comment on",
+  "153421f623c848b2": "Comment",
+  "eaf015ff5fdf4932": "Comment on table row",
+  "8f836df9bf16df0b": "Comment on section",
+  "75c60f9bec8d5b56": "Comment on a section or table row",
+  "9deafbf3c01aebeb": [
+    "Row ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "f44703237d1a452d": [
+    "Table row (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Access",
   "11940688ec3a7047": "Connect",

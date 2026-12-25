@@ -2028,6 +2028,46 @@ describe("MessagesTimeline replies", () => {
       text: "| Strategy | P99 |\n| --- | ---: |\n| **Range** | 14 ms |",
     });
   });
+
+  it("lets a wide table scroll horizontally without triggering a row swipe reply", async () => {
+    setup("section");
+    const wideTable = [
+      "| ColumnOneWide | ColumnTwoWide | ColumnThreeWide | ColumnFourWide | ColumnFiveWide | ColumnSixWide | ColumnSevenWide | ColumnEightWide |",
+      "| --- | --- | --- | --- | --- | --- | --- | --- |",
+      "| alpha-wide-001 | beta-wide-002 | gamma-wide-003 | delta-wide-004 | epsilon-wide-005 | zeta-wide-006 | eta-wide-007 | theta-wide-008 |",
+    ].join("\n");
+    const onReplyToMessage = vi.fn((_reply: unknown) => true);
+    await using screen = await renderTimeline(
+      [message(wideTable, { role: "assistant" }, "assistant-wide")],
+      { onReplyToMessage },
+    );
+    const viewport = await vi.waitFor(() => {
+      const node = screen.container.querySelector<HTMLElement>(
+        '[data-message-id="assistant-wide"] .chat-markdown-table-container [data-slot="scroll-area-viewport"]',
+      );
+      expect(node).not.toBeNull();
+      expect(node!.scrollWidth).toBeGreaterThan(node!.clientWidth);
+      return node!;
+    });
+    const row = viewport.querySelector<HTMLElement>("tbody > tr")!;
+    using _timers = fakeTimers();
+
+    await act(() => {
+      viewport.scrollLeft = 120;
+    });
+    await swipe(row, swipeRight);
+    expect(onReplyToMessage).not.toHaveBeenCalled();
+
+    await pause();
+    await act(() => {
+      viewport.scrollLeft = 0;
+    });
+    await swipe(row, swipeRight);
+    expect(onReplyToMessage).toHaveBeenLastCalledWith({
+      kind: "quote",
+      text: wideTable,
+    });
+  });
 });
 
 describe("MessagesTimeline automation prompts", () => {

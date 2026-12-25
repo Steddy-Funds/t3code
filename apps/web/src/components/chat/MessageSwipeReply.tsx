@@ -36,7 +36,7 @@ function hasTableCells(row: Element): boolean {
   return false;
 }
 
-function tableDataRows(table: Element): HTMLElement[] {
+export function tableDataRows(table: Element): HTMLElement[] {
   const head: HTMLElement[] = [];
   const body: HTMLElement[] = [];
   const foot: HTMLElement[] = [];
@@ -150,6 +150,18 @@ function blockSections(block: HTMLElement): HTMLElement[] {
 function nearestSection(row: HTMLElement, y: number): HTMLElement | null {
   const blocks = [...row.querySelectorAll<HTMLElement>(".chat-markdown > *")];
   return nearestTo(blocks.flatMap(blockSections), y);
+}
+
+export function swipeableSectionsIn(root: Element): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(".chat-markdown > *")].flatMap(blockSections);
+}
+
+export function swipeSectionAt(
+  target: EventTarget | null,
+  viewport: HTMLElement,
+  y: number,
+): HTMLElement | null {
+  return sectionAt(target, viewport, y);
 }
 
 /** The element nearest a height; of those that contain it, the shortest (a nested item). */

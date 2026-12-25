@@ -13174,6 +13174,50 @@
   "c9cae7bac5f42342": "Cargar más",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues asignadas a mí",
+  "359ff224b44b0637": ["Fila: ", ["row"]],
+  "b1e5351adc95a635": ["Comentar en ", ["label"]],
+  "d5d93ddde8c5c21a": "La selección es demasiado larga para comentar",
+  "153421f623c848b2": "Comentar",
+  "eaf015ff5fdf4932": "Comentar en la fila de la tabla",
+  "8f836df9bf16df0b": "Comentar en la sección",
+  "75c60f9bec8d5b56": "Comentar en una sección o fila de tabla",
+  "9deafbf3c01aebeb": [
+    "Fila ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sección ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Fila de tabla (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sección (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
+  "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Puedes adjuntar hasta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentarios por respuesta."
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Acceso",
   "11940688ec3a7047": "Conectar",

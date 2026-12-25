@@ -13123,6 +13123,50 @@
   "c9cae7bac5f42342": "Läs in fler",
   "54f59582f641cbaf": "Ärenden",
   "5e187b57c02408b8": "Ärenden tilldelade till mig",
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "d5d93ddde8c5c21a": "Markeringen är för lång för att kommentera",
+  "153421f623c848b2": "Kommentera",
+  "eaf015ff5fdf4932": "Kommentera tabellrad",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Åtkomst",
   "11940688ec3a7047": "Anslut",

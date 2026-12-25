@@ -2895,6 +2895,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const wantedKeyConfigs = new Map<string, CodexKeyConfig>();
         const wantedKeyConfig = (nativeThreadId: string) =>
           wantedKeyConfigs.get(nativeThreadId) ?? {};
+        const keyConfigOf = (
+          nativeThreadId: string,
+          input: {
+            readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined;
+          },
+          { modelProvider }: CodexMcpServerNames,
+        ) =>
+          input.runtimePolicy === undefined
+            ? wantedKeyConfig(nativeThreadId)
+            : codexKeyConfig(input.runtimePolicy, modelProvider);
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
         const recordLoad = (
@@ -10146,10 +10156,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   mcpServerNames,
-                  keyConfig:
-                    threadInput.runtimePolicy === undefined
-                      ? wantedKeyConfig(nativeThreadId)
-                      : codexKeyConfig(threadInput.runtimePolicy, mcpServerNames.modelProvider),
+                  keyConfig: keyConfigOf(nativeThreadId, threadInput, mcpServerNames),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -11509,10 +11516,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     mcpServerNames,
-                    keyConfig: codexKeyConfig(
-                      threadInput.runtimePolicy,
-                      mcpServerNames.modelProvider,
-                    ),
+                    keyConfig: keyConfigOf(threadId, threadInput, mcpServerNames),
                   }),
                 });
               }
@@ -11560,10 +11564,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
-              const keyConfig =
-                threadInput.runtimePolicy === undefined
-                  ? wantedKeyConfig(threadId)
-                  : codexKeyConfig(threadInput.runtimePolicy, mcpServerNames.modelProvider);
+              const keyConfig = keyConfigOf(threadId, threadInput, mcpServerNames);
               const fork = client.request("thread/fork", {
                 threadId,
                 excludeTurns: true,

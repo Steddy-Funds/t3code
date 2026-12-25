@@ -851,6 +851,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerAppKeys),
+  Layer.provideMerge(layerKeyUse),
   Layer.provide(GatewayKeyBudget.layer),
   Layer.provideMerge(layerGatewayKeys),
   Layer.provide(layerTaskFolders),
@@ -1153,7 +1154,6 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(layerKeyUse),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

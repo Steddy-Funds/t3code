@@ -38,7 +38,7 @@ const WHOLE_EVERY = Duration.minutes(10);
 const REFUSED_FOR = { minutes: 10 } as const;
 const REGISTERS_WITHIN = "500 millis";
 const SENDS_AT_ONCE = 8;
-export const SHELL_LABEL = "shell";
+const SHELL_LABEL = "shell";
 
 export interface ThreadAppKey {
   readonly url: string;
@@ -96,6 +96,7 @@ export class AppKeys extends Context.Service<
   }
 >()("t3/appKeys/AppKeys") {}
 
+/** @public */
 export const layerNone = Layer.succeed(
   AppKeys,
   AppKeys.of({

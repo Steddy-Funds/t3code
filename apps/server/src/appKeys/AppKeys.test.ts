@@ -79,6 +79,7 @@ interface ServerOptions {
   readonly linked?: ReadonlyArray<LinkedMachine>;
   readonly agentsKey?: { current: string };
   readonly hasOtherAddress?: boolean;
+  readonly isGatewayOnlyInProject?: boolean;
   readonly secretReads?: { failing: number };
 }
 
@@ -92,6 +93,7 @@ const layerServer = (
     linked = [],
     agentsKey = { current: FAKE_AGENTS_KEY },
     hasOtherAddress = false,
+    isGatewayOnlyInProject = false,
     secretReads = { failing: 0 },
   }: ServerOptions,
 ) => {
@@ -145,7 +147,9 @@ const layerServer = (
           apiAddress: (cwd?: string) =>
             Effect.succeed(cwd === PROJECT ? FAKE_CHILD_GATEWAY_URL : undefined),
         },
-      ] as unknown as ReadonlyArray<ProviderInstance>;
+      ].filter(
+        ({ instanceId }) => !isGatewayOnlyInProject || instanceId === inProject,
+      ) as unknown as ReadonlyArray<ProviderInstance>;
       return {
         ...empty,
         listInstances: Effect.succeed(instances),
@@ -682,7 +686,7 @@ describe("AppKeys", () => {
   it.effect("gives a spare thread a key where only its project names the gateway", () =>
     Effect.gen(function* () {
       const gateway = makeFakeChildKeyGateway();
-      const before = yield* startServer(gateway);
+      const before = yield* startServer(gateway, { isGatewayOnlyInProject: true });
       yield* TICK;
       yield* openThread(THREAD, {
         gatewayKey: "spare",
@@ -692,7 +696,7 @@ describe("AppKeys", () => {
       const shell = yield* before.appKeys.forThread(THREAD, inProject);
       const run = yield* before.appKeys.make({ threadId: THREAD, label: "run" });
       yield* before.stop;
-      const server = yield* startServer(gateway);
+      const server = yield* startServer(gateway, { isGatewayOnlyInProject: true });
       yield* gateway.call(Redacted.value(shell!.key), CALL);
       yield* gateway.call(Redacted.value(run.key), CALL);
       yield* TICK;

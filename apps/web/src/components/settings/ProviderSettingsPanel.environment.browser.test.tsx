@@ -180,6 +180,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -298,6 +299,25 @@ describe("a provider that can't run", () => {
     await setProviders([provider()]);
     await expect.element(page.getByText(/^Signed out/)).not.toBeInTheDocument();
     expect(page.getByRole("button", { name: "Check again" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the provider's own words on hover, and no hover without them", async () => {
+    await setup();
+    const { message: _message, ...withoutWords } = signedOut;
+    await setProviders([{ ...provider(), outages: [signedOut] }]);
+    await using _screen = await render(
+      <SharedTooltipProvider>{panel({ targetInstanceId: codexId })}</SharedTooltipProvider>,
+    );
+    const signedOutLine = page.getByText(/^Signed out since/);
+    expect(signedOutLine.element().parentElement?.tabIndex).toBe(0);
+    await userEvent.hover(signedOutLine);
+    await expect.element(page.getByText("401 Unauthorized")).toBeVisible();
+
+    await setProviders([{ ...provider(), outages: [{ ...withoutWords, kind: "key_budget" }] }]);
+    const line = page.getByText(/^This key's budget/);
+    await userEvent.hover(line);
+    await expect.element(page.getByText("401 Unauthorized")).not.toBeInTheDocument();
+    expect(line.element().parentElement?.tabIndex).toBe(-1);
   });
 
   it("looks again at what is out when the provider status is refreshed", async () => {

@@ -24,7 +24,7 @@ export function useOutageLines(causes: ReadonlyArray<OutageCause>, checkedJustNo
         .filter(Boolean)
         .join(" · "),
       explanation: explanation === null ? null : m(explanation),
-      reason: cause.kind === "not_starting" ? cause.standing[0].outage.message : null,
+      reason: cause.kind === "not_starting" ? (cause.standing[0].outage.message ?? null) : null,
     };
   });
 }

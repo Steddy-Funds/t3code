@@ -46,7 +46,7 @@ export function OutageLines(props: {
             {m(explanation)}
           </Text>
         )}
-        {cause.kind === "not_starting" ? (
+        {cause.kind === "not_starting" && outage.message ? (
           <Text fontSize={12} color={theme.secondary} numberOfLines={3}>
             {outage.message}
           </Text>

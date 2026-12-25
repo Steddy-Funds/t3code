@@ -38,7 +38,8 @@ const outageEnd = ({ resetsAt }: ProviderOutage) =>
 
 const quoted = (message: string) => {
   const words = message.trim();
-  return words.length > QUOTED_CHARS ? `${words.slice(0, QUOTED_CHARS).trimEnd()}…` : words;
+  const shown = words.length > QUOTED_CHARS ? `${words.slice(0, QUOTED_CHARS).trimEnd()}…` : words;
+  return `It said: ${shown}${/[.!?…]$/u.test(shown) ? "" : "."}`;
 };
 
 export const outageNote = (
@@ -62,10 +63,9 @@ export function outageSentence(
   const what = outage.model
     ? `${outage.model} on provider instance ${target.instanceId}`
     : `Provider instance ${target.instanceId}`;
-  const words = quoted(outage.message);
   return [
     `${what} can't run since ${minute(outage.since)}: ${outageReason(outage, target.auth)}.`,
-    `It said: ${words}${/[.!?…]$/u.test(words) ? "" : "."}`,
+    ...(outage.message ? [quoted(outage.message)] : []),
     outageEnd(outage),
     ...(outage.fixUrl ? [`This page fixes it: ${outage.fixUrl}`] : []),
   ].join(" ");

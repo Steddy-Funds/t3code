@@ -396,7 +396,7 @@ interface Account {
   readonly answers: Map<string, number>;
   readonly looks: Map<string, number>;
   readonly looking: Map<string, Deferred.Deferred<void>>;
-  limitMessage?: string;
+  limitMessage?: string | undefined;
   loginSwitches: number;
   readonly pending: Set<Job>;
   readonly launches: Map<
@@ -1100,6 +1100,7 @@ const make = Effect.gen(function* () {
       return {
         ...answer,
         kind: "key_budget",
+        message: undefined,
         resetsAt: refusal.opensAt,
         isNamed: true,
       } satisfies LookAnswer;
@@ -1214,11 +1215,10 @@ const make = Effect.gen(function* () {
   > => {
     const plan = accounts.get(key);
     if (plan?.models) return [];
-    const message = "Usage limit reached.";
     const isPool = isOpenCode(key);
     if (!isPool && plan?.quota && plan.quota.reset > now) {
       const { at, reset } = plan.quota;
-      return [[undefined, { since: at, resetsAt: reset, message: plan.limitMessage ?? message }]];
+      return [[undefined, { since: at, resetsAt: reset, message: plan.limitMessage }]];
     }
     const models = provider?.models ?? [];
     const limits = models.flatMap(({ slug }) => {
@@ -1235,7 +1235,7 @@ const make = Effect.gen(function* () {
       const limited = {
         since: last.at,
         resetsAt: last.reset,
-        message: account.limitMessage ?? message,
+        message: account.limitMessage,
       };
       return [[slug, limited] as const];
     });

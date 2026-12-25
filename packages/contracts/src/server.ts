@@ -304,7 +304,7 @@ export const ProviderOutage = Schema.Struct({
   kind: ProviderOutageKind,
   model: Schema.optionalKey(TrimmedNonEmptyString),
   since: IsoDateTime,
-  message: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  message: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
   resetsAt: Schema.optionalKey(IsoDateTime),
   fixUrl: ForwardCompatibleOptional(ProviderOutageFixUrl),
   vendors: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),

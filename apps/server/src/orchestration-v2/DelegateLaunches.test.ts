@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import { gatewayOpensInMs, providerWords } from "@t3tools/provider-core/server/outage";
+import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,6 +42,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
+import { outageSentence } from "./outageWords.ts";
 
 const threadId = ThreadId.make("thread:launches");
 const providerThreadId = ProviderThreadId.make("provider-thread:launches");
@@ -55,7 +56,7 @@ const loginOut =
 const signedOut =
   "unexpected status 401 Unauthorized: Your session has ended. Please log in again.";
 const usedUp =
-  "unexpected status 503 Service Unavailable: Gateway: every Codex login has used up its limit: no auth available (providers=codex, model=one). Opens 1970-01-01 02:00Z. (reset after 2h0m0s)";
+  "unexpected status 503 Service Unavailable: auth_unavailable: Gateway: every Codex login has used up its limit: no auth available (providers=codex, model=one). Opens 1970-01-01 02:00Z. (reset after 2h0m0s)";
 const loginOutWords = "auth_unavailable: no auth available (providers=codex, model=one)";
 const billOpen =
   "API error 402: Billing verification failed. Go here: https://pay.example.test/bill (billing_error)";
@@ -231,7 +232,7 @@ const makeLogin = Effect.fnUntraced(function* (
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const at = yield* DateTime.now;
-    const opensIn = gatewayOpensInMs(providerWords(text).text);
+    const opensIn = gatewayOpensInMs(text);
     yield* launches.observe(
       limited,
       {
@@ -669,6 +670,7 @@ it.effect("a key's budget holds the refused model on its instance, and nothing b
       const [outage] = outages();
       assert.deepInclude(outage, { kind: "key_budget", resetsAt: "1970-01-01T00:30:00.003Z" });
       assert.propertyVal(outage, "model", "one");
+      assert.include(outage?.message, "Gateway budget: key one has used its pace.");
       assert.notProperty(outage, "startsWait");
       serves.add("two");
       yield* start("one");
@@ -791,18 +793,29 @@ it.effect.each([
       yield* fail("one", usedUpWithoutEnd);
       yield* nextNews;
       assert.deepEqual(
-        gateway.requests.map(({ path, key }) => [path, key]),
-        [["/v1/budgets", FAKE_READER_KEY]],
+        gateway.requests.map(({ origin, path, key }) => [origin, path, key]),
+        [[FAKE_GATEWAY_URL, "/v1/budgets", FAKE_READER_KEY]],
       );
-      const { kind, model, resetsAt } = outages()[0]!;
-      assert.deepEqual([kind, model, resetsAt], ["key_budget", "one", "2030-01-01T15:39:00.000Z"]);
+      assert.equal(
+        outageSentence(outages()[0]!, { instanceId: "codex", auth: endpoint }),
+        "one on provider instance codex can't run since 1970-01-01 00:00 UTC: " +
+          "the key of this provider instance has used up its budget for it at endpoint.test. " +
+          "It opens again around 2030-01-01 15:39 UTC.",
+      );
+      shown.push(yield* check("one"));
       assert.isUndefined(yield* check("two"));
       assert.deepEqual(asked, ["one", "two"]);
       gateway.fault = { _tag: "Answers", status: 401, body: `{"error":"${FAKE_READER_KEY}"}` };
       yield* TestClock.adjust("1 minute");
       yield* nextNews;
-      assert.lengthOf(gateway.requests, 2);
-      assert.propertyVal(outages()[0], "kind", "usage_limit");
+      assert.deepEqual(
+        gateway.requests.map(({ origin }) => origin),
+        [FAKE_GATEWAY_URL, FAKE_GATEWAY_URL],
+      );
+      assert.deepInclude(outages()[0], {
+        kind: "usage_limit",
+        message: "You've hit your usage limit.",
+      });
       const kinds = published.slice(0, 1).flatMap((all) => [...all.values()].flat());
       assert.deepEqual(
         kinds.map((outage) => outage.kind),

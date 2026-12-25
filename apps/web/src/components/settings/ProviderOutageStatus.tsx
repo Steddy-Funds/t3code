@@ -98,12 +98,15 @@ function OutageLine({
     return (
       <div className="grid gap-1.5">
         <div className="flex items-start gap-1.5">{status}</div>
-        <code className="block max-h-40 overflow-y-auto rounded-md bg-muted px-2.5 py-1.5 font-mono text-2xs whitespace-pre-wrap wrap-anywhere">
-          {words}
-        </code>
+        {words ? (
+          <code className="block max-h-40 overflow-y-auto rounded-md bg-muted px-2.5 py-1.5 font-mono text-2xs whitespace-pre-wrap wrap-anywhere">
+            {words}
+          </code>
+        ) : null}
       </div>
     );
   }
+  if (!words) return <div className="flex w-fit items-start gap-1.5">{status}</div>;
   return (
     <SharedTooltipTrigger
       render={<div tabIndex={0} className="flex w-fit items-start gap-1.5" />}

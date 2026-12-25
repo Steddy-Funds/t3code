@@ -27,7 +27,7 @@ export interface Ask {
 
 export interface Out {
   kind: ProviderOutageKind;
-  message: string;
+  message: string | undefined;
   readonly since: number;
   resetsAt: number | undefined;
   standing: "suspected" | "restored" | "refused" | "byRuns";
@@ -46,7 +46,7 @@ export type LookAnswer =
   | {
       readonly type: "refused";
       readonly kind: ProviderOutageKind;
-      readonly message: string;
+      readonly message: string | undefined;
       readonly resetsAt: number | undefined;
       readonly isNamed: boolean;
     };
@@ -128,14 +128,15 @@ export function toProviderOutage(
   waitMs: number,
 ): ProviderOutage {
   const { kind, message, since, resetsAt } = out;
-  const vendors = outageVendors(message);
-  const fixUrl = kind === "billing" || kind === "sign_in" ? outageFixUrl(message) : undefined;
+  const vendors = message === undefined ? [] : outageVendors(message);
+  const isFixable = kind === "billing" || kind === "sign_in";
+  const fixUrl = isFixable && message !== undefined ? outageFixUrl(message) : undefined;
   const ends = resetsAt !== undefined && resetsAt > now ? resetsAt : undefined;
   return {
     kind,
     ...(model && { model }),
     since: iso(since),
-    message,
+    ...(message !== undefined && { message }),
     ...(ends !== undefined && { resetsAt: iso(ends) }),
     ...(fixUrl !== undefined && fixUrl.length <= 2_048 && { fixUrl }),
     ...(vendors.length > 0 && { vendors }),

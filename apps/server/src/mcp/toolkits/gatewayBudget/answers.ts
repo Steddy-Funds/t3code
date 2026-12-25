@@ -209,7 +209,7 @@ const problemsList = ({ problems }: Pick<GatewayBudgetsOn, "problems">) =>
     problems.map(({ message }) => oneLine(message)),
   );
 
-export const boundsText = ({ agent_bounds: bounds }: GatewayBudgetsOn) =>
+const boundsText = ({ agent_bounds: bounds }: GatewayBudgetsOn) =>
   bounds === null
     ? "What agents may still add today is unknown."
     : `Agents have added ${dollars(bounds.extra_usd_used)} of today's ${dollars(bounds.extra_usd_max)} and used ${bounds.redemptions_used} of ${bounds.redemptions_max} free resets. The day renews at ${timeOrUnknown(bounds.renews_at)}. A change lasts ${bounds.max_minutes} minutes at most.`;

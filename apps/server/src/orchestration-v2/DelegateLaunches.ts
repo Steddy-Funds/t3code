@@ -463,11 +463,14 @@ function outFor({ outs }: Account, model: string | undefined) {
   return found.find(isOut) ?? found.find((out) => out !== undefined);
 }
 
+const isOverLimit = ({ kind, resetsAt }: Pick<Out, "kind" | "resetsAt">, now: number) =>
+  isLimit(kind) && resetsAt !== undefined && resetsAt <= now;
+
 function outBlocking(account: Account, model: string | undefined, now: number) {
   const out = outFor(account, model);
   if (!isOut(out)) return undefined;
   if (out.standing === "byRuns" && !(isLimit(out.kind) && out.resetsAt)) return undefined;
-  return isLimit(out.kind) && (out.resetsAt ?? Infinity) <= now ? undefined : out;
+  return isOverLimit(out, now) ? undefined : out;
 }
 
 function isHeld(account: Account, model: string | undefined, now: number) {
@@ -1083,7 +1086,7 @@ const make = Effect.gen(function* () {
     const out = outFor(account, model);
     if (!out) return;
     out.lookedAt = now;
-    if (isOut(out)) return;
+    if (isOut(out) && !isOverLimit(out, now)) return;
     for (const [scope, known] of account.outs) if (known === out) account.outs.delete(scope);
   };
 
@@ -1280,7 +1283,7 @@ const make = Effect.gen(function* () {
     const stuck = startFailures.get(instanceId);
     const outages = accountsOf(key).flatMap((account) =>
       [...account.outs].flatMap(([model, out]) =>
-        isOut(out) ? [toProviderOutage(out, model, now, waitMs)] : [],
+        isOut(out) && !isOverLimit(out, now) ? [toProviderOutage(out, model, now, waitMs)] : [],
       ),
     );
     const limits = limitsOf(
@@ -1535,8 +1538,7 @@ const make = Effect.gen(function* () {
   ) {
     const now = yield* Clock.currentTimeMillis;
     const out = account && outFor(account, model);
-    if (!isOut(out) || (isLimit(out.kind) && out.resetsAt !== undefined && out.resetsAt <= now))
-      return yield* planLimit(instanceId, model);
+    if (!isOut(out) || isOverLimit(out, now)) return yield* planLimit(instanceId, model);
     const scope = account?.outs.get(EVERY_MODEL) === out ? undefined : model;
     return toProviderOutage(out, scope, now, yield* holdWaitMs);
   });
@@ -1625,8 +1627,9 @@ const make = Effect.gen(function* () {
     }
     yield* awaitLooks(looks, LOOK_TIMEOUT_MS);
     if (stuck) {
-      const account = accounts.get(launchKey(binding, stuck.ask.model));
-      const answeredAt = account?.answers.get(stuck.ask.model) ?? -Infinity;
+      const asked = model ?? stuck.ask.model;
+      const account = accounts.get(launchKey(binding, asked));
+      const answeredAt = account?.answers.get(asked) ?? -Infinity;
       if (answeredAt >= startedAt) startFailures.delete(instanceId);
     }
     yield* signal;

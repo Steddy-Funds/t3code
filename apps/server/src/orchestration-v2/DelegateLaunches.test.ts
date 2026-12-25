@@ -799,6 +799,62 @@ it.effect("a key's budget holds the refused model on its instance, and nothing b
   }),
 );
 
+it.effect("a limit that has ended is out no more, though the look then hears nothing", () =>
+  Effect.gen(function* () {
+    const { layer, asked, silent, words, published, outages, fail, check } =
+      yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      words.set("one", usedUpWithoutEnd);
+      yield* fail("one", usedUp);
+      assert.deepInclude(outages()[0], {
+        kind: "usage_limit",
+        resetsAt: "1970-01-01T02:00:00.000Z",
+      });
+      yield* TestClock.adjust("119 minutes");
+      const before = published.length;
+      silent.add("one");
+      yield* TestClock.adjust("61 seconds");
+      assert.deepEqual(published.slice(before), [new Map()]);
+      yield* TestClock.adjust("2 minutes");
+      assert.isUndefined(yield* check("one"));
+      const looks = asked.length;
+      yield* TestClock.adjust("3 hours");
+      assert.lengthOf(asked, looks);
+      assert.isEmpty(outages());
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("two models at most are asked at once, and all who need one share its look", () =>
+  Effect.gen(function* () {
+    const { layer, asked, serves, silent, words, started, fail, check, start } =
+      yield* makeLogin(endpoint);
+    const models = ["one", "two", "three", "four"];
+    yield* Effect.gen(function* () {
+      for (const model of models) {
+        silent.add(model);
+        words.set(model, loginOut);
+        yield* fail(model, loginOut);
+      }
+      yield* start("one", "first");
+      yield* start("one", "second");
+      const checks = yield* Effect.forEach(["one", "one", "two", "four"], (model) => check(model), {
+        concurrency: "unbounded",
+      }).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("5 seconds");
+      assert.deepEqual(asked, ["one", "two"]);
+      for (const model of models) {
+        silent.delete(model);
+        serves.add(model);
+      }
+      yield* TestClock.adjust("2 minutes");
+      yield* Fiber.join(checks);
+      assert.sameMembers(started, ["first", "second"]);
+      assert.sameMembers(asked, models);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("a budget that opens at its gateway is looked at at once, whatever login it is for", () =>
   Effect.gen(function* () {
     const { layer, asked, serves, words, outages, fail, check } = yield* makeLogin(endpoint);
@@ -889,7 +945,8 @@ it.effect.each([
       Logger.make(({ message, cause }) => void shown.push(message, String(cause))),
     ]);
     yield* Effect.gen(function* () {
-      refusals([{ ...refusedNow, model: "two" }, refusedNow]);
+      const earlier = { ...refusedNow, reason: "empty", at: "2030-01-01T14:59:58Z" };
+      refusals([{ ...refusedNow, model: "two" }, earlier, refusedNow]);
       words.set("one", usedUpWithoutEnd);
       serves.add("two");
       yield* fail("one", usedUpWithoutEnd);
@@ -1108,6 +1165,12 @@ it.effect("two starts in a row that never open mark the instance, in two threads
       assert.isDefined(yield* check("one"));
       serves.add("one");
       assert.isEmpty(yield* launches.lookNow(limited));
+      yield* open("e");
+      yield* open("f");
+      assert.lengthOf(outages(), 1);
+      serves.delete("one");
+      serves.add("two");
+      assert.isEmpty(yield* launches.lookNow(limited, "two"));
       serves.clear();
       words.set("one", signedOut);
       yield* open("d", signedOut);

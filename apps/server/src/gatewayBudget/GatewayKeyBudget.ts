@@ -36,10 +36,10 @@ function refusalSince(
   if (!status.enabled) return undefined;
   const { now, keys, you } = status;
   const since = now.epochMilliseconds - agoMs - WHOLE_SECONDS_SLACK_MS;
-  const refusal = keys
-    .find(({ key }) => key === you.key)
-    ?.last_refused.find((entry) => entry.model === model && entry.at.epochMilliseconds >= since);
-  return refusal && refusalOf(refusal);
+  const [latest] = (keys.find(({ key }) => key === you.key)?.last_refused ?? [])
+    .filter((entry) => entry.model === model && entry.at.epochMilliseconds >= since)
+    .toSorted((a, b) => b.at.epochMilliseconds - a.at.epochMilliseconds);
+  return latest && refusalOf(latest);
 }
 
 export class GatewayKeyBudget extends Context.Reference<{

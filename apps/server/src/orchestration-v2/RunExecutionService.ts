@@ -2311,6 +2311,7 @@ export const layer: Layer.Layer<
           }
           if (event.type === "turn.terminal") {
             yield* Ref.set(rootTerminalSeen, true);
+            const nativeStart = (yield* Ref.get(latestRootProviderTurn))?.startedAt;
             yield* launches.finish(
               input.attempt.id,
               event.status === "completed",
@@ -2320,7 +2321,10 @@ export const layer: Layer.Layer<
                 ? {
                     instanceId: input.run.providerInstanceId,
                     model: input.run.modelSelection.model,
-                    startedAt: turnRequestedAt,
+                    // A wake can be answered before its run starts, and before a newer refusal.
+                    startedAt: nativeStart
+                      ? Math.min(turnRequestedAt, DateTime.toEpochMillis(nativeStart))
+                      : turnRequestedAt,
                     isDelegated: isDelegatedAppThread(input.appThread),
                   }
                 : undefined,

@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   IsoDateTime,
   MailAgentMessage,
+  MailCards,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
@@ -52,6 +53,8 @@ const AskedQuestion = Schema.Struct({
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
   }),
+  card: questionFields.card.annotate({ description: "Card id for this row." }),
+  icon: questionFields.icon.annotate({ description: "Domain logo or file name." }),
 });
 
 const MailThread = Schema.Struct({
@@ -62,6 +65,7 @@ export type MailThread = typeof MailThread.Type;
 
 const draftFields = MailDraft.fields;
 const actionFields = draftFields.actions.schema.value.fields;
+const pageFields = MailFile.fields.page.schema.fields;
 
 const body = draftFields.body.annotate({
   description:
@@ -81,21 +85,34 @@ const saidParameters = {
       }),
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
+  cards: Schema.optional(MailCards).annotate({
+    description:
+      "Linked as `[text](card:<id>)` or `question.card`. Preview is required; use a preset for exact comments.",
+  }),
   files: Schema.optional(
     Schema.Array(
-      Schema.Struct({
-        path: TrimmedNonEmptyString,
-        name: Schema.optional(MailFile.fields.name),
-        caption: MailFile.fields.caption,
-        group: Schema.optional(MailFile.fields.group.schema).annotate({
-          description: "Its heading.",
+      Schema.Union([
+        Schema.Struct({
+          path: TrimmedNonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          caption: MailFile.fields.caption,
+          group: Schema.optional(MailFile.fields.group.schema).annotate({
+            description: "Its heading.",
+          }),
+          mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
+            description: "Its phone version's `name`, also in `files`.",
+          }),
         }),
-        mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
-          description: "Its phone version's `name`, also in `files`.",
+        Schema.Struct({
+          html: Schema.NonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          title: pageFields.title,
+          height: pageFields.height,
+          group: Schema.optional(MailFile.fields.group.schema),
         }),
-      }),
+      ]),
     ),
-  ).annotate({ description: "Pictures too, of any size." }),
+  ).annotate({ description: 'Pictures, files, or HTML pages (`data-comment="<name>"`).' }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -152,6 +169,7 @@ const SentMailMessage = Schema.Union([
     questions: Schema.optionalKey(Schema.Array(MailQuestion)),
     combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
     actions: Schema.optionalKey(Schema.Array(ComposerAction)),
+    cards: Schema.optionalKey(MailCards),
     files: Schema.Array(
       Schema.Struct({ name: MailFile.fields.name, caption: MailFile.fields.caption }),
     ),

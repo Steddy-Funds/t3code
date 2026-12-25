@@ -302,6 +302,131 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("cards, question icons and cards, and HTML files pass through and validate", () =>
+    Effect.gen(function* () {
+      const { checkout, sent, replied, call } = yield* harness();
+      const cards = {
+        checks: {
+          title: "14 contract checks",
+          preview: {
+            show: "bullets" as const,
+            bullets: ["14 passed, 0 failed."],
+            badge: "14 / 14 passed",
+          },
+          full: {
+            preset: "results" as const,
+            rows: [{ id: "retry", title: "Webhook retries", state: "passed" as const }],
+          },
+        },
+        diagram: {
+          title: "Flow diagram",
+          preview: { show: "drawing" as const, html: "flow.html" },
+          full: { preset: "html" as const, file: "flow.html" },
+        },
+      };
+      const files = [
+        { path: "today.png" },
+        {
+          html: '<div data-comment="header">Flow</div>',
+          name: "flow.html",
+          title: "Flow diagram",
+          height: 320,
+        },
+      ];
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          body: "See [14 contract checks](card:checks) and [Flow diagram](card:diagram).",
+          cards,
+          files,
+          questions: [
+            {
+              id: "cert",
+              header: "Cert",
+              question: "Renew cert?",
+              card: "checks",
+              icon: { logo: "cloudflare.com" },
+              options: [{ label: "Yes" }, { label: "No" }],
+            },
+            {
+              id: "shot",
+              header: "Shot",
+              question: "Ship the screenshot?",
+              icon: { picture: "today.png" },
+              options: [{ label: "Yes" }, { label: "No" }],
+            },
+          ],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(sent[0]?.draft).toMatchObject({
+        cards,
+        files: [
+          { path: `${checkout}/today.png` },
+          {
+            html: '<div data-comment="header">Flow</div>',
+            name: "flow.html",
+            title: "Flow diagram",
+            height: 320,
+          },
+        ],
+        questions: [
+          { id: "cert", card: "checks", icon: { logo: "cloudflare.com" } },
+          { id: "shot", icon: { picture: "today.png" } },
+        ],
+      });
+
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Updated [diagram](card:diagram).",
+          cards: { diagram: cards.diagram },
+          files: [files[1]!],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(replied[0]?.said).toMatchObject({
+        cards: { diagram: cards.diagram },
+        files: [
+          {
+            html: '<div data-comment="header">Flow</div>',
+            name: "flow.html",
+            title: "Flow diagram",
+            height: 320,
+          },
+        ],
+      });
+
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          questions: [
+            {
+              id: "lost",
+              header: "Lost",
+              question: "Lost card?",
+              card: "missing",
+              options: [{ label: "Yes" }],
+            },
+          ],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the card "missing"'),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          cards: { diagram: cards.diagram },
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the file "flow.html"'),
+      });
+      expect(sent).toHaveLength(1);
+      expect(replied).toHaveLength(1);
+    }),
+  );
+
   it.effect(
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>

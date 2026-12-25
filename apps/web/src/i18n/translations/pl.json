@@ -17785,6 +17785,15 @@
       "v": "v"
     }
   ],
+  "59671f49b1cc2992": [
+    ["provider"],
+    " jest wyłączone, więc agenci nie mogą tu uruchamiać kolejnych."
+  ],
+  "268ed73bc16ebaa6": [
+    ["provider"],
+    " już nie istnieje, więc agenci nie mogą tu uruchamiać kolejnych."
+  ],
+  "fe1032eecf7fed72": "Agenci uruchomieni tutaj działają na",
   "e2965944edd98775": "Nie udało się zainstalować t3",
   "53d25c6a8148e181": "Nie udało się usunąć t3",
   "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",

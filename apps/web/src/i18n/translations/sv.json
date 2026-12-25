@@ -16293,6 +16293,9 @@
       "v": "v"
     }
   ],
+  "59671f49b1cc2992": [["provider"], " är inaktiverad, så agenter här kan inte starta andra."],
+  "268ed73bc16ebaa6": [["provider"], " finns inte längre, så agenter här kan inte starta andra."],
+  "fe1032eecf7fed72": "Agenter som startas här körs på",
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",

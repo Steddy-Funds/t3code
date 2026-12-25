@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
@@ -15,6 +15,7 @@ import {
   type OrchestrationV2ThreadShell,
   type RuntimeMode,
   type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -55,6 +56,7 @@ const clientLaunchHarness = (input: {
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
+  readonly providerInstances?: ServerSettings["providerInstances"];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
@@ -94,6 +96,7 @@ const clientLaunchHarness = (input: {
     },
     settings: {
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.providerInstances && { providerInstances: input.providerInstances }),
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
@@ -844,6 +847,96 @@ it.effect("a launch with a model its provider does not advertise creates no thre
     }),
   ),
 );
+
+describe("a launch from an instance that names the one its children run on", () => {
+  const driver = ProviderDriverKind.make("claudeAgent");
+  const mine = ProviderInstanceId.make("claudeAgent_mine");
+  const swarm = ProviderInstanceId.make("claudeAgent");
+  const selection = {
+    instanceId: mine,
+    model: "claude-opus",
+    options: [{ id: "effort", value: "high" }],
+  };
+  const providers: ServerProvider[] = [mine, swarm].map((instanceId) => ({
+    instanceId,
+    driver,
+    enabled: true,
+    installed: true,
+    status: "ready",
+    version: null,
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+  }));
+  const instances = (swarmEnabled = true) => ({
+    [mine]: { driver, enabled: true, childrenInstanceId: swarm },
+    [swarm]: { driver, enabled: swarmEnabled },
+  });
+
+  it.effect.each([
+    { from: "a thread on it", caller: true, asked: undefined },
+    { from: "a thread that asks for it", caller: true, asked: selection },
+    { from: "a project whose default it is", caller: false, asked: undefined },
+  ])("starts on the named one: $from", ({ caller, asked }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          providers,
+          providerInstances: instances(),
+          ...(caller
+            ? {
+                callerThread: {
+                  ...liveThreadShell(ThreadId.make("thread:mine"), {
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    activeRunId: RunId.make("run:mine"),
+                  }),
+                  providerInstanceId: mine,
+                  projectId: ProjectId.make("project:client-target"),
+                  modelSelection: selection,
+                },
+              }
+            : { overrideModel: selection }),
+        });
+        const result = yield* call("t3_thread_launch", {
+          title: "Fix",
+          projectId,
+          ...(asked && { modelSelection: asked }),
+        });
+        expect(result.at(-1)?.result).toMatchObject({ modelSelection: { instanceId: swarm } });
+        expect(launched.map((launch) => launch.modelSelection)).toEqual([
+          { ...selection, instanceId: swarm },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("starts nothing while the named one is off", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          providers,
+          providerInstances: instances(false),
+          overrideModel: selection,
+        });
+        const result = yield* call("t3_thread_launch", { title: "Fix", projectId });
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "provider_unavailable",
+          message: expect.stringContaining("that instance is turned off for this project"),
+        });
+        expect(launched).toHaveLength(0);
+      }),
+    ),
+  );
+});
 
 it.effect("only a full-access client may pick the agent's own mode at launch", () =>
   Effect.scoped(

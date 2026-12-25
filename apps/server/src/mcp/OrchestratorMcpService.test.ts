@@ -19,6 +19,7 @@ import {
   type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpDelegateTaskInput,
+  type OrchestratorMcpFailure,
   type OrchestratorMcpThreadListResult,
   type Project,
   OrchestratorMcpTarget,
@@ -3352,6 +3353,330 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  describe("an instance that names the one its children run on", () => {
+    const mineInstanceId = ProviderInstanceId.make("codex_mine");
+    const spareInstanceId = ProviderInstanceId.make("codex_spare");
+    const driver = ProviderDriverKind.make("codex");
+    const instanceIds = [mineInstanceId, codexInstanceId, spareInstanceId];
+    const options = [{ id: "reasoningEffort", value: "high" }];
+    const model: ServerProvider["models"][number] = {
+      slug: "gpt-5.4",
+      name: "gpt-5.4",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select",
+            options: [
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High" },
+            ],
+          },
+        ],
+      },
+    };
+    const layerInstances = (
+      name: string,
+      childrenInstanceId: ProviderInstanceId | null = codexInstanceId,
+      namedDriver: ProviderDriverKind = driver,
+      snapshots: Readonly<Record<string, Partial<ServerProvider>>> = {},
+    ) =>
+      layerIsolatedMcpEnvironment({
+        name,
+        adapters: instanceIds.map((instanceId) =>
+          makeStubAdapter(instanceId, instanceId === codexInstanceId ? namedDriver : driver),
+        ),
+        settings: {
+          providerInstances: {
+            [mineInstanceId]: {
+              driver: "codex",
+              enabled: true,
+              ...(childrenInstanceId && { childrenInstanceId }),
+            },
+            [codexInstanceId]: { driver: namedDriver, enabled: true },
+            [spareInstanceId]: {
+              driver: "codex",
+              enabled: true,
+              childrenInstanceId: spareInstanceId,
+            },
+          },
+        },
+        providers: instanceIds.map((instanceId) => ({
+          ...providerSnapshot({
+            instanceId,
+            driver: instanceId === codexInstanceId ? namedDriver : driver,
+          }),
+          models: [model],
+          ...snapshots[instanceId],
+        })),
+      });
+    const scopeOf = (threadId: ThreadId, instanceId: ProviderInstanceId): McpInvocationScope => ({
+      ...scope,
+      requestNamespace: `provider-session:${threadId}`,
+      thread: {
+        threadId,
+        providerSessionId: `provider-session:${threadId}`,
+        providerInstanceId: instanceId,
+      },
+    });
+    /** A thread the user started on `instanceId`, in the middle of its first turn. */
+    const startParent = Effect.fn(function* (instanceId: ProviderInstanceId) {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("parent:create"),
+        threadId: parentThreadId,
+        projectId,
+        title: "MCP parent",
+        modelSelection: { instanceId, model: "gpt-5.4", options },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("parent:start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("parent:message"),
+        text: "Delegate the work.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      return scopeOf(parentThreadId, instanceId);
+    });
+    const delegated = Effect.fn(function* (
+      caller: McpInvocationScope,
+      target?: OrchestratorMcpTarget,
+    ) {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const { childThreadId } = yield* service.delegateTask(caller, {
+        task: "Review the change.",
+        mode: "async",
+        ...(target && { target }),
+      });
+      return (yield* orchestrator.getThreadProjection(ThreadId.make(childThreadId!))).thread;
+    });
+    const onCodex = { instanceId: codexInstanceId, model: "gpt-5.4", options };
+
+    it.effect("runs children, a coordinator's children and new threads on the named one", () =>
+      Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const caller = yield* startParent(mineInstanceId);
+        const capabilities = yield* service.capabilities(caller);
+        assert.equal(capabilities.inheritedProviderInstanceId, codexInstanceId);
+        assert.equal(capabilities.inheritedModel, "gpt-5.4");
+        assert.deepEqual(capabilities.inheritedOptions, options);
+
+        const coordinator = yield* delegated(caller);
+        assert.deepEqual(coordinator.modelSelection, onCodex);
+        const grandchild = yield* delegated(scopeOf(coordinator.id, codexInstanceId));
+        assert.deepEqual(grandchild.modelSelection, onCodex);
+        for (const target of [
+          { providerInstanceId: mineInstanceId },
+          { providerInstanceId: mineInstanceId, model: "gpt-5.4" },
+          { driverKind: driver },
+        ]) {
+          assert.deepEqual((yield* delegated(caller, target)).modelSelection, onCodex);
+        }
+
+        const request = { threads: [{ prompt: "Look around." }], clientRequestId: "on-named" };
+        const created = yield* service.createThreads(caller, request);
+        assert.equal(created.threads[0]?.providerInstanceId, codexInstanceId);
+        assert.deepEqual(yield* service.createThreads(caller, request), created);
+      }).pipe(Effect.provide(layerInstances("mcp-children-named"))),
+    );
+
+    it.effect.each([
+      { name: "names itself", parent: spareInstanceId, childrenInstanceId: codexInstanceId },
+      { name: "names none", parent: mineInstanceId, childrenInstanceId: null },
+    ])("an instance that $name keeps its children", ({ parent, childrenInstanceId }) =>
+      Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const caller = yield* startParent(parent);
+        assert.equal((yield* service.capabilities(caller)).inheritedProviderInstanceId, parent);
+        assert.deepEqual((yield* delegated(caller)).modelSelection, {
+          instanceId: parent,
+          model: "gpt-5.4",
+          options,
+        });
+      }).pipe(Effect.provide(layerInstances("mcp-children-kept", childrenInstanceId))),
+    );
+
+    it.effect.each([
+      {
+        problem: "does not exist",
+        layer: layerInstances("mcp-children-gone", ProviderInstanceId.make("codex_gone")),
+        reason: "that instance does not exist",
+      },
+      {
+        problem: "uses another driver",
+        layer: layerInstances(
+          "mcp-children-driver",
+          codexInstanceId,
+          ProviderDriverKind.make("claudeAgent"),
+        ),
+        reason: "that instance uses driver claudeAgent, not codex",
+      },
+    ])("starts nothing when the named one $problem", ({ layer, reason }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const caller = yield* startParent(mineInstanceId);
+        const refusals = [
+          yield* delegated(caller).pipe(Effect.flip),
+          yield* service
+            .createThreads(caller, { threads: [{ prompt: "Look around." }] })
+            .pipe(Effect.flip),
+        ];
+        for (const refusal of refusals) assert.include(refusal.message, reason);
+        assert.lengthOf((yield* orchestrator.getThreadProjection(parentThreadId)).subagents, 0);
+        const mine = (yield* service.capabilities(caller)).providers.find(
+          (provider) => provider.providerInstanceId === mineInstanceId,
+        );
+        assert.isFalse(mine?.canRunChildTask);
+        assert.include(mine?.constraints.join(" "), reason);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    const newerModel = { ...model, slug: "gpt-5.5", name: "gpt-5.5" };
+
+    it.effect(
+      "refuses an inherited model only its own instance offers, not one the start names",
+      () =>
+        Effect.gen(function* () {
+          const caller = yield* startParent(mineInstanceId);
+          assert.include(
+            (yield* delegated(caller).pipe(Effect.flip)).message,
+            "that instance does not offer model gpt-5.4",
+          );
+          const child = yield* delegated(caller, { model: "gpt-5.5" });
+          assert.equal(child.modelSelection.instanceId, codexInstanceId);
+          assert.equal(child.modelSelection.model, "gpt-5.5");
+        }).pipe(
+          Effect.provide(
+            layerInstances("mcp-children-model", codexInstanceId, driver, {
+              [codexInstanceId]: { models: [newerModel] },
+            }),
+          ),
+        ),
+    );
+
+    it.effect("passes on an inherited model that neither instance lists", () =>
+      Effect.gen(function* () {
+        const caller = yield* startParent(mineInstanceId);
+        assert.deepEqual((yield* delegated(caller)).modelSelection, onCodex);
+      }).pipe(
+        Effect.provide(
+          layerInstances("mcp-children-unlisted-model", codexInstanceId, driver, {
+            [mineInstanceId]: { models: [newerModel] },
+            [codexInstanceId]: { models: [newerModel] },
+          }),
+        ),
+      ),
+    );
+
+    const signedOut = { auth: { status: "unauthenticated" } } as const;
+    it.effect.each([
+      { signedOutInstance: mineInstanceId, canRunChildTask: true },
+      { signedOutInstance: codexInstanceId, canRunChildTask: false },
+    ])(
+      "reports the health and models of the one that runs the work ($signedOutInstance signed out)",
+      ({ signedOutInstance, canRunChildTask }) =>
+        Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const caller = yield* startParent(mineInstanceId);
+          const mine = (yield* service.capabilities(caller)).providers.find(
+            (provider) => provider.providerInstanceId === mineInstanceId,
+          );
+          assert.equal(mine?.runsOnProviderInstanceId, codexInstanceId);
+          assert.equal(mine?.canRunChildTask, canRunChildTask);
+          assert.deepEqual(
+            mine?.models.map(({ id }) => id),
+            ["gpt-5.4", "gpt-5.5"],
+          );
+        }).pipe(
+          Effect.provide(
+            layerInstances("mcp-children-health", codexInstanceId, driver, {
+              [codexInstanceId]: { models: [model, { ...model, slug: "gpt-5.5" }] },
+              [signedOutInstance]: {
+                ...signedOut,
+                ...(signedOutInstance === codexInstanceId && {
+                  models: [model, { ...model, slug: "gpt-5.5" }],
+                }),
+              },
+            }),
+          ),
+        ),
+    );
+
+    it.effect("replays an accepted start without asking the picked one", () =>
+      Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const caller = yield* startParent(spareInstanceId);
+        const target = { providerInstanceId: mineInstanceId, model: "gpt-5.5" };
+        const task = {
+          task: "Review the change.",
+          mode: "async",
+          clientRequestId: "replayed-task",
+          target,
+        } as const;
+        const accepted = yield* service.delegateTask(caller, task);
+        assert.equal(accepted.providerInstanceId, codexInstanceId);
+        assert.equal(
+          (yield* service.delegateTask(caller, task)).childThreadId,
+          accepted.childThreadId,
+        );
+        const threads = {
+          threads: [{ prompt: "Look around.", target }],
+          clientRequestId: "replayed-threads",
+        };
+        const created = yield* service.createThreads(caller, threads);
+        assert.deepEqual(yield* service.createThreads(caller, threads), created);
+      }).pipe(
+        Effect.provide(
+          layerInstances("mcp-children-replay", codexInstanceId, driver, {
+            [mineInstanceId]: signedOut,
+            [codexInstanceId]: { models: [{ ...model, slug: "gpt-5.5" }] },
+          }),
+        ),
+      ),
+    );
+
+    it.effect("starts nothing once the named one is off, but replays what it accepted", () =>
+      Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const caller = yield* startParent(mineInstanceId);
+        const request = {
+          task: "Review the change.",
+          mode: "async",
+          clientRequestId: "accepted",
+        } as const;
+        const accepted = yield* service.delegateTask(caller, request);
+        yield* settings.updateSettings({
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [codexInstanceId]: { enabled: false } } },
+          },
+        });
+        const refused = yield* delegated(caller).pipe(Effect.flip);
+        assert.include(refused.message, "that instance is turned off for this project");
+        assert.include(refused.message, "Nothing was started.");
+        assert.equal(
+          (yield* service.delegateTask(caller, request)).childThreadId,
+          accepted.childThreadId,
+        );
+      }).pipe(Effect.provide(layerInstances("mcp-children-off"))),
+    );
+  });
+
   it.effect("starts an agent's threads in the default place, unless it may and does choose", () =>
     Effect.gen(function* () {
       const driver = ProviderDriverKind.make("codex");
@@ -4514,10 +4839,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
+      {
+        saved: savedTask = existing,
+        storedSelection,
+        ...overrides
+      }: Pick<McpServiceOverrides, "settings" | "providers"> & {
+        readonly saved?: ScheduledTask;
+        readonly storedSelection?: ScheduledTask["modelSelection"];
+      } = {},
     ) =>
       layerOrchestratorMcp({
         settings:
           defaults.environment === undefined ? {} : { defaultModelSelection: defaults.environment },
+        ...overrides,
         wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
@@ -4539,7 +4873,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapScheduledTasks: (real) =>
           ScheduledTaskService.ScheduledTaskService.of({
             ...real,
-            list: () => Effect.succeed({ tasks: [existing] }),
+            list: () =>
+              (inputs === undefined ? Effect.succeed([]) : Ref.get(inputs)).pipe(
+                Effect.map((all) => ({
+                  tasks: [
+                    savedTask,
+                    ...all.flatMap(({ commandId, modelSelection }) =>
+                      commandId === undefined
+                        ? []
+                        : [
+                            {
+                              ...existing,
+                              id: ScheduledTaskService.scheduledTaskIdForCommand(commandId),
+                              threadId: null,
+                              modelSelection: storedSelection ?? modelSelection,
+                            },
+                          ],
+                    ),
+                  ],
+                })),
+              ),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
                 Effect.andThen(
@@ -4593,6 +4946,94 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
       }),
     );
+
+    describe("an instance that names the one its children run on", () => {
+      const mine = ProviderInstanceId.make("codex_mine");
+      const codex = existing.modelSelection.instanceId;
+      const onMine = { instanceId: mine, model: "gpt-5" };
+      const childrenRunOnCodex: Pick<McpServiceOverrides, "settings" | "providers"> = {
+        settings: {
+          providerInstances: {
+            [mine]: { driver: "codex", enabled: true, childrenInstanceId: codex },
+            [codex]: { driver: "codex", enabled: true },
+          },
+        },
+        providers: [mine, codex].map((instanceId) => ({
+          instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-10-05T00:00:00.000Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        })),
+      };
+      const savedSelections = Effect.fn(function* (
+        saved: { readonly saved?: ScheduledTask; readonly storedSelection?: ModelSelection },
+        act: (
+          mcp: OrchestratorMcpService.OrchestratorMcpService["Service"],
+        ) => Effect.Effect<unknown, OrchestratorMcpFailure>,
+      ) {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const strategies = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              strategies,
+              inputs,
+              { project: onMine },
+              { ...childrenRunOnCodex, ...saved },
+            ),
+          ),
+        );
+        yield* act(mcp);
+        return (yield* Ref.get(inputs)).map((input) => input.modelSelection);
+      });
+
+      it.effect("runs a new-thread task on the named one, and a retry where it is", () =>
+        Effect.gen(function* () {
+          const storedSelection = { ...existing.modelSelection, model: "gpt-5.5" };
+          const request = {
+            projectId,
+            prompt: "Check the build",
+            schedule,
+            clientRequestId: "nightly",
+          };
+          const selections = yield* savedSelections({ storedSelection }, (mcp) =>
+            mcp
+              .scheduleTask(client, request)
+              .pipe(Effect.andThen(mcp.scheduleTask(client, request))),
+          );
+          assert.deepEqual(selections, [existing.modelSelection, storedSelection]);
+        }),
+      );
+
+      it.effect("moves a bound task to the named one only when it is unbound", () =>
+        Effect.gen(function* () {
+          const saved = {
+            ...existing,
+            threadId: ThreadId.make("thread:bound"),
+            modelSelection: onMine,
+          };
+          const scheduledTaskId = existing.id;
+          const selections = yield* savedSelections({ saved }, (mcp) =>
+            mcp
+              .updateScheduledTask(client, { scheduledTaskId, title: "Nightly build" })
+              .pipe(
+                Effect.andThen(
+                  mcp.updateScheduledTask(client, { scheduledTaskId, bindToCurrentThread: false }),
+                ),
+              ),
+          );
+          assert.deepEqual(selections, [onMine, existing.modelSelection]);
+        }),
+      );
+    });
 
     it.effect("uses the environment's default model when the project inherits it", () =>
       Effect.gen(function* () {

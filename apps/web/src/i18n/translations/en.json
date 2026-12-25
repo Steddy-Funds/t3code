@@ -16173,6 +16173,9 @@
       "v": "v"
     }
   ],
+  "59671f49b1cc2992": [["provider"], " is disabled, so agents here can't start others."],
+  "268ed73bc16ebaa6": [["provider"], " no longer exists, so agents here can't start others."],
+  "fe1032eecf7fed72": "Agents started here run on",
   "e2965944edd98775": "Could not install t3",
   "53d25c6a8148e181": "Could not remove t3",
   "c5e4d388ae5d901d": "Could not add t3 to PATH",

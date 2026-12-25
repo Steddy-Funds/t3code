@@ -29,6 +29,7 @@ import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { childrenModelSelection } from "../provider/childrenInstance.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -140,6 +141,10 @@ const make = Effect.gen(function* () {
     return `workflow:${Hex.encode(hash)}`;
   });
 
+  const readSettings = settings.getSettings.pipe(
+    Effect.mapError(failed("Could not read settings")),
+  );
+
   const projectDefaults = Effect.fn("WorkflowAgentThreads.projectDefaults")(function* (
     projectId: ProjectId,
   ) {
@@ -149,10 +154,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(project)) {
       return yield* new WorkflowAgentError({ reason: `Project ${projectId} was not found.` });
     }
-    const current = yield* settings.getSettings.pipe(
-      Effect.mapError(failed("Could not read settings")),
-    );
-    return resolveProjectSettings(current, projectId, project.value).settings;
+    return resolveProjectSettings(yield* readSettings, projectId, project.value).settings;
   });
 
   const projectIdOf = Effect.fn("WorkflowAgentThreads.projectIdOf")(function* (project: string) {
@@ -214,7 +216,7 @@ const make = Effect.gen(function* () {
       }
       const projectId = yield* projectIdOf(input.project);
       const defaults = yield* projectDefaults(projectId);
-      const modelSelection: ModelSelection | undefined =
+      const askedSelection: ModelSelection | undefined =
         input.model === undefined
           ? (resolveNewThreadModelSelection({
               defaultSelection: defaults.defaultModelSelection,
@@ -229,15 +231,28 @@ const make = Effect.gen(function* () {
               model: input.model.model,
               ...(input.model.options === undefined ? {} : { options: input.model.options }),
             };
-      if (modelSelection === undefined) {
+      if (askedSelection === undefined) {
         return yield* new WorkflowAgentError({
           reason: `Project ${input.project} has no default model. Give the agent step a \`model\`.`,
         });
       }
+      const threadId = ThreadId.make(id);
+      // A start asked for again finds its thread, whatever the settings have become since.
+      const started = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError(failed("Could not read the step's thread")));
+      const modelSelection =
+        started?.modelSelection ??
+        (yield* childrenModelSelection({
+          settings: yield* readSettings,
+          providers: yield* providers.getProviders,
+          projectId,
+          selection: askedSelection,
+        }).pipe(Effect.mapError((error) => new WorkflowAgentError({ reason: error.message }))));
       const launched = yield* launches
         .launch({
           commandId,
-          threadId: ThreadId.make(id),
+          threadId,
           projectId,
           title: input.title,
           titleRenamed: true,

@@ -60,6 +60,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { useThreadHasArtifacts } from "../threads/threadArtifacts";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
@@ -326,6 +327,7 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const hasArtifacts = useThreadHasArtifacts(activeThreadRef);
   const sandboxed = useThreadSandboxed(activeThreadRef);
   const canUseSandbox = useAtomValue(canUseSandboxAtom(activeThreadRef?.environmentId ?? null));
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null) && !sandboxed;
@@ -506,6 +508,15 @@ export function CommandPalette(props: {
           run: () => void changeThreadPromotion(messages, activeThreadRef, promotion.id),
         });
       }
+      if (hasArtifacts) {
+        actions.push({
+          key: "artifacts",
+          kind: "action",
+          title: gt({ context: "noun, a thread's record and notes" })`Artifacts`,
+          searchTerms: ["artifacts", "record", "notes", "decisions"],
+          run: () => navigation.navigate("ThreadArtifacts", activeThreadRef),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -629,6 +640,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    hasArtifacts,
     canMoveThreads,
     canMoveWorkspace,
     canUseSandbox,

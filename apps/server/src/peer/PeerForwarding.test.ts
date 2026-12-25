@@ -15,6 +15,7 @@ import {
   ProviderTurnId,
   RunId,
   type SourceControlCloneRepositoryInput,
+  ThreadBudgetError,
   ThreadBudgetId,
   ThreadId,
   TurnItemId,
@@ -54,6 +55,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
+import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
+import { recordingBudgets } from "../mcp/toolkits/threadBudget/recordingBudgets.testkit.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -488,6 +491,7 @@ const serveBox = (
   linkSession: Ref.Ref<string>,
   descriptor = box,
   keys: Layer.Layer<never> = Layer.empty,
+  budgets = ThreadBudgets.layerNone,
 ) =>
   Effect.gen(function* () {
     const layerConfig = ServerConfig.layerTest(process.cwd(), {
@@ -519,12 +523,14 @@ const serveBox = (
       McpHttpServer.layerOrchestratorToolkit,
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerThreadToolkit,
+      McpHttpServer.layerThreadBudgetToolkit,
     ).pipe(
       Layer.provide(DocumentText.layer),
       Layer.provide(wrapBoxThreads(seen, linkSession)),
       Layer.provide(wrapBoxLaunches(seen)),
       Layer.provide(wrapBoxProjects(seen)),
       Layer.provide(layerNamedProjectsRoot),
+      Layer.provide(budgets),
       Layer.provide(layerBoxSupport),
       Layer.provide(keys),
       Layer.provide(layerBoxCore),
@@ -602,6 +608,7 @@ const makeLaptopWith = Effect.fnUntraced(function* (keys: Layer.Layer<never>) {
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerProjectRegistration,
     McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadBudgetToolkit,
   ).pipe(
     Layer.provide(DocumentText.layer),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -1029,6 +1036,39 @@ it.effect("brings a repository to a linked environment, only through full access
       }
       expect((yield* Ref.get(seen)).clones).toHaveLength(1);
       expect((yield* Ref.get(seen)).projects).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a due date refused there is named on the clock here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const dueAbove = { title: "Box lead", dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z") };
+      const { layer } = recordingBudgets({
+        refuse: () =>
+          new ThreadBudgetError({
+            reason: "dueAfterManager",
+            detail:
+              '"Box lead" above it is due 11:00 PM Europe/London, so this can\'t be due later.',
+            dueAbove,
+          }),
+      });
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const descriptor = descriptorOf("environment-box", "Box", { threadBudgets: true });
+      const b = yield* serveBox(seen, yield* Ref.make(""), descriptor, Layer.empty, layer);
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "full-access");
+      const refused = yield* a.call("thread:laptop-full", "t3_thread_budget", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        action: "set",
+        remove: ["due"],
+      });
+      expect(failureOf(refused)).toEqual({
+        code: "invalid_request",
+        message:
+          '"Box lead" above it is due Thu, Jan 31, 2030, 6:00 PM America/New_York, so this can\'t be due later.',
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

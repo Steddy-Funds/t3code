@@ -13,8 +13,8 @@ import { UserClock } from "../../../userClock/UserClock.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, readCaller } from "../../threadAccess.ts";
-import { isSaidElsewhere, onUsersClock } from "./answerTimes.ts";
-import { budgetRefused, requireBudgetCaller } from "./calls.ts";
+import { isSaidElsewhere, onUsersClock, refusalOnUsersClock } from "./answerTimes.ts";
+import { budgetRefused, budgetRefusedElsewhere, requireBudgetCaller } from "./calls.ts";
 import { parseOptionalDue } from "./due.ts";
 import { linkedBudget } from "./linkedBudget.ts";
 import {
@@ -85,7 +85,9 @@ export const layer = McpToolAccess.toLayer(
       result: Effect.Effect<ThreadBudgetRead, ThreadBudgetError, R>,
     ) =>
       result.pipe(
-        Effect.mapError(budgetRefused),
+        Effect.mapError((error) =>
+          isSaidElsewhere(caller.scope) ? budgetRefusedElsewhere(error) : budgetRefused(error),
+        ),
         Effect.flatMap((read) => answer(clock, caller, read)),
       );
 
@@ -127,13 +129,17 @@ export const layer = McpToolAccess.toLayer(
 
     return {
       t3_thread_budget: McpToolAccess.beforeForwarding(
-        McpToolAccess.afterForwarding(
+        McpToolAccess.aroundForwarding(
           McpToolAccess.either(
             (input: Input) => input.action === "read",
             McpToolAccess.reads(read),
             McpToolAccess.writesThreads((input) => [input.threadId], change),
           ),
-          (_input, _environmentId, result) => onUsersClock(clock, result),
+          (_input, _environmentId, answered) =>
+            answered.pipe(
+              Effect.flatMap((result) => onUsersClock(clock, result)),
+              Effect.catch((refusal) => refusalOnUsersClock(clock, refusal)),
+            ),
         ),
         yield* linkedBudget,
       ),

@@ -75,7 +75,9 @@ export const budgetReading = (
 
 export const recordingBudgets = (
   options: {
-    readonly refuse?: (call: BudgetCall) => ThreadBudgetError["reason"] | undefined;
+    readonly refuse?: (
+      call: BudgetCall,
+    ) => ThreadBudgetError | ThreadBudgetError["reason"] | undefined;
     readonly read?: (threadId: ThreadId) => ThreadBudgetRead;
   } = {},
 ) => {
@@ -84,10 +86,13 @@ export const recordingBudgets = (
   const record = <A>(call: BudgetCall, answer: () => A) =>
     Effect.suspend(() => {
       calls.push(call);
-      const reason = options.refuse?.(call);
-      return reason === undefined
-        ? Effect.succeed(answer())
-        : Effect.fail(new ThreadBudgetError({ reason, detail: "Only $4.20 is left above." }));
+      const refused = options.refuse?.(call);
+      if (refused === undefined) return Effect.succeed(answer());
+      return Effect.fail(
+        typeof refused === "string"
+          ? new ThreadBudgetError({ reason: refused, detail: "Only $4.20 is left above." })
+          : refused,
+      );
     });
   const layer = Layer.succeed(ThreadBudgets, {
     read: (threadId) => Effect.sync(() => read(threadId)),

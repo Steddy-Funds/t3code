@@ -26,7 +26,7 @@ import {
   ContextHandoffBackgroundWorkError,
 } from "./failure.ts";
 import * as IdAllocator from "./IdAllocator.ts";
-import { outageFixUrl, outageVendors, resetAfterMs } from "./outage.ts";
+import { gatewayOpensInMs, outageFixUrl, outageVendors, resetAfterMs } from "./outage.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 it("redacts credentials and URL secrets from provider failures", () => {
@@ -100,6 +100,59 @@ it("asks for a sign-in only when the text says that a login or key was refused",
     outage: "sign_in",
     message: signIn,
   });
+});
+
+it("reads a gateway's text behind its error code, and not where another text quotes it", () => {
+  const refused = "no auth available (providers=codex, model=gpt-5)";
+  const texts = [
+    [
+      `Gateway: every Codex login has used up its limit: ${refused}. Opens 2030-01-01 01:47Z. (reset after 43h50m0s)`,
+      { class: "usage_limit", outage: undefined },
+      { vendors: ["codex"], opensInMs: 157_800_000 },
+    ],
+    [
+      `Gateway: every Codex login needs a new sign-in: ${refused}`,
+      { class: "provider_error", outage: "sign_in" },
+      { vendors: ["codex"], opensInMs: undefined },
+    ],
+    [
+      "Gateway: every Codex login is switched off in the gateway's dashboard.",
+      { class: "provider_error", outage: "switched_off" },
+      { vendors: ["Codex"], opensInMs: undefined },
+    ],
+    [
+      "Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+      { class: "usage_limit", outage: "key_budget" },
+      { vendors: [], opensInMs: 1_800_000 },
+    ],
+  ] as const;
+  const printed = (text: string) => [
+    text,
+    `unexpected status 503 Service Unavailable: ${text}`,
+    `unexpected status 503 Service Unavailable: ${text}, url: https://gateway.example/v1/responses`,
+    `API Error: 503 ${text}`,
+    `API Error: Request rejected (429) · ${text}`,
+    `Failed to authenticate. API Error: 403 ${text}`,
+    `API Error: 503 {"error":{"type":"server_error","message":"${text}"}}`,
+  ];
+  for (const [text, { outage, ...expected }, { vendors, opensInMs }] of texts) {
+    for (const coded of [text, `auth_unavailable: ${text}`]) {
+      for (const message of printed(coded)) {
+        const failure = makeProviderFailure({ message, class: "provider_error" });
+        assert.include(failure, { ...expected, message: text }, message);
+        assert.equal(failure.outage, outage, message);
+        assert.deepEqual(outageVendors(message), vendors, message);
+        assert.equal(gatewayOpensInMs(message), opensInMs, message);
+      }
+    }
+    for (const quoted of [`The tool printed: ${text}`, `one_code: other_code: ${text}`]) {
+      const message = `API Error: 400 ${quoted}`;
+      const failure = makeProviderFailure({ message, class: "provider_error" });
+      assert.include(failure, { class: "provider_error", message }, message);
+      assert.notInclude(["key_budget", "switched_off"], failure.outage, message);
+      assert.isUndefined(gatewayOpensInMs(message), message);
+    }
+  }
 });
 
 it("says when a login or a bill is why a model can't run, and never for a passing failure", () => {

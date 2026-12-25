@@ -202,7 +202,7 @@ describe("ProviderEventIngestor failures", () => {
         resetAt: undefined,
       });
       const usedUp = `Gateway: every Codex login has used up its limit: ${refused}. Opens 1970-01-01 03:00Z. (reset after 2h0m0s)`;
-      assert.deepEqual(yield* stored(`503 ${usedUp}`, resetAt), {
+      assert.deepEqual(yield* stored(`503 auth_unavailable: ${usedUp}`, resetAt), {
         failureClass: "usage_limit",
         outage: undefined,
         resetAt: "1970-01-01T03:00:00.000Z",

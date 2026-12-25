@@ -56,6 +56,7 @@ const GATEWAY_REASONS = [
   [/\blogin needs a new sign-in\b/u, "sign_in"],
 ] as const;
 const GATEWAY = /^Gateway(?: budget)?: /u;
+const CODE_BEFORE_GATEWAY = /^([a-z][\w.-]*): (?=Gateway(?: budget)?: )/u;
 const VENDORS = /\bproviders=([\w.-]+(?:,\s*[\w.-]+(?![\w.-]*=))*)/u;
 const GATEWAY_VENDORS = /^Gateway: every ([\w.-]+(?:(?:, | and |, and )[\w.-]+)*) login\b/u;
 
@@ -84,6 +85,11 @@ export function providerWords(raw: string): ProviderWords {
       if (typeof code === "string") codes.push(code);
     }
     text = (body?.error?.message ?? body?.message ?? body?.detail ?? text).trim();
+  }
+  const gatewayCode = CODE_BEFORE_GATEWAY.exec(text);
+  if (gatewayCode?.[1] !== undefined) {
+    codes.push(gatewayCode[1]);
+    text = text.slice(gatewayCode[0].length);
   }
   return { text: text || raw.trim(), status, codes };
 }
@@ -120,7 +126,7 @@ export function classifyProviderOutage(
 
 export function outageVendors(text: string): ReadonlyArray<string> {
   const listed = VENDORS.exec(text)?.[1]?.split(/,\s*/u);
-  const named = GATEWAY_VENDORS.exec(text)?.[1]?.split(/,? and |, /u);
+  const named = GATEWAY_VENDORS.exec(providerWords(text).text)?.[1]?.split(/,? and |, /u);
   return [...new Set(listed ?? named ?? [])].toSorted();
 }
 
@@ -136,5 +142,7 @@ export function resetAfterMs(text: string): number | undefined {
   return ms > 0 ? ms : undefined;
 }
 
-export const gatewayOpensInMs = (text: string) =>
-  GATEWAY.test(text) ? resetAfterMs(text) : undefined;
+export function gatewayOpensInMs(raw: string): number | undefined {
+  const words = providerWords(raw);
+  return isGatewayText(words) ? resetAfterMs(words.text) : undefined;
+}

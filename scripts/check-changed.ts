@@ -142,7 +142,7 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
     steps,
     (step) => {
       const timed = Effect.gen(function* () {
-        const free = options.freeBytes?.();
+        const free = step.memoryBytes === undefined ? undefined : options.freeBytes?.();
         if (step.memoryBytes !== undefined && free !== undefined && step.memoryBytes > free) {
           yield* Console.log(
             `\n> vp ${step.name} needs about ${formatGiB(step.memoryBytes)} of memory and ` +
@@ -327,9 +327,14 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
   return closest;
 });
 
+const TYPE_CHECKER_KILLED =
+  /^Error running type-aware linter: "exit status: signal: 9 \(SIGKILL\)"$/m;
+
 export const stepResult = (status: ChildProcessSpawner.ExitStatus, output: string): StepResult => {
   if (status._tag === "Exited") {
-    return { ok: status.code === 0, output, outOfMemory: status.code === 137 };
+    const ok = status.code === 0;
+    const typeCheckerKilled = TYPE_CHECKER_KILLED.test(output.replace(ANSI_ESCAPE, ""));
+    return { ok, output, outOfMemory: status.code === 137 || (!ok && typeCheckerKilled) };
   }
   return {
     ok: false,
@@ -393,7 +398,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const platform = yield* HostProcess.Platform;
   const concurrency = Option.getOrElse(
     yield* override("concurrency", input.concurrency, "CHECK_CHANGED_CONCURRENCY"),
-    () => defaultConcurrency(NodeOS.availableParallelism(), freeMemory(platform)),
+    () =>
+      defaultConcurrency(
+        NodeOS.availableParallelism(),
+        platform === "darwin" ? NodeOS.totalmem() : process.availableMemory(),
+      ),
   );
   const timeoutSeconds = Option.getOrElse(
     yield* override("timeout", input.timeout, "CHECK_CHANGED_TIMEOUT"),
@@ -702,7 +711,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const freeAtStart = freeBytes();
   const batches = splitByMemory(checkParts, freeAtStart);
   const checkSteps =
-    batches.length > 1
+    batches.length > 1 || wholeCheckBytes > freeAtStart
       ? batches.map((batch) => ({
           name: `check (${batch[0]!.name}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""})`,
           paths: batch.flatMap((part) => part.paths),
@@ -817,7 +826,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   }
   if (results.some((result) => result.outcome === "OUT OF MEMORY")) {
     summary.push(
-      "  OUT OF MEMORY: the system killed the step (exit 137); this is not a check failure. " +
+      "  OUT OF MEMORY: the system killed the step; this is not a check failure. " +
         "Free some memory and run it again.",
     );
   }

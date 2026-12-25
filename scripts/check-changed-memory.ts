@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads vm_stat once, synchronously, where Node has no usable number for a Mac
+import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
 export const GiB = 1024 ** 3;
@@ -24,8 +26,22 @@ export interface CheckPart {
   readonly paths: ReadonlyArray<string>;
 }
 
+export const parseVmStat = (output: string) => {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(output)?.[1]);
+  const pages = ["free", "inactive", "speculative"].map((kind) =>
+    Number(new RegExp(`^Pages ${kind}:\\s+(\\d+)\\.`, "m").exec(output)?.[1]),
+  );
+  const bytes = pages.reduce((total, count) => total + count, 0) * pageSize;
+  return Number.isFinite(bytes) ? bytes : undefined;
+};
+
+const macFreeMemory = () => {
+  const { stdout } = NodeChildProcess.spawnSync("/usr/bin/vm_stat", { encoding: "utf8" });
+  return parseVmStat(stdout ?? "") ?? NodeOS.totalmem();
+};
+
 export const freeMemory = (platform: NodeJS.Platform) =>
-  platform === "darwin" ? NodeOS.totalmem() : process.availableMemory();
+  platform === "darwin" ? macFreeMemory() : process.availableMemory();
 
 export const checkMemory = (parts: ReadonlyArray<CheckPart>) => {
   const names = parts.map((part) => part.name);

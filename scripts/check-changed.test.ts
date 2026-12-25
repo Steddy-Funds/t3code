@@ -13,7 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ExitCode } from "effect/process/ChildProcessSpawner";
 
-import { checkMemory, GiB, splitByMemory } from "./check-changed-memory.ts";
+import { checkMemory, GiB, parseVmStat, splitByMemory } from "./check-changed-memory.ts";
 import {
   changedInputCategories,
   comparisonBase,
@@ -503,6 +503,13 @@ it("reads a kill as out of memory and any other failure as a failure", () => {
   expect(exited(0)).toMatchObject({ ok: true, outOfMemory: false });
   expect(exited(1)).toMatchObject({ ok: false, outOfMemory: false });
   expect(exited(137)).toMatchObject({ ok: false, outOfMemory: true });
+  const typeChecker = (reason: string) =>
+    stepResult(
+      { _tag: "Exited", code: ExitCode(1) },
+      `error: Linting could not start\n\u001b[31mError running type-aware linter: "${reason}"\u001b[0m\n`,
+    );
+  expect(typeChecker("exit status: signal: 9 (SIGKILL)")).toMatchObject({ outOfMemory: true });
+  expect(typeChecker("exit status: exit status: 1")).toMatchObject({ outOfMemory: false });
   expect(stepResult({ _tag: "Signaled", signal: "SIGKILL" }, "out")).toMatchObject({
     ok: false,
     outOfMemory: true,
@@ -546,6 +553,28 @@ it("checks every package and the root files in parts when memory is short, and n
     "> vp check (packages/example) needs about 0.9 GiB of memory and 0.5 GiB is free",
   );
   expect(short.stdout).toContain("pass  check (files outside packages)");
+});
+
+it("names the only affected package when the free memory does not hold it", () => {
+  using project = launcherFixture();
+  project.write(project.source, "export const value = 2;\n");
+  const result = project.run("", ["--compact"], { FREE_MEMORY: String(0.5 * GiB) });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout).toContain("> vp check (packages/example) needs about 0.9 GiB");
+  expect(result.stdout).not.toContain("parts");
+});
+
+it("reads the free memory of a Mac from vm_stat", () => {
+  const output = [
+    "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+    "Pages free:                              100000.",
+    "Pages active:                            400000.",
+    "Pages inactive:                          200000.",
+    "Pages speculative:                        10000.",
+    "Pages wired down:                        150000.",
+  ].join("\n");
+  expect(parseVmStat(output)).toBe(310_000 * 16_384);
+  expect(parseVmStat("")).toBeUndefined();
 });
 
 it("checks the whole workspace in one step when the memory holds it", () => {

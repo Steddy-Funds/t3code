@@ -95,11 +95,13 @@ const readRoute = Effect.fn("Compute.readRoute")(function* (
   return yield* decodeRoute(config);
 });
 
+const isPlainName = (name: string) => /^[\w-]+$/u.test(name);
+
 export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvider")(
   function* (...input: Parameters<typeof readRoute>) {
     const { model_provider, model_providers } = yield* readRoute(...input);
     return model_provider !== undefined &&
-      /^[\w-]+$/u.test(model_provider) &&
+      isPlainName(model_provider) &&
       model_providers?.[model_provider] !== undefined
       ? model_provider
       : undefined;
@@ -110,7 +112,8 @@ export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvide
 export const codexApiAddress = Effect.fn("Compute.codexApiAddress")(
   function* (...input: Parameters<typeof readRoute>) {
     const { model_provider, model_providers } = yield* readRoute(...input);
-    const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
+    if (model_provider === undefined || !isPlainName(model_provider)) return undefined;
+    const table = model_providers?.[model_provider];
     return typeof table?.base_url === "string" && table.env_key === undefined
       ? table.base_url
       : undefined;

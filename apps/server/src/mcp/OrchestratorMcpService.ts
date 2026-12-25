@@ -118,7 +118,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
-import { firstBudget, threadDetailBudget } from "./toolkits/threadBudget/calls.ts";
+import { UserClock } from "../userClock/UserClock.ts";
+import {
+  type BudgetServices,
+  firstBudget,
+  threadDetailBudget,
+} from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
@@ -1687,7 +1692,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
-  const budgets = yield* ThreadBudgets;
+  const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
 
@@ -3876,7 +3881,7 @@ const make = Effect.gen(function* () {
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const budget = isRetryOfAcceptedDelegation
         ? undefined
-        : yield* firstBudget(budgets, scope, input);
+        : yield* firstBudget(budgeting, scope, input);
       const committedChild = isRetryOfAcceptedDelegation
         ? yield* threadManagement
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
@@ -4381,7 +4386,7 @@ const make = Effect.gen(function* () {
             const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
             const budget = isRetryOfAcceptedCreation
               ? undefined
-              : yield* firstBudget(budgets, scope, request);
+              : yield* firstBudget(budgeting, scope, request);
             const committedThread = isRetryOfAcceptedCreation
               ? yield* threadManagement
                   .getThreadShell(threadId)
@@ -4788,7 +4793,7 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         firstPage,
         yield* readPinCatalog,
-        yield* threadDetailBudget(budgets, target.thread.budget),
+        yield* threadDetailBudget(budgeting, target.thread.budget),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =
@@ -5163,5 +5168,6 @@ export const layer: Layer.Layer<
   | RemoteDelegation.RemoteDelegation
   | DelegateLaunches.DelegateLaunches
   | ThreadBudgets
+  | UserClock
   | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

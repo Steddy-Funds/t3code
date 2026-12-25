@@ -35,6 +35,7 @@ import { failure } from "../../../compute/Core.ts";
 import * as GatewayKeys from "../../../gatewayBudget/GatewayKeys.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import type { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
+import * as UserClock from "../../../userClock/UserClock.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -299,6 +300,7 @@ const clientLaunchHarness = (input: {
     layerSupport,
     layerWrappedLaunches,
     input.budgets ?? Layer.empty,
+    UserClock.layerOf(null),
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,

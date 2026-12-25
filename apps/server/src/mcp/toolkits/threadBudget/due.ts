@@ -4,6 +4,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import type { UserClock } from "../../../userClock/UserClock.ts";
+
 const unitMinutes: Readonly<Record<string, number>> = {
   m: 1,
   min: 1,
@@ -59,28 +61,55 @@ const spanMinutes = (text: string) =>
     : undefined;
 
 const refused = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message: `${message} Nothing was done.` });
+  Effect.fail(
+    new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `${message} Nothing was done.`,
+    }),
+  );
 
-export const parseDue = Effect.fn("threadBudget.parseDue")(function* (due: string) {
+type Clock = UserClock["Service"];
+
+const exactMoment = (text: string, now: DateTime.Utc) => {
+  const minutes = spanMinutes(text.toLowerCase());
+  if (minutes !== undefined)
+    return Option.some(DateTime.addDuration(now, Duration.minutes(minutes)));
+  return timeWithOffset.test(text)
+    ? Option.map(DateTime.make(text), DateTime.toUtc)
+    : Option.none<DateTime.Utc>();
+};
+
+export const parseDue = Effect.fn("threadBudget.parseDue")(function* (clock: Clock, due: string) {
   const text = due.trim();
   const now = yield* DateTime.now;
-  const minutes = spanMinutes(text.toLowerCase());
-  const at =
-    minutes === undefined
-      ? timeWithOffset.test(text)
-        ? DateTime.make(text)
-        : Option.none()
-      : DateTime.make(DateTime.toEpochMillis(now) + Duration.toMillis(Duration.minutes(minutes)));
-  if (Option.isNone(at))
-    return yield* refused(
-      `T3 can't read the due date "${text}". Pass a time with its offset, such as 2026-01-31T18:00:00+01:00, or a span from now, such as "3 hours" or "90 minutes". It is now ${DateTime.formatIso(now)}.`,
-    );
-  if (!DateTime.isGreaterThan(at.value, now))
-    return yield* refused(
-      `The due date ${DateTime.formatIso(at.value)} has passed: it is now ${DateTime.formatIso(now)}.`,
-    );
-  return DateTime.toUtc(at.value);
+  const nowSaid = yield* clock.say(now);
+  const passed = (moment: DateTime.Utc) =>
+    clock
+      .say(moment)
+      .pipe(
+        Effect.flatMap((said) =>
+          refused(
+            `The due date ${said} has passed: it is now ${nowSaid}. Another day needs its date.`,
+          ),
+        ),
+      );
+  const exact = exactMoment(text, now);
+  if (Option.isSome(exact))
+    return DateTime.isGreaterThan(exact.value, now) ? exact.value : yield* passed(exact.value);
+  return yield* clock.at(text).pipe(
+    Effect.catchTags({
+      TimePassedError: ({ moment }) => passed(moment),
+      UserClockUnknownError: () =>
+        refused(
+          `T3 doesn't know the user's time zone, so it can't tell when "${text}" is. Ask the user for it, and add its IANA name: "18:00 Europe/London".`,
+        ),
+      TimeNotReadError: () =>
+        refused(
+          `T3 can't read the due date "${text}". Pass the time as the user said it, such as "18:00", "6pm" or "2026-01-31T18:00", with a zone they named as a place ("18:00 America/New_York"), or a span from now, such as "3 hours". It is now ${nowSaid}.`,
+        ),
+    }),
+  );
 });
 
-export const parseOptionalDue = (due: string | undefined) =>
-  due?.trim() ? parseDue(due) : Effect.undefined;
+export const parseOptionalDue = (clock: Clock, due: string | undefined) =>
+  due?.trim() ? parseDue(clock, due) : Effect.undefined;

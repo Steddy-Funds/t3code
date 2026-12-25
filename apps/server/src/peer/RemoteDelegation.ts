@@ -51,7 +51,8 @@ import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
-import { firstBudget, sentDue } from "../mcp/toolkits/threadBudget/calls.ts";
+import { UserClock } from "../userClock/UserClock.ts";
+import { type BudgetServices, firstBudget, sentDue } from "../mcp/toolkits/threadBudget/calls.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -185,7 +186,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const random = yield* SecureRandom.SecureRandom;
-  const budgets = yield* ThreadBudgets;
+  const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
   );
@@ -384,7 +385,7 @@ const make = Effect.gen(function* () {
       );
       const budget = (yield* threads.hasReceipt(commandId))
         ? undefined
-        : yield* firstBudget(budgets, scope, input, "linked");
+        : yield* firstBudget(budgeting, scope, input, "linked");
       const projectId = yield* resolveRemoteProject(
         scope,
         target.environmentId,

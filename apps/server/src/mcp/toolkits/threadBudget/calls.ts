@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 
 import { dueOf } from "../../../budget/budgetPolicy.ts";
 import type { ThreadBudgetBy, ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
+import type { UserClock } from "../../../userClock/UserClock.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
 import { parseOptionalDue } from "./due.ts";
 
@@ -42,6 +43,11 @@ interface AskedBudget {
 
 const MAYBE_STARTED_BEFORE =
   " An earlier call with this clientRequestId may have started it, though: look there with t3_thread_list before you start it again.";
+
+export interface BudgetServices {
+  readonly budgets: ThreadBudgets["Service"];
+  readonly clock: UserClock["Service"];
+}
 
 export type BudgetCaller = Extract<ThreadBudgetBy, { readonly type: "agent" }>;
 
@@ -75,7 +81,7 @@ export const requireBudgetCaller = (scope: McpInvocationScope) => {
 };
 
 export const firstBudget = Effect.fn("threadBudget.firstBudget")(function* (
-  budgets: ThreadBudgets["Service"],
+  { budgets, clock }: BudgetServices,
   scope: McpInvocationScope,
   asked: AskedBudget,
   startedAt: StartedAt = "here",
@@ -84,7 +90,7 @@ export const firstBudget = Effect.fn("threadBudget.firstBudget")(function* (
     startedAt === "linked" && asked.clientRequestId !== undefined ? MAYBE_STARTED_BEFORE : "";
   const refused = ({ code, message }: OrchestratorMcpFailure) =>
     new OrchestratorMcpFailure({ code, message: `${message}${before}` });
-  const dueAt = yield* parseOptionalDue(asked.due).pipe(Effect.mapError(refused));
+  const dueAt = yield* parseOptionalDue(clock, asked.due).pipe(Effect.mapError(refused));
   if (asked.usd === undefined && dueAt === undefined) return undefined;
   const by = yield* requireBudgetCaller(scope);
   return yield* budgets
@@ -107,7 +113,7 @@ const amountsNow = (budgets: ThreadBudgets["Service"], { id }: ThreadBudget) =>
   );
 
 export const threadDetailBudget = Effect.fn("threadBudget.threadDetailBudget")(function* (
-  budgets: ThreadBudgets["Service"],
+  { budgets, clock }: BudgetServices,
   budget: ThreadBudget | null | undefined,
 ) {
   if (budget == null) return undefined;
@@ -117,8 +123,8 @@ export const threadDetailBudget = Effect.fn("threadBudget.threadDetailBudget")(f
     usd: budget.usd,
     usedUsd: Math.max(budget.usedUsd, now?.usedUsd ?? 0),
     ...(now?.stopUsd == null ? {} : { stopUsd: now.stopUsd }),
-    dueAt: dueAt && DateTime.formatIso(dueAt),
+    dueAt: dueAt && (yield* clock.say(dueAt)),
     hard: budget.hard,
-    startedAt: DateTime.formatIso(budget.startedAt),
+    startedAt: yield* clock.say(budget.startedAt),
   };
 });

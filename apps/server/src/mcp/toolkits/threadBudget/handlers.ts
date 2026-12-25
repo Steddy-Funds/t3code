@@ -3,18 +3,25 @@ import {
   OrchestratorMcpFailure,
   type ThreadBudgetError,
   type ThreadBudgetRead,
+  type ThreadBudgetReading,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, readCaller } from "../../threadAccess.ts";
+import { onUsersClock } from "./answerTimes.ts";
 import { budgetRefused, requireBudgetCaller } from "./calls.ts";
 import { parseOptionalDue } from "./due.ts";
 import { linkedBudget } from "./linkedBudget.ts";
-import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./tools.ts";
+import {
+  type ThreadBudgetAnswer,
+  ThreadBudgetToolkit,
+  type ThreadBudgetToolInput,
+} from "./tools.ts";
 
 const DEAREST_AGENTS = 10;
 
@@ -28,23 +35,37 @@ const titledOnlyIn =
   <T extends { readonly environmentId: EnvironmentId; readonly title: string }>(thread: T): T =>
     thread.environmentId === environmentId ? thread : { ...thread, title: "" };
 
-const answer = Effect.fn("threadBudget.answer")(function* (caller: Caller, read: ThreadBudgetRead) {
-  const visible =
-    fencingLinkOrigin(caller) === undefined
-      ? <T>(thread: T) => thread
-      : titledOnlyIn(caller.scope.environmentId);
+const isoTimes = (reading: ThreadBudgetReading) => ({
+  ...reading,
+  startedAt: DateTime.formatIso(reading.startedAt),
+  dueAt: reading.dueAt && DateTime.formatIso(reading.dueAt),
+  stopAt: reading.stopAt && DateTime.formatIso(reading.stopAt),
+});
+
+const answer = Effect.fn("threadBudget.answer")(function* (
+  clock: UserClock["Service"],
+  caller: Caller,
+  read: ThreadBudgetRead,
+) {
+  const isLinked = fencingLinkOrigin(caller) !== undefined;
+  const visible = isLinked ? titledOnlyIn(caller.scope.environmentId) : <T>(thread: T) => thread;
   const dearest = read.agents.toSorted((left, right) => right.usedUsd - left.usedUsd);
   const others = dearest.slice(DEAREST_AGENTS);
-  return {
+  const inIso: ThreadBudgetAnswer = {
     ...read,
-    nearestAbove: read.nearestAbove && visible(read.nearestAbove),
-    agents: dearest.slice(0, DEAREST_AGENTS).map((agent) => visible(agent)),
+    budget: read.budget && isoTimes(read.budget),
+    nearestAbove: read.nearestAbove && isoTimes(visible(read.nearestAbove)),
+    agents: dearest.slice(0, DEAREST_AGENTS).map((agent) => ({
+      ...visible(agent),
+      dueAt: agent.dueAt && DateTime.formatIso(agent.dueAt),
+    })),
     rest: {
       agents: read.rest.agents + others.length,
       usedUsd: others.reduce((sum, { usedUsd }) => sum + usedUsd, read.rest.usedUsd),
     },
     now: DateTime.formatIso(yield* DateTime.now),
   };
+  return isLinked ? inIso : yield* onUsersClock(clock, inIso);
 });
 
 const targetOf = (caller: Caller, input: Input) => {
@@ -54,19 +75,19 @@ const targetOf = (caller: Caller, input: Input) => {
     : Effect.succeed(threadId);
 };
 
-const answered = <R>(
-  caller: Caller,
-  result: Effect.Effect<ThreadBudgetRead, ThreadBudgetError, R>,
-) =>
-  result.pipe(
-    Effect.mapError(budgetRefused),
-    Effect.flatMap((read) => answer(caller, read)),
-  );
-
 export const layer = McpToolAccess.toLayer(
   ThreadBudgetToolkit,
   Effect.gen(function* () {
     const budgets = yield* ThreadBudgets;
+    const clock = yield* UserClock;
+    const answered = <R>(
+      caller: Caller,
+      result: Effect.Effect<ThreadBudgetRead, ThreadBudgetError, R>,
+    ) =>
+      result.pipe(
+        Effect.mapError(budgetRefused),
+        Effect.flatMap((read) => answer(clock, caller, read)),
+      );
 
     const read = Effect.fn("threadBudget.read")(function* (input: Input) {
       const caller = yield* readCaller();
@@ -77,7 +98,7 @@ export const layer = McpToolAccess.toLayer(
       const caller = yield* readCaller();
       const by = yield* requireBudgetCaller(caller.scope);
       const threadId = yield* targetOf(caller, input);
-      const at = yield* parseOptionalDue(input.due);
+      const at = yield* parseOptionalDue(clock, input.due);
       const { usd, hard } = input;
       if (input.action === "go_on")
         return yield* answered(
@@ -106,10 +127,13 @@ export const layer = McpToolAccess.toLayer(
 
     return {
       t3_thread_budget: McpToolAccess.beforeForwarding(
-        McpToolAccess.either(
-          (input: Input) => input.action === "read",
-          McpToolAccess.reads(read),
-          McpToolAccess.writesThreads((input) => [input.threadId], change),
+        McpToolAccess.afterForwarding(
+          McpToolAccess.either(
+            (input: Input) => input.action === "read",
+            McpToolAccess.reads(read),
+            McpToolAccess.writesThreads((input) => [input.threadId], change),
+          ),
+          (_input, _environmentId, result) => onUsersClock(clock, result),
         ),
         yield* linkedBudget,
       ),

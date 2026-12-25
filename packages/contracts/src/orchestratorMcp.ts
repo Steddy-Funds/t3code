@@ -234,7 +234,7 @@ const OrchestratorMcpChildBudget = {
   due: Schema.optional(
     Schema.String.annotate({
       description:
-        "Due date: a time with offset, or a span such as '90 minutes'. Only for work the user gave one, and never later than yours. Late, it goes on and you are woken.",
+        "Due date: a time on the user's clock as they said it, such as '18:00' (add no offset), or a span such as '90 minutes'. Only for work the user gave one, and never later than yours. Late, it goes on and you are woken.",
     }),
   ),
 };
@@ -639,9 +639,9 @@ const OrchestratorMcpThreadBudget = Schema.optional(
     usd: Schema.NullOr(Schema.Finite),
     usedUsd: Schema.Finite,
     stopUsd: Schema.optional(Schema.Finite),
-    dueAt: Schema.NullOr(IsoDateTime),
+    dueAt: Schema.NullOr(Schema.String),
     hard: Schema.Boolean,
-    startedAt: IsoDateTime,
+    startedAt: Schema.String,
   }),
 ).annotate({
   description: "The thread's own budget, for it and every agent under it. Absent when it has none.",

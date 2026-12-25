@@ -8,12 +8,18 @@ import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as UserClock from "../../../userClock/UserClock.ts";
 import type * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { McpInvocationContext as Invocation } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as ThreadBudgetHandlers from "./handlers.ts";
-import { budgetAgent, emptyBudgetRead, recordingBudgets } from "./recordingBudgets.testkit.ts";
+import {
+  budgetAgent,
+  budgetReading,
+  emptyBudgetRead,
+  recordingBudgets,
+} from "./recordingBudgets.testkit.ts";
 import { type ThreadBudgetToolInput, ThreadBudgetToolkit } from "./tools.ts";
 
 const here = EnvironmentId.make("environment");
@@ -21,6 +27,8 @@ const elsewhere = EnvironmentId.make("environment-elsewhere");
 const own = ThreadId.make("thread:own");
 const child = ThreadId.make("thread:child");
 const agent = { type: "agent", threadId: own } as const;
+
+const newYork = { timeZone: "America/New_York", hour12: true };
 
 const byThread: McpInvocationContext.McpInvocationScope = {
   environmentId: here,
@@ -45,7 +53,9 @@ const sentFrom = (environmentId: EnvironmentId) => ({ environmentId, threadId: o
 
 const toolWith = (budgets = recordingBudgets()) => {
   const layerHandlers = McpToolAccess.HandlersLayer.layer(ThreadBudgetHandlers.layer).pipe(
-    Layer.provideMerge(Layer.mergeAll(budgets.layer, liveThreadsLayer, NodeCrypto.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(budgets.layer, liveThreadsLayer, NodeCrypto.layer, UserClock.layerOf(newYork)),
+    ),
   );
   const call = (
     input: ThreadBudgetToolInput & Readonly<Record<string, Schema.Json | undefined>>,
@@ -137,6 +147,38 @@ it.effect("passes the service's refusal on in its words", () =>
         message: "Only $4.20 is left above.",
       });
     }
+  }),
+);
+
+it.effect("says each time on the user's clock, and leaves a linked machine to say it there", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-01-30T20:00:00.000Z"));
+    const dueAt = DateTime.makeUnsafe("2026-01-30T23:00:00.000Z");
+    const later = DateTime.makeUnsafe("2026-02-01T23:00:00.000Z");
+    const { call } = toolWith(
+      recordingBudgets({
+        read: (threadId) => ({
+          ...emptyBudgetRead(threadId),
+          budget: { ...budgetReading(threadId, { leftUsd: 5 }), dueAt, stopAt: dueAt },
+          nearestAbove: { ...budgetReading(child, { leftUsd: 5 }), dueAt: later },
+          agents: [{ ...budgetAgent(child, 1), dueAt }],
+        }),
+      }),
+    );
+    assert.nestedInclude(yield* call({ action: "set", due: "6pm" }), {
+      "budget.dueAt": "6:00 PM America/New_York",
+      "budget.stopAt": "6:00 PM America/New_York",
+      "nearestAbove.dueAt": "Sun, Feb 1, 6:00 PM America/New_York",
+      "agents[0].dueAt": "6:00 PM America/New_York",
+      now: "3:00 PM America/New_York",
+    });
+    assert.nestedInclude(
+      yield* call(
+        { action: "read", threadId: own },
+        byClient({ access: "full-access", linked: true, senderThread: sentFrom(elsewhere) }),
+      ),
+      { "budget.dueAt": "2026-01-30T23:00:00.000Z", now: "2026-01-30T20:00:00.000Z" },
+    );
   }),
 );
 

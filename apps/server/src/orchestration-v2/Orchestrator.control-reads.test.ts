@@ -26,6 +26,8 @@ import {
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
+  type ThreadBudget,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -1897,6 +1899,75 @@ it.effect("settles only the stopped run's background work, once", () =>
       `${commandItem(2)}:running`,
       `${commandItem(3)}:running`,
     ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a started thread has its budget from its first event, once per start", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const parentThreadId = ThreadId.make("thread:budget-parent");
+    const startedAt = yield* DateTime.now;
+    const budget = (id: string): ThreadBudget => ({
+      id: ThreadBudgetId.make(id),
+      startedAt: startedAt,
+      changedAt: startedAt,
+      offsetUsd: 0,
+      usd: 50,
+      dueAt: null,
+      hard: false,
+      wentOnTo: {},
+      usedUsd: 0,
+      warnedPercent: { usd: 0, due: 0 },
+      linked: [],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-budget-parent"),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("project:budget"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "agent",
+      creationSource: "mcp",
+      budget: budget("budget:parent"),
+      initialMessage: {
+        messageId: MessageId.make("message:budget-parent"),
+        text: "Split the work",
+        attachments: [],
+      },
+    });
+    const parent = yield* projections.getThreadProjection(parentThreadId);
+    assert.equal(parent.thread.budget?.id, "budget:parent");
+    const parentRun = parent.runs[0]!;
+    const start = (budgetId: string) =>
+      orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make("delegate-with-budget"),
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Take a part",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+        budget: budget(budgetId),
+      });
+    const first = yield* start("budget:child");
+    const created = first.storedEvents[0]!.event;
+    assert.equal(created.type === "thread.created" && created.payload.budget?.id, "budget:child");
+    yield* start("budget:retried");
+    const { subagents } = yield* projections.getThreadProjection(parentThreadId);
+    assert.lengthOf(subagents, 1);
+    const child = yield* projections.getThreadProjection(subagents[0]!.childThreadId!);
+    assert.equal(child.thread.budget?.id, "budget:child");
+    assert.lengthOf(child.runs, 1);
   }).pipe(Effect.provide(layerTest)),
 );
 

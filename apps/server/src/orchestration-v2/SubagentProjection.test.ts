@@ -13,6 +13,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -72,7 +73,7 @@ function makeParentThread(): OrchestrationV2AppThread {
 }
 
 it.each(["provider", "mcp"] as const)(
-  "a %s child keeps autonomy without inheriting pin classes or settlement protections",
+  "a %s child keeps autonomy without inheriting pin classes, settlement protections or budgets",
   (creationSource) => {
     const parentThread = {
       ...makeParentThread(),
@@ -81,6 +82,20 @@ it.each(["provider", "mcp"] as const)(
       pinOrderKey: "a0",
       autoSettleDisabledAt: parentCreatedAt,
       tags: ["autonomy:on", "pin:incident"],
+      budget: {
+        id: ThreadBudgetId.make("budget:parent"),
+        startedAt: parentCreatedAt,
+        changedAt: parentCreatedAt,
+        offsetUsd: 0,
+        usd: 50,
+        dueAt: null,
+        hard: false,
+        wentOnTo: {},
+        usedUsd: 0,
+        warnedPercent: { usd: 0, due: 0 },
+        linked: [],
+      },
+      budgetsAbove: [],
     };
     const childThread = makeSubagentChildThread({
       parentThread,
@@ -102,6 +117,8 @@ it.each(["provider", "mcp"] as const)(
     assert.isNull(childThread.pinOrderKey);
     assert.deepEqual(childThread.tags, ["autonomy:on"]);
     assert.isNull(childThread.autoSettleDisabledAt);
+    assert.isUndefined(childThread.budget);
+    assert.isUndefined(childThread.budgetsAbove);
   },
 );
 

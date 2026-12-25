@@ -1,5 +1,7 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
+import { type M, msg } from "gt-i18n";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -114,6 +116,30 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
   return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
+}
+
+export function budgetStopNotice(
+  state: OrchestrationV2BudgetStop["state"],
+  time: string | null,
+  resolve: M,
+): { readonly title: string; readonly description: string | null } {
+  switch (state) {
+    case "paused":
+      return {
+        title: resolve(msg("Paused: the gateway's budget is used up")),
+        description:
+          time === null
+            ? resolve(msg("Goes on by itself soon"))
+            : resolve(msg`Goes on by itself around ${{ time }}`),
+      };
+    case "checking":
+      return { title: resolve(msg("Stopped, checking why")), description: null };
+    case "stopped":
+      return {
+        title: resolve(msg("Stopped: the gateway's budget was used up")),
+        description: resolve(msg("Send a message to go on")),
+      };
+  }
 }
 
 /** Row status: a failure the user has already opened settles to ready, like Done. */

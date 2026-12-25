@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { budgetStopNotice } from "@t3tools/client-runtime/state/thread-status";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
@@ -86,6 +87,10 @@ function UsageLimitRecoveryCardContent(props: {
   const resumesUpcoming = canSchedule && scheduled && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
+  const budgetStop = thread.source.budgetStop;
+  const budgetNotice =
+    budgetStop && budgetStopNotice(budgetStop.state, resumesUpcoming ? resetDate : null, m);
+  const offersResume = budgetStop === undefined || budgetStop.state === "paused";
   const resetText =
     resetDate === null
       ? null
@@ -151,27 +156,29 @@ function UsageLimitRecoveryCardContent(props: {
             .finally(() => setActionPending(false));
         },
       };
-  const message = workspaceLimit
-    ? copied
-      ? m(msg("Request copied. Send it to your workspace admin."))
-      : m(
-          msg(
-            "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.",
-          ),
-        )
-    : chatGptLimit
-      ? (resetText ?? m(msg("Review your usage settings in ChatGPT.")))
-      : resetDate !== null
-        ? resumesUpcoming
-          ? m(msg`Usage limit reached. Resumes ${{ date: resetDate }}.`)
-          : resetPassed
-            ? m(msg`Usage limit reached. Reset ${{ date: resetDate }}.`)
-            : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
+  const message = budgetNotice
+    ? [budgetNotice.title, budgetNotice.description].filter(Boolean).join(". ")
+    : workspaceLimit
+      ? copied
+        ? m(msg("Request copied. Send it to your workspace admin."))
         : m(
             msg(
-              "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+              "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.",
             ),
-          );
+          )
+      : chatGptLimit
+        ? (resetText ?? m(msg("Review your usage settings in ChatGPT.")))
+        : resetDate !== null
+          ? resumesUpcoming
+            ? m(msg`Usage limit reached. Resumes ${{ date: resetDate }}.`)
+            : resetPassed
+              ? m(msg`Usage limit reached. Reset ${{ date: resetDate }}.`)
+              : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
+          : m(
+              msg(
+                "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+              ),
+            );
 
   return (
     <View
@@ -196,7 +203,7 @@ function UsageLimitRecoveryCardContent(props: {
         <Text fontSize={14} color={chatGptLimit ? theme.muted : theme.warningForeground}>
           {message}
         </Text>
-        {chatGptLimit || canSchedule ? (
+        {chatGptLimit || (canSchedule && offersResume) ? (
           // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
           <View
             layout={{
@@ -210,7 +217,7 @@ function UsageLimitRecoveryCardContent(props: {
             {chatGptLimit ? (
               <RecoveryAction label={action.label} disabled={actionPending} onPress={action.run} />
             ) : null}
-            {canSchedule ? (
+            {canSchedule && offersResume ? (
               <>
                 <RecoveryAction
                   label={

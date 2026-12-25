@@ -178,9 +178,9 @@ startup_timeout_sec = 2
       `SELECT json_extract(payload_json, '$.status') AS status FROM orchestration_v2_projection_runs WHERE thread_id = '${threadId}'`,
     ).filter(({ status }) => status === "completed").length;
   const threadIds = () =>
-    query<{ thread_id: string }>(
-      "SELECT thread_id FROM orchestration_v2_projection_threads",
-    ).map(({ thread_id }) => thread_id);
+    query<{ thread_id: string }>("SELECT thread_id FROM orchestration_v2_projection_threads").map(
+      ({ thread_id }) => thread_id,
+    );
 
   const startThread = async (instanceId: string, text: string) => {
     const known = new Set(threadIds());
@@ -221,8 +221,7 @@ startup_timeout_sec = 2
       await until("the server listens", () => NodeFS.existsSync(runtimeFile));
       await cli("project", "add", project, "--title", "demo");
     },
-    timesAppKeysWasBuilt: () =>
-      NodeFS.readFileSync(at("builds"), "utf8").trim().split("\n").length,
+    timesAppKeysWasBuilt: () => NodeFS.readFileSync(at("builds"), "utf8").trim().split("\n").length,
     stop: async () => {
       const ended = new Promise((resolve) => server.once("exit", resolve));
       server.kill("SIGTERM");

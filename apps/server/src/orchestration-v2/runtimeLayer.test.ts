@@ -517,7 +517,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
-  Layer.provide(layerUnbound),
+  Layer.provide([layerUnbound, AppKeys.layerNone]),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),

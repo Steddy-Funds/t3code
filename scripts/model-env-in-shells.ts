@@ -7,12 +7,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 
 import { CALL_IT, Gateway, RUN_IT } from "./model-env-in-shells/gateway.ts";
-import {
-  DRIVERS,
-  type Driver,
-  startServer,
-  until,
-} from "./model-env-in-shells/throwawayServer.ts";
+import { DRIVERS, type Driver, startServer, until } from "./model-env-in-shells/throwawayServer.ts";
 
 const HELP = `Usage: node scripts/model-env-in-shells.ts [--gateway-url <url>] claudeAgent|codex...
 
@@ -117,11 +112,7 @@ const showsItHidden = (t3: Server) => {
   check("the thread shows the output with the key hidden", (shown[0]?.n ?? 0) > 0);
 };
 
-const using = async (
-  t3: Server,
-  gateway: Gateway,
-  prove: () => Promise<void>,
-) => {
+const using = async (t3: Server, gateway: Gateway, prove: () => Promise<void>) => {
   const failedBefore = failures;
   try {
     await prove();

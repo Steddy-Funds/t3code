@@ -3,6 +3,7 @@ import type {
   MailId,
   MailKind,
   MailOrigin,
+  MailSender,
   OpenMailQuestion,
   ThreadId,
 } from "@t3tools/contracts";
@@ -10,7 +11,18 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-export type ScreenedKind = Extract<MailKind, "decision" | "gallery">;
+export type ScreenedKind = Exclude<MailKind, "money">;
+
+export const screenedKind = ({
+  kind,
+  origin,
+}: {
+  readonly kind: MailKind;
+  readonly origin: MailSender["origin"];
+}): ScreenedKind | null => {
+  if (kind === "money") return null;
+  return origin === "external" || kind === "decision" || kind === "gallery" ? kind : null;
+};
 
 export interface MailToScreen {
   readonly id: MailId;

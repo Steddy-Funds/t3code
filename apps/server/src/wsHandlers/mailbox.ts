@@ -15,6 +15,7 @@ export const mailboxHandlers = Effect.gen(function* () {
     [WS_METHODS.mailboxClosed]: (input) => mailbox.closed(input),
     [WS_METHODS.mailboxDone]: (input) => mailbox.done(input),
     [WS_METHODS.mailboxUndo]: (input) => mailbox.undo(input),
+    [WS_METHODS.mailboxAddFile]: (input) => mailbox.addFile(input),
     [WS_METHODS.mailboxOpened]: (input) => mailbox.opened(input),
     [WS_METHODS.mailboxLeft]: (input) => mailbox.left(input),
     [WS_METHODS.mailboxGuidelines]: () => mailbox.guidelines,

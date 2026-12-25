@@ -576,11 +576,14 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import {
+  MailAddFileInput,
   MailAlreadyClosedError,
+  MailAttachmentNotFoundError,
   MailClosedInput,
   MailClosedPage,
   MailDetail,
   MailDoneInput,
+  MailFile,
   MailGuidelines,
   MailHasQuestionsError,
   MailHeldResult,
@@ -592,6 +595,7 @@ import {
   MailPushUnsubscribeInput,
   MailSeenInput,
   MailUndoInput,
+  MailUndoNotNewestError,
   MailUndoTooLateError,
   MailboxError,
   MailboxSnapshot,
@@ -782,6 +786,7 @@ export const WS_METHODS = {
   mailboxClosed: "mailbox.closed",
   mailboxDone: "mailbox.done",
   mailboxUndo: "mailbox.undo",
+  mailboxAddFile: "mailbox.addFile",
   mailboxOpened: "mailbox.opened",
   mailboxLeft: "mailbox.left",
   mailboxGuidelines: "mailbox.guidelines",
@@ -2680,7 +2685,19 @@ const WsMailboxUndoRpc = Rpc.make(WS_METHODS.mailboxUndo, {
   payload: MailUndoInput,
   error: Schema.Union([
     MailNotFoundError,
+    MailUndoNotNewestError,
     MailUndoTooLateError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsMailboxAddFileRpc = Rpc.make(WS_METHODS.mailboxAddFile, {
+  payload: MailAddFileInput,
+  success: MailFile,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailAttachmentNotFoundError,
     MailboxError,
     EnvironmentAuthorizationError,
   ]),
@@ -3571,6 +3588,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxClosedRpc,
   WsMailboxDoneRpc,
   WsMailboxUndoRpc,
+  WsMailboxAddFileRpc,
   WsMailboxOpenedRpc,
   WsMailboxLeftRpc,
   WsMailboxGuidelinesRpc,

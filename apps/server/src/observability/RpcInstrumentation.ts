@@ -369,6 +369,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.mailboxClosed]: "mailbox",
   [WS_METHODS.mailboxDone]: "mailbox",
   [WS_METHODS.mailboxUndo]: "mailbox",
+  [WS_METHODS.mailboxAddFile]: "mailbox",
   [WS_METHODS.mailboxOpened]: "mailbox",
   [WS_METHODS.mailboxLeft]: "mailbox",
   [WS_METHODS.mailboxGuidelines]: "mailbox",

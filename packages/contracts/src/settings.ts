@@ -2843,12 +2843,14 @@ export function requiredScopesForServerSettingsPatch(
     changesProviders = true;
   }
   return [
-    ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
-    ...(changesProviders ? [AuthProvidersManageScope] : []),
-    ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
-    ...mailboxPatchScopes(patch),
+    ...new Set([
+      ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
+      ...(changesProviders ? [AuthProvidersManageScope] : []),
+      ...(changesAccess ? [AuthAccessWriteScope] : []),
+      // Saving a script is choosing a command for the host to run, wherever the patch carries it.
+      ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+      ...mailboxPatchScopes(patch),
+    ]),
   ];
 }
 

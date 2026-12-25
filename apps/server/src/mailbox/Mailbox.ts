@@ -1,5 +1,7 @@
 import {
+  type MailAddFileInput,
   type MailAlreadyClosedError,
+  type MailAttachmentNotFoundError,
   type MailboxError,
   MailboxNotAvailableError,
   type MailboxSnapshot,
@@ -7,6 +9,7 @@ import {
   type MailClosedPage,
   type MailDetail,
   type MailDoneInput,
+  type MailFile,
   type MailFileHash,
   type MailGuidelines,
   type MailHasQuestionsError,
@@ -14,12 +17,15 @@ import {
   type MailId,
   type MailInput,
   type MailMessageId,
+  type MailMessageIdReusedError,
   type MailMovedOnError,
   type MailNotFoundError,
+  type MailNotYourTurnError,
   type MailReply,
   type MailSeenInput,
   type MailSurface,
   type MailUndoInput,
+  type MailUndoNotNewestError,
   type MailUndoTooLateError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -53,7 +59,14 @@ export class Mailbox extends Context.Service<
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
     readonly reply: (
       input: UncheckedMailReplies,
-    ) => Effect.Effect<MailHeldResult, MailNotFoundError | MailMovedOnError | MailboxError>;
+    ) => Effect.Effect<
+      MailHeldResult,
+      | MailNotFoundError
+      | MailMovedOnError
+      | MailNotYourTurnError
+      | MailMessageIdReusedError
+      | MailboxError
+    >;
     readonly done: (
       input: MailDoneInput,
     ) => Effect.Effect<
@@ -66,7 +79,13 @@ export class Mailbox extends Context.Service<
     >;
     readonly undo: (
       input: MailUndoInput,
-    ) => Effect.Effect<void, MailNotFoundError | MailUndoTooLateError | MailboxError>;
+    ) => Effect.Effect<
+      void,
+      MailNotFoundError | MailUndoNotNewestError | MailUndoTooLateError | MailboxError
+    >;
+    readonly addFile: (
+      input: MailAddFileInput,
+    ) => Effect.Effect<MailFile, MailNotFoundError | MailAttachmentNotFoundError | MailboxError>;
     readonly opened: (
       input: MailSeenInput,
     ) => Effect.Effect<void, MailNotFoundError | MailboxError>;
@@ -89,6 +108,7 @@ export const layer = Layer.succeed(Mailbox, {
   reply: notAvailable("mailbox.reply"),
   done: notAvailable("mailbox.done"),
   undo: notAvailable("mailbox.undo"),
+  addFile: notAvailable("mailbox.addFile"),
   opened: notAvailable("mailbox.opened"),
   left: notAvailable("mailbox.left"),
   guidelines: notAvailable("mailbox.guidelines")(),

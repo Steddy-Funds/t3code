@@ -16,6 +16,7 @@ import {
   type MailSaidDraft,
   type MailStuck,
   type MailUserMessage,
+  OrchestratorMcpClientRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -38,6 +39,15 @@ export class MailFileUnreadableError extends Schema.TaggedError<MailFileUnreadab
 ) {
   override get message() {
     return `The file ${this.path} couldn't be read, so the mail wasn't sent.`;
+  }
+}
+
+export class MailRequestReusedError extends Schema.TaggedError<MailRequestReusedError>()(
+  "MailRequestReusedError",
+  { clientRequestId: OrchestratorMcpClientRequestId },
+) {
+  override get message() {
+    return `Nothing was sent: the clientRequestId "${this.clientRequestId}" belongs to another mail or message of yours. Reuse one only to retry the same call.`;
   }
 }
 
@@ -78,7 +88,11 @@ export interface SentMailDetail extends SentMail {
 }
 
 type OutboxError = MailboxNotAvailableError | MailboxStorageError;
-type WriteError = MailDraftRefusedError | MailFileUnreadableError | OutboxError;
+type WriteError =
+  | MailDraftRefusedError
+  | MailFileUnreadableError
+  | MailRequestReusedError
+  | OutboxError;
 
 export class MailOutbox extends Context.Service<
   MailOutbox,
@@ -86,11 +100,13 @@ export class MailOutbox extends Context.Service<
     readonly send: (input: {
       readonly caller: MailCaller;
       readonly draft: MailDraft;
+      readonly clientRequestId?: typeof OrchestratorMcpClientRequestId.Type;
     }) => Effect.Effect<SentMail, WriteError>;
     readonly reply: (input: {
       readonly caller: MailCaller;
       readonly mailId: MailId;
       readonly said: MailSaidDraft;
+      readonly clientRequestId?: typeof OrchestratorMcpClientRequestId.Type;
     }) => Effect.Effect<SentMail, MailNotFoundError | MailAlreadyClosedError | WriteError>;
     readonly list: (input: {
       readonly caller: MailCaller;

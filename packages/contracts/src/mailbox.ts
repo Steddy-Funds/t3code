@@ -1,8 +1,11 @@
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
+  ForwardCompatibleNullable,
   ForwardCompatibleOptional,
   IsoDateTime,
   MailFileHash,
@@ -13,6 +16,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ScopedThreadRef } from "./environment.ts";
 import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 import { ProjectIconOverride } from "./project.ts";
@@ -89,23 +93,45 @@ export const MailThreadRef = Schema.Struct({
 });
 export type MailThreadRef = typeof MailThreadRef.Type;
 
+const isFileName = Schema.makeFilter(
+  (value: string) =>
+    value !== "." &&
+    value !== ".." &&
+    ![...value].some((char) => char === "/" || char === "\\" || char < " " || char === "\u007f"),
+  { expected: "a file name without a folder" },
+);
+
+const MailFileName = TrimmedNonEmptyString.check(Schema.isMaxLength(255), isFileName);
 const MailFileCaption = Schema.String.check(Schema.isMaxLength(2_000));
 
 export const MailDraftFile = Schema.Union([
   Schema.Struct({
     path: TrimmedNonEmptyString,
-    name: Schema.optionalKey(TrimmedNonEmptyString),
+    name: Schema.optionalKey(MailFileName),
     caption: Schema.optionalKey(MailFileCaption),
   }),
   Schema.Struct({ html: Schema.NonEmptyString, title: ShortText, height: PositiveInt }),
 ]);
 export type MailDraftFile = typeof MailDraftFile.Type;
 
+const utcOf = (time: string) => DateTime.formatIso(DateTime.makeUnsafe(time));
+
 const isInstantWithOffset = Schema.makeFilter(
-  (value: string) =>
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value) &&
-    !Number.isNaN(Date.parse(value)),
-  { expected: "an ISO time with its offset, such as 2026-12-27T08:00:00-05:00" },
+  (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value))
+      return false;
+    const minute = value.slice(0, 16);
+    const readable = [value, `${minute}Z`].every((time) => !Number.isNaN(Date.parse(time)));
+    return readable && utcOf(`${minute}Z`).startsWith(minute);
+  },
+  { expected: "an ISO time that exists, with its offset, such as 2026-12-27T08:00:00-05:00" },
+);
+
+const MailDeliverAt = Schema.String.check(isInstantWithOffset).pipe(
+  Schema.decodeTo(
+    IsoDateTime,
+    SchemaTransformation.transform({ decode: utcOf, encode: (time) => time }),
+  ),
 );
 
 const mailContentFields = {
@@ -118,7 +144,7 @@ const mailContentFields = {
   risk: Schema.optionalKey(ShortText),
   amount: Schema.optionalKey(ShortText),
   userAskedIn: Schema.optionalKey(MailThreadRef),
-  deliverAt: Schema.optionalKey(Schema.String.check(isInstantWithOffset)),
+  deliverAt: Schema.optionalKey(MailDeliverAt),
 };
 
 const MailContentFields = Schema.Struct(mailContentFields);
@@ -126,6 +152,36 @@ export type MailContent = typeof MailContentFields.Type;
 
 const repeated = (values: ReadonlyArray<string>) =>
   values.find((value, index) => values.indexOf(value) !== index);
+
+const combinedProblem = (
+  { label, answers }: MailCombinedAnswer,
+  questions: ReadonlyArray<MailQuestion>,
+): string | null => {
+  const entries = Object.entries(answers);
+  if (entries.length === 0) return `The combined answer "${label}" answers no question.`;
+  for (const [questionId, choice] of entries) {
+    const question = questions.find(({ id }) => id === questionId);
+    if (question === undefined) {
+      return `The combined answer "${label}" names question "${questionId}", which the mail doesn't ask.`;
+    }
+    const picked = typeof choice === "string" ? [choice] : choice;
+    const offered = question.options.map(optionValue);
+    const problem = (what: string) =>
+      `The combined answer "${label}" ${what} for question "${questionId}"`;
+    const unknown = picked.find((value) => !offered.includes(value));
+    if (unknown !== undefined) {
+      return `${problem(`picks "${unknown}"`)}, which isn't one of its options: pass an option's \`value\`, or its \`label\` when it has no value.`;
+    }
+    const twice = repeated(picked);
+    if (twice !== undefined) return `${problem(`picks "${twice}" twice`)}.`;
+    if (question.multiSelect !== true) {
+      if (picked.length !== 1) return `${problem("has to pick exactly one option")}.`;
+    } else if (picked.length > 0 && picked.length < (question.minSelections ?? 1)) {
+      return `${problem(`has to pick at least ${question.minSelections} options, or none,`)}.`;
+    }
+  }
+  return null;
+};
 
 const questionsProblem = (
   questions: ReadonlyArray<MailQuestion>,
@@ -142,12 +198,9 @@ const questionsProblem = (
       return `Two options of question "${question.id}" have the value "${repeatedOption}".`;
     }
   }
-  const asked = new Set(questions.map(({ id }) => id));
-  for (const { label, answers } of combined) {
-    const unknown = Object.keys(answers).find((questionId) => !asked.has(questionId));
-    if (unknown !== undefined) {
-      return `The combined answer "${label}" names question "${unknown}", which it doesn't ask.`;
-    }
+  for (const answer of combined) {
+    const problem = combinedProblem(answer, questions);
+    if (problem !== null) return problem;
   }
   return null;
 };
@@ -169,17 +222,9 @@ export const MailDraft = Schema.Struct({
 }).check(isSendable);
 export type MailDraft = typeof MailDraft.Type;
 
-const isFileName = Schema.makeFilter(
-  (value: string) =>
-    value !== "." &&
-    value !== ".." &&
-    ![...value].some((char) => char === "/" || char === "\\" || char < " " || char === "\u007f"),
-  { expected: "a file name without a folder" },
-);
-
 export const MailFile = Schema.Struct({
   sha256: MailFileHash,
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255), isFileName),
+  name: MailFileName,
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   bytes: NonNegativeInt,
   caption: Schema.optionalKey(MailFileCaption),
@@ -214,6 +259,35 @@ export const MailSaidDraft = Schema.Struct({
   files: Schema.optionalKey(Schema.Array(MailDraftFile)),
 }).check(isAnswerable);
 export type MailSaidDraft = typeof MailSaidDraft.Type;
+
+export interface MailAsks {
+  readonly questions: ReadonlyArray<MailQuestion>;
+  readonly combined: ReadonlyArray<MailCombinedAnswer>;
+}
+
+type MaybeAsks = Pick<MailSaid, "questions" | "combined">;
+
+export const mailAsks = (said: ReadonlyArray<MaybeAsks>): MailAsks => {
+  const lastAsked = said.findLastIndex(({ questions }) => questions !== undefined);
+  const sinceThen = said.slice(Math.max(lastAsked, 0));
+  return {
+    questions: said[lastAsked]?.questions ?? [],
+    combined: sinceThen.findLast(({ combined }) => combined !== undefined)?.combined ?? [],
+  };
+};
+
+export const mailWriteBackProblem = (
+  earlier: ReadonlyArray<MaybeAsks>,
+  said: MaybeAsks,
+): string | null => {
+  const used = new Set(earlier.flatMap(({ questions = [] }) => questions.map(({ id }) => id)));
+  const reused = said.questions?.find(({ id }) => used.has(id));
+  if (reused !== undefined) {
+    return `This mail already has a question "${reused.id}": give the new one an id the mail hasn't used.`;
+  }
+  const { questions, combined } = mailAsks([...earlier, said]);
+  return questionsProblem(questions, combined);
+};
 
 export const MailIconImageType = Schema.Literals([
   "image/svg+xml",
@@ -322,7 +396,7 @@ export const MailAgentMessage = Schema.Struct({
   ...messageFields,
   ...MailSaid.fields,
   by: Schema.Literal("agent"),
-});
+}).check(isAnswerable);
 export type MailAgentMessage = typeof MailAgentMessage.Type;
 
 const userMessageFields = {
@@ -390,7 +464,7 @@ const mailSummaryFields = {
 };
 
 const MailIconId = TrimmedNonEmptyString;
-const MailIcons = Schema.Record(MailIconId, MailProjectIcon);
+const MailIcons = Schema.Record(MailIconId, ForwardCompatibleNullable(MailProjectIcon));
 
 export const MailSummary = Schema.Struct({
   ...mailSummaryFields,
@@ -430,7 +504,7 @@ export type MailMessageView = typeof MailMessageView.Type;
 
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
-  icon: Schema.optionalKey(MailProjectIcon),
+  icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
   written: Schema.NullOr(MailWritten),
   questions: Schema.Array(OpenMailQuestion),
@@ -448,7 +522,13 @@ export const MailStuck = Schema.Struct({
   mailboxName: Schema.String,
   count: PositiveInt,
   since: IsoDateTime,
-  reason: Schema.Literals(["unreachable", "link_missing", "link_refused", "mailbox_too_old"]),
+  reason: Schema.Literals([
+    "unreachable",
+    "link_missing",
+    "link_refused",
+    "link_read_only",
+    "mailbox_too_old",
+  ]),
 });
 export type MailStuck = typeof MailStuck.Type;
 
@@ -513,8 +593,17 @@ export type MailDoneInput = typeof MailDoneInput.Type;
 export const MailHeldResult = Schema.Struct({ now: IsoDateTime, undoUntil: IsoDateTime });
 export type MailHeldResult = typeof MailHeldResult.Type;
 
-export const MailUndoInput = Schema.Struct({ mailIds: oneBatch(MailId) });
+export const MailUndoInput = Schema.Struct({
+  mails: oneBatch(Schema.Struct({ mailId: MailId, messageId: Schema.NullOr(MailMessageId) })),
+});
 export type MailUndoInput = typeof MailUndoInput.Type;
+
+export const MailAddFileInput = Schema.Struct({
+  mailId: MailId,
+  attachmentId: ChatAttachmentId,
+  name: MailFileName,
+});
+export type MailAddFileInput = typeof MailAddFileInput.Type;
 
 export const MailSeenInput = Schema.Struct({ mailId: MailId, surface: MailSurface });
 export type MailSeenInput = typeof MailSeenInput.Type;
@@ -569,6 +658,42 @@ export class MailMovedOnError extends Schema.TaggedError<MailMovedOnError>()("Ma
 }) {
   override get message() {
     return "There is a newer message in this mail.";
+  }
+}
+
+export class MailNotYourTurnError extends Schema.TaggedError<MailNotYourTurnError>()(
+  "MailNotYourTurnError",
+  { mailId: MailId },
+) {
+  override get message() {
+    return "This mail was already answered. You can still send words and comments.";
+  }
+}
+
+export class MailMessageIdReusedError extends Schema.TaggedError<MailMessageIdReusedError>()(
+  "MailMessageIdReusedError",
+  { mailId: MailId, messageId: MailMessageId },
+) {
+  override get message() {
+    return "This message wasn't sent, because another one has the same id.";
+  }
+}
+
+export class MailAttachmentNotFoundError extends Schema.TaggedError<MailAttachmentNotFoundError>()(
+  "MailAttachmentNotFoundError",
+  { attachmentId: ChatAttachmentId },
+) {
+  override get message() {
+    return "This picture's upload isn't here any more.";
+  }
+}
+
+export class MailUndoNotNewestError extends Schema.TaggedError<MailUndoNotNewestError>()(
+  "MailUndoNotNewestError",
+  { mailId: MailId },
+) {
+  override get message() {
+    return "You wrote again after this. Undo the newer message first.";
   }
 }
 
@@ -710,6 +835,8 @@ export const MailRouteRefusal = Schema.Struct({
     "wrong_offset",
     "wrong_hash",
     "not_available",
+    "not_a_link",
+    "link_read_only",
   ]),
   file: Schema.optionalKey(MailFileProgress),
 });

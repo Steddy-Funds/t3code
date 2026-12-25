@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -66,6 +67,7 @@ interface FakeCodexInput {
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
   refusal?: string;
+  requireGatewayKey?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -82,6 +84,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
     refusal: input.refusal ?? null,
+    requireGatewayKey: input.requireGatewayKey ?? null,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -167,6 +170,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        'if ((process.env.T3CODE_GATEWAY_KEY ?? null) !== check.requireGatewayKey) fail("another gateway key", 19);',
         'if (check.refusal !== null) fail("user\\n" + prompt + "\\n" + check.refusal, 1);',
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
@@ -350,19 +354,52 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       forbidArg: "--config model_providers.openai.request_max_retries=0",
     },
     {
+      name: "a check on another gateway key has Codex take it from the environment",
+      isAvailabilityCheck: true,
+      gatewayKey: Redacted.make("thread-key"),
+      codexConfigToml: `model_provider = "gateway"\n${gatewayTable}`,
+      requireArg: `${gatewayRetriesOff} --config model_providers.gateway.env_key="T3CODE_GATEWAY_KEY"`,
+      requireGatewayKey: "thread-key",
+    },
+    {
       name: "a title retries as Codex does",
       isAvailabilityCheck: false,
       codexConfigToml: `model_provider = "gateway"\n${gatewayTable}`,
       forbidArg: gatewayRetriesOff,
     },
-  ])("$name", ({ name: _, isAvailabilityCheck, ...input }) =>
+  ])("$name", ({ name: _, isAvailabilityCheck, gatewayKey, ...input }) =>
     withFakeCodexEnv({ output: JSON.stringify({ title: "Hello" }), ...input }, (textGeneration) =>
       textGeneration.generateThreadTitle({
         cwd: process.cwd(),
         message: "Hello",
         modelSelection: DEFAULT_TEST_MODEL_SELECTION,
         isAvailabilityCheck,
+        gatewayKey,
       }),
+    ),
+  );
+
+  it.effect("a check on another gateway key never falls back to Codex's own", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Hello" }),
+        codexConfigToml: 'model_provider = "gate.way"\n',
+      },
+      (textGeneration) =>
+        textGeneration
+          .generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Hello",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            isAvailabilityCheck: true,
+            gatewayKey: Redacted.make("thread-key"),
+          })
+          .pipe(
+            Effect.flip,
+            Effect.map(({ detail }) =>
+              expect(detail).toContain("couldn't read the model provider"),
+            ),
+          ),
     ),
   );
 

@@ -13,6 +13,7 @@ import {
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
   type CheckpointId,
+  type GatewayKeyName,
   type MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
@@ -61,6 +62,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -81,7 +83,12 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import { outageSentence } from "./outageWords.ts";
 import { isStartTimeout, makeStartLimits, type ProviderStartTimeoutError } from "./StartLimit.ts";
 import * as EventSink from "./EventSink.ts";
-import { isStartedByAgent, withMessageReferences } from "./NotificationMailbox.ts";
+import {
+  isBufferedProviderNotification,
+  isStartedByAgent,
+  withMessageReferences,
+} from "./NotificationMailbox.ts";
+import { threadIsBusy } from "./ProviderSessionBusy.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -555,7 +562,29 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const worktreeRestore = yield* ThreadWorktreeRestore;
+    const policyOnUsedKey = Effect.fn("ProviderTurnStartService.policyOnUsedKey")(function* (
+      run: OrchestrationV2Run,
+      policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+      usedKey: string,
+    ) {
+      if (usedKey === ProviderAdapter.gatewayKeyDigest(policy))
+        return { keptGatewayKey: undefined, turnPolicy: policy };
+      const { gatewayKey: _wanted, ...onOwnKey } = policy;
+      for (const name of ["user", "spare"] as const) {
+        const choice = yield* gatewayKeys.choiceOf(
+          run.providerInstanceId,
+          name,
+          policy.cwd ?? undefined,
+        );
+        if (choice.name === "own") continue;
+        const { key: gatewayKey } = choice;
+        if (ProviderAdapter.gatewayKeyDigest({ gatewayKey }) === usedKey)
+          return { keptGatewayKey: name, turnPolicy: { ...onOwnKey, gatewayKey } };
+      }
+      return { keptGatewayKey: "own" as const, turnPolicy: onOwnKey };
+    });
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
     );
@@ -1016,7 +1045,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
-      admissionValid: Effect.Effect<boolean> | undefined,
+      mayGoOn: ((sessionsKey: GatewayKeyName) => Effect.Effect<boolean>) | undefined,
     ) {
       const { runId, threadId } = input;
       yield* compute.settled(threadId);
@@ -1314,6 +1343,7 @@ export const layer: Layer.Layer<
               threadId: run.threadId,
               model: run.modelSelection.model,
               options: run.modelSelection.options,
+              gatewayKey: run.gatewayKey,
               failure,
             });
         },
@@ -1661,6 +1691,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          gatewayKey: run.gatewayKey ?? "own",
           openSandbox: true,
         })
         .pipe(Effect.result);
@@ -1685,8 +1716,12 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      const runsKey = run.gatewayKey ?? "own";
+      const sessionsKey = resolvedRuntimePolicy.gatewayKey === undefined ? "own" : runsKey;
       // The thread returned to its machine meanwhile. Starting there takes that folder's lease.
       if (computeBinding && !resolvedRuntimePolicy.compute)
+        return { worktreeSetup: startWithWorkspaceLease(input) };
+      if (!mayGoOn && sessionsKey !== runsKey)
         return { worktreeSetup: startWithWorkspaceLease(input) };
       if (resolvedRuntimePolicy.compute?.binding.revision !== computeBinding?.revision) {
         yield* blockSandboxStart(
@@ -1802,7 +1837,7 @@ export const layer: Layer.Layer<
         );
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
-      if (admissionValid && !(yield* admissionValid)) return RETRY_ADMISSION;
+      if (mayGoOn && !(yield* mayGoOn(sessionsKey))) return RETRY_ADMISSION;
       const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
         projection.runs,
         run,
@@ -3443,6 +3478,24 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
+      const { keptGatewayKey, turnPolicy } = yield* withinLimit(
+        session.takeGatewayKey?.({
+          threadId,
+          providerThread: loadedProviderThread,
+          modelSelection: run.modelSelection,
+          runtimePolicy: resolvedRuntimePolicy,
+          message,
+        }) ?? Effect.succeed(ProviderAdapter.gatewayKeyDigest(resolvedRuntimePolicy)),
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not tell a turn's gateway key before it starts", {
+            threadId,
+            cause,
+          }).pipe(Effect.as(ProviderAdapter.gatewayKeyDigest(resolvedRuntimePolicy))),
+        ),
+        Effect.flatMap((usedKey) => policyOnUsedKey(run, resolvedRuntimePolicy, usedKey)),
+      );
+      if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const now = yield* DateTime.now;
       const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
       const {
@@ -3517,7 +3570,8 @@ export const layer: Layer.Layer<
         updatedAt: now,
       };
       const runningRun: OrchestrationV2Run = {
-        ...run,
+        ...Struct.omit(run, ["keptGatewayKey"]),
+        ...(keptGatewayKey !== undefined && { gatewayKey: keptGatewayKey, keptGatewayKey: true }),
         ...(rewoundHandoff === undefined ? {} : { contextHandoffId: rewoundHandoff.id }),
         status: "running",
         startedAt: run.startedAt ?? now,
@@ -3923,7 +3977,7 @@ export const layer: Layer.Layer<
             threadId: projection.thread.id,
             title: projection.thread.title,
             modelSelection: run.modelSelection,
-            runtimePolicy: resolvedRuntimePolicy,
+            runtimePolicy: turnPolicy,
             providerSessionId,
             existingProviderThread: { ...providerThread, nativeThreadRef: null },
             forceNewNativeThread: true,
@@ -4077,7 +4131,7 @@ export const layer: Layer.Layer<
           ...(typedLength === undefined ? {} : { typedLength }),
         },
         modelSelection: run.modelSelection,
-        runtimePolicy: resolvedRuntimePolicy,
+        runtimePolicy: turnPolicy,
       });
     });
 
@@ -4121,6 +4175,67 @@ export const layer: Layer.Layer<
       },
       Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
     );
+
+    const keepsLiveSession = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+      const projection = yield* projectionStore.getThreadRecords(
+        run.threadId,
+        ["providerSessions", "providerThreads", "messages"],
+        { messageIds: [run.userMessageId] },
+      );
+      return (
+        projection.messages.some(isBufferedProviderNotification) ||
+        (yield* threadIsBusy(providerSessions, projection, run))
+      );
+    });
+
+    const chooseGatewayKey = Effect.fn("ProviderTurnStartService.chooseGatewayKey")(function* (
+      run: OrchestrationV2Run,
+      cwd: string | undefined,
+    ) {
+      const readRun = Effect.map(
+        projectionStore.getThreadRecords(run.threadId, ["runs"], { runIds: [run.id] }),
+        ({ runs }) => runs[0],
+      );
+      const usableNow = (name: GatewayKeyName) =>
+        Effect.map(
+          gatewayKeys.choiceOf(run.providerInstanceId, name, cwd),
+          (choice) => choice.name,
+        );
+      const name = yield* usableNow(yield* gatewayKeys.nameFor(run.threadId));
+      const last = yield* projectionStore.getLastGatewayKey(run);
+      const gatewayKey =
+        last !== undefined &&
+        last !== name &&
+        (yield* usableNow(last)) === last &&
+        (yield* keepsLiveSession(run))
+          ? last
+          : name;
+      const current = yield* readRun;
+      if (
+        current === undefined ||
+        run.activeAttemptId === null ||
+        gatewayKey === (current.gatewayKey ?? "own")
+      )
+        return gatewayKey;
+      yield* eventSink.writeIfRunCurrent({
+        threadId: run.threadId,
+        runId: run.id,
+        activeAttemptId: run.activeAttemptId,
+        expectedStatus: "starting",
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId: run.threadId }),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...current, gatewayKey },
+          },
+        ],
+      });
+      return gatewayKey;
+    });
 
     const endStartingRun = Effect.fn("ProviderTurnStartService.endStartingRun")(function* ({
       threadId,
@@ -4215,9 +4330,17 @@ export const layer: Layer.Layer<
           // What an agent asked for is in the timeline as the message it goes on with.
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
+          const cwd = sandboxed
+            ? undefined
+            : (thread.worktreePath ??
+              (yield* projects
+                .get(thread.projectId, { includeDeleted: true })
+                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
+          const [starting] = runs;
+          let gatewayKey =
+            starting?.status === "starting" ? yield* chooseGatewayKey(starting, cwd) : "own";
           let admission;
           const isDelegated = isDelegatedAppThread(thread);
-          const [starting] = runs;
           if (
             input.launchSlot &&
             (isDelegated ||
@@ -4225,6 +4348,7 @@ export const layer: Layer.Layer<
                 (yield* launches.isBudgetClosed(
                   starting.providerInstanceId,
                   starting.modelSelection.model,
+                  gatewayKey,
                 ))))
           ) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
@@ -4248,6 +4372,16 @@ export const layer: Layer.Layer<
               )
             ) {
               const { activeAttemptId } = run;
+              const writesToRun = yield* Semaphore.make(1);
+              const readGatewayKey = chooseGatewayKey(run, cwd).pipe(
+                writesToRun.withPermits(1),
+                Effect.tap((name) => Effect.sync(() => void (gatewayKey = name))),
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not read the gateway key of a held start.", cause).pipe(
+                    Effect.map(() => gatewayKey),
+                  ),
+                ),
+              );
               let shownUntil = run.limitedUntil && DateTime.toEpochMillis(run.limitedUntil);
               const setLimitedUntil = Effect.fn(
                 "orchestrationV2.providerTurnStart.setLimitedUntil",
@@ -4272,6 +4406,7 @@ export const layer: Layer.Layer<
                     (yield* launches.isBudgetClosed(
                       run.providerInstanceId,
                       run.modelSelection.model,
+                      gatewayKey,
                     ));
                   const occurredAt = yield* DateTime.now;
                   yield* eventSink.writeIfRunCurrent({
@@ -4297,6 +4432,7 @@ export const layer: Layer.Layer<
                   });
                   shownUntil = until ?? undefined;
                 },
+                writesToRun.withPermits(1),
                 // The start goes on although its wait can't be shown.
                 Effect.ignoreCause({ log: true, message: "Could not show a held start." }),
               );
@@ -4304,7 +4440,12 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated },
+                {
+                  ...input.launchSlot,
+                  setLimitedUntil,
+                  waitsForBudgetOnly: !isDelegated,
+                  readGatewayKey,
+                },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined
@@ -4313,12 +4454,6 @@ export const layer: Layer.Layer<
               );
             }
           }
-          const cwd = sandboxed
-            ? undefined
-            : (thread.worktreePath ??
-              (yield* projects
-                .get(thread.projectId, { includeDeleted: true })
-                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
           const startAttempt = start(input, captureStartingRun, admission?.valid);

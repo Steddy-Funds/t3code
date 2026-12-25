@@ -59,7 +59,48 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 | `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).                                                                                                        |
 | `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).                                                                                                            |
 | `worktreeLayout`             | Custom `{ "create": "...", "remove": "..." }` commands for multi-repo or custom worktrees (requires approval; see [Custom worktree layout](./multi-repo-projects.md#custom-worktree-layout)). |
+| `modelEnv`                   | Variables that give an app the thread's own gateway key (see [Variables for apps](#variables-for-apps-modelenv)).                                                                             |
 | `scripts`                    | Up to 50 project actions (see below).                                                                                                                                                         |
+
+## Variables for apps (`modelEnv`)
+
+An app that calls models itself, such as an eval, a script or a dev server, can run on a gateway key of the thread's own. Its calls then count on the thread that started it. This needs a [gateway](./usage.md#connect-a-gateway-budget) that makes such keys; with any other gateway, or none, T3 Code sets none of these variables.
+
+```json
+{
+  "modelEnv": {
+    "OPENAI_API_KEY": "{key}",
+    "OPENAI_BASE_URL": "{url}/v1",
+    "OPENROUTER_API_KEY": ""
+  }
+}
+```
+
+- **Names** are the variables your app reads. Names that a shell, a common tool or T3 Code uses itself, such as `PATH`, `GH_TOKEN` or `T3CODE_…`, are refused, and so are names of files, folders and options, such as `MY_CONFIG_PATH`.
+- **Values** are `{key}` (the thread's own key), `{url}` with an optional path (the gateway's address), or empty, which keeps an app off a key it would otherwise find.
+- To change them without a commit, open **Settings → Projects → Variables for apps**. Variables saved there replace all of those in `t3.json`; **Use t3.json** goes back to the file.
+
+An agent's shell gets the variables when the agent starts. After a change, Codex and Claude pick up the new ones once the thread is idle. Other agents keep the old ones until their session restarts, so stop the thread to change them sooner. Commands in a T3 sandbox get them too, with the gateway's public address; when it has only a local one, they get none of them.
+
+### Names that agents sign in with
+
+Many agents would sign themselves in with a variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. So T3 Code gives those names only to agents whose shell it can tell apart from the agent itself:
+
+| Agent                                                                        | What its shell gets                                                                                                                                            |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex, Claude                                                                | Every variable. The agent itself doesn't see them.                                                                                                             |
+| Kiro, fx, Antigravity, OpenCode 1, Pi, Muse and agents from the ACP registry | Only names that say which app they are for, such as `MY_APP_KEY`. Names of a model provider or an agent, and general ones such as `LLM_API_KEY`, are left out. |
+| Grok Build, OpenCode 2 and an OpenCode server you run yourself               | None. Their threads share one process.                                                                                                                         |
+
+For the agents in the second row, a name that T3 Code's own environment or the provider's settings already hold is left out too.
+
+Calls an app makes without the thread's key count on no thread. `t3_gateway_budget` shows how much that was today. To count them on the thread, use a name such as `MY_APP_KEY` in your app, or run it from a Codex or Claude thread. The agents in the second row do have `MY_APP_KEY` in their own process. If a configuration file refers to it, for example with `{env:MY_APP_KEY}` in `opencode.json`, the agent runs on the app's key.
+
+### A key for one run
+
+An agent can also make a second key with `t3_app_key`, for a run that needs a spending cap or its own line in the thread's cost. Ask for it: "run the eval, and don't let it spend more than $5". The agent gets a file with the key, which T3 Code deletes after a day. Agents in a T3 sandbox don't have this tool.
+
+T3 Code hides these keys in what it stores and shows. An agent's own transcript files, such as those in `~/.claude` and `~/.codex`, are outside T3 Code and hold a key that a command printed.
 
 ## Project actions (`scripts`)
 

@@ -155,6 +155,10 @@ import * as GatewayBudgetClient from "./gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnection.ts";
 import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
+import * as AppKeys from "./appKeys/AppKeys.ts";
+import * as GatewayChildKeys from "./appKeys/GatewayChildKeys.ts";
+import * as KeyUse from "./appKeys/KeyUse.ts";
+import * as ThreadAppUsage from "./appKeys/ThreadAppUsage.ts";
 import * as GatewayKeys from "./gatewayBudget/GatewayKeys.ts";
 import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
@@ -310,6 +314,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadArtifactReader from "./threadRecords/ThreadArtifactReader.ts";
 import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
@@ -731,6 +736,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 
 const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(ThreadAppUsage.layer),
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -758,6 +764,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ),
       layerMachineStatus,
       GitVcsDriver.layer,
+      T3ProjectFileLoader.layer,
     ),
   ),
   Layer.provide(layerServerSettings),
@@ -816,6 +823,31 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
+const layerGatewayKeys = GatewayKeys.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(SecretResolver.layer),
+);
+
+const layerKeyUse = KeyUse.layer.pipe(
+  Layer.provide(layerGatewayKeys),
+  Layer.provide(layerThreadUsage),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
+const layerAppKeys = AppKeys.layer.pipe(
+  Layer.provide(layerKeyUse),
+  Layer.provide(
+    Layer.mergeAll(GatewayChildKeys.layer, ThreadAppUsage.layer, ProjectionStoreV2.layer),
+  ),
+  Layer.provide(layerGatewayKeys),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(
     WorkflowForge.layer.pipe(
@@ -825,8 +857,10 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
+  Layer.provide(layerAppKeys),
+  Layer.provideMerge(layerKeyUse),
   Layer.provide(GatewayKeyBudget.layer),
-  Layer.provide(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provideMerge(layerGatewayKeys),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
@@ -861,7 +895,7 @@ const layerThreadRecordWorker = Layer.effectDiscard(
     yield* worker.start(orchestrator.streamDomainEvents);
   }),
 ).pipe(
-  Layer.provideMerge(ThreadRecordWorker.layer),
+  Layer.provideMerge(Layer.merge(ThreadRecordWorker.layer, ThreadArtifactReader.layer)),
   Layer.provide(ThreadRecords.layer),
   Layer.provide(ProjectionMaintenance.layer),
   Layer.provide(ProcessRunner.layer),
@@ -1052,7 +1086,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(
+      Layer.provideMerge(layerCompute),
+      Layer.provideMerge(layerAppKeys),
+    ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

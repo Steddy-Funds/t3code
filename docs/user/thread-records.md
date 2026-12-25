@@ -12,9 +12,15 @@ until you do, and each environment has its own setting.
 
 ## See a record
 
-Ask the agent in the thread, for example "what is left from this thread?" or "show me its artifacts".
-A thread's artifacts are its record and the notes agents keep beside it. The agent links the record
-as a Markdown file you can open.
+A thread's artifacts are its record and the notes agents keep beside it. Open them from
+**Artifacts** in the thread details, or run **Show thread artifacts** from the command palette. They
+open beside the thread, on every device that reaches the machine the thread is on. The row appears
+once the thread has a record or a note.
+
+The clock button shows the earlier versions of the record or a note. Pick one to read it as it was.
+**All changes** lists every change of the thread's artifacts, and is the way to a deleted note.
+
+You can also ask the agent in the thread, for example "what is left from this thread?".
 
 Each ask is **not started**, **in progress**, **put off**, **built** or **dropped**, with your own
 words and the date. An ask counts as built only with proof such as a pull request, and only your

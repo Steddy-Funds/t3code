@@ -45,7 +45,11 @@ import {
   withCodexAppServerClient,
 } from "../CodexProvider.ts";
 import { resolveCodexLaunchArgs } from "../codexLaunchArgs.ts";
-import { codexApiAddress, codexGatewayAccess } from "../../compute/CodexRoute.ts";
+import {
+  codexApiAddress,
+  codexConfiguredProvider,
+  codexGatewayAccess,
+} from "../../compute/CodexRoute.ts";
 import {
   watchDirectoryEntry,
   watchDirectoryReplacements,
@@ -299,6 +303,7 @@ export const CodexDriver: ProviderDriver<
       driver: DRIVER_KIND,
       checksVersionAtHandshake: true,
       computeV1: true,
+      keepsShellEnvironmentFromItsProcess: true,
       requiresInstallationWhileRunning: true,
       viewedIdlePolicy: () => codexViewedIdlePolicy(Deferred.await(login.changed)),
       getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
@@ -322,6 +327,7 @@ export const CodexDriver: ProviderDriver<
             ),
             compatibility: installation.compatibility,
             renewLogin: Effect.suspend(() => checkUsageLimits).pipe(Effect.ignore),
+            keyProvider: codexConfiguredProvider(fileSystem, processEnv, effectiveConfig),
           },
         ),
     });

@@ -5,7 +5,17 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
-import { ThreadRecordRemoveError, ThreadRecordRemoveInput } from "./threadRecord.ts";
+import {
+  ThreadArtifactHistory,
+  ThreadArtifactHistoryInput,
+  ThreadArtifactReadError,
+  ThreadArtifactReadInput,
+  ThreadArtifactsInput,
+  ThreadArtifactsOverview,
+  ThreadArtifactText,
+  ThreadRecordRemoveError,
+  ThreadRecordRemoveInput,
+} from "./threadRecord.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
@@ -872,6 +882,9 @@ export const WS_METHODS = {
   serverCheckBrowserRun: "server.checkBrowserRun",
   serverCheckGatewayBudget: "server.checkGatewayBudget",
   serverRemoveThreadRecord: "server.removeThreadRecord",
+  serverGetThreadArtifacts: "server.getThreadArtifacts",
+  serverReadThreadArtifact: "server.readThreadArtifact",
+  serverGetThreadArtifactHistory: "server.getThreadArtifactHistory",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -1551,6 +1564,24 @@ const WsServerCheckGatewayBudgetRpc = Rpc.make(WS_METHODS.serverCheckGatewayBudg
 const WsServerRemoveThreadRecordRpc = Rpc.make(WS_METHODS.serverRemoveThreadRecord, {
   payload: ThreadRecordRemoveInput,
   error: Schema.Union([ThreadRecordRemoveError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetThreadArtifactsRpc = Rpc.make(WS_METHODS.serverGetThreadArtifacts, {
+  payload: ThreadArtifactsInput,
+  success: ThreadArtifactsOverview,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
+});
+
+const WsServerReadThreadArtifactRpc = Rpc.make(WS_METHODS.serverReadThreadArtifact, {
+  payload: ThreadArtifactReadInput,
+  success: ThreadArtifactText,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetThreadArtifactHistoryRpc = Rpc.make(WS_METHODS.serverGetThreadArtifactHistory, {
+  payload: ThreadArtifactHistoryInput,
+  success: ThreadArtifactHistory,
+  error: Schema.Union([ThreadArtifactReadError, EnvironmentAuthorizationError]),
 });
 
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
@@ -2875,6 +2906,12 @@ const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2SendQuickActionRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.sendQuickAction, {
+  payload: OrchestrationV2RpcSchemas.sendQuickAction.input,
+  success: OrchestrationV2RpcSchemas.sendQuickAction.output,
+  error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetTurnDiffRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnDiff, {
   payload: OrchestrationV2RpcSchemas.getTurnDiff.input,
   success: OrchestrationV2RpcSchemas.getTurnDiff.output,
@@ -3433,6 +3470,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckBrowserRunRpc,
   WsServerCheckGatewayBudgetRpc,
   WsServerRemoveThreadRecordRpc,
+  WsServerGetThreadArtifactsRpc,
+  WsServerReadThreadArtifactRpc,
+  WsServerGetThreadArtifactHistoryRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
@@ -3656,6 +3696,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeTokenBurnRatesRpc,
   WsSubscribeMachineProcessesRpc,
   WsOrchestrationV2DispatchCommandRpc,
+  WsOrchestrationV2SendQuickActionRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,

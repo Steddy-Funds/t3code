@@ -3,6 +3,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isNetworkPath } from "@t3tools/shared/path";
+import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
@@ -235,6 +236,7 @@ export class HtmlRender extends Context.Service<
         readonly title: string;
         readonly height: number;
         readonly localImages: boolean;
+        readonly recordInTimeline?: boolean;
       },
     ) => Effect.Effect<
       HtmlRenderReference,
@@ -678,11 +680,12 @@ const make = Effect.gen(function* () {
       readonly title: string;
       readonly height: number;
       readonly localImages: boolean;
+      readonly recordInTimeline?: boolean;
     },
   ) {
+    const recordInTimeline = input.recordInTimeline !== false;
     const source = yield* readSource(input);
     const html = yield* prepare(source, input.localImages);
-    // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
       attachmentId === null
@@ -697,17 +700,20 @@ const make = Effect.gen(function* () {
     const baseReference: HtmlRenderReference = {
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
-      height: clampHtmlRenderHeight(input.height),
+      height: recordInTimeline
+        ? clampHtmlRenderHeight(input.height)
+        : clampComposerPanelHeight(input.height),
     };
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
-      Effect.andThen(measure(html)),
+      Effect.andThen(recordInTimeline ? measure(html) : Effect.undefined),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,
           ...(heights === undefined ? {} : { heights }),
         };
+        if (!recordInTimeline) return Effect.succeed(reference);
         return mcpSessions
           .recordHtmlRender(
             input.threadId,
@@ -721,12 +727,17 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.as(reference));
       }),
-      // An interrupted publish must leave neither an attachment nor a recoverable reference.
       Effect.onError(() =>
         Effect.all(
           [
             fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore),
-            mcpSessions.takeHtmlRender(input.threadId, input, baseReference).pipe(Effect.ignore),
+            ...(recordInTimeline
+              ? [
+                  mcpSessions
+                    .takeHtmlRender(input.threadId, input, baseReference)
+                    .pipe(Effect.ignore),
+                ]
+              : []),
           ],
           { discard: true },
         ),

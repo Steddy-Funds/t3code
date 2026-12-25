@@ -54,7 +54,7 @@ import {
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
-import { ChatAttachment } from "./chatAttachment.ts";
+import { ChatAttachment, ChatAttachmentId } from "./chatAttachment.ts";
 import {
   ComputeAdapterId,
   ComputeChosenAccess,
@@ -70,6 +70,7 @@ import {
 import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { ThreadQuickActions } from "./composerAction.ts";
+import { ComposerPanel } from "./composerPanel.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -650,6 +651,18 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const ThreadComposerPanelPage = Schema.Struct({
+  ...ComposerPanel.fields,
+  page: Schema.Struct({ attachmentId: ChatAttachmentId }),
+});
+export type ThreadComposerPanelPage = typeof ThreadComposerPanelPage.Type;
+
+export const ThreadComposerPanel = Schema.Struct({
+  runId: RunId,
+  panel: ThreadComposerPanelPage,
+});
+export type ThreadComposerPanel = typeof ThreadComposerPanel.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -702,6 +715,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
   quickActions: Schema.optional(ForwardCompatibleNullable(ThreadQuickActions)),
+  composerPanel: Schema.optional(ForwardCompatibleNullable(ThreadComposerPanel)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -4448,6 +4462,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     ...ThreadQuickActions.fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.composer-panel.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    panel: Schema.NullOr(ThreadComposerPanelPage),
   }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({

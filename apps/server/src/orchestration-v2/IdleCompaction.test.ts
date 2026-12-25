@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   CheckpointId,
   IDLE_COMPACTION_TEXT,
   CheckpointScopeId,
@@ -19,6 +20,7 @@ import {
   type OrchestrationV2DomainEvent,
   type ScheduledTask,
 } from "@t3tools/contracts";
+import { storedComposerPanel } from "@t3tools/shared/composerPanel";
 import { storedQuickActions } from "@t3tools/shared/quickActions";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -805,6 +807,29 @@ describe("IdleCompactionService", () => {
         const after = yield* projections.getThreadProjection(threadId);
         expect(after.runs).toHaveLength(2);
         expect(storedQuickActions(after.thread, after.runs)?.actions).toEqual(actions);
+      }).pipe(Effect.provide(layerWithStoredThread()));
+    }),
+  );
+
+  it.effect("keeps the composer panel on offer through an idle compaction", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const data = records({ cacheExpiresInMs: 2 * MINUTE_MS });
+      const panel = {
+        title: "Options",
+        height: 220,
+        page: { attachmentId: ChatAttachmentId.make("att-panel-1-html") },
+      };
+      data.thread = { ...data.thread, composerPanel: { runId, panel } };
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "offered-panel") });
+        yield* orchestrator.dispatch(sendIdleCompaction);
+        const after = yield* projections.getThreadProjection(threadId);
+        expect(after.runs).toHaveLength(2);
+        expect(storedComposerPanel(after.thread, after.runs)?.panel).toEqual(panel);
       }).pipe(Effect.provide(layerWithStoredThread()));
     }),
   );

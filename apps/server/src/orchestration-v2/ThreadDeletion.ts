@@ -70,6 +70,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       deletedAt: projection.thread.deletedAt ?? now,
       titleRegeneration: null,
       loadPause: null,
+      composerPanel: null,
       updatedAt: now,
     },
   });

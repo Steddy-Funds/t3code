@@ -343,6 +343,48 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("publishes a composer panel page without recording it in the timeline", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-composer-panel");
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("composer-panel-environment"),
+        threadId,
+        providerSessionId: "panel-credential",
+        providerInstanceId: ProviderInstanceId.make("claude"),
+        endpoint: "http://localhost:8311/mcp",
+        authorizationHeader: "Bearer panel-token",
+        browserToolsAvailable: false,
+      });
+
+      const page = { html: "<p>Pick an option</p>", title: "  Options  ", height: 900 };
+      const reference = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+        recordInTimeline: false,
+      });
+
+      expect(reference).toEqual({
+        attachmentId: expect.any(String),
+        title: "Options",
+        height: 384,
+      });
+      const stored = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: reference.attachmentId,
+      });
+      expect(stored?.endsWith(".html")).toBe(true);
+      const html = yield* fileSystem.readFileString(stored ?? "");
+      expect(html).toContain('<style id="t3-theme">');
+      expect(html).toContain("<p>Pick an option</p>");
+      expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("publishes a page from an .html file as a snapshot that path calls recover", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

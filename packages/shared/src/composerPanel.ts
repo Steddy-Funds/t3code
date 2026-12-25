@@ -1,3 +1,11 @@
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  ThreadComposerPanel,
+} from "@t3tools/contracts";
+
+import { latestExecutedRun } from "./orchestrationV2ThreadError.ts";
+
 export const COMPOSER_PANEL_MIN_HEIGHT = 60;
 export const COMPOSER_PANEL_MAX_HEIGHT = 384;
 
@@ -6,6 +14,16 @@ export function clampComposerPanelHeight(height: number): number {
     COMPOSER_PANEL_MAX_HEIGHT,
     Math.max(COMPOSER_PANEL_MIN_HEIGHT, Math.round(height)),
   );
+}
+
+export function storedComposerPanel(
+  thread: Pick<OrchestrationV2AppThread, "composerPanel">,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+): ThreadComposerPanel | null {
+  const stored = thread.composerPanel ?? null;
+  if (stored === null) return null;
+  const latest = latestExecutedRun(runs);
+  return latest?.id === stored.runId && latest.status !== "rolled_back" ? stored : null;
 }
 
 export interface ComposerPanelFillState {

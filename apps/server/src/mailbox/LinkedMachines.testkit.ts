@@ -189,6 +189,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
       }, Effect.scoped);
       return {
         outbox,
+        fromT3: Context.get(services, MailOutbox.MailFromT3),
         store,
         mailbox: Context.get(services, Mailbox.Mailbox),
         until,

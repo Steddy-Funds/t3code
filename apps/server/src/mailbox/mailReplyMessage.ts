@@ -31,6 +31,7 @@ const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
 
 export interface MailReplyMessageInput {
+  readonly writtenBy: "agent" | "t3";
   readonly mailId: MailId;
   readonly title: string;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
@@ -268,15 +269,30 @@ const attachmentRecord = ({
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [[title, ...lines].join("\n")];
 
+export const clickedAction = (
+  earlier: MailReplyMessageInput["earlier"],
+  { action }: MailUserMessage["reply"],
+) =>
+  action &&
+  mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
+
+const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) =>
+  writtenBy === "t3"
+    ? [
+        `The user answered a mail from T3 Code about this thread, ${named(title)} (${mailId}).`,
+        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
+      ]
+    : [
+        `The user answered your mail ${named(title)} (${mailId}).`,
+        "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
+      ];
+
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
-  const { mailId, title, earlier, message, attached } = input;
+  const { earlier, message, attached } = input;
   const { bundle, reply } = message;
-  const before = mailOpenAsks(earlier);
   const stillOpen = mailOpenAsks([...earlier, message]).questions;
   const questions = agentMessages(earlier).flatMap((said) => said.questions ?? []);
-  const clicked =
-    reply.action &&
-    before.actions.find(({ id, label }) => id === reply.action?.id && label === reply.action.label);
+  const clicked = clickedAction(earlier, reply);
 
   const quoteChars = Math.min(
     QUOTE_MAX_CHARS,
@@ -307,10 +323,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
   );
 
   const fromT3 = [
-    [
-      `The user answered your mail ${named(title)} (${mailId}).`,
-      "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
-    ].join("\n"),
+    openingOf(input).join("\n"),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),

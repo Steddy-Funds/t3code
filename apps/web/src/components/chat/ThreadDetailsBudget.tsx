@@ -370,7 +370,7 @@ function EditableValue({
   label,
   noteId,
   isInvalid,
-  growsTo,
+  isWide = false,
   inputMode,
   children,
 }: {
@@ -378,7 +378,7 @@ function EditableValue({
   readonly label: string;
   readonly noteId: string;
   readonly isInvalid: boolean;
-  readonly growsTo?: string;
+  readonly isWide?: boolean;
   readonly inputMode?: "decimal";
   readonly children: string;
 }) {
@@ -399,8 +399,8 @@ function EditableValue({
   }
   return (
     <span
-      className={cn("inline-flex shrink-0", growsTo)}
-      style={{ width: `calc(${Math.max(3, edit.text.length)}ch + 1.5rem)` }}
+      className={cn("inline-flex", isWide ? "w-26 max-w-36 grow" : "shrink-0")}
+      style={isWide ? undefined : { width: `calc(${Math.max(3, edit.text.length)}ch + 1.5rem)` }}
     >
       <Input
         autoFocus
@@ -545,7 +545,7 @@ function DueRow({
                 label={label}
                 noteId={noteId}
                 isInvalid={edit.error !== null || typed?.tone === "error"}
-                growsTo="min-w-26 max-w-36 grow"
+                isWide
               >
                 {momentOf(DateTime.formatIso(due.at))}
               </EditableValue>
@@ -703,7 +703,7 @@ function ByAgent({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const momentOf = useBudgetMoment(nowMs);
+  const momentOf = useBudgetMoment(nowMs, { isShort: true });
   const [showAll, setShowAll] = useState(false);
   const { ownUsd, agents, more, apps } = threadBudgetBreakdown(read, { nowMs, showAll });
   const moreWords =

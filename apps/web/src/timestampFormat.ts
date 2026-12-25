@@ -345,6 +345,12 @@ export function formatUpcomingTimestamp(
   return `${formatNumericDate(date, targetDay.year === today.year, timeZone)} ${time}`;
 }
 
+export function formatUpcomingDate(isoDate: string, nowMs: number): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  return formatNumericDate(date, date.getFullYear() === new Date(nowMs).getFullYear(), undefined);
+}
+
 /** `label` is the whole phrase ("5m ago"); `value` and `suffix` split it for styled layouts. */
 type RelativeTimeParts = { value: string; suffix: string | null; label: string };
 export type RelativeTimeState =

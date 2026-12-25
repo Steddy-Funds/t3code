@@ -63,6 +63,12 @@ const notice: Message = {
 const answer: Message = { ...typed, id: MessageId.make("async-answer:request:1") };
 const feedback: Message = { ...typed, creationSource: "server" };
 
+const makeMessageFields = (message: Message) => ({
+  createdBy: "user" as const,
+  creationSource: "web" as const,
+  ...message,
+});
+
 const agents = { createdBy: "agent", creationSource: "mcp" } as const;
 const lineage = (fields: Partial<OrchestrationV2AppThread["lineage"]>) => ({
   lineage: {
@@ -192,6 +198,28 @@ describe("GatewayKeys", () => {
     }).pipe(Effect.provide(makeServer({}))),
   );
 
+  it.effect.each([
+    ["the user's first line in an agent's thread", agents, [byAgent], typed, "user"],
+    ["an agent's line in an agent's thread", agents, [byAgent], byAgent, "own"],
+    ["an answer to a question in an agent's thread", agents, [byAgent], answer, "own"],
+    ["the user's line in a child", child, [byAgent], typed, "own"],
+    ["the first message of the user's new thread", {}, undefined, typed, "user"],
+    ["the first prompt of a schedule's new thread", {}, undefined, bySchedule, "own"],
+    ["a schedule's prompt in the user's thread", {}, [typed], bySchedule, "user"],
+    ["the first message of an agent's new thread", agents, undefined, byAgent, "own"],
+  ] as const)("counts the message a turn starts with: %s", ([, thread, before, message, name]) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:next");
+      if (before !== undefined) yield* openThread({ ...thread, id: threadId }, before);
+      const next = {
+        thread: makeThread(threadId, yield* DateTime.now, thread),
+        message: { id: "message:next", ...makeMessageFields(message) },
+      };
+      const { nameFor } = yield* GatewayKeys.GatewayKeys;
+      assert.equal(yield* nameFor(threadId, next), name);
+    }).pipe(Effect.provide(makeServer({}))),
+  );
+
   it.effect("names the key of a start by who starts it", () =>
     Effect.gen(function* () {
       const { nameForStart } = yield* GatewayKeys.GatewayKeys;
@@ -268,6 +296,17 @@ describe("GatewayKeys", () => {
         assert.notInclude(JSON.stringify(lines), secret);
     }).pipe(Effect.provide(makeServer({ gatewayBudget, lines })));
   });
+
+  it.effect.each([
+    ["nothing is saved", { ...saved, url: "", userKey: "", spareKey: "" }, false],
+    ["only an address is saved", { ...saved, userKey: "", spareKey: "" }, false],
+    ["one key is saved", { ...saved, userKey: "" }, true],
+  ] as const)("says whether other keys are set when %s", ([, gatewayBudget, expected]) =>
+    Effect.gen(function* () {
+      const { areSet } = yield* GatewayKeys.GatewayKeys;
+      assert.strictEqual(yield* areSet, expected);
+    }).pipe(Effect.provide(makeServer({ gatewayBudget }))),
+  );
 
   it.effect("keeps a choice for five seconds, or until the setting changes", () => {
     const addressReads: Array<ProviderInstanceId> = [];

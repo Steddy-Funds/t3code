@@ -248,6 +248,11 @@ export function dispatches(
       return environment;
     });
     yield* environmentOf(authority);
+    const onAnotherMachine = raw ? raw.environmentId !== ports.environmentId : false;
+    const appVariables =
+      actor.kind === "thread" && processOperation(operation) && !onAnotherMachine
+        ? yield* ports.workspaces.appVariables(threadId, raw ? "this-machine" : "a-sandbox")
+        : {};
     const shown = (result: ComputeDispatchResult) =>
       hideSavedValues(values).result(result, operation);
     const { old, job: earlier } = retried
@@ -309,8 +314,9 @@ export function dispatches(
           const allocation = raw ? null : yield* allocate(input, live);
           // One can be switched off, replaced or removed while the sandbox is made ready.
           values = yield* readValues;
-          const environment = yield* environmentOf(live.authority);
-          const names = Object.keys(environment);
+          const saved = yield* environmentOf(live.authority);
+          const names = Object.keys(saved);
+          const environment = { ...appVariables, ...saved };
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;
           const timeout =
@@ -363,7 +369,7 @@ export function dispatches(
             jobId,
             expiresAtMs,
             resources: allocation?.resources ?? null,
-            ...(names.length && { environment }),
+            ...(Object.keys(environment).length && { environment }),
           };
         }),
       )

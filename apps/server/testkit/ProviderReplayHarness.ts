@@ -28,6 +28,7 @@ import { layerEmptyStore, layerUnbound } from "../src/compute/ComputeService.tes
 import type { ComputeService } from "../src/compute/ComputeService.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
+import { GatewayKeys } from "../src/gatewayBudget/GatewayKeys.ts";
 import * as McpSessionRegistryTestkit from "../src/mcp/McpSessionRegistry.testkit.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
@@ -312,13 +313,17 @@ export function layerWithRegistry<Error>(
       const workspace = yield* checkpointWorkspace(
         scenario.name.replace(/[^a-z0-9_-]+/gi, "-"),
       ).pipe(Effect.orDie);
+      const gatewayKeys = yield* GatewayKeys;
       return {
-        resolve: (input) =>
-          Effect.succeed({
+        resolve: Effect.fnUntraced(function* (input) {
+          const cwd = input.thread.worktreePath ?? workspace;
+          return {
             runtimeMode: input.thread.runtimeMode,
             interactionMode: input.thread.interactionMode,
-            cwd: input.thread.worktreePath ?? workspace,
-          }),
+            cwd,
+            ...(yield* RuntimePolicy.sessionsGatewayKey(gatewayKeys, input, cwd)),
+          };
+        }),
       };
     }),
   );

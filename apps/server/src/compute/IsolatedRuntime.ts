@@ -16,6 +16,7 @@ export function isolatedRuntime(
   context: ComputeSessionContext,
   opened: {
     readonly modelSelection: ProviderAdapter.ProviderAdapterOpenSessionInput["modelSelection"];
+    readonly gatewayKey: string;
     /** When the copied login gets too close to its end. */
     readonly signedInUntilMs: number;
     readonly log: RunLog;
@@ -114,6 +115,7 @@ export function isolatedRuntime(
           held !== undefined &&
           valid(input) &&
           now < opened.signedInUntilMs &&
+          ProviderAdapter.gatewayKeyDigest(input.runtimePolicy) === opened.gatewayKey &&
           input.modelSelection.instanceId === opened.modelSelection.instanceId &&
           input.modelSelection.model === opened.modelSelection.model,
       ),

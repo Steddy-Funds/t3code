@@ -18,9 +18,7 @@ export function MailboxAwayNotice() {
       className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background py-1 pr-1 pl-2.5 text-xs"
     >
       <WifiOffIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
-      <span className="min-w-0 flex-1 truncate">
-        {away.away === "offline" ? gt`The mailbox is offline` : gt`The mailbox is reconnecting`}
-      </span>
+      <span className="min-w-0 flex-1 truncate">{away.says}</span>
       <Button size="xs" variant="ghost" onClick={() => void retryNow(away.environmentId)}>
         {gt`Retry now`}
       </Button>

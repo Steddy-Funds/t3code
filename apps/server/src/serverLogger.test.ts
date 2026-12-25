@@ -119,6 +119,21 @@ const printedLines = Effect.map(TestConsole.logLines, (lines) =>
 );
 
 describe("ServerLoggerLive", () => {
+  it.effect("exports no app key that a message or a cause holds", () =>
+    Effect.gen(function* () {
+      const key = `sk-t3c-${"5f".repeat(16)}`;
+      const { bodies } = yield* logInSpanThrough(
+        { otlpLogsUrl: "https://collector.example.com/v1/logs" },
+        Effect.logError(`printed ${key}`, { output: key }, Cause.die(new Error(`failed ${key}`))),
+      );
+
+      const body = bodies.join("\n");
+      assert.include(body, "printed sk-t3c-[hidden]");
+      assert.include(body, "failed sk-t3c-[hidden]");
+      assert.notInclude(body, key);
+    }),
+  );
+
   it.effect("exports logged request failures without their connection tickets", () =>
     Effect.gen(function* () {
       const { bodies } = yield* logInSpanThrough(

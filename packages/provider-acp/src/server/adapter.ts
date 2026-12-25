@@ -3257,6 +3257,26 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           flavor.compactSession !== undefined ||
           flavor.compactViaAdvertisedCommand === true;
         const runtimeRestartRequired = yield* Ref.make(false);
+        // The agent reads its gateway key once, at launch, so another key needs another process.
+        let processRuntimePolicy = input.runtimePolicy;
+        const useGatewayKeyOf = Effect.fnUntraced(function* (
+          policy: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined,
+        ) {
+          if (
+            policy === undefined ||
+            ProviderAdapter.gatewayKeyDigest(policy) ===
+              ProviderAdapter.gatewayKeyDigest(processRuntimePolicy)
+          )
+            return;
+          // A new process would end this one's background work; the next idle turn takes the key.
+          if (yield* sessionHasPendingBackgroundWork) return;
+          const { gatewayKey: _previousKey, ...unkeyed } = input.runtimePolicy;
+          processRuntimePolicy =
+            policy.gatewayKey === undefined
+              ? unkeyed
+              : { ...unkeyed, gatewayKey: policy.gatewayKey };
+          yield* Ref.set(runtimeRestartRequired, true);
+        });
         const runtimeTeardownState = yield* Ref.make<AcpRuntimeTeardownState>({ _tag: "Idle" });
         const runtimeCallbackGeneration = yield* Ref.make(0);
         const runtimeCallbackGenerationCounter = yield* Ref.make(0);
@@ -4065,7 +4085,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ): AcpAdapterRuntimeInput => {
           return {
             cwd: input.runtimePolicy.cwd ?? process.cwd(),
-            runtimePolicy: input.runtimePolicy,
+            runtimePolicy: processRuntimePolicy,
             ...(input.runtimePolicy.workspace === undefined
               ? {}
               : { extraRoots: input.runtimePolicy.workspace.extraRoots }),
@@ -12759,6 +12779,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             // load/resume can invoke client methods; install the incoming policy before activation.
             latestRuntimePolicy = turnInput.runtimePolicy;
             const requestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
+            yield* useGatewayKeyOf(turnInput.runtimePolicy);
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
@@ -13742,6 +13763,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     prepareTerminalEnvironment(
                       yield* readSessionTerminalEnvironment(threadInput.threadId),
                     );
+                    yield* useGatewayKeyOf(threadInput.runtimePolicy);
                     yield* startFreshSession(threadInput.threadId).pipe(
                       Effect.tapError(() =>
                         Effect.sync(() => {
@@ -13823,6 +13845,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   const restorePreviousItemIdentity = Effect.sync(() => {
                     itemIdentityVersion = previousItemIdentityVersion;
                   });
+                  yield* useGatewayKeyOf(threadInput.runtimePolicy);
                   const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
                     threadInput.providerThread.appThreadId,
                   ).pipe(Effect.tapError(() => restorePreviousItemIdentity));
@@ -14544,6 +14567,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   prepareTerminalEnvironment(
                     yield* readSessionTerminalEnvironment(rollbackInput.providerThread.appThreadId),
                   );
+                  yield* useGatewayKeyOf(rollbackInput.runtimePolicy);
                   const replacement = yield* startFreshSession(
                     rollbackInput.providerThread.appThreadId,
                   ).pipe(Effect.retry({ times: 1 }));

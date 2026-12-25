@@ -51,7 +51,7 @@ export function useMailReply(
   const uploads = useMailUploads(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
-  const isMailboxAway = useMailboxAway() !== null;
+  const awayReason = useMailboxAway()?.says ?? null;
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
   const shownSeq = nextShownSeq(
     mail.messages,
@@ -103,7 +103,7 @@ export function useMailReply(
   };
   const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
     const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
-    if (!canReply || isMailboxAway || uploads.length > 0 || isMailReplyEmpty(typed)) return;
+    if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);
     if (seen < newest) return tellMovedOn(newest);
     settle(await sendMailReply(ref, mail, seen, typed));
@@ -120,7 +120,7 @@ export function useMailReply(
     usersTurn,
     canReply,
     sending,
-    isMailboxAway,
+    awayReason,
     reply,
     isEmpty,
     uploads,

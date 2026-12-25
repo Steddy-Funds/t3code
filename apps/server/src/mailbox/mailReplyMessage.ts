@@ -20,6 +20,10 @@ import {
 import { imageCommentSectionId } from "@t3tools/shared/reviewNote";
 import { breakMentions, truncate } from "@t3tools/shared/String";
 
+export const MAIL_REPLY_ID = "mail-reply:";
+export const isMailReply = (messageId: string) => messageId.startsWith(MAIL_REPLY_ID);
+export const THEY_SAY = "They say:";
+
 const AGENT_TEXT_MAX_CHARS = 200;
 const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
@@ -53,7 +57,7 @@ const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060")
 const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
 
 const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
-  `"${truncate(onOneLine(text), maxChars)}"`;
+  JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
@@ -330,7 +334,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const typed = [onOneLine(clicked?.label ?? ""), reply.text.trim()].filter(Boolean).join("\n\n");
   return {
-    text: [...fromT3, ...(typed === "" ? [] : ["They say:", typed])].join("\n\n"),
+    text: [...fromT3, ...(typed === "" ? [] : [THEY_SAY, typed])].join("\n\n"),
     typedLength: typed.length,
     records: [
       ...attachmentRecords,

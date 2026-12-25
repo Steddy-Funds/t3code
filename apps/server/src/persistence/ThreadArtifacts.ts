@@ -99,6 +99,9 @@ export class ThreadArtifacts extends Context.Service<
     readonly notes: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifactNote>, ThreadArtifactsError>;
+    readonly noteNames: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<string>, ThreadArtifactsError>;
     /**
      * Records and notes of all threads, deleted ones too, last changed first. Each word of `query`
      * is somewhere in them.
@@ -397,6 +400,12 @@ const make = Effect.gen(function* () {
     execute: (threadId) =>
       sql`SELECT name, text FROM thread_artifact_notes WHERE thread_id = ${threadId} ORDER BY name`,
   });
+  const findNoteNames = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: Schema.Struct({ name: Schema.String }),
+    execute: (threadId) =>
+      sql`SELECT name FROM thread_artifact_notes WHERE thread_id = ${threadId} ORDER BY name`,
+  });
   const findVersions = SqlSchema.findAll({
     Request: ThreadId,
     Result: ThreadArtifactVersion,
@@ -515,6 +524,11 @@ const make = Effect.gen(function* () {
     notes: Effect.fn("ThreadArtifacts.notes")(
       (threadId) => findNotes(threadId),
       Effect.mapError(toError("ThreadArtifacts.notes")),
+    ),
+    noteNames: Effect.fn("ThreadArtifacts.noteNames")(
+      (threadId) =>
+        findNoteNames(threadId).pipe(Effect.map((rows) => rows.map(({ name }) => name))),
+      Effect.mapError(toError("ThreadArtifacts.noteNames")),
     ),
     list: Effect.fn("ThreadArtifacts.list")(
       function* ({ query, offset, limit }) {

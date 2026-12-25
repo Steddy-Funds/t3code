@@ -41,7 +41,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
   const { text, files } = reply;
-  const { seen, send, isMailboxAway } = control;
+  const { seen, send, awayReason } = control;
   const locked = sending || !canReply;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
@@ -60,9 +60,13 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     if (chip) speech.submitAfterDictation((said) => void send(said, seen, chip));
   };
   const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
+  const actionsDisabledReason = canReply
+    ? (awayReason ??
+      (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
+    : gt`This connection can read mail, not answer it`;
   const submitDisabled =
     locked ||
-    isMailboxAway ||
+    awayReason !== null ||
     speech.preparing ||
     uploads.length > 0 ||
     (control.isEmpty && !speech.blocksSubmission);
@@ -108,7 +112,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       <ComposerActionRow
         actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
         onAction={act}
-        disabled={locked || isMailboxAway || uploads.length > 0}
+        disabledReason={actionsDisabledReason}
       />
       {reply.comments.length > 0 ? null : <MailQuestionCount control={control} />}
       <ComposerSurface.Shell>

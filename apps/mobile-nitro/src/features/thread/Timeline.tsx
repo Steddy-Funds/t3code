@@ -71,6 +71,7 @@ import {
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
+import { threadBudgetNoticeOf } from "@t3tools/client-runtime/state/threadBudgetNotice";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
@@ -103,6 +104,7 @@ import {
   openQuoteAssistantMessageSheet,
 } from "./AssistantCitationSheet.tsx";
 import { ForkButton } from "./ForkButton.tsx";
+import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
 import { MessageMarkdown, openThreadLink, useThreadLinkPress } from "./MessageMarkdown.tsx";
 import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
@@ -1549,6 +1551,17 @@ const WorkRow = memo(function WorkRow(props: {
   const mcpSignIn = useMcpSignIn(threadRef.environmentId, item);
   const openAgentThread = useOpenAgentThread();
   if (item.type === "error" && item.status === "failed") return <ErrorRow row={row} />;
+  const budgetNotice = threadBudgetNoticeOf(item);
+  if (budgetNotice !== null) {
+    return (
+      <ThreadBudgetNoticeRow
+        threadRef={threadRef}
+        notice={budgetNotice}
+        at={item.updatedAt}
+        onCopy={() => copyWorkRow({ row, fetchedItem: null, isRead: false })}
+      />
+    );
+  }
   const workEntry =
     liveReasoningText !== null && liveReasoningText !== row.workEntry.detail
       ? { ...row.workEntry, detail: liveReasoningText }

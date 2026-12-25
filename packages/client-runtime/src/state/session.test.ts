@@ -12,6 +12,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -216,12 +217,12 @@ describe("environment session state", () => {
         label: "test:click",
         execute: (click: OrchestrationV2SendQuickActionInput) => requestGuarded(method, click),
       });
-      const result = yield* Effect.promise(() =>
+      const result = yield* Effect.exit(
         command.run(registry, { environmentId: TARGET.environmentId, input: CLICK }),
       );
       expect(requests).toBe(sent);
       if (sent === 0)
-        expect(AsyncResult.isFailure(result) && Cause.squash(result.cause)).toMatchObject({
+        expect(Exit.isFailure(result) && Cause.squash(result.cause)).toMatchObject({
           _tag: "EnvironmentAuthorizationError",
           requiredPermission: "orchestration:operate",
         });

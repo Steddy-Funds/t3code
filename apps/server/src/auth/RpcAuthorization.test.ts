@@ -29,7 +29,6 @@ import {
   type EnvironmentAuthorizationError,
   mcpClientScopes,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   RunAttemptId,
   RunId,
   WS_METHODS,

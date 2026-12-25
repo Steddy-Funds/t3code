@@ -793,18 +793,20 @@ describe("IdleCompactionService", () => {
   it.effect("keeps the quick actions on offer through an idle compaction", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW_MS);
-      const sink = yield* EventSink.EventSinkV2;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
       const data = records({ cacheExpiresInMs: 2 * MINUTE_MS });
       const actions = [{ id: "merge", label: "Merge it" }];
       data.thread = { ...data.thread, quickActions: { runId, actions } };
-      yield* sink.write({ events: seedEventsFromRecords(data, "offered") });
-      yield* orchestrator.dispatch(sendIdleCompaction);
-      const after = yield* projections.getThreadProjection(threadId);
-      expect(after.runs).toHaveLength(2);
-      expect(storedQuickActions(after.thread, after.runs)?.actions).toEqual(actions);
-    }).pipe(Effect.provide(layerWithStoredThread())),
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "offered") });
+        yield* orchestrator.dispatch(sendIdleCompaction);
+        const after = yield* projections.getThreadProjection(threadId);
+        expect(after.runs).toHaveLength(2);
+        expect(storedQuickActions(after.thread, after.runs)?.actions).toEqual(actions);
+      }).pipe(Effect.provide(layerWithStoredThread()));
+    }),
   );
 
   // The service checks eligibility from a snapshot, then dispatches; a Snooze or Settle that

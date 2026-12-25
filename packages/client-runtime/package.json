@@ -976,6 +976,10 @@
       "types": "./src/state/computeRun.ts",
       "default": "./src/state/computeRun.ts"
     },
+    "./state/model-env": {
+      "types": "./src/state/modelEnv.ts",
+      "default": "./src/state/modelEnv.ts"
+    },
     "./state/saved-values": {
       "types": "./src/state/savedValues.ts",
       "default": "./src/state/savedValues.ts"

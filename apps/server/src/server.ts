@@ -762,6 +762,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ),
       layerMachineStatus,
       GitVcsDriver.layer,
+      T3ProjectFileLoader.layer,
     ),
   ),
   Layer.provide(layerServerSettings),
@@ -1082,7 +1083,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(
+      Layer.provideMerge(layerCompute),
+      Layer.provideMerge(layerAppKeys),
+    ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

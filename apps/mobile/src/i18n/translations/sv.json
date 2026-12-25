@@ -8269,6 +8269,14 @@
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
   "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
   "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "6ab220a47fc9da98": "Skal och andra program använder själva det här namnet. Välj ett annat.",
+  "7ca8872969111be0": "T3 Code eller en agent använder själv det här namnet. Välj ett annat.",
+  "abbcb5a546445722": "Ange en sökväg som börjar med / och bara har bokstäver, siffror och . _ ~ / -",
+  "d9cd1defd2829680": "Trådens egen nyckel",
+  "05f2a29daf51d07e": "Gatewayens adress",
+  "d8ba83559e598953": "Ett tomt värde",
+  "2ba71d4b421cd138": "T3 Code anger inte det här värdet. Använd nyckeln, adressen eller inget.",
+  "ce0698ebfef7e6fb": ["Gatewayens adress, sedan ", ["path"]],
   "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
   "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "919ef6f81dd41eb6": "Vilar",
@@ -12510,6 +12518,14 @@
   ],
   "97dc8d17b7903d75": "Uppdatera",
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
+  "7ac188b474401a46": "Kunde inte spara variablerna",
+  "373a431aa984e70d": "Lägg till en variabel",
+  "b80aee6a7a3b1f15": "Sökväg efter adressen (valfritt)",
+  "fdeff5b932246f75": "Nästa",
+  "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "a62038f663ebc6b7": "Ta bort",
+  "4f98a58a8f112e36": "Lägg till variabel",
+  "f274820b4705cd3e": ["Använd ", ["file"]],
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
   "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
@@ -12628,6 +12644,8 @@
   "ece74a6a5db59887": ["Kunde inte ta bort ”", ["project"], "”"],
   "631cdfb02e12bd33": "Avarkivera projekt",
   "ae211d5b43d0bd29": "Döljer projektet i projektväljare. Trådar och filer behålls.",
+  "1adf67467381f999": "Variabler för appar",
+  "88e3b5061772e02d": ["Variabler för appar · ", ["environment"]],
   "fbc4eeaff3065c7c": "Fara",
   "728196a992e71c49": "Ta bort projektet överallt",
   "d58cd2a76b084587": "Tar bort den valda datorns utcheckningsposter och deras trådar. Andra datorer och filer på disken berörs inte.",
@@ -15186,6 +15204,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skapade ", ["count"], " appnyckel"],
+        "other": ["Skapade ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skapa ", ["count"], " appnyckel"],
+        "other": ["Försökte skapa ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15270,6 +15308,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "För en app som själv anropar modeller, till exempel en eval eller ett skript. En agents skal får de här variablerna med en egen gateway-nyckel för tråden, så appens anrop räknas på den tråden.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

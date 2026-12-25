@@ -1773,6 +1773,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-model-env",
+    title: msg("Variables for apps"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg(
+        "model gateway key address environment variable eval script cost thread t3.json modelEnv",
+      ),
+    ],
+  },
+  {
     id: "project-saved-values",
     title: msg("Saved values"),
     to: "/settings/projects",

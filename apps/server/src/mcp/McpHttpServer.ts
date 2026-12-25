@@ -107,6 +107,8 @@ import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import * as ThreadUsageHandlers from "./toolkits/threadUsage/handlers.ts";
 import { ThreadUsageToolkit } from "./toolkits/threadUsage/tools.ts";
+import * as AppKeyHandlers from "./toolkits/appKey/handlers.ts";
+import { AppKeyToolkit } from "./toolkits/appKey/tools.ts";
 import * as GatewayBudgetHandlers from "./toolkits/gatewayBudget/handlers.ts";
 import { GatewayBudgetToolkit } from "./toolkits/gatewayBudget/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
@@ -1705,6 +1707,7 @@ const layerGatewayBudgetToolkit = servedToolkitRegistration(
   GatewayBudgetToolkit,
   GatewayBudgetHandlers.layer,
 );
+const layerAppKeyToolkit = servedToolkitRegistration(AppKeyToolkit, AppKeyHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
@@ -1830,6 +1833,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerThreadUsageToolkit,
   layerGatewayBudgetToolkit,
+  layerAppKeyToolkit,
   layerThreadRecordToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,

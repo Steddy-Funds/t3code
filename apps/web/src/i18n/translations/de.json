@@ -3585,6 +3585,14 @@
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
   "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
   "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "6ab220a47fc9da98": "Shells und andere Programme verwenden diesen Namen selbst. Wähle einen anderen.",
+  "7ca8872969111be0": "T3 Code oder ein Agent verwendet diesen Namen selbst. Wähle einen anderen.",
+  "abbcb5a546445722": "Gib einen Pfad ein, der mit / beginnt und nur Buchstaben, Ziffern und . _ ~ / - enthält",
+  "d9cd1defd2829680": "Der eigene Schlüssel des Threads",
+  "05f2a29daf51d07e": "Die Adresse des Gateways",
+  "d8ba83559e598953": "Ein leerer Wert",
+  "2ba71d4b421cd138": "T3 Code setzt diesen Wert nicht. Verwende den Schlüssel, die Adresse oder nichts.",
+  "ce0698ebfef7e6fb": ["Die Adresse des Gateways, dann ", ["path"]],
   "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
   "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "919ef6f81dd41eb6": "Schläft",
@@ -18391,6 +18399,9 @@
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",
   "4051af9bdf152942": "Symbol speichern",
+  "1adf67467381f999": "Variablen für Apps",
+  "7ac188b474401a46": "Die Variablen konnten nicht gespeichert werden",
+  "a8436e3ceab80365": [["name"], " ändern"],
   "b752d257b98e76e8": "Git-Repository",
   "bf3283f05a785a2d": "Ordner",
   "e9e59cea46148bff": "Fehlt",
@@ -18419,6 +18430,25 @@
   "745ae24b44c20aea": ["Den Wert von ", ["name"], " ersetzen"],
   "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
   "9ae3279ec45de26c": ["Dieses Projekt hat ", ["name"], " bereits."],
+  "fd7771222f22f843": "Ändern",
+  "a59881f41996f82a": "Entfernen",
+  "18b571e9c92a129a": [
+    "Die Variablen in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sind für dieses Projekt ausgeschaltet."
+  ],
+  "87ffe02f81c711d3": "Variable hinzufügen",
+  "1a7279d9b40bef27": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändern"
+  ],
+  "bd32b2f62b167f82": "Threads erhalten sie beim nächsten Start ihres Agenten.",
   "c978eb836bac1834": "Zugangsdaten oder Schlüssel einfügen",
   "9a8be057d0a6aea3": "Wert hinzufügen",
   "b7088cd1c566d9c9": "Ersetzen",
@@ -18435,6 +18465,8 @@
   "e178160e3f691fbf": "Diese Einstellungen zeigen den Wert nie wieder an. Agenten können ihn nach dem Speichern sofort verwenden, für alles, was der Schlüssel erlaubt. Schreibt ein Befehl ihn in eine Datei, sehen ihn dort alle, die die Dateien des Threads öffnen können.",
   "d42a5963d29c7bdf": "Widerrufe den alten Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
   "5e30f0a44711f04a": "Name",
+  "8927bbb505465027": "Wert",
+  "5a26ff6ca8c32058": "Pfad nach der Adresse (optional)",
   "1c7e271fa4073c8d": "Wert",
   "0aed6e958d5fffcd": "Gruppierungsregel konnte nicht gespeichert werden",
   "15acc9e2fc4d0919": ["Gruppierungsregel für ", ["path"], " auf ", ["environment"]],
@@ -21858,6 +21890,7 @@
   "2188f8c4a49df39f": "pull request pr geführtes review leitfaden vorlieben geschmack prompt eigener",
   "461a015c5a76d153": "befehle skripte setup ausführen dev-server checkout worktree t3.json import",
   "fa837fdbe5649031": "verfolgte ordner multi repo arbeitsbereich code-workspace neu scannen ordner hinzufügen",
+  "d80a2a9cd65693f8": "modell gateway schlüssel adresse umgebungsvariable eval skript kosten thread t3.json modelEnv",
   "d842bbb512f50220": "Sandbox Geheimnis Zugangsdaten Schlüssel Token Passwort Umgebungsvariable npm private Registry",
   "56530cce23d87a06": "Umgebungssymbol",
   "1101a5eddb2993e3": "rechner symbol seitenleiste mac mini studio laptop desktop server cloud vm",
@@ -24475,6 +24508,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " App-Schlüssel erstellt"],
+        "other": [["count"], " App-Schlüssel erstellt"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"],
+        "other": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24559,6 +24612,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Für eine App, die selbst Modelle aufruft, etwa eine Eval oder ein Skript. Die Shell eines Agenten erhält diese Variablen mit einem eigenen Gateway-Schlüssel des Threads, sodass die Aufrufe der App zu diesem Thread zählen.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

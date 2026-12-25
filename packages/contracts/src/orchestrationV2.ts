@@ -1084,6 +1084,7 @@ export const OrchestrationV2Run = Schema.Struct({
    * That turn failing, or a restart, does not hold it, since it already left the queue once.
    */
   yieldedToWake: Schema.optional(Schema.Literal(true)),
+  keptGatewayKey: Schema.optional(Schema.Literal(true)),
   /** Another agent wrote it for the thread's sandbox. Away from one it ends without a turn. */
   forSandbox: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */

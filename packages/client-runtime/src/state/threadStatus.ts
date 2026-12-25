@@ -2,6 +2,7 @@ import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./mo
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
 import { type M, msg } from "gt-i18n";
+import { type BudgetedThread, budgetStopCause } from "./threadBudgetStop.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -19,6 +20,7 @@ export type ThreadListStatus =
   | "limited"
   | "paused"
   | "checking"
+  | "stopped"
   | "ready";
 
 export type ThreadListStatusInput = Pick<
@@ -34,7 +36,8 @@ export type ThreadListStatusInput = Pick<
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?:
-    | Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "budgetStop">
+    | (Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "budgetStop"> &
+        BudgetedThread)
     | undefined;
 };
 
@@ -96,6 +99,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (connectionStatus !== null) return connectionStatus;
   const budgetStop = thread.source?.budgetStop?.state;
   if (budgetStop === "paused" || budgetStop === "checking") return budgetStop;
+  if (thread.source && budgetStopCause(thread.source)?.by === "own") return "stopped";
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }

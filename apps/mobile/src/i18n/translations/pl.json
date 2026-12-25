@@ -9237,6 +9237,8 @@
   "503fa95dd2751f9f": "Po terminie",
   "ed3604c14baa5c2c": "Budżet wyczerpany",
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
+  "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
+  "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
     "Zatrzymano: wydano ",
@@ -14282,6 +14284,7 @@
   ],
   "43c5fbd02c6f330a": "Pokaż mniej",
   "918cd5477d0c0e9b": "Pokaż pełną wiadomość",
+  "1a07514ec58e293b": "Szybkie akcje",
   "4be158f9c86c2b99": "Brak pasujących wzmianek.",
   "9202658afc17a39b": "Nie znaleziono umiejętności.",
   "4381c94345c4140e": "Brak pasujących poleceń.",

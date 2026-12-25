@@ -8393,6 +8393,8 @@
   "503fa95dd2751f9f": "Förfallen",
   "ed3604c14baa5c2c": "Budgeten slut",
   "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
+  "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
+  "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
   "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
   "e885333e4a220d54": [
     "Stoppad: ",
@@ -13077,6 +13079,7 @@
   ],
   "43c5fbd02c6f330a": "Visa mindre",
   "918cd5477d0c0e9b": "Visa hela meddelandet",
+  "1a07514ec58e293b": "Snabbåtgärder",
   "4be158f9c86c2b99": "Inga matchande omnämnanden.",
   "9202658afc17a39b": "Inga färdigheter hittades.",
   "4381c94345c4140e": "Inga matchande kommandon.",

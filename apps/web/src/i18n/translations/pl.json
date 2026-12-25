@@ -4343,8 +4343,9 @@
   "0e6f65452b924e78": [["duration"], " po terminie"],
   "503fa95dd2751f9f": "Po terminie",
   "ed3604c14baa5c2c": "Budżet wyczerpany",
-  "df763ae9fc700cf3": "Zatrzymano w terminie",
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
+  "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
+  "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
     "Zatrzymano: wydano ",
@@ -4385,6 +4386,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "Wątek nadrzędny ma wcześniejszy termin.",
+  "fde783b88a186a93": "Budżet nadrzędny nie ma na to miejsca.",
+  "6d45bb0f3a3c1a51": "Nie możesz zmienić tego budżetu.",
+  "ddd28774da5fe2bd": "Ta maszyna potrzebuje nowszej wersji T3 Code do obsługi budżetów.",
   "f335eeb33cd25318": [["machine"], " nie odpowiada. Jej wątki zatrzymają się same."],
   "d113406fe0979428": [
     [
@@ -4397,6 +4402,26 @@
         "other": [["models"], " nie mają ceny i nie są liczone."]
       }
     ]
+  ],
+  "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
+  "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "6d6c0a87089cc6f9": [
+    "Zatrzymano po terminie (",
+    ["time"],
+    "): wydano ",
+    ["used"],
+    " z budżetu ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Ostrzeżono agenta: ", ["timeLeft"], ", termin: ", ["time"]],
+  "99d1120c54a1331f": ["Ostrzeżono agenta: wydano ", ["used"], " z ", ["limit"]],
+  "27371e681109dcba": [
+    "Ostrzeżono agenta: wydano ",
+    ["used"],
+    " z ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
   ],
   "0a85b907cb9dc873": "Gotowe",
   "7648cd8201317d85": "Niepowodzenie",
@@ -8978,6 +9003,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Część jego kosztu nie jest liczona.",
   "4f55be1fe16f685e": "Na innym komputerze, więc agent tego komputera nie może tego odczytać. Usuń to albo przełącz z powrotem na wysyłanie.",
   "5bbac0e5afeec779": "Bieżący wątek",
   "1f5e04895bb5ed00": ["Wątek, ", ["title"]],
@@ -10777,6 +10803,7 @@
   "890b662798f00182": "Brak wyjścia.",
   "346e42415ac6d374": "Wcześniejsze wyjście niewyświetlone",
   "c1bd3baa29cca071": "Więcej kontrolek kompozytora",
+  "1a07514ec58e293b": "Szybkie akcje",
   "3276283a85b605cb": "Załącznik obrazu",
   "2b42c1091a72572f": "Załącznik szkicu może nie zostać zachowany",
   "92628396c558d315": "Przygotowywanie",
@@ -11800,6 +11827,32 @@
   "bc4f9e0dbf9ed78b": ["Odłożono z powrotem: ", ["item"], "."],
   "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
+  "951072bd0d5502f3": "Budżet",
+  "31d9cdd3f3f84140": "Nie zapisano. Spróbuj ponownie.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Zmień."],
+  "b55953735750dab5": "Enter usunie budżet.",
+  "7e179aa0daebe56d": "Enter usunie termin.",
+  "d375955c3cebae80": "Wpisz czas, na przykład 20:00, jutro 9:00 lub 3 godziny.",
+  "612f170cd1d43716": "Ten czas już minął.",
+  "d274ce8ac3d996e9": ["Termin: ", ["time"], ". Enter zapisze."],
+  "e0021368afe3af3a": "Termin",
+  "bedc6cf70e85288b": "Jest po terminie. Enter usunie kwotę i zatrzyma wątek.",
+  "b2b01d5cbb80a81e": "Enter usunie kwotę.",
+  "7acc5cde129bdb38": "Wpisz kwotę, na przykład 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter zapisze."],
+  "de21883e6e2a57a1": "Budżet",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["jeszcze ", ["count"]],
+        "many": ["jeszcze ", ["count"]],
+        "one": ["jeszcze ", ["count"]],
+        "other": ["jeszcze ", ["count"]]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
   "43c5fbd02c6f330a": "Pokaż mniej",
   "28d123ab4d64cf98": [
@@ -12676,6 +12729,7 @@
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez pytań.",
   "176a04cb74bd9045": "Może robić wszystko w swojej piaskownicy. Nie ma dostępu do żadnego komputera.",
   "f3e628efe079a3fc": [["organization"], " ogranicza wątki do trybu ", ["mode"], "."],
+  "71d440181f7ff3a1": "Termin i budżet",
   "d7cb45af5c78b157": "Lokalny checkout lub worktree",
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",
@@ -21050,6 +21104,7 @@
   "388f38e8ab00ab3f": "Zostawiaj wątki z pull requestem",
   "b30df6c651944a20": "Automatyczne dokańczanie scalonych wątków",
   "0b9bf3c26e587da8": "Wznawianie po limitach użycia",
+  "0ba0d1d29225bef5": "Budżety",
   "f969738f6417c716": "Uśpij do resetu limitów",
   "d5110e041bd41b25": "Opcje uśpienia",
   "ce4c1599719b5fd0": "Zawijanie wierszy",
@@ -22681,6 +22736,11 @@
   "ca8b75a7d7d7ce7e": "Duplikuj motyw",
   "f2043e87a10cb831": "Edytuj motyw",
   "595bdeefcdc9bf31": "Eksportuj plik motywu",
+  "309874a62c9b1564": "Wcześniej dowiaduje się tylko jego agent. Agenci pod wątkiem zgłaszają się do tego wątku.",
+  "8cd50474ddc577b4": "Czasu, który dostał.",
+  "3bd3da478ce50303": "Jego agenci zatrzymują się razem z nim. Termin bez kwoty zatrzymuje go o czasie.",
+  "9dc76d2b73ee33f8": "Od 90% budżetu.",
+  "108269e690af714a": [["percent"], "% ponad"],
   "fa7d4ad3c25e571f": "Wybierz, co pokazuje karta szczegółów wątku. Na karcie kliknij prawym przyciskiem, aby otworzyć tę listę, albo przeciągnij element, aby go przenieść.",
   "924e03e2b25540c1": "Zresetuj szczegóły wątku do domyślnych",
   "6376ba05eace0f70": ["Szczegóły wątku: włączone ", ["enabled"], " z ", ["total"]],
@@ -23214,6 +23274,14 @@
   "fab797610f6e1fe3": "Zadania agentów w piaskownicach",
   "cd19901ce59764de": "Liczba minut, przez które zadania agentów czekają na limit użycia",
   "c6228500ba1b2b95": "delegate delegowanie podagent zadanie wątek użycie limit budżet czekanie start reset",
+  "20562fd54d0f30a1": "Powiadom mnie przy",
+  "26c47561417b9d4d": "budżet pieniądze koszt przekroczenie alert powiadomienie kwota",
+  "f36733bd0166dfc1": "Powiadom mnie przy opóźnieniu o",
+  "d5e7ebd97537b21d": "budżet termin opóźnienie alert powiadomienie czas",
+  "a5ff62baaeb2c6e2": "Zatrzymaj wątek przy",
+  "2ebcf98274d4a8c1": "budżet pieniądze koszt przekroczenie limit pauza zatrzymanie kwota",
+  "5e2b7d8dcf10cdfe": "Ostrzegaj agenta co",
+  "086eb917555713fa": "budżet pieniądze koszt termin ostrzeżenie agent",
   "07b88f0e514ec75b": "Schemat kolorów",
   "814fc53dfb629524": "wygląd jasny ciemny systemowy tryb",
   "8892e553d5365d77": "Motywy",
@@ -26433,6 +26501,38 @@
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
   "120eb06b162f0b8e": "This thread",
+  "e976825cbf7180e1": ["termin: ", ["time"]],
+  "23e92e3261917fe3": "Wywołania aplikacji",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      "Wydano ",
+      {
+        "i": 2,
+        "v": "v"
+      }
+    ]
+  },
+  "f956e8f432d286ec": "Według agentów",
+  "f0ebd17721c50a75": [
+    "Termin: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Ten wątek i wszystko pod nim, liczba wątków: ", ["threads"]],
   "c6dcb7df47b9a2df": "Cost",

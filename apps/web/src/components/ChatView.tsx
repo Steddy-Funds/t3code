@@ -441,6 +441,7 @@ import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
+import { ComposerActionRow, type ComposerActionRowProps } from "./chat/ComposerActionRow";
 import { DockableChatComposer, useComposerDock } from "./chat/ComposerDock";
 import { ComposerDockResizeHandle } from "./chat/ComposerDockResizeHandle";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -542,6 +543,7 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
+      actionRow?: ComposerActionRowProps | undefined;
       routeKind: "server";
       draftId?: never;
     }
@@ -552,6 +554,7 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
+      actionRow?: never;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -3005,7 +3008,7 @@ export default function ChatView(props: ChatViewProps) {
             button: button.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
-                '[data-composer-banner-surface="attached"]',
+                '[data-composer-banner-surface="attached"], [data-chat-composer-above="true"]:not(:empty)',
               ),
               (element) => element.getBoundingClientRect(),
             ),
@@ -3072,6 +3075,12 @@ export default function ChatView(props: ChatViewProps) {
     void copyActiveReference(target, { notifySuccess: true });
   };
   const copyActiveThreadReferenceStable = useStableCallback(copyActiveThreadReference);
+  const openThreadDetailsStable = useStableCallback(() => {
+    if (activeThreadRef === null) return;
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
+  });
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -4395,6 +4404,7 @@ export default function ChatView(props: ChatViewProps) {
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
+              onOpenThreadDetails={openThreadDetailsStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4666,6 +4676,12 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <div
+                      data-chat-composer-above="true"
+                      className="mb-2 flex flex-col gap-2 empty:hidden"
+                    >
+                      {props.actionRow ? <ComposerActionRow {...props.actionRow} /> : null}
+                    </div>
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

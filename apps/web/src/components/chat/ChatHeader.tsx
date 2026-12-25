@@ -56,6 +56,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { ThreadBudgetTitleBadge } from "../ThreadBudgetMark";
 import { SandboxBadge } from "../compute/SandboxCard";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
@@ -76,6 +77,7 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  onOpenThreadDetails: () => void;
   loadPaused?: boolean;
   loadPauseOfferNormal?: boolean;
 }
@@ -103,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  onOpenThreadDetails,
   loadPaused = false,
   loadPauseOfferNormal = false,
 }: ChatHeaderProps) {
@@ -481,6 +484,12 @@ export const ChatHeader = memo(function ChatHeader({
               environmentId={activeThreadEnvironmentId}
               threadId={activeThreadId}
               offerNormal={loadPauseOfferNormal}
+            />
+          ) : null}
+          {renamingTitle === null && isServerThread ? (
+            <ThreadBudgetTitleBadge
+              threadRef={activeThreadRef}
+              onOpenDetails={onOpenThreadDetails}
             />
           ) : null}
           {renamingTitle === null && isServerThread ? (

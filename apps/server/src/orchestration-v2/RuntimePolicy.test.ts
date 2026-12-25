@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  type GatewayKeyName,
   type ManagedPolicySummary,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -26,6 +27,7 @@ import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerConfig from "../config.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -269,6 +271,50 @@ it.effect(
         T3CODE_ENVIRONMENT_ID: "environment-own",
       });
     }).pipe(Effect.provide(layerWithPolicy(undefined, { agentEnvironment })));
+  },
+);
+
+it.effect.each([
+  ["on this machine", layerTest, "/project-root"],
+  [
+    "in a sandbox",
+    layerWithPolicy(undefined, { compute: layerStub({ bound: () => Effect.succeed(true) }) }),
+    undefined,
+  ],
+] as const)(
+  "hands a turn %s the key of its run, or of its thread when no run says, and never as text",
+  ([_where, layerPolicy, folder]) => {
+    const folders: Array<string | undefined> = [];
+    const layerKeys = Layer.effect(
+      GatewayKeys.GatewayKeys,
+      Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
+        ...keys,
+        nameFor: () => Effect.succeed("user"),
+        choiceOf: (_instanceId, name, cwd) => {
+          folders.push(cwd);
+          return Effect.succeed(
+            name === "own"
+              ? { name }
+              : { name, url: "https://gateway.example", key: Redacted.make(`made-up-${name}-key`) },
+          );
+        },
+      })),
+    );
+    return Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+      const keyOf = (gatewayKey?: GatewayKeyName) =>
+        policy.resolve({ thread, modelSelection, ...(gatewayKey && { gatewayKey }) }).pipe(
+          Effect.tap((turn) =>
+            Effect.sync(() => assert.notInclude(JSON.stringify(turn), "made-up")),
+          ),
+          Effect.map((turn) => turn.gatewayKey && Redacted.value(turn.gatewayKey)),
+        );
+      assert.equal(yield* keyOf(), "made-up-user-key");
+      assert.equal(yield* keyOf("spare"), "made-up-spare-key");
+      assert.isUndefined(yield* keyOf("own"));
+      assert.deepEqual(folders, [folder, folder, folder]);
+    }).pipe(Effect.provide(layerPolicy.pipe(Layer.provide(layerKeys))));
   },
 );
 

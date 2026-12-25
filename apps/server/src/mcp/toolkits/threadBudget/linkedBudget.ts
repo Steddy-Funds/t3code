@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { usdText } from "../../../budget/budgetText.ts";
-import type { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
+import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { mayUseMachine } from "../../ThreadPlace.ts";
@@ -50,49 +50,51 @@ const raisedUsd = (
   return isRaise ? next : null;
 };
 
-const fitsRoomHere = Effect.fn("threadBudget.fitsRoomHere")(function* (
-  budgets: Budgets,
-  callerThreadId: ThreadId,
-  input: Input,
-  environmentId: EnvironmentId,
-) {
-  const scope = yield* McpInvocationContext.McpInvocationContext;
+export const linkedBudget = Effect.gen(function* () {
+  const budgets = yield* ThreadBudgets;
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-  if (Option.isNone(forwarding) || !mayUseMachine(scope, environmentId)) return;
-  const roomUsd = yield* roomFrom(budgets, callerThreadId);
-  if (roomUsd === Infinity) return;
-  const { budget } = yield* forwarding.value.call(
-    scope,
-    ThreadBudgetToolkit.tools.t3_thread_budget,
-    environmentId,
-    { action: "read", threadId: input.threadId },
-  );
-  const nextUsd = budget && raisedUsd(input, budget);
-  if (budget === null || nextUsd === null) return;
-  const mostUsd = budget.usedUsd + roomUsd;
-  if (nextUsd > mostUsd + ROUNDING_USD)
-    return yield* invalid(
-      `The budget above has ${usdText(roomUsd)} left, so this can go up to ${usdText(mostUsd)}. Nothing was changed.`,
-    );
-});
 
-export const sentOverLink = Effect.fn("threadBudget.sentOverLink")(function* (
-  budgets: Budgets,
-  input: Input,
-  environmentId: EnvironmentId,
-) {
-  if (input.action === "read") return input;
-  const by = yield* requireBudgetCaller(yield* McpInvocationContext.McpInvocationContext);
-  const dueAt = yield* parseOptionalDue(input.due);
-  if (input.action === "go_on" && input.usd === undefined && dueAt === undefined)
-    return yield* invalid(
-      "For a thread on another machine, pass how far it may go: usd, due or both. Nothing was changed.",
+  const fitsRoomHere = Effect.fn("threadBudget.fitsRoomHere")(function* (
+    callerThreadId: ThreadId,
+    input: Input,
+    environmentId: EnvironmentId,
+  ) {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (Option.isNone(forwarding) || !mayUseMachine(scope, environmentId)) return;
+    const roomUsd = yield* roomFrom(budgets, callerThreadId);
+    if (roomUsd === Infinity) return;
+    const { budget } = yield* forwarding.value.call(
+      scope,
+      ThreadBudgetToolkit.tools.t3_thread_budget,
+      environmentId,
+      { action: "read", threadId: input.threadId },
     );
-  if (dueAt !== undefined)
-    yield* budgets
-      .first(by, { parentThreadId: by.threadId, dueAt })
-      .pipe(Effect.mapError(budgetRefused));
-  if (input.threadId !== undefined && (input.usd !== undefined || input.hard === false))
-    yield* fitsRoomHere(budgets, by.threadId, input, environmentId);
-  return { ...input, ...sentDue(dueAt) };
+    const nextUsd = budget && raisedUsd(input, budget);
+    if (budget === null || nextUsd === null) return;
+    const mostUsd = budget.usedUsd + roomUsd;
+    if (nextUsd > mostUsd + ROUNDING_USD)
+      return yield* invalid(
+        `The budget above has ${usdText(roomUsd)} left, so this can go up to ${usdText(mostUsd)}. Nothing was changed.`,
+      );
+  });
+
+  return Effect.fn("threadBudget.linkedBudget")(function* (
+    input: Input,
+    environmentId: EnvironmentId,
+  ) {
+    if (input.action === "read") return input;
+    const by = yield* requireBudgetCaller(yield* McpInvocationContext.McpInvocationContext);
+    const dueAt = yield* parseOptionalDue(input.due);
+    if (input.action === "go_on" && input.usd === undefined && dueAt === undefined)
+      return yield* invalid(
+        "For a thread on another machine, pass how far it may go: usd, due or both. Nothing was changed.",
+      );
+    if (dueAt !== undefined)
+      yield* budgets
+        .first(by, { parentThreadId: by.threadId, dueAt })
+        .pipe(Effect.mapError(budgetRefused));
+    if (input.threadId !== undefined && (input.usd !== undefined || input.hard === false))
+      yield* fitsRoomHere(by.threadId, input, environmentId);
+    return { ...input, ...sentDue(dueAt) };
+  });
 });

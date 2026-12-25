@@ -386,7 +386,10 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
   );
 
 class Outgoing {
-  constructor(readonly params: object) {}
+  readonly params: object;
+  constructor(params: object) {
+    this.params = params;
+  }
 }
 
 /** `declaration`, for whose call to a linked environment `prepare` checks here and gives what is sent. */

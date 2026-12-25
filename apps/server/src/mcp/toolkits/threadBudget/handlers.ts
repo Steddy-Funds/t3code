@@ -13,7 +13,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, readCaller } from "../../threadAccess.ts";
 import { budgetRefused, requireBudgetCaller } from "./calls.ts";
 import { parseOptionalDue } from "./due.ts";
-import { sentOverLink } from "./linkedBudget.ts";
+import { linkedBudget } from "./linkedBudget.ts";
 import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./tools.ts";
 
 const DEAREST_AGENTS = 10;
@@ -111,7 +111,7 @@ export const layer = McpToolAccess.toLayer(
           McpToolAccess.reads(read),
           McpToolAccess.writesThreads((input) => [input.threadId], change),
         ),
-        (input, environmentId) => sentOverLink(budgets, input, environmentId),
+        yield* linkedBudget,
       ),
     };
   }),

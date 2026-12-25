@@ -275,6 +275,25 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
+function keepChildrenInstancesOlderClientsOmit(
+  current: ServerSettings,
+  next: ServerSettings,
+): ServerSettings {
+  const kept = Object.entries(next.providerInstances).flatMap(([id, instance]) => {
+    const saved = Object.hasOwn(current.providerInstances, id)
+      ? current.providerInstances[ProviderInstanceId.make(id)]
+      : undefined;
+    return saved?.childrenInstanceId === undefined ||
+      saved.driver !== instance.driver ||
+      instance.childrenInstanceId !== undefined
+      ? []
+      : [[id, { ...instance, childrenInstanceId: saved.childrenInstanceId }] as const];
+  });
+  return kept.length === 0
+    ? next
+    : { ...next, providerInstances: { ...next.providerInstances, ...Object.fromEntries(kept) } };
+}
+
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
@@ -282,7 +301,7 @@ export function applyProviderInstanceMutation(
   const providerInstances = { ...settings.providerInstances };
   if (mutation.operation === "upsert" || mutation.operation === "create") {
     providerInstances[mutation.instanceId] = mutation.instance;
-    return { ...settings, providerInstances };
+    return keepChildrenInstancesOlderClientsOmit(settings, { ...settings, providerInstances });
   }
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
@@ -450,7 +469,12 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     getSettings,
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
+        Effect.succeed(
+          keepChildrenInstancesOlderClientsOmit(
+            currentSettings,
+            applyServerSettingsPatch(currentSettings, patch),
+          ),
+        ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
@@ -1992,7 +2016,12 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(applyServerSettingsPatch(current, patch)),
+          Effect.as(
+            keepChildrenInstancesOlderClientsOmit(
+              current,
+              applyServerSettingsPatch(current, patch),
+            ),
+          ),
         ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>

@@ -535,7 +535,7 @@ describe("the instance agents started here run on", () => {
     );
   });
 
-  it("clears the field when the instance itself is picked", async () => {
+  it("sends the instance's own id when it is picked", async () => {
     await setup();
     instances({ childrenInstanceId: agentsId });
     await using _screen = await render(panel({ targetInstanceId: mineId }));
@@ -547,7 +547,12 @@ describe("the instance agents started here run on", () => {
       {
         operation: "upsert",
         instanceId: mineId,
-        instance: { driver: codex, enabled: true, displayName: "Mine" },
+        instance: {
+          driver: codex,
+          enabled: true,
+          displayName: "Mine",
+          childrenInstanceId: mineId,
+        },
       },
       {},
     );

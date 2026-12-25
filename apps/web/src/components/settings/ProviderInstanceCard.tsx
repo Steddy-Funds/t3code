@@ -1000,10 +1000,8 @@ export function ProviderInstanceCard({
     );
   };
 
-  const updateChildrenInstance = (next: ProviderInstanceId | undefined) => {
-    const { childrenInstanceId: _omit, ...rest } = instance;
-    void onUpdate(next === undefined ? rest : { ...rest, childrenInstanceId: next });
-  };
+  const updateChildrenInstance = (next: ProviderInstanceId) =>
+    void onUpdate({ ...instance, childrenInstanceId: next });
 
   const updateEnabled = (value: boolean) => {
     if (projectOverride) {

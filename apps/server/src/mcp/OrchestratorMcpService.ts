@@ -74,7 +74,6 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
-  type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type ComputeMachineLevel,
   computeMachineLevel,
@@ -85,6 +84,7 @@ import {
   effectivePinClass,
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -145,6 +145,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import {
+  advertisedModel,
   childrenInstanceIdOf,
   childrenModelSelection,
   resolveChildrenInstance,
@@ -489,12 +490,6 @@ function capabilityModelOption(descriptor: ProviderOptionDescriptor): Orchestrat
 }
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
-
-const advertisedModel = (provider: ServerProvider, model: string) =>
-  provider.models.find((candidate) => candidate.slug === model) ??
-  provider.models.find((candidate) =>
-    candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
-  );
 
 /** Antigravity 1.3 IDs append the thinking level (`gemini-3.8-flash-high`); the agent still accepts them. */
 function antigravitySuffixedModel(provider: ServerProvider, model: string) {
@@ -2013,7 +2008,14 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(threadManagementFailure));
 
   const resolveTargetRechecking = Effect.fn("OrchestratorMcpService.resolveTargetRechecking")(
-    function* (input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined }) {
+    function* (
+      input: Parameters<typeof resolveTarget>[0] & {
+        readonly cwd: string | undefined;
+        readonly acceptedStartRunsOn: ModelSelection | undefined;
+      },
+    ) {
+      if (input.acceptedStartRunsOn !== undefined)
+        return { modelSelection: input.acceptedStartRunsOn, supportedRuntimeModes: undefined };
       const pickedInstanceId =
         input.target?.providerInstanceId ??
         (input.target?.driverKind === undefined
@@ -2136,6 +2138,11 @@ const make = Effect.gen(function* () {
             providers: input.providers,
             projectId: input.parent.thread.projectId,
             instanceId: pickedInstanceId,
+            inheritedModel:
+              input.target?.model === undefined &&
+              pickedInstanceId === inheritedSelection.instanceId
+                ? inheritedSelection.model
+                : undefined,
           }).pipe(Effect.mapError((error) => failure("provider_unavailable", error.message)));
     const inheritsInstance =
       pickedInstanceId === inheritedSelection.instanceId ||
@@ -3002,10 +3009,6 @@ const make = Effect.gen(function* () {
       }
       const callerSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
-      // A run in this thread keeps the thread's own instance; a new thread is work an agent starts.
-      const modelSelection = bindToCurrentThread
-        ? callerSelection
-        : yield* childrenSelection(projectId, callerSelection);
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -3019,6 +3022,25 @@ const make = Effect.gen(function* () {
               requestKey: input.clientRequestId,
               operation: "schedule-task",
             });
+      const replayedId =
+        commandId === undefined
+          ? undefined
+          : ScheduledTaskService.scheduledTaskIdForCommand(commandId);
+      const replayed =
+        replayedId === undefined
+          ? undefined
+          : (yield* scheduledTasks
+              .list()
+              .pipe(
+                Effect.mapError((error) =>
+                  failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
+                ),
+              )).tasks.find((candidate) => candidate.id === replayedId);
+      const modelSelection = bindToCurrentThread
+        ? callerSelection
+        : replayed?.threadId === null
+          ? replayed.modelSelection
+          : yield* childrenSelection(projectId, callerSelection);
       const workspaceStrategy = yield* scheduledTaskWorkspaceStrategy(
         bindToCurrentThread,
         projectId,
@@ -3064,18 +3086,7 @@ const make = Effect.gen(function* () {
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
-      if (commandId !== undefined) {
-        const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
-        const { tasks } = yield* scheduledTasks
-          .list()
-          .pipe(
-            Effect.mapError((error) =>
-              failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
-            ),
-          );
-        const replayed = tasks.find((candidate) => candidate.id === replayedId);
-        if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
-      }
+      if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)
         .pipe(
@@ -3533,17 +3544,23 @@ const make = Effect.gen(function* () {
       };
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-      const childrenRefusals = new Map<ProviderInstanceId, ReadonlyArray<string>>();
-      if (parent !== undefined)
-        for (const { instanceId } of providers) {
-          const refused = yield* resolveChildrenInstance({
-            settings,
-            providers,
-            projectId: parent.thread.projectId,
-            instanceId,
-          }).pipe(Effect.flip, Effect.option);
-          if (Option.isSome(refused)) childrenRefusals.set(instanceId, [refused.value.message]);
-        }
+      const entries = yield* Effect.forEach(providers, (listed) =>
+        resolveChildrenInstance({
+          settings,
+          providers,
+          projectId: parent?.thread.projectId ?? null,
+          instanceId: listed.instanceId,
+        }).pipe(
+          Effect.map((instanceId) => ({
+            listed,
+            provider: providers.find((candidate) => candidate.instanceId === instanceId) ?? listed,
+            refusals: [] as ReadonlyArray<string>,
+          })),
+          Effect.catch((error) =>
+            Effect.succeed({ listed, provider: listed, refusals: [error.message] }),
+          ),
+        ),
+      );
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3558,14 +3575,14 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
-        providers: providers.map((provider) => {
+        providers: entries.map(({ listed: entry, provider, refusals }) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const constraints = [
             ...providerConstraints(
               enabledForCaller(provider) ? provider : { ...provider, enabled: false },
               orchestrationCapableInstanceIds.has(provider.instanceId),
             ),
-            ...(childrenRefusals.get(provider.instanceId) ?? []),
+            ...refusals,
           ];
           const isFavorite = (model: ServerProviderModel) =>
             (settings.favorites ?? []).some(
@@ -3583,9 +3600,10 @@ const make = Effect.gen(function* () {
               isFavorite(model),
           });
           return {
-            providerInstanceId: provider.instanceId,
-            driverKind: provider.driver,
-            displayName: provider.displayName ?? null,
+            providerInstanceId: entry.instanceId,
+            driverKind: entry.driver,
+            displayName: entry.displayName ?? null,
+            ...(provider === entry ? {} : { runsOnProviderInstanceId: provider.instanceId }),
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               return {
@@ -3703,9 +3721,15 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const committedChild = isRetryOfAcceptedDelegation
+        ? yield* threadManagement
+            .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
+            .pipe(Effect.mapError(threadManagementFailure))
+        : null;
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
+        acceptedStartRunsOn: committedChild?.modelSelection,
         providers,
         cwd: isComputeBound(callerScope.compute) ? undefined : yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -4171,13 +4195,8 @@ const make = Effect.gen(function* () {
                 : null;
               const target = yield* resolveTargetRechecking({
                 parent,
-                target:
-                  committedThread === null
-                    ? request.target
-                    : {
-                        ...request.target,
-                        providerInstanceId: committedThread.modelSelection.instanceId,
-                      },
+                target: request.target,
+                acceptedStartRunsOn: committedThread?.modelSelection,
                 providers,
                 cwd,
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,

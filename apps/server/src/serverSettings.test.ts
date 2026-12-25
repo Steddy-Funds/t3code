@@ -10,6 +10,7 @@ import {
   ProjectId,
   ProjectScript,
   ProviderDriverKind,
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   SecretProviderId,
   ServerSettings,
@@ -545,6 +546,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       );
       assert.equal(afterProviderSave.responseStreamingMode, "paragraph");
       assert.equal(afterProviderSave.providerInstances[instanceId]?.displayName, "Kilo");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps the instance children run on when an older client's write omits it", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const mine = ProviderInstanceId.make("codex_mine");
+      const shared = ProviderInstanceId.make("codex");
+      const driver = ProviderDriverKind.make("codex");
+      const saved = { driver, childrenInstanceId: shared };
+      const upsert = (instance: ProviderInstanceConfig) =>
+        serverSettings
+          .updateProviderInstance({ operation: "upsert", instanceId: mine, instance })
+          .pipe(Effect.map((settings) => settings.providerInstances[mine]?.childrenInstanceId));
+
+      assert.equal(yield* upsert(saved), shared);
+      assert.equal(yield* upsert({ driver, displayName: "Renamed" }), shared);
+      const patched = yield* serverSettings.updateSettings({
+        providerInstances: { [mine]: { driver }, [shared]: { driver } },
+      });
+      assert.deepEqual(patched.providerInstances, { [mine]: saved, [shared]: { driver } });
+
+      assert.equal(yield* upsert({ driver, childrenInstanceId: mine }), mine);
+      yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: mine });
+      assert.isUndefined(yield* upsert({ driver }));
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

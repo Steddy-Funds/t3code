@@ -24,7 +24,7 @@ export function ChildrenInstanceRow({
   readonly childrenInstanceId: ProviderInstanceId | undefined;
   readonly options: ReadonlyArray<ChildrenInstanceOption>;
   readonly readOnly: boolean;
-  readonly onChange: (next: ProviderInstanceId | undefined) => void;
+  readonly onChange: (next: ProviderInstanceId) => void;
 }) {
   const gt = useGT();
   const value = childrenInstanceId ?? instanceId;
@@ -64,7 +64,7 @@ export function ChildrenInstanceRow({
           disabled={readOnly}
           onValueChange={(next) => {
             if (next === null || next === value) return;
-            onChange(next === instanceId ? undefined : next);
+            onChange(next);
           }}
         >
           {problem ? <SharedTooltipTrigger render={trigger} label={problem} /> : trigger}

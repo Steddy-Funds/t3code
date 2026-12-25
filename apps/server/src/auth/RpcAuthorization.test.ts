@@ -1,5 +1,6 @@
 import {
   AuthComputeAdminScope,
+  type AuthEnvironmentScope,
   AuthStandardClientScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
@@ -868,6 +869,75 @@ describe("settings mutation authorization", () => {
       ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
       expect(handled).toBe(1);
     }),
+  );
+});
+
+describe("gateway budget scopes", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.serverUpdateSettings | typeof WS_METHODS.serverCheckGatewayBudget
+      > => tag !== WS_METHODS.serverUpdateSettings && tag !== WS_METHODS.serverCheckGatewayBudget,
+    ),
+  );
+  const clientWith = Effect.fnUntraced(function* (scopes: ReadonlyArray<AuthEnvironmentScope>) {
+    const handled: Array<string> = [];
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.serverUpdateSettings, ({ patch }) =>
+            Effect.sync(() => {
+              handled.push(...Object.keys(patch.gatewayBudget ?? {}));
+              return DEFAULT_SERVER_SETTINGS;
+            }),
+          ),
+          group.toLayerHandler(WS_METHODS.serverCheckGatewayBudget, () =>
+            Effect.sync(() => {
+              handled.push("check");
+              return { _tag: "NotConfigured" as const };
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+    return { client, handled };
+  });
+  const patches = [
+    { url: "https://gateway.example.test" },
+    { key: "made-up-key" },
+    { managingThreadId: "thread:other" },
+  ];
+
+  it.effect.each([
+    { who: "a settings grant", scopes: [AuthSettingsWriteScope] },
+    { who: "a full-access agent client", scopes: mcpClientScopes("full-access") },
+  ])("does not let $who change or check the gateway's budget connection", ({ scopes }) =>
+    Effect.gen(function* () {
+      const { client, handled } = yield* clientWith(scopes);
+      const refused = yield* Effect.forEach(patches, (gatewayBudget) =>
+        client[WS_METHODS.serverUpdateSettings]({ patch: { gatewayBudget } }).pipe(Effect.flip),
+      );
+      const check = yield* client[WS_METHODS.serverCheckGatewayBudget]({}).pipe(Effect.flip);
+      expect([...refused, check]).toMatchObject(
+        Array.from({ length: 4 }, () => ({ requiredPermission: AuthProvidersManageScope })),
+      );
+      expect(handled).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets provider management alone change and check it", () =>
+    Effect.gen(function* () {
+      const { client, handled } = yield* clientWith([AuthProvidersManageScope]);
+      yield* Effect.forEach(patches, (gatewayBudget) =>
+        client[WS_METHODS.serverUpdateSettings]({ patch: { gatewayBudget } }),
+      );
+      yield* client[WS_METHODS.serverCheckGatewayBudget]({});
+      expect(handled).toEqual(["url", "key", "managingThreadId", "check"]);
+    }).pipe(Effect.scoped),
   );
 });
 

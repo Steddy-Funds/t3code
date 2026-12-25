@@ -47,6 +47,17 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, Grok and Antigravity accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.
 
+## Connect a gateway budget
+
+If your CLIProxyAPI gateway gives each key a budget, connect it so agents can see what is left and when more opens.
+
+1. Open **Settings → Providers → Gateway budget**, choose the environment, and enter the **Gateway URL**.
+2. Enter the **Gateway key**. A manager key lets the managing thread change budgets; any other key only reads them.
+3. Pick the **Managing thread**, the only thread that can change budgets.
+4. Click **Check connection**.
+
+**Add the key without typing it** (Linux and macOS): Save the key on one line in `<t3-home>/userdata/gateway-budget.key` on the environment's machine, as the user T3 Code runs as, with mode `600`. Save the gateway URL first. T3 Code stores the key and deletes the file within a minute, or when you click **Check connection**, which also tells you if the file was not accepted. A new file replaces the saved key.
+
 ## Connect an HTTP quota source
 
 Open **Settings → Providers → Usage providers → Add HTTP source** with a GET endpoint (and optional bearer token) returning:

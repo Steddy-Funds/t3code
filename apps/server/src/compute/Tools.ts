@@ -926,6 +926,7 @@ export const isBoundTool = (name: string, own: boolean) =>
   isOwnBranchTool(name) ||
   // It only reads, and `delegate_task` takes its providers and models from there.
   name === "orchestrator_capabilities" ||
+  name === "t3_gateway_budget" ||
   ownPage.has(name) ||
   isOwnRecordTool(name) ||
   (own && ownThread.has(name));

@@ -67,6 +67,10 @@
     "environmentName": { "value": "", "locked": true },
     "fallbackModelSelection": { "value": null, "locked": true },
     "fastWorktreeCheckout": { "value": false, "locked": true },
+    "gatewayBudget": {
+      "value": { "url": "", "key": "", "managingThreadId": "" },
+      "locked": true
+    },
     "favorites": { "value": null, "locked": true },
     "ghqCloneLayout": { "value": false, "locked": true },
     "githubStarPromptDismissed": { "value": false, "locked": true },

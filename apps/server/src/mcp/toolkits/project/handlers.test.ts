@@ -61,6 +61,7 @@ const clientLaunchHarness = (input: {
   readonly providerInstances?: ServerSettings["providerInstances"];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
+  readonly serverDefaultModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
@@ -84,7 +85,10 @@ const clientLaunchHarness = (input: {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-opus",
   };
-  const projectDefaultModel = input.overrideModel === undefined ? modelSelection : null;
+  const projectDefaultModel =
+    input.overrideModel === undefined && input.serverDefaultModel === undefined
+      ? modelSelection
+      : null;
   const workspaceRoot = input.workspaceRoot ?? "/projects/client-target";
 
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -99,6 +103,7 @@ const clientLaunchHarness = (input: {
     },
     settings: {
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.serverDefaultModel && { defaultModelSelection: input.serverDefaultModel }),
       ...(input.providerInstances && { providerInstances: input.providerInstances }),
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
@@ -891,10 +896,21 @@ describe("a launch from an instance that names the one its children run on", () 
   });
 
   it.effect.each([
-    { from: "a thread on it", caller: true, asked: undefined },
-    { from: "a thread that asks for it", caller: true, asked: selection },
-    { from: "a project whose default it is", caller: false, asked: undefined },
-  ])("starts on the named one: $from", ({ caller, asked }) =>
+    { from: "a thread on it", caller: true, asked: undefined, defaults: {} },
+    { from: "a thread that asks for it", caller: true, asked: selection, defaults: {} },
+    {
+      from: "a project whose default it is",
+      caller: false,
+      asked: undefined,
+      defaults: { overrideModel: selection },
+    },
+    {
+      from: "a server whose default it is",
+      caller: false,
+      asked: undefined,
+      defaults: { serverDefaultModel: selection },
+    },
+  ])("starts on the named one: $from", ({ caller, asked, defaults }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -903,20 +919,19 @@ describe("a launch from an instance that names the one its children run on", () 
           launched,
           providers,
           providerInstances: instances(),
-          ...(caller
-            ? {
-                callerThread: {
-                  ...liveThreadShell(ThreadId.make("thread:mine"), {
-                    runtimeMode: "full-access",
-                    interactionMode: "default",
-                    activeRunId: RunId.make("run:mine"),
-                  }),
-                  providerInstanceId: mine,
-                  projectId: ProjectId.make("project:client-target"),
-                  modelSelection: selection,
-                },
-              }
-            : { overrideModel: selection }),
+          ...defaults,
+          ...(caller && {
+            callerThread: {
+              ...liveThreadShell(ThreadId.make("thread:mine"), {
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                activeRunId: RunId.make("run:mine"),
+              }),
+              providerInstanceId: mine,
+              projectId: ProjectId.make("project:client-target"),
+              modelSelection: selection,
+            },
+          }),
         });
         const result = yield* call("t3_thread_launch", {
           title: "Fix",

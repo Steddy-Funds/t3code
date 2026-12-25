@@ -149,6 +149,12 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
+import * as GatewayBudgetClient from "./gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnection.ts";
+import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.ts";
+import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
+import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
+import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -220,6 +226,7 @@ import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as LoadMonitor from "./scheduledTasks/LoadMonitor.ts";
 import * as LoadPauseDocker from "./orchestration-v2/LoadPauseDocker.ts";
+import * as CommandReceiptStore from "./orchestration-v2/CommandReceiptStore.ts";
 import * as LoadPauseWorker from "./orchestration-v2/LoadPauseWorker.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -911,6 +918,12 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+const layerGatewayBudget = GatewayBudgetKeyFile.layer.pipe(
+  Layer.provideMerge(GatewayBudgetConnection.layer),
+  Layer.provideMerge(GatewayBudgetClient.layer),
+  Layer.provide(SecretResolver.layer),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
@@ -1017,7 +1030,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+  Layer.provideMerge(Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, layerGatewayBudget)),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
@@ -1192,6 +1205,12 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
+  GatewayBudgetKeyFile.layerWatch,
+  GatewayBudgetMessenger.layer.pipe(
+    Layer.provide(GatewayBudgetFirstRead.layer),
+    Layer.provide(GatewayBudgetOpenings.layerIgnored),
+    Layer.provide(CommandReceiptStore.layer),
+  ),
 ).pipe(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),

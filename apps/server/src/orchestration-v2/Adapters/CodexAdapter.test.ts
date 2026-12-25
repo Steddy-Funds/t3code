@@ -1483,6 +1483,41 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("routes a usage limit to the gateway's budget once the server has a gateway", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const open = Effect.fnUntraced(function* (scenario: string) {
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer test",
+          browserToolsAvailable: true,
+        });
+        const { thread, controller } = yield* openCodexHarness({ scenario });
+        return Effect.gen(function* () {
+          yield* thread.turn("Hello");
+          const start = controller.requests().findLast(({ method }) => method === "turn/start");
+          const text = encodeUnknownJson(start?.params);
+          assert.include(text, "t3_code_orchestration_02");
+          return text.includes("t3_gateway_budget");
+        });
+      });
+      const earlier = yield* open("gateway-budget-earlier");
+      assert.isFalse(yield* earlier);
+      yield* serverSettings.updateSettings({
+        gatewayBudget: { url: "https://gateway.example.com" },
+      });
+      assert.isFalse(yield* earlier);
+      yield* serverSettings.updateSettings({ gatewayBudget: { key: "fake-key" } });
+      assert.isTrue(yield* earlier);
+      assert.isTrue(yield* yield* open("gateway-budget-later"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // Pull request watch updates and delegated task results wake the parent this way.
   it.effect("marks a T3 notification wake as not typed by the user", () =>
     Effect.gen(function* () {

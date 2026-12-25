@@ -330,6 +330,7 @@ import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
+import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -3484,6 +3485,7 @@ const layerWsRpc = (
         const threadRecords = yield* ThreadRecordWorker.ThreadRecordWorker;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const browserRun = yield* BrowserRun.BrowserRun;
+        const gatewayBudget = yield* GatewayBudgetKeyFile.GatewayBudgetKeyFile;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -4443,6 +4445,7 @@ const layerWsRpc = (
           [WS_METHODS.serverRemoveThreadRecord]: ({ threadId }) => threadRecords.remove(threadId),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverCheckBrowserRun]: (_input) => browserRun.check,
+          [WS_METHODS.serverCheckGatewayBudget]: (_input) => gatewayBudget.check,
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),

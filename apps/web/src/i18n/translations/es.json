@@ -16460,11 +16460,37 @@
     ["provider"],
     " está desactivado, así que los agentes de aquí no pueden iniciar otros."
   ],
+  "3f809a57ff1cef06": [
+    ["provider"],
+    " ya no existe, así que tus mensajes se quedan en ",
+    ["own"],
+    "."
+  ],
   "268ed73bc16ebaa6": [
     ["provider"],
     " ya no existe, así que los agentes de aquí no pueden iniciar otros."
   ],
+  "438eb7c5875e2205": [
+    ["provider"],
+    " no ofrece ",
+    ["models"],
+    ". Los mensajes con un modelo que no ofrece se quedan en ",
+    ["own"],
+    "."
+  ],
   "fe1032eecf7fed72": "Los agentes iniciados aquí se ejecutan en",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " no está instalado o no ha iniciado sesión, así que tus mensajes se quedan en ",
+    ["own"],
+    "."
+  ],
+  "7201881e716c4bea": [
+    ["provider"],
+    " está desactivado, así que tus mensajes se quedan en ",
+    ["own"],
+    "."
+  ],
   "e2965944edd98775": "No se pudo instalar t3",
   "53d25c6a8148e181": "No se pudo quitar t3",
   "c5e4d388ae5d901d": "No se pudo añadir t3 al PATH",
@@ -17473,6 +17499,15 @@
   "6a328224de0502b9": "predeterminada",
   "3a6db4ed8fb7bb53": "Buscar fuentes…",
   "ea08337bcadd35b4": "No se encontraron fuentes.",
+  "49c4e2c6b9895f3d": "URL del gateway",
+  "0b3c07b3742ecd5b": "Un gateway CLIProxyAPI que da un presupuesto a cada clave. Los agentes ven cuánto queda y cuándo se libera más.",
+  "844f72628ccd4f0b": "Introduce una dirección http o https sin nombre de usuario ni contraseña.",
+  "93da6d7629e719d0": "Clave del gateway",
+  "a6af5a495719f04c": "Con una clave de administrador, el hilo gestor puede cambiar los presupuestos. Cualquier otra clave solo los lee.",
+  "ecfde332cd778baf": "Quitar clave",
+  "7e102cce0414fb2c": "Hilo gestor",
+  "4c8ce9a439fddedc": "El único hilo que puede cambiar presupuestos. T3 Code le avisa cuando uno se agota o le sobra algo.",
+  "2c97b53640d3e950": "Quitar hilo gestor",
   "552e844450a93349": "No hay datos del perfil del navegador que borrar.",
   "80015361e96c9fa9": "Sistema",
   "a5e20701f9d2dcdd": "Claro",
@@ -18093,6 +18128,7 @@
       "c": "Más información"
     }
   ],
+  "e2f95efd342f60f1": "Tus mensajes aquí se ejecutan en",
   "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
@@ -19063,6 +19099,26 @@
   "5c4e7c23312b0d86": "Hilo de destino",
   "8b479a8cc85ec5d8": "Buscar hilos",
   "93b04434101c9bf1": "Buscar en todos los hilos...",
+  "7b2f45e26002dea7": "El gateway aceptó la clave.",
+  "d34514e6c01a08c7": "El gateway aceptó la clave. Puede leer los presupuestos, pero no cambiarlos.",
+  "a001120b2b139716": "El gateway aceptó la clave, pero sus presupuestos están desactivados.",
+  "1a147899a8497914": "Introduce primero la clave del gateway.",
+  "29ca099d698882fa": "La URL del gateway no es una dirección válida.",
+  "d1f19b0bc6a13985": "No se pudo leer la clave de su proveedor de secretos.",
+  "212e5ba20926dea7": "El gateway rechazó la clave.",
+  "667ab9f57b1cf571": ["No se pudo acceder al gateway desde ", ["machine"], "."],
+  "10dd707fe2085074": "Este gateway no tiene presupuestos. Comprueba su URL o actualízalo.",
+  "192235a60a502717": "No se pudo leer la respuesta del gateway. Actualiza T3 Code o el gateway.",
+  "c94f7032d5118258": [
+    "La clave se guardó, pero no se pudo eliminar su archivo de ",
+    ["machine"],
+    ". Elimínalo allí."
+  ],
+  "61fe1c617d2bb42d": [
+    "No se aceptó el archivo de clave en ",
+    ["machine"],
+    ". El registro del servidor indica el motivo."
+  ],
   "541e21fa1e96b792": "La tarea programada está incompleta",
   "e27927a14d0cbb8a": "Añade un título, un prompt, un proyecto y un modelo.",
   "a401b88ac0ef40f3": "Filtro no válido",
@@ -21606,6 +21662,8 @@
   "7d8c4fc69eb08bd8": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar",
   "c7d523a8080278d1": "Proveedores de uso",
   "5adabd515ad931c3": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
+  "57792095acfaae04": "Presupuesto del gateway",
+  "d3490b98833d9971": "CLIProxyAPI gateway presupuestos por clave gasto ritmo clave de administrador hilo gestor",
   "9064800223f7e641": "Generadores de texto",
   "4789486105d5b4aa": "modelo api clave de api openai openrouter anthropic ollama lm studio endpoint personalizado url base títulos de hilos mensajes de commit",
   "ba742ef27be1950e": "Intervalo de comprobación de estado",
@@ -24197,6 +24255,46 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultó el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Consultó el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó consultar el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Intentó consultar el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cambió el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Cambió el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó cambiar el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Intentó cambiar el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -25054,6 +25152,7 @@
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "fb1e10a513e52432": "Proveedores · Presupuesto del gateway",
   "b9915d0b3fe0f64d": "Side by side",
   "f8e87bff60f0d405": "PR review section",
   "f0ce129c16fefbb2": "Background threads",

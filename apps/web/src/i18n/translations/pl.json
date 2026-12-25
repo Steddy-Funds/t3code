@@ -17889,11 +17889,37 @@
     ["provider"],
     " jest wyłączone, więc agenci nie mogą tu uruchamiać kolejnych."
   ],
+  "3f809a57ff1cef06": [
+    ["provider"],
+    " już nie istnieje, więc Twoje wiadomości pozostają na ",
+    ["own"],
+    "."
+  ],
   "268ed73bc16ebaa6": [
     ["provider"],
     " już nie istnieje, więc agenci nie mogą tu uruchamiać kolejnych."
   ],
+  "438eb7c5875e2205": [
+    ["provider"],
+    " nie oferuje: ",
+    ["models"],
+    ". Wiadomości z modelem, którego nie oferuje, pozostają na ",
+    ["own"],
+    "."
+  ],
   "fe1032eecf7fed72": "Agenci uruchomieni tutaj działają na",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " nie jest zainstalowane lub zalogowane, więc Twoje wiadomości pozostają na ",
+    ["own"],
+    "."
+  ],
+  "7201881e716c4bea": [
+    ["provider"],
+    " jest wyłączone, więc Twoje wiadomości pozostają na ",
+    ["own"],
+    "."
+  ],
   "e2965944edd98775": "Nie udało się zainstalować t3",
   "53d25c6a8148e181": "Nie udało się usunąć t3",
   "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",
@@ -18951,6 +18977,15 @@
   "6a328224de0502b9": "domyślna",
   "3a6db4ed8fb7bb53": "Szukaj czcionek…",
   "ea08337bcadd35b4": "Nie znaleziono czcionek.",
+  "49c4e2c6b9895f3d": "Adres URL bramy",
+  "0b3c07b3742ecd5b": "Brama CLIProxyAPI, która daje każdemu kluczowi budżet. Agenci widzą, ile zostało i kiedy pojawi się więcej.",
+  "844f72628ccd4f0b": "Wpisz adres http lub https bez nazwy użytkownika i hasła.",
+  "93da6d7629e719d0": "Klucz bramy",
+  "a6af5a495719f04c": "Klucz menedżera pozwala wątkowi zarządzającemu zmieniać budżety. Każdy inny klucz tylko je odczytuje.",
+  "ecfde332cd778baf": "Usuń klucz",
+  "7e102cce0414fb2c": "Wątek zarządzający",
+  "4c8ce9a439fddedc": "Jedyny wątek, który może zmieniać budżety. T3 Code pisze do niego, gdy któryś się wyczerpie lub ma zapas.",
+  "2c97b53640d3e950": "Wyczyść wątek zarządzający",
   "552e844450a93349": "Brak danych profilu przeglądarki do wyczyszczenia.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Jasny",
@@ -19575,6 +19610,7 @@
       "c": "Więcej informacji"
     }
   ],
+  "e2f95efd342f60f1": "Twoje wiadomości tutaj działają na",
   "b98758fde5f1896b": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
@@ -20551,6 +20587,26 @@
   "5c4e7c23312b0d86": "Wątek docelowy",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
   "93b04434101c9bf1": "Szukaj we wszystkich wątkach...",
+  "7b2f45e26002dea7": "Brama przyjęła klucz.",
+  "d34514e6c01a08c7": "Brama przyjęła klucz. Może odczytywać budżety, ale nie może ich zmieniać.",
+  "a001120b2b139716": "Brama przyjęła klucz, ale jej budżety są wyłączone.",
+  "1a147899a8497914": "Najpierw wpisz klucz bramy.",
+  "29ca099d698882fa": "Adres URL bramy jest nieprawidłowy.",
+  "d1f19b0bc6a13985": "Nie udało się odczytać klucza od dostawcy sekretów.",
+  "212e5ba20926dea7": "Brama odrzuciła klucz.",
+  "667ab9f57b1cf571": ["Nie udało się połączyć z bramą z ", ["machine"], "."],
+  "10dd707fe2085074": "Ta brama nie ma budżetów. Sprawdź jej adres URL lub ją zaktualizuj.",
+  "192235a60a502717": "Nie udało się odczytać odpowiedzi bramy. Zaktualizuj T3 Code lub bramę.",
+  "c94f7032d5118258": [
+    "Klucz został zapisany, ale nie udało się usunąć jego pliku z ",
+    ["machine"],
+    ". Usuń go tam."
+  ],
+  "61fe1c617d2bb42d": [
+    "Plik klucza na ",
+    ["machine"],
+    " nie został przyjęty. Powód podaje tamtejszy dziennik serwera."
+  ],
   "541e21fa1e96b792": "Zaplanowane zadanie jest niekompletne",
   "e27927a14d0cbb8a": "Dodaj tytuł, prompt, projekt i model.",
   "a401b88ac0ef40f3": "Nieprawidłowy filtr",
@@ -23177,6 +23233,8 @@
   "7d8c4fc69eb08bd8": "agenci cli codex claude cursor grok fx kiro opencode antigravity google zaloguj się wyloguj się instalacja subskrypcja instancje uwierzytelnianie klucz api modele konfiguracja ścieżka binarna katalog konfiguracji codex_home shadow home punkt końcowy argumenty zmienne środowiskowe nazwa wyświetlana kolor akcentu własne ulubione ukryte auto compact natywne sesje import wznów",
   "c7d523a8080278d1": "Dostawcy użycia",
   "5adabd515ad931c3": "użycie źródła CLIProxyAPI CLI proxy hub limit subskrypcja limity zarządzanie klucz dodaj usuń",
+  "57792095acfaae04": "Budżet bramy",
+  "d3490b98833d9971": "CLIProxyAPI brama budżety na klucz wydatki tempo klucz menedżera wątek zarządzający",
   "9064800223f7e641": "Generatory tekstu",
   "4789486105d5b4aa": "model api klucz api openai openrouter anthropic ollama lm studio własny punkt końcowy bazowy url tytuły wątków komunikaty commitów",
   "ba742ef27be1950e": "Interwał sprawdzania stanu",
@@ -25910,6 +25968,54 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Sprawdzono budżet bramy ", ["count"], " razy"],
+        "many": ["Sprawdzono budżet bramy ", ["count"], " razy"],
+        "one": ["Sprawdzono budżet bramy ", ["count"], " raz"],
+        "other": ["Sprawdzono budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano sprawdzić budżet bramy ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić budżet bramy ", ["count"], " razy"],
+        "one": ["Próbowano sprawdzić budżet bramy ", ["count"], " raz"],
+        "other": ["Próbowano sprawdzić budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zmieniono budżet bramy ", ["count"], " razy"],
+        "many": ["Zmieniono budżet bramy ", ["count"], " razy"],
+        "one": ["Zmieniono budżet bramy ", ["count"], " raz"],
+        "other": ["Zmieniono budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zmienić budżet bramy ", ["count"], " razy"],
+        "many": ["Próbowano zmienić budżet bramy ", ["count"], " razy"],
+        "one": ["Próbowano zmienić budżet bramy ", ["count"], " raz"],
+        "other": ["Próbowano zmienić budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -26782,6 +26888,7 @@
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "fb1e10a513e52432": "Dostawcy · Budżet bramy",
   "b9915d0b3fe0f64d": "Side by side",
   "f8e87bff60f0d405": "PR review section",
   "f0ce129c16fefbb2": "Background threads",

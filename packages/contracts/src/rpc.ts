@@ -462,6 +462,7 @@ import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   BrowserRunCheckResult,
+  GatewayBudgetCheckResult,
   OtlpEndpointCheckInput,
   ServerPrepareTriageError,
   ServerPrepareTriageInput,
@@ -822,6 +823,7 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverCheckBrowserRun: "server.checkBrowserRun",
+  serverCheckGatewayBudget: "server.checkGatewayBudget",
   serverRemoveThreadRecord: "server.removeThreadRecord",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
@@ -1490,6 +1492,12 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
 const WsServerCheckBrowserRunRpc = Rpc.make(WS_METHODS.serverCheckBrowserRun, {
   payload: Schema.Struct({}),
   success: BrowserRunCheckResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerCheckGatewayBudgetRpc = Rpc.make(WS_METHODS.serverCheckGatewayBudget, {
+  payload: Schema.Struct({}),
+  success: GatewayBudgetCheckResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -3260,6 +3268,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerCheckBrowserRunRpc,
+  WsServerCheckGatewayBudgetRpc,
   WsServerRemoveThreadRecordRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,

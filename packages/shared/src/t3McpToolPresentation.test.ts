@@ -42,6 +42,14 @@ describe("resolveT3McpSummaryAction", () => {
     expect(resolveT3McpSummaryAction("t3_thread_transfer", { action: "status" })).toBe(
       "thread-transfers",
     );
+    for (const action of ["status", "forecast"]) {
+      expect(resolveT3McpSummaryAction("t3_gateway_budget", { action })).toBe("gateway-budget");
+    }
+    for (const action of ["set_mode", "limits", "extra"]) {
+      expect(resolveT3McpSummaryAction("t3_gateway_budget", { action })).toBe(
+        "gateway-budget-change",
+      );
+    }
     expect(resolveT3McpSummaryAction("t3_thread_configure", {})).toBe("thread-configuration");
     expect(resolveT3McpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",

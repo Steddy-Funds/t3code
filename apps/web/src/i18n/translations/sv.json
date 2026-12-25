@@ -16382,8 +16382,34 @@
     }
   ],
   "59671f49b1cc2992": [["provider"], " är inaktiverad, så agenter här kan inte starta andra."],
+  "3f809a57ff1cef06": [
+    ["provider"],
+    " finns inte längre, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
   "268ed73bc16ebaa6": [["provider"], " finns inte längre, så agenter här kan inte starta andra."],
+  "438eb7c5875e2205": [
+    ["provider"],
+    " erbjuder inte ",
+    ["models"],
+    ". Meddelanden med en modell som saknas stannar på ",
+    ["own"],
+    "."
+  ],
   "fe1032eecf7fed72": "Agenter som startas här körs på",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " är inte installerad eller inloggad, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
+  "7201881e716c4bea": [
+    ["provider"],
+    " är inaktiverad, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
@@ -17379,6 +17405,15 @@
   "6a328224de0502b9": "standard",
   "3a6db4ed8fb7bb53": "Sök teckensnitt…",
   "ea08337bcadd35b4": "Inga teckensnitt hittades.",
+  "49c4e2c6b9895f3d": "Gateway-URL",
+  "0b3c07b3742ecd5b": "En CLIProxyAPI-gateway som ger varje nyckel en budget. Agenter ser vad som är kvar och när mer öppnas.",
+  "844f72628ccd4f0b": "Ange en http- eller https-adress utan användarnamn och lösenord.",
+  "93da6d7629e719d0": "Gateway-nyckel",
+  "a6af5a495719f04c": "Med en hanterarnyckel kan den hanterande tråden ändra budgetar. Andra nycklar läser dem bara.",
+  "ecfde332cd778baf": "Ta bort nyckel",
+  "7e102cce0414fb2c": "Hanterande tråd",
+  "4c8ce9a439fddedc": "Den enda tråden som kan ändra budgetar. T3 Code skriver till den när en tar slut eller har något över.",
+  "2c97b53640d3e950": "Rensa hanterande tråd",
   "552e844450a93349": "Det finns inga webbläsarprofildata att rensa.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Ljust",
@@ -17987,6 +18022,7 @@
       "c": "Mer info"
     }
   ],
+  "e2f95efd342f60f1": "Dina meddelanden här körs på",
   "b98758fde5f1896b": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan T3 Code är öppen.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
@@ -18948,6 +18984,26 @@
   "5c4e7c23312b0d86": "Måltråd",
   "8b479a8cc85ec5d8": "Sök trådar",
   "93b04434101c9bf1": "Sök bland alla trådar...",
+  "7b2f45e26002dea7": "Gatewayen godkände nyckeln.",
+  "d34514e6c01a08c7": "Gatewayen godkände nyckeln. Den kan läsa budgetar, inte ändra dem.",
+  "a001120b2b139716": "Gatewayen godkände nyckeln, men dess budgetar är avstängda.",
+  "1a147899a8497914": "Ange gateway-nyckeln först.",
+  "29ca099d698882fa": "Gateway-URL:en är inte en giltig adress.",
+  "d1f19b0bc6a13985": "Nyckeln kunde inte läsas från sin hemlighetsleverantör.",
+  "212e5ba20926dea7": "Gatewayen avvisade nyckeln.",
+  "667ab9f57b1cf571": ["Det gick inte att nå gatewayen från ", ["machine"], "."],
+  "10dd707fe2085074": "Den här gatewayen har inga budgetar. Kontrollera URL:en eller uppdatera den.",
+  "192235a60a502717": "Gatewayens svar kunde inte läsas. Uppdatera T3 Code eller gatewayen.",
+  "c94f7032d5118258": [
+    "Nyckeln sparades, men filen kunde inte tas bort från ",
+    ["machine"],
+    ". Ta bort den där."
+  ],
+  "61fe1c617d2bb42d": [
+    "Nyckelfilen på ",
+    ["machine"],
+    " godkändes inte. Serverloggen där säger varför."
+  ],
   "541e21fa1e96b792": "Den schemalagda uppgiften är ofullständig",
   "e27927a14d0cbb8a": "Lägg till en titel, prompt, ett projekt och en modell.",
   "a401b88ac0ef40f3": "Ogiltigt filter",
@@ -21501,6 +21557,8 @@
   "7d8c4fc69eb08bd8": "agenter cli codex claude cursor grok fx kiro opencode antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta",
   "c7d523a8080278d1": "Användningsleverantörer",
   "5adabd515ad931c3": "användningskällor CLIProxyAPI CLI-proxy hubb kvot prenumeration gränser hanteringsnyckel lägg till ta bort",
+  "57792095acfaae04": "Gateway-budget",
+  "d3490b98833d9971": "CLIProxyAPI gateway budgetar per nyckel utgifter takt hanterarnyckel hanterande tråd",
   "9064800223f7e641": "Textgeneratorer",
   "4789486105d5b4aa": "modell api api-nyckel openai openrouter anthropic ollama lm studio anpassad slutpunkt bas-url trådtitlar commit-meddelanden",
   "ba742ef27be1950e": "Intervall för hälsokontroll",
@@ -24024,6 +24082,46 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kontrollerade gatewayens budget ", ["count"], " gång"],
+        "other": ["Kontrollerade gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kontrollera gatewayens budget ", ["count"], " gång"],
+        "other": ["Försökte kontrollera gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ändrade gatewayens budget ", ["count"], " gång"],
+        "other": ["Ändrade gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ändra gatewayens budget ", ["count"], " gång"],
+        "other": ["Försökte ändra gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24872,6 +24970,7 @@
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "fb1e10a513e52432": "Leverantörer · Gateway-budget",
   "b9915d0b3fe0f64d": "Side by side",
   "f8e87bff60f0d405": "PR review section",
   "f0ce129c16fefbb2": "Background threads",

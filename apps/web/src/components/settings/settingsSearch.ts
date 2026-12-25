@@ -1449,6 +1449,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "gateway-budget",
+    title: msg("Gateway budget"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg("CLIProxyAPI gateway budgets per key spend pace manager key managing thread"),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "text-generators",
     title: msg("Text generators"),
     to: "/settings/providers",

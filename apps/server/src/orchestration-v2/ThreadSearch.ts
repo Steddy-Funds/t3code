@@ -4,7 +4,7 @@ import {
   IsoDateTime,
   MessageId,
   OrchestrationThreadSearchSource,
-  OrchestrationV2AppThreadJson,
+  OrchestrationV2StoredAppThread,
   OrchestrationV2ThreadOpens,
   ThreadLinkedPullRequest,
   ThreadIssueLink,
@@ -564,7 +564,7 @@ export const messageHitsQuery = (
 };
 
 const TitleCandidateRow = Schema.Struct({
-  thread: Schema.fromJsonString(OrchestrationV2AppThreadJson),
+  thread: Schema.fromJsonString(OrchestrationV2StoredAppThread),
   projectTitle: Schema.String,
 });
 

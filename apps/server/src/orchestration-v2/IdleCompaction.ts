@@ -1,4 +1,8 @@
-import { isListedAppThread, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import {
+  isListedAppThread,
+  isPaused,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
@@ -46,7 +50,7 @@ export function idleCompactionWindow(
   readonly startMs: number;
   readonly endMs: number;
 } | null {
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
+  if (thread.deletedAt !== null || thread.archivedAt !== null || isPaused(thread)) return null;
   if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
     return null;

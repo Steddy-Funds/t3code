@@ -6,6 +6,7 @@ import { AssistantCitation } from "./assistantCitations.ts";
 import {
   EnvironmentId,
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   GuestMessageId,
   GuestShareId,
   NonNegativeInt,
@@ -14,6 +15,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { QuickActionTaken } from "./composerAction.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
@@ -369,6 +371,7 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  quickAction: ForwardCompatibleOptional(QuickActionTaken),
   /**
    * How many characters at the end of the text its sender typed. Absent for all of them, zero once
    * an agent changed the text. Providers let only typed text open the files it names.

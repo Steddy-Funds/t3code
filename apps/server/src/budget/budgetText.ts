@@ -8,8 +8,10 @@ import type { BudgetStanding } from "./budgetPolicy.ts";
 
 export { usdText };
 
+const MINUTE_MS = 60_000;
+
 const lengthText = (ms: number) => {
-  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / MINUTE_MS));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;
@@ -18,14 +20,13 @@ const lengthText = (ms: number) => {
     .join(" ");
 };
 
-const isPast = ({ dueAt }: SaidDue, now: DateTime.Utc) =>
-  dueAt.epochMilliseconds <= now.epochMilliseconds;
+const isLate = ({ dueAt }: SaidDue, now: DateTime.Utc) =>
+  now.epochMilliseconds - dueAt.epochMilliseconds >= MINUTE_MS;
 
 const dueText = (due: SaidDue, now: DateTime.Utc) => {
-  const length = lengthText(due.dueAt.epochMilliseconds - now.epochMilliseconds);
-  return isPast(due, now)
-    ? `was due ${due.dueTime}, ${length} late`
-    : `due ${due.dueTime}, ${length} left`;
+  const leftMs = due.dueAt.epochMilliseconds - now.epochMilliseconds;
+  if (isLate(due, now)) return `was due ${due.dueTime}, ${lengthText(leftMs)} late`;
+  return leftMs > 0 ? `due ${due.dueTime}, ${lengthText(leftMs)} left` : `due now, ${due.dueTime}`;
 };
 
 type Money = NonNullable<ThreadBudgetNotice["money"]>;
@@ -62,7 +63,7 @@ const moneySentence = ({ usedUsd, usd, stopUsd }: Money, above: string | null = 
     : `${usdText(usedUsd)} of the ${usdText(usd)} budget of "${above}", which this thread works under, is used. All of it stops at ${usdText(stopUsd)}, this thread too.`;
 
 const dueSentence = (due: SaidDue, now: DateTime.Utc) =>
-  `This thread ${isPast(due, now) ? "" : "is "}${dueText(due, now)}.${due.stopTime === null ? "" : ` The thread and all agents under it stop at ${due.stopTime}.`}`;
+  `This thread ${isLate(due, now) ? "" : "is "}${dueText(due, now)}.${due.stopTime === null ? "" : ` The thread and all agents under it stop at ${due.stopTime}.`}`;
 
 export const warningText = (
   { money, due }: { readonly money: Money | null; readonly due: SaidDue | null },
@@ -122,7 +123,7 @@ export const lateAgentText = (input: {
 }) => {
   const { title, threadId, dueAt, dueTime, now, usedUsd, isSecond, lastWords } = input;
   const lateMs = now.epochMilliseconds - dueAt.epochMilliseconds;
-  const late = lateMs < 60_000 ? "is due now" : `is ${lengthText(lateMs)} late`;
+  const late = lateMs < MINUTE_MS ? "is due now" : `is ${lengthText(lateMs)} late`;
   return [
     `Your agent "${title}" (thread ${threadId}) ${isSecond ? "is still working and " : ""}${late}. It was due ${dueTime} and has used ${usdText(usedUsd)}. It goes on working meanwhile.`,
     ...(lastWords === null ? [] : [`It last said: ${lastWords}`]),

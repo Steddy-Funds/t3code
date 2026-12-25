@@ -442,6 +442,7 @@ describe("the words about a due date", () => {
 
   it.each([
     { hours: 1, said: "This thread is due 7:00 AM America/New_York, 1h left." },
+    { hours: 2, said: "This thread is due now, 7:00 AM America/New_York." },
     { hours: 2.5, said: "This thread was due 7:00 AM America/New_York, 30m late." },
   ])("say $said", ({ hours, said }) => {
     expect(turnLine({ money: null, moneyAbove: null, due }, at(hours))).toBe(`[T3 Code] ${said}`);

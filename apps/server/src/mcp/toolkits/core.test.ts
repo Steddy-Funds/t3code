@@ -783,6 +783,45 @@ it.effect("an MCP pin sends its tag to pinThread, and an unknown slug names the 
   );
 });
 
+it.effect("a refused side chat says why", () => {
+  const root = ThreadId.make("root-thread");
+  const subagent = ThreadId.make("subagent-thread");
+  const sideChat = ThreadId.make("side-chat-thread");
+  const childOfRoot = (
+    id: ThreadId,
+    lineage: Pick<OrchestrationV2ThreadShell["lineage"], "relationshipToParent" | "sideChat">,
+  ) => ({
+    ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto", activeRunId: null }),
+    lineage: { rootThreadId: root, parentThreadId: root, ...lineage },
+  });
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const openSideChat = (threadId: ThreadId) =>
+      server
+        .callTool({
+          name: "t3_thread_transfer",
+          arguments: { threadId, action: "fork", sideChat: true },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.map((result) => declaredFailure(result).message),
+        );
+    expect(yield* openSideChat(subagent)).toBe("A subagent cannot start a side chat.");
+    expect(yield* openSideChat(sideChat)).toBe("A side chat cannot start another side chat.");
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [
+          McpToolAccessTestkit.liveThreadShell(root, { runtimeMode: "auto" }),
+          childOfRoot(subagent, { relationshipToParent: "subagent" }),
+          childOfRoot(sideChat, { relationshipToParent: "fork", sideChat: true }),
+        ],
+      }),
+    ),
+  );
+});
+
 it.effect("an MCP fork opens a side chat only when asked, and only as a fork", () => {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   return Effect.gen(function* () {

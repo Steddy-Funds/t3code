@@ -44,6 +44,7 @@ interface ScopedSettingsEnvironment {
       readonly serverVersion: string;
       readonly capabilities: Readonly<Record<string, unknown>> & {
         readonly threadPinTags?: boolean;
+        readonly threadBudgets?: boolean;
       };
     };
   } | null;
@@ -54,10 +55,13 @@ function forCapabilities(
   environment: ScopedSettingsEnvironment,
   patch: ServerSettingsPatch,
 ): ServerSettingsPatch {
-  if (patch.pinTags === undefined) return patch;
-  if (environment.serverConfig?.environment?.capabilities.threadPinTags === true) return patch;
-  const { pinTags: _unsupported, ...rest } = patch;
-  return rest;
+  const capabilities = environment.serverConfig?.environment?.capabilities;
+  const { pinTags, budgets, ...rest } = patch;
+  return {
+    ...rest,
+    ...(pinTags !== undefined && capabilities?.threadPinTags === true ? { pinTags } : {}),
+    ...(budgets !== undefined && capabilities?.threadBudgets === true ? { budgets } : {}),
+  };
 }
 
 const SERVER_KEYS = new Set<string>(Object.keys(ServerSettings.fields));

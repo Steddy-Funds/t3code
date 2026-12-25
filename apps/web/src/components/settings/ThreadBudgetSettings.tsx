@@ -5,11 +5,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
-import {
-  useScopedSettings,
-  useScopedSettingsMixed,
-  useUpdateScopedSettings,
-} from "./useScopedSettings";
+import { useUpdateScopedSettings } from "./useScopedSettings";
 
 const CHOICES = {
   tellUserOverPercent: [0, 5, 10, 15, 20, 25, 50],
@@ -18,13 +14,21 @@ const CHOICES = {
   warnEveryPercent: [1, 2, 5, 10],
 } satisfies Record<keyof Values, ReadonlyArray<number>>;
 
+function useBudgetSettings(): ReadonlyArray<Values> {
+  const { connectedEnvironments, targets, target } = useSettingsScope();
+  const supported = new Set(
+    connectedEnvironments
+      .filter(({ serverConfig }) => serverConfig?.environment.capabilities.threadBudgets === true)
+      .map(({ environmentId }) => environmentId),
+  );
+  return [target, ...targets].flatMap((candidate) =>
+    candidate != null && supported.has(candidate.environmentId) ? [candidate.settings.budgets] : [],
+  );
+}
+
 export function ThreadBudgetSettings() {
   const gt = useGT();
-  const { connectedEnvironments } = useSettingsScope();
-  const isSupported = connectedEnvironments.some(
-    (target) => target.serverConfig?.environment.capabilities.threadBudgets === true,
-  );
-  if (!isSupported) return null;
+  if (useBudgetSettings().length === 0) return null;
   return (
     <SettingsSection id="budgets" title={gt`Budgets`}>
       <PercentRow
@@ -67,25 +71,27 @@ function PercentRow({
   const gt = useGT();
   const locale = useLocale();
   const setting = useSearchableSetting()(id);
-  const value = useScopedSettings((settings) => settings.budgets[name]);
-  const isMixed = useScopedSettingsMixed(["budgets"]);
-  const updateSettings = useUpdateScopedSettings();
+  const values = useBudgetSettings().map((budgets) => budgets[name]);
   const standard = DEFAULT_SERVER_SETTINGS.budgets[name];
+  const value = values[0] ?? standard;
+  const isMixed = values.some((other) => other !== value);
+  const updateSettings = useUpdateScopedSettings();
   const save = (percent: number) => updateSettings({ budgets: { [name]: percent } });
   const words = (percent: number) =>
     isOver
       ? gt({ context: "that far over a thread's budget" })`${{ percent }}% over`
       : new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100);
-  const choices = [...new Set([...CHOICES[name], value])].sort((left, right) => left - right);
+  const choices = [...new Set([...CHOICES[name], ...values])].sort((left, right) => left - right);
   return (
     <SettingsRow
       serverScoped
       settingKeys={["budgets"]}
+      settingField={name}
       mixed={isMixed}
       {...setting}
       description={description}
       resetAction={
-        value === standard ? null : (
+        value === standard && !isMixed ? null : (
           <SettingResetButton
             ariaLabel={gt`Reset ${{ title: setting.title }} to default`}
             onClick={() => save(standard)}
@@ -94,9 +100,9 @@ function PercentRow({
       }
       control={
         <Select
-          value={String(value)}
+          value={isMixed ? null : String(value)}
           onValueChange={(next) => {
-            if (next !== null && Number(next) !== value) save(Number(next));
+            if (next !== null && (isMixed || Number(next) !== value)) save(Number(next));
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={setting.title}>

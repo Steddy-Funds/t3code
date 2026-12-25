@@ -3,6 +3,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const HOUR_OF_A_DAY_WITHOUT_TIME = 9;
+const YEARS_TO_A_LEAP_DAY = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 export type TypedDue =
   | { readonly type: "empty" }
@@ -35,6 +36,19 @@ const ENGLISH_WORDS: ReadonlyArray<readonly [string, Word]> = [
   ...["pm", "p.m"].map((text) => [text, { type: "half", afternoon: true }] as const),
   ...["in", "at", "by", "on", "and"].map((text) => [text, skip] as const),
 ];
+
+const LINKING_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  de: ["um", "bis", "und", "uhr"],
+  es: ["a las", "a la", "el", "en", "y"],
+  fr: ["à", "le", "dans", "et"],
+  ja: ["に", "まで", "の"],
+  ko: ["에", "까지"],
+  pl: ["o", "w", "we", "za", "do", "i"],
+  "pt-BR": ["às", "à", "em", "de", "e"],
+  ru: ["в", "во", "к", "через", "и"],
+  sv: ["kl", "klockan", "om", "på", "den", "och"],
+  zh: ["在", "的"],
+};
 
 function localeWords(locale: string): ReadonlyArray<readonly [string, Word]> {
   const words: Array<readonly [string, Word]> = [];
@@ -94,6 +108,7 @@ function vocabularyOf(locale: string) {
     ...new Map([
       ...wordsIfKnown("en"),
       ...ENGLISH_WORDS,
+      ...(LINKING_WORDS[locale] ?? []).map((text) => [text, skip] as const),
       ...(locale === "en" ? [] : wordsIfKnown(locale)),
     ]),
   ].sort(([left], [right]) => right.length - left.length);
@@ -115,6 +130,9 @@ function tokensOf(text: string, locale: string): ReadonlyArray<Token> | null {
   let rest = plain(text);
   while (rest !== "") {
     const date = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)t?/.exec(rest);
+    const cjkDate = /^(?:(\d{4})\s?[年년]\s?)?(\d{1,2})\s?[月월]\s?(\d{1,2})\s?[日일号號]?/.exec(
+      rest,
+    );
     const clock = /^(\d{1,2}):(\d{2})(?!\d)/.exec(rest);
     const number = /^\d+(?:[.,]\d+)?/.exec(rest);
     let read = "";
@@ -126,6 +144,15 @@ function tokensOf(text: string, locale: string): ReadonlyArray<Token> | null {
         month: Number(date[2]) - 1,
         day: Number(date[3]),
       });
+    } else if (cjkDate) {
+      read = cjkDate[0];
+      const month = Number(cjkDate[2]) - 1;
+      const day = Number(cjkDate[3]);
+      tokens.push(
+        ...(cjkDate[1] === undefined
+          ? [{ type: "month", index: month } as const, { type: "number", value: day } as const]
+          : [{ type: "date", year: Number(cjkDate[1]), month, day } as const]),
+      );
     } else if (clock) {
       read = clock[0];
       tokens.push({ type: "time", hour: Number(clock[1]), minute: Number(clock[2]) });
@@ -226,17 +253,17 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + plusDays);
     return on(date.getFullYear(), date.getMonth(), date.getDate());
   };
+  const next = (candidates: ReadonlyArray<Date | null>) =>
+    candidates.find((candidate) => candidate !== null && candidate > now) ?? null;
   let at: Date | null;
   if (weekday !== null) {
     const plusDays = (weekday - now.getDay() + 7) % 7;
-    at = today(plusDays);
-    if (at !== null && at <= now) at = today(plusDays + 7);
+    at = next([today(plusDays), today(plusDays + 7)]);
   } else if (day === null) {
-    at = today(0);
-    if (at !== null && at <= now) at = today(1);
+    at = next([today(0), today(1), today(2)]);
   } else if (day.year === null) {
-    at = on(now.getFullYear(), day.month, day.day);
-    if (at !== null && at <= now) at = on(now.getFullYear() + 1, day.month, day.day);
+    const { month, day: date } = day;
+    at = next(YEARS_TO_A_LEAP_DAY.map((years) => on(now.getFullYear() + years, month, date)));
   } else {
     at = on(day.year, day.month, day.day);
   }
@@ -246,8 +273,11 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
 
 export function dueAsTyped(at: Date, now: Date): string {
   const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  const isNextTimeOfDay = at > now && at.getTime() - now.getTime() < DAY;
-  return isNextTimeOfDay
+  const read = readTypedDue(time, now);
+  const isReadBack =
+    read.type === "at" &&
+    Math.floor(read.at.getTime() / MINUTE) === Math.floor(at.getTime() / MINUTE);
+  return isReadBack
     ? time
     : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${time}`;
 }

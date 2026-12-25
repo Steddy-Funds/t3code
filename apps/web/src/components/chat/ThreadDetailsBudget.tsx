@@ -70,19 +70,29 @@ export function ThreadDetailsBudget({
   const gt = useGT();
   const isShown = useAtomValue(threadBudgets.shownAtom(threadRef.environmentId));
   const budget = useQuietThreadShellSelector(threadRef, (shell) => shell?.source.budget ?? null);
-  if (!isShown || budget === null) return null;
+  const isStoppedAbove = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell !== null && budgetStopCause(shell.source)?.by === "above",
+  );
+  if (!isShown || (budget === null && !isStoppedAbove)) return null;
   return (
     <ThreadDetailsSection
       headingId="thread-details-budget-heading"
       title={gt({ context: "a thread's due date and money" })`Budget`}
       showHeading={false}
     >
-      <BudgetLines
-        key={threadKey(threadRef)}
-        threadRef={threadRef}
-        budget={budget}
-        showAgents={showAgents}
-      />
+      {budget === null ? (
+        <div className="px-2.5 text-xs">
+          <StoppedAboveLine threadRef={threadRef} />
+        </div>
+      ) : (
+        <BudgetLines
+          key={threadKey(threadRef)}
+          threadRef={threadRef}
+          budget={budget}
+          showAgents={showAgents}
+        />
+      )}
     </ThreadDetailsSection>
   );
 }
@@ -576,7 +586,12 @@ function MoneyRow({
   );
   const isTopThread = useQuietThreadShellSelector(
     threadRef,
-    (shell) => shell?.lineage.parentThreadId == null,
+    (shell) =>
+      shell !== null &&
+      shell.lineage.parentThreadId == null &&
+      shell.delegatedFrom == null &&
+      shell.linkOrigin == null &&
+      (shell.source.budgetsAbove ?? []).length === 0,
   );
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
@@ -636,7 +651,7 @@ function MoneyRow({
             </Var>
           </T>
         </span>
-        <BudgetBar money={money} isHard={budget.hard} />
+        <BudgetBar money={money} />
         <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
@@ -644,14 +659,8 @@ function MoneyRow({
   );
 }
 
-function BudgetBar({
-  money,
-  isHard,
-}: {
-  readonly money: ThreadBudgetMoney;
-  readonly isHard: boolean;
-}) {
-  const end = isHard ? money.limitUsd : Math.max(money.limitUsd, money.stopUsd ?? 0);
+function BudgetBar({ money }: { readonly money: ThreadBudgetMoney }) {
+  const end = Math.max(money.limitUsd, money.stopUsd ?? 0);
   const limitPercent = (money.limitUsd / end) * 100;
   const usedPercent = Math.min(100, (money.usedUsd / end) * 100);
   return (

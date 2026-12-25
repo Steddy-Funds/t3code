@@ -16,6 +16,7 @@ import {
 import type { ScopedThreadRef, ThreadBudget } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { MonitorOffIcon, PauseIcon } from "lucide-react";
+import { useState } from "react";
 
 import { useQuietThreadShellSelector } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
@@ -122,10 +123,11 @@ function LiveBudgetMark({
   readonly onOpenDetails?: () => void;
 }) {
   const m = useMessages();
+  const isShown = useAtomValue(threadBudgets.shownAtom(threadRef.environmentId));
   const { view, nowMs } = useThreadBudgetView(threadRef, budget);
   const momentOf = useBudgetMoment(nowMs);
   const words = isStopped ? null : nearWords(view, m);
-  if (words === null && !view.isPartial) return null;
+  if (!isShown || (words === null && !view.isPartial)) return null;
   return (
     <span id={id} className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
       {words === null || view.near === null ? null : (
@@ -154,7 +156,10 @@ function NotCountedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
   const gt = useGT();
   const m = useMessages();
   const { environmentId, threadId } = threadRef;
-  const read = useEnvironmentQuery(threadBudgets.read({ environmentId, input: { threadId } }));
+  const [isAsked, setIsAsked] = useState(false);
+  const read = useEnvironmentQuery(
+    isAsked ? threadBudgets.read({ environmentId, input: { threadId } }) : null,
+  );
   const named = read.data === null ? [] : notCountedWords(read.data, m);
   const lines = named.length === 0 ? [gt`Part of its cost is not counted.`] : named;
   return (
@@ -164,6 +169,7 @@ function NotCountedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
           role="img"
           aria-label={lines.join(" ")}
           className="size-3.5 shrink-0 text-warning-foreground"
+          onPointerEnter={() => setIsAsked(true)}
         />
       }
       label={

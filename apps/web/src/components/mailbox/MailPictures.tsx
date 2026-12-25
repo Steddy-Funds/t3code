@@ -83,7 +83,7 @@ function MailPicture({
   const mediaClass =
     fit === "tile" ? "absolute inset-0 size-full object-cover object-top" : "max-h-128 max-w-full";
   return (
-    <span className={cn("relative block", fit === "whole" && "max-w-full")}>
+    <span className={cn("group/mail-picture relative block", fit === "whole" && "max-w-full")}>
       <button
         ref={loadOnceNear}
         type="button"
@@ -92,6 +92,7 @@ function MailPicture({
         onClick={() => open(message.seq, file.name)}
         className={cn(
           "relative block overflow-hidden rounded-lg border border-border bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring enabled:cursor-zoom-in enabled:hover:border-foreground/30",
+          "group-has-[[data-mail-pins=waiting]]/mail-picture:border-primary/70",
           fit === "tile"
             ? "aspect-8/5 w-full"
             : cn("max-w-full", (url === null || isBroken) && "h-48 w-80"),

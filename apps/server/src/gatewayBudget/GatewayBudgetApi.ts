@@ -183,13 +183,6 @@ const BudgetsOff = Schema.Struct({
 export const GatewayBudgetStatus = Schema.Union([BudgetsOn, BudgetsOff]);
 export type GatewayBudgetStatus = typeof GatewayBudgetStatus.Type;
 
-export const GatewayBudgetEventsPage = Schema.Struct({
-  version: Version,
-  events: listOf(Event),
-  next: Schema.String,
-});
-export type GatewayBudgetEventsPage = typeof GatewayBudgetEventsPage.Type;
-
 const ForecastOn = Schema.Struct({
   version: Version,
   enabled: Schema.Literal(true).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true as const))),

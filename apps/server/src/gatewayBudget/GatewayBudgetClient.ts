@@ -9,7 +9,6 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import {
   GatewayBudgetChangeAnswer,
   GatewayBudgetErrorAnswer,
-  GatewayBudgetEventsPage,
   GatewayBudgetForecast,
   GatewayBudgetStatus,
   GatewayBudgetVersion,
@@ -78,10 +77,6 @@ export class GatewayBudgetClient extends Context.Service<
       gateway: GatewayBudgetAccess,
       hours: number,
     ) => Effect.Effect<GatewayBudgetForecast, GatewayBudgetUnavailableError>;
-    readonly events: (
-      gateway: GatewayBudgetAccess,
-      page: { readonly after: string | null; readonly limit: number },
-    ) => Effect.Effect<GatewayBudgetEventsPage, GatewayBudgetUnavailableError>;
     readonly change: (
       gateway: GatewayBudgetAccess,
       change: GatewayBudgetChangeRequest,
@@ -118,7 +113,6 @@ const readAnswer = <A, I>(schema: Schema.Codec<A, I>) => {
 
 const readStatus = readAnswer(GatewayBudgetStatus);
 const readForecast = readAnswer(GatewayBudgetForecast);
-const readEvents = readAnswer(GatewayBudgetEventsPage);
 const readChange = readAnswer(GatewayBudgetChangeAnswer);
 const readRefusal = readAnswer(GatewayBudgetErrorAnswer);
 
@@ -188,15 +182,6 @@ const make = Effect.gen(function* () {
       get(gateway, `/forecast?${new URLSearchParams({ hours: String(hours) })}`, readForecast),
   );
 
-  const events = Effect.fn("GatewayBudgetClient.events")((
-    gateway: GatewayBudgetAccess,
-    page: { readonly after: string | null; readonly limit: number },
-  ) => {
-    const query = new URLSearchParams({ limit: String(page.limit) });
-    if (page.after !== null) query.set("after", page.after);
-    return get(gateway, `/events?${query}`, readEvents);
-  });
-
   const change = Effect.fn("GatewayBudgetClient.change")(function* (
     gateway: GatewayBudgetAccess,
     wanted: GatewayBudgetChangeRequest,
@@ -214,7 +199,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  return GatewayBudgetClient.of({ status, forecast, events, change });
+  return GatewayBudgetClient.of({ status, forecast, change });
 });
 
 export const layer = Layer.effect(GatewayBudgetClient, make);

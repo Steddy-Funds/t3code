@@ -205,7 +205,6 @@ export const makeFakeBudgetGateway = () => {
   const gateway = {
     budgets: fakeBudgets,
     forecast: fakeForecast,
-    events: [] as Array<FakeGatewayEvent>,
     fault: null as Fault | null,
     canSaveChanges: true,
     requests: [] as Array<{
@@ -281,20 +280,9 @@ export const makeFakeBudgetGateway = () => {
     return { status: 200, body: { version: 1, change: made } };
   };
 
-  const eventsAfter = (query: Readonly<Record<string, string>>) => {
-    const after = Number(query.after ?? 0);
-    const start = after > gateway.events.length ? 0 : after;
-    const events = gateway.events.slice(start, start + Number(query.limit ?? 100));
-    return {
-      status: 200,
-      body: { version: 1, events, next: String(start + events.length) },
-    };
-  };
-
   const answer = (
     method: string,
     path: string,
-    query: Readonly<Record<string, string>>,
     key: string | undefined,
     body: JsonObject | null,
   ): { readonly status: number; readonly body: unknown } => {
@@ -303,7 +291,6 @@ export const makeFakeBudgetGateway = () => {
     }
     const role = key === FAKE_MANAGER_KEY ? "manager" : "reader";
     if (method === "POST" && path === "/v1/budgets/changes") return change(role, body ?? {});
-    if (path === "/v1/budgets/events") return eventsAfter(query);
     if (path === "/v1/budgets/forecast") return { status: 200, body: gateway.forecast };
     if (path === "/v1/budgets") {
       return {
@@ -333,7 +320,7 @@ export const makeFakeBudgetGateway = () => {
           reason: new HttpClientError.TransportError({ request }),
         });
       }
-      const given = answer(request.method, url.pathname, query, key, body);
+      const given = answer(request.method, url.pathname, key, body);
       return HttpClientResponse.fromWeb(
         request,
         fault

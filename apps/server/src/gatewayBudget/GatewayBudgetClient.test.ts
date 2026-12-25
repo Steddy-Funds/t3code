@@ -243,28 +243,6 @@ describe("GatewayBudgetClient", () => {
       ),
   );
 
-  it.effect("reads the feed page by page from a cursor", () =>
-    withGateway((client, gateway) =>
-      Effect.gen(function* () {
-        gateway.events = ["1", "2", "3"].map((id) => ({
-          id,
-          at: "2030-01-01T14:00:00Z",
-          kind: "a_later_kind",
-        }));
-        const first = yield* client.events(access(), { after: null, limit: 2 });
-        const second = yield* client.events(access(), { after: first.next, limit: 2 });
-        assert.deepEqual(
-          [...first.events, ...second.events].map(({ id }) => id),
-          ["1", "2", "3"],
-        );
-        assert.deepEqual(
-          gateway.requests.map(({ query }) => query),
-          [{ limit: "2" }, { limit: "2", after: "2" }],
-        );
-      }),
-    ),
-  );
-
   it.effect("reads the forecast for the hours asked", () =>
     withGateway((client, gateway) =>
       Effect.gen(function* () {

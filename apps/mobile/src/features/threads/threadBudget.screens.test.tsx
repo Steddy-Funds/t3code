@@ -16,6 +16,7 @@ import {
   type ThreadBudget,
   type ThreadBudgetAgent,
   ThreadBudgetId,
+  type ThreadBudgetNotice,
   type ThreadBudgetRead,
   ThreadId,
 } from "@t3tools/contracts";
@@ -31,6 +32,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { peerLinkEnvironment } from "../../state/peerLinks";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
@@ -40,12 +42,14 @@ import { makeRawThreadShell } from "../../test-fixtures";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadListRow } from "./thread-list-items";
 import { ThreadBudgetLines } from "./ThreadBudgetLines";
+import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow";
 
 const environmentId = EnvironmentId.make("studio");
 const threadId = ThreadId.make("thread");
 const thread = { environmentId, threadId };
 const HOUR_MS = 3_600_000;
 const NOW = Date.parse("2026-01-05T18:00:00Z");
+const ELSEWHERE = EnvironmentId.make("elsewhere");
 const START = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const inHours = (hours: number) => DateTime.makeUnsafe(NOW + hours * HOUR_MS);
 
@@ -76,6 +80,7 @@ type Phone = {
   readonly usedUsd?: number;
   readonly read?: Partial<ThreadBudgetRead>;
   readonly stoppedBy?: string;
+  readonly linkedMachine?: string;
   readonly connected?: boolean;
   readonly mayChange?: boolean;
   readonly serverHasBudgets?: boolean;
@@ -130,7 +135,7 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
     environment: {
       environmentId,
       label: "studio",
-      capabilities: serverHasBudgets ? { threadBudgets: true } : {},
+      capabilities: serverHasBudgets ? { threadBudgets: true, peerLinks: true } : {},
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
@@ -151,6 +156,15 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
     }),
   );
   holds(environmentThreadShells.threadShellAtom(thread), presentThreadShell(environmentId, shell));
+  holds(
+    peerLinkEnvironment.names({ environmentId, input: {} }),
+    AsyncResult.success({
+      links:
+        phone.linkedMachine === undefined
+          ? []
+          : [{ environmentId: ELSEWHERE, label: phone.linkedMachine }],
+    }),
+  );
   holds(threadBudgets.amountsAtom(thread), {
     threadId,
     budgetId: budget.id,
@@ -412,6 +426,37 @@ it.each([{ connected: false }, { mayChange: false }])(
     expect(screen.prompt).not.toHaveBeenCalled();
   },
 );
+
+const stoppedElsewhere = (title: string): ThreadBudgetNotice => ({
+  kind: "stopped",
+  budgetId: ThreadBudgetId.make("budget-above"),
+  money: null,
+  due: null,
+  above: { environmentId: ELSEWHERE, threadId: ThreadId.make("above"), title },
+});
+
+it("names the machine whose budget stopped a thread, and links only a thread it can open", async () => {
+  const shown = async (title: string, linkedMachine?: string) => {
+    await using screen = await open({ budget: {}, ...(linkedMachine && { linkedMachine }) }, () => (
+      <ThreadBudgetNoticeRow
+        environmentId={environmentId}
+        notice={stoppedElsewhere(title)}
+        at={START}
+        copied={false}
+        onCopy={vi.fn()}
+      />
+    ));
+    const [label] = screen.labels();
+    return [label, screen.control(label!).getAttribute("role")];
+  };
+  expect(await shown("Checkout", "build-box")).toEqual([
+    "Stopped by the budget of Checkout",
+    "link",
+  ]);
+  expect(await shown("", "build-box")).toEqual(["Stopped by a budget on build-box", "link"]);
+  expect(await shown("Checkout")).toEqual(["Stopped by the budget of Checkout", "text"]);
+  expect(await shown("")).toEqual(["Stopped by a budget on another machine", "text"]);
+});
 
 it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {
   const marks = ["$48 left", "Out of budget", "Past due"];

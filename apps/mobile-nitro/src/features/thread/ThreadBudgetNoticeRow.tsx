@@ -9,6 +9,7 @@ import type * as DateTime from "effect/DateTime";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { useMachineName } from "../../state/peerLinks.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -23,7 +24,15 @@ export function ThreadBudgetNoticeRow(props: {
   const theme = useTheme();
   const m = useMessages();
   const openLink = useThreadLinkPress(props.threadRef);
-  const line = threadBudgetNoticeLine(props.notice, props.at, formatMessageTimestamp, m);
+  const above = props.notice.kind === "stopped" ? props.notice.above : null;
+  const machine = useMachineName(above?.environmentId ?? null, props.threadRef.environmentId);
+  const line = threadBudgetNoticeLine(
+    props.notice,
+    props.at,
+    formatMessageTimestamp,
+    m,
+    () => machine,
+  );
   const { link } = line;
   const isStopped = props.notice.kind === "stopped";
   return (

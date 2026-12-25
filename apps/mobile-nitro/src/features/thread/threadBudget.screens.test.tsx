@@ -19,6 +19,7 @@ import {
   type ServerConfig,
   type ThreadBudget,
   ThreadBudgetId,
+  type ThreadBudgetNotice,
   ThreadId,
 } from "@t3tools/contracts";
 import { T3UIKit } from "app-t3uikit";
@@ -33,6 +34,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { environmentCatalog } from "../../state/environments.ts";
+import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { preferencesLoadedAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
@@ -41,6 +43,7 @@ import { environmentThreadShells, threadEnvironment } from "../../state/threads.
 import { threadVisitTracker } from "../../state/threadVisits.ts";
 import { ThreadListRow } from "../home/ThreadListRow.tsx";
 import { buildIntentCatalog } from "../intents/intentCatalog.ts";
+import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow.tsx";
 import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
 
 const environmentId = EnvironmentId.make("studio");
@@ -48,6 +51,7 @@ const threadId = ThreadId.make("thread");
 const thread = { environmentId, threadId };
 const HOUR_MS = 3_600_000;
 const NOW = Date.parse("2026-01-05T18:00:00Z");
+const ELSEWHERE = EnvironmentId.make("elsewhere");
 const START = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const inHours = (hours: number) => DateTime.makeUnsafe(NOW + hours * HOUR_MS);
 
@@ -71,6 +75,7 @@ type Phone = {
   readonly updatedAt?: DateTime.Utc;
   readonly usedUsd?: number;
   readonly stoppedBy?: string;
+  readonly linkedMachine?: string;
   readonly mayChange?: boolean;
   readonly serverHasBudgets?: boolean;
 };
@@ -152,7 +157,7 @@ async function open(phone: Phone, screen: (shell: EnvironmentThreadShell) => Rea
     environment: {
       environmentId,
       label: "studio",
-      capabilities: serverHasBudgets ? { threadBudgets: true } : {},
+      capabilities: serverHasBudgets ? { threadBudgets: true, peerLinks: true } : {},
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
@@ -173,6 +178,15 @@ async function open(phone: Phone, screen: (shell: EnvironmentThreadShell) => Rea
     }),
   );
   holds(environmentThreadShells.threadShellAtom(thread), shell);
+  holds(
+    peerLinkEnvironment.names({ environmentId, input: {} }),
+    AsyncResult.success({
+      links:
+        phone.linkedMachine === undefined
+          ? []
+          : [{ environmentId: ELSEWHERE, label: phone.linkedMachine }],
+    }),
+  );
   holds(threadBudgets.amountsAtom(thread), {
     threadId,
     budgetId: ThreadBudgetId.make("budget"),
@@ -353,6 +367,31 @@ it("reads an open thread's budget alert at once, and only once", async () => {
   await screen.shellChanges(alerted);
   await screen.shellChanges(alerted);
   expect(visits.slice(1)).toEqual([{ threadId, visitedAt: DateTime.formatIso(at) }]);
+});
+
+const stoppedElsewhere = (title: string): ThreadBudgetNotice => ({
+  kind: "stopped",
+  budgetId: ThreadBudgetId.make("budget-above"),
+  money: null,
+  due: null,
+  above: { environmentId: ELSEWHERE, threadId: ThreadId.make("above"), title },
+});
+
+it("names the machine whose budget stopped a thread, as far as this phone knows it", async () => {
+  const shown = async (title: string, linkedMachine?: string) => {
+    await using screen = await open({ budget: {}, ...(linkedMachine && { linkedMachine }) }, () => (
+      <ThreadBudgetNoticeRow
+        threadRef={thread}
+        notice={stoppedElsewhere(title)}
+        at={START}
+        onCopy={vi.fn()}
+      />
+    ));
+    return screen.text();
+  };
+  expect(await shown("Checkout")).toBe("Stopped by the budget of Checkout");
+  expect(await shown("", "build-box")).toBe("Stopped by a budget on build-box");
+  expect(await shown("")).toBe("Stopped by a budget on another machine");
 });
 
 it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {

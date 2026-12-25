@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  type ThreadBudgetNoticeLine,
   threadBudgetNoticeLine,
   threadBudgetNoticeText,
 } from "@t3tools/client-runtime/state/threadBudgetNotice";
@@ -12,7 +11,7 @@ import { T, useGT, useMessages } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { environmentPresentations } from "../../state/presentation";
+import { environmentIdentitiesAtom, environmentPresentations } from "../../state/presentation";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 import { WorkLogIconSlot, WorkLogPressable } from "./work-log-layout";
@@ -29,20 +28,19 @@ export function ThreadBudgetNoticeRow(props: {
   const gt = useGT();
   const m = useMessages();
   const format = useMessageTimeFormatter();
-  const line = threadBudgetNoticeLine(props.notice, props.at, format, m);
-  const openThreadAbove = useOpenThreadAbove(props.environmentId, line.link);
+  const { machine, openThread } = useThreadAbove(props.environmentId, props.notice);
+  const line = threadBudgetNoticeLine(props.notice, props.at, format, m, () => machine);
+  const { link } = line;
   const isStopped = props.notice.kind === "stopped";
 
   return (
     <WorkLogPressable
-      accessibilityRole={openThreadAbove === undefined ? "text" : "link"}
+      accessibilityRole={link === null ? "text" : "link"}
       accessibilityLabel={threadBudgetNoticeText(line)}
       accessibilityHint={
-        openThreadAbove === undefined
-          ? gt`Long press to copy.`
-          : gt`Opens the thread above. Long press to copy.`
+        link === null ? gt`Long press to copy.` : gt`Opens the thread above. Long press to copy.`
       }
-      onPress={openThreadAbove}
+      onPress={link === null ? undefined : () => openThread(link.thread)}
       onLongPress={props.onCopy}
     >
       <WorkLogIconSlot>
@@ -61,10 +59,8 @@ export function ThreadBudgetNoticeRow(props: {
         }
       >
         {line.before}
-        {line.link === null ? null : (
-          <Text className="font-t3-medium text-sm text-foreground underline">
-            {line.link.title}
-          </Text>
+        {link === null ? null : (
+          <Text className="font-t3-medium text-sm text-foreground underline">{link.title}</Text>
         )}
         {line.after}
       </Text>
@@ -77,35 +73,38 @@ export function ThreadBudgetNoticeRow(props: {
   );
 }
 
-function useOpenThreadAbove(
-  environmentId: EnvironmentId,
-  link: ThreadBudgetNoticeLine["link"],
-): (() => void) | undefined {
+function useThreadAbove(environmentId: EnvironmentId, notice: ThreadBudgetNotice) {
   const open = useOpenLinkedThread();
   const openRead = useOpenLinkedThreadRead();
-  const thread: ScopedThreadRef | null = link?.thread ?? null;
+  const above = notice.kind === "stopped" ? notice.above : null;
   const elsewhere =
-    thread !== null && thread.environmentId !== environmentId ? thread.environmentId : null;
+    above !== null && above.environmentId !== environmentId ? above.environmentId : null;
   const phase = useAtomValue(
     elsewhere === null ? NO_PRESENTATION : environmentPresentations.presentationAtom(elsewhere),
     (environment) => environment?.connection.phase ?? null,
   );
+  const ownName = useAtomValue(
+    environmentIdentitiesAtom,
+    (machines) =>
+      machines.find((machine) => machine.environmentId === above?.environmentId)?.label ?? null,
+  );
   const readsThrough = elsewhere !== null && phase !== "connected" ? elsewhere : null;
-  const labels = useLinkedEnvironments(
+  const linkedNames = useLinkedEnvironments(
     readsThrough === null ? null : environmentId,
     readsThrough === null ? [] : [readsThrough],
   );
-  if (link === null || thread === null) return undefined;
-  const label = readsThrough === null ? undefined : labels.get(readsThrough);
-  const opensRead = readsThrough !== null && (phase === null || label !== undefined);
-  return () => {
-    if (!opensRead) open(thread);
-    else {
-      openRead(
-        thread,
-        { viaEnvironmentId: environmentId, label: label ?? readsThrough },
-        link.title,
-      );
-    }
+  const linkedName = readsThrough === null ? undefined : linkedNames.get(readsThrough);
+  return {
+    machine: ownName ?? linkedName ?? null,
+    openThread: (thread: ScopedThreadRef) => {
+      if (linkedName === undefined) open(thread);
+      else {
+        openRead(
+          thread,
+          { viaEnvironmentId: environmentId, label: linkedName },
+          above?.title || null,
+        );
+      }
+    },
   };
 }

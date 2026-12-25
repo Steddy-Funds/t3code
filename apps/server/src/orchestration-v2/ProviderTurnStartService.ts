@@ -2456,12 +2456,15 @@ export const layer: Layer.Layer<
         if (isNews(takenBack)) return takenBackText(takenBack);
         return problem && isNews(problem) ? returnProblemText(problem) : "";
       });
+      const cutRun = projection.runs.find(({ id }) => id === run.pauseContinuationOfRunId);
       const cutByPause =
-        run.pauseContinuationOfRunId === undefined
+        cutRun === undefined
           ? []
           : ThreadPause.workCutByPause(
               (yield* projectionStore.getThreadRecords(projection.thread.id, ["turnItems"], {
-                turnItemRunIds: [run.pauseContinuationOfRunId],
+                turnItemRunIds: projection.runs.flatMap(({ id, ordinal }) =>
+                  ordinal >= cutRun.ordinal && ordinal < run.ordinal ? [id] : [],
+                ),
                 turnItemTypes: [
                   "run_interrupt_request",
                   "subagent",

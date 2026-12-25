@@ -1708,6 +1708,40 @@ describe("a delegated task that the gateway's budget paused", () => {
     }),
   );
 
+  it.effect("is taken back while its follow-up waits, unstarted, for the pause to end", () =>
+    Effect.gen(function* () {
+      const { layer, run } = yield* paused("budget-pause-follow-up", "a pause");
+      yield* Effect.gen(function* () {
+        const { childThreadId, orchestrator, parentThreadId, scope, service } = yield* run;
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop:budget-pause-follow-up"),
+          threadId: childThreadId,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("send:budget-pause-follow-up"),
+          messageId: MessageId.make("message:budget-pause-follow-up"),
+          threadId: childThreadId,
+          senderThreadId: parentThreadId,
+          text: "One more piece",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+        const { id: taskId } = subagents.at(-1)!;
+        assert.equal(subagents.length, 2);
+        assert.equal((yield* service.taskStatus(scope, taskId)).status, "paused");
+        assert.deepEqual(yield* service.cancelTask(scope, { taskId, onlyIfPaused: true }), {
+          taskId,
+          status: "cancelled",
+        });
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("is left alone when it has started again before its parent asks", () =>
     Effect.gen(function* () {
       const { layer, run } = yield* paused("budget-started-first");

@@ -209,6 +209,64 @@ describe("Spec: a thread paused by a budget", () => {
     );
   });
 
+  it.effect("ends while the user's turn waits for an approval, and the cut work goes on after it", () => {
+    const thread = Thread.ref("budget-open-approval");
+    return story(
+      Story.runningTurn(thread, "Long work"),
+      Story.when(Thread.queue(thread, "Then this")),
+      cutBy(thread, Thread.budgetPause(thread)),
+      Story.when(Thread.send(thread, "Only this first")),
+      Story.turnStarts(thread, "Only this first"),
+      Story.emit(Provider.approvalRequest(thread, { id: "request:approval" })),
+      Story.when(Thread.budgetResume(thread)),
+      Story.advance("1 minute"),
+      Story.when(Thread.respond(thread, "request:approval", { decision: "accept" })),
+      Story.call(Provider.respondToRuntimeRequest, { threadId: thread }),
+      Story.succeed(Provider.respondToRuntimeRequest),
+      Story.emit(Provider.turnCompleted(thread)),
+      turn(thread, goesOn),
+      turn(thread, "Then this"),
+      Story.runs(thread, ["interrupted", "completed", "completed", "completed"]),
+    );
+  });
+
+  it.effect("paused again while the turn is still being cut goes on once, and so does its queue", () => {
+    const thread = Thread.ref("budget-paused-again");
+    return story(
+      Story.runningTurn(thread, "Long work"),
+      Story.when(Thread.queue(thread, "Then this")),
+      Story.when(Thread.budgetPause(thread)),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.when(Thread.budgetResume(thread)),
+      Story.when(Thread.budgetPause(thread)),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(thread)),
+      Story.advance("10 minutes"),
+      Story.runs(thread, ["interrupted", "queued:held"]),
+      Story.when(Thread.budgetResume(thread)),
+      turn(thread, goesOn),
+      turn(thread, "Then this"),
+      Story.advance("1 hour"),
+      Story.runs(thread, ["interrupted", "completed", "completed"]),
+    );
+  });
+
+  it.effect("the cut work goes on after a turn of the user's that ran into a usage limit", () => {
+    const thread = Thread.ref("budget-user-turn-limited");
+    return story(
+      Story.runningTurn(thread, "Long work"),
+      cutBy(thread, Thread.budgetPause(thread)),
+      Story.when(Thread.send(thread, "Only this first")),
+      Story.turnStarts(thread, "Only this first"),
+      Story.emit(
+        Provider.turnFailed(thread, { message: "Usage limit reached.", class: "usage_limit" }),
+      ),
+      Story.when(Thread.budgetResume(thread)),
+      turn(thread, goesOn),
+      Story.runs(thread, ["interrupted", "failed", "completed"]),
+    );
+  });
+
   it.effect("a turn the user started during the pause goes on after a server restart", () => {
     const thread = Thread.ref("budget-user-turn-restart");
     return Story.make({ name: "pause-user-restart", continueThreadsAfterServerUpdate: true })(
@@ -225,6 +283,114 @@ describe("Spec: a thread paused by a budget", () => {
       Story.when(Thread.budgetResume(thread)),
       turn(thread, goesOn),
       Story.runs(thread, ["interrupted", "cancelled", "completed", "completed"]),
+    );
+  });
+
+  describe.each([
+    ["continues turns", true],
+    ["continues no turns", false],
+  ] as const)("a server that %s after a restart", (_name, continueThreadsAfterServerUpdate) => {
+    const restarted = Story.make({
+      name: `pause-restarted-${continueThreadsAfterServerUpdate}`,
+      continueThreadsAfterServerUpdate,
+    });
+    const restart = [
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.resumeQueuedRuns(),
+    ];
+
+    it.effect("restarted while the turn is being cut, goes on once when the pause ends", () => {
+      const thread = Thread.ref("restart-while-cutting");
+      return restarted(
+        Story.runningTurn(thread, "Long work"),
+        Story.when(Thread.budgetPause(thread)),
+        Story.call(Provider.interruptTurn, { threadId: thread }),
+        restart,
+        Story.advance("1 hour"),
+        Story.runs(thread, ["cancelled"]),
+        Story.when(Thread.budgetResume(thread)),
+        turn(thread, goesOn),
+        Story.advance("1 hour"),
+        Story.runs(thread, ["cancelled", "completed"]),
+      );
+    });
+
+    it.effect("restarted before the continuation started, sends it again", () => {
+      const thread = Thread.ref("restart-before-continuation");
+      return restarted(
+        Story.runningTurn(thread, "Long work"),
+        cutBy(thread, Thread.budgetPause(thread)),
+        Story.when(Thread.budgetResume(thread)),
+        Story.call(Provider.startTurn, { threadId: thread, text: goesOn }),
+        restart,
+        turn(thread, goesOn),
+        Story.runs(thread, ["interrupted", "completed"]),
+      );
+    });
+
+    it.effect.each([
+      ["before its continuation is sent", [], ["running"]],
+      [
+        "with its continuation queued behind it",
+        [Story.succeed(Provider.interruptTurn)],
+        ["running", "queued"],
+      ],
+    ] as const)(
+      "restarted after the pause ended but the turn it cut has not, %s, goes on once",
+      ([, interruptAnswer, runs]) => {
+        const thread = Thread.ref("restart-pause-over-turn-ending");
+        return restarted(
+          Story.runningTurn(thread, "Long work"),
+          Story.when(Thread.budgetPause(thread)),
+          Story.call(Provider.interruptTurn, { threadId: thread }),
+          interruptAnswer,
+          Story.when(Thread.budgetResume(thread)),
+          Story.runs(thread, runs),
+          restart,
+          turn(thread, goesOn),
+          Story.advance("1 hour"),
+          Story.runs(thread, ["cancelled", "completed"]),
+        );
+      },
+    );
+
+    it.effect("restarted while an agent's prompt is cut unread, sends it when the pause ends", () => {
+      const thread = Thread.ref("restart-unread-agent-prompt");
+      return restarted(
+        Story.runningTurn(thread, "First"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.when(Thread.send(thread, "From an agent", fromAgent)),
+        Story.call(Provider.startTurn, { threadId: thread, text: /From an agent/ }),
+        Story.when(Thread.budgetPause(thread)),
+        restart,
+        Story.advance("1 hour"),
+        Story.runs(thread, ["completed", "queued:held"]),
+        Story.when(Thread.budgetResume(thread)),
+        turn(thread, /From an agent/),
+        Story.advance("1 hour"),
+      );
+    });
+  });
+
+  it.effect("keeps the user's turn when an agent asks to restart it", () => {
+    const thread = Thread.ref("budget-agent-restarts");
+    const turns = { supportsActiveSteering: false, supportsSteeringByInterruptRestart: false };
+    return Story.make({
+      name: "pause-agent-restarts",
+      providers: { codex: { driver: "codex", capabilities: { turns } } },
+    })(
+      Story.runningTurn(thread, "First"),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(Thread.budgetPause(thread)),
+      Story.when(Thread.send(thread, "From the user")),
+      Story.turnStarts(thread, "From the user"),
+      Story.when(
+        Thread.send(thread, "From an agent", { ...fromAgent, deliveryIntent: "restart" }),
+      ),
+      Story.runs(thread, ["completed", "running", "queued:held"]),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(Thread.budgetResume(thread)),
+      turn(thread, /From an agent/),
     );
   });
 
@@ -341,6 +507,63 @@ describe("Spec: a delegated task whose thread is paused", () => {
     );
   });
 
+  it.effect("carries its follow-up on when a second cause cut a turn of the user's in between", () => {
+    const parent = Thread.ref("pause-twice-parent");
+    const child = Thread.ref("pause-twice-child");
+    return story(
+      delegated(parent, child),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      turn(parent, /WORK_DONE/),
+      Story.when(Thread.send(child, "One more piece", { ...fromAgent, senderThreadId: parent })),
+      Story.turnStarts(child, /One more piece/),
+      cutBy(child, Thread.budgetPause(child)),
+      Story.when(Thread.send(child, "How far are you?")),
+      Story.turnStarts(child, "How far are you?"),
+      Story.emit(Provider.commandItem(child, { id: "item:count", command: "count the files" })),
+      cutBy(child, Thread.loadPause(child)),
+      turn(parent, /How far are you\?/),
+      Story.advance("10 minutes"),
+      taskStatuses(parent, ["completed", "open", "interrupted"]),
+      Story.when(Thread.loadResume(child)),
+      Story.when(Thread.budgetResume(child)),
+      turn(child, /count the files[\s\S]*Continue where you left off\./, "PIECE_DONE"),
+      turn(parent, /PIECE_DONE/),
+      taskStatuses(parent, ["completed", "completed", "interrupted"]),
+      Story.runs(child, ["completed", "interrupted", "interrupted", "completed"]),
+    );
+  });
+
+  it.effect("whose background work the pause cut reports what the continuation found", () => {
+    const parent = Thread.ref("pause-background-parent");
+    const child = Thread.ref("pause-background-child");
+    return Story.make({
+      name: "pause-background",
+      providers: { claudeAgent: { driver: "claudeAgent" } },
+    })(
+      delegated(parent, child),
+      Story.emit(
+        Provider.backgroundTasks(child, [
+          { taskId: "tests", kind: "command", description: "run the tests", awaited: true },
+        ]),
+      ),
+      Story.emit(Provider.assistantMessage(child, "TESTS_RUNNING")),
+      Story.emit(Provider.turnCompleted(child)),
+      taskStatuses(parent, ["open"]),
+      Story.when(Thread.budgetPause(child)),
+      Story.call(Provider.interruptTurn, { threadId: child }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.backgroundTasks(child, [])),
+      Story.advance("10 minutes"),
+      taskStatuses(parent, ["open"]),
+      Story.when(Thread.budgetResume(child)),
+      turn(child, goesOn, "TESTS_PASSED"),
+      turn(parent, /TESTS_PASSED/),
+      taskStatuses(parent, ["completed"]),
+      Story.runs(parent, ["completed", "completed"]),
+    );
+  });
+
   it.effect.each([
     ["stopped", Thread.stop],
     ["archived", Thread.archive],
@@ -358,6 +581,24 @@ describe("Spec: a delegated task whose thread is paused", () => {
       Story.advance("1 hour"),
       Story.runs(child, ["interrupted"]),
       Story.runs(parent, ["completed", "completed"]),
+    );
+  });
+
+  it.effect("stays open when the server restarts while its turn is being cut", () => {
+    const parent = Thread.ref("pause-cutting-parent");
+    const child = Thread.ref("pause-cutting-child");
+    return story(
+      delegated(parent, child),
+      Story.when(Thread.budgetPause(child)),
+      Story.call(Provider.interruptTurn, { threadId: child }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.advance("1 hour"),
+      taskStatuses(parent, ["open"]),
+      Story.runs(parent, ["completed"]),
+      Story.when(Thread.budgetResume(child)),
+      turn(child, goesOn, "WORK_DONE"),
+      turn(parent, /WORK_DONE/),
+      taskStatuses(parent, ["completed"]),
     );
   });
 

@@ -494,7 +494,7 @@ it.effect("while paused the queue waits for the user; a user send resumes it", (
       }),
     );
     assert.isTrue(Exit.isFailure(resumeQueue));
-    assert.include(String(resumeQueue), "Resume the paused thread before resuming its queue.");
+    assert.include(String(resumeQueue), "This thread is paused, and its queue goes on when the pause ends.");
     // Even an unheld queued run waits while the thread is paused.
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const nudge = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
@@ -794,12 +794,16 @@ it.effect("stopping a thread's delegated tasks ends the pause of a child whose r
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
-it.effect("Force stop on a paused thread ends the pause, so its run is not continued", () =>
+it.effect.each([
+  ["load", ["load"]],
+  ["a budget", ["budget"]],
+  ["both", ["load", "budget"]],
+] as const)("Force stop on a thread paused by %s ends the pause, so its run is not continued", ([name, causes]) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const threadId = ThreadId.make("thread:load-pause-force-stop");
+    const threadId = ThreadId.make(`thread:load-pause-force-stop:${name}`);
     yield* createThread(threadId);
     yield* userSend(threadId, "active", "start_immediately");
     const runId = yield* makeRunLive(threadId);
@@ -814,7 +818,15 @@ it.effect("Force stop on a paused thread ends the pause, so its run is not conti
       payload: { ...attempt, status: "running", startedAt: now },
     });
     yield* userSend(threadId, "user follow-up", "queue_after_active");
-    yield* pause(threadId, runId);
+    if (causes.some((cause) => cause === "load")) yield* pause(threadId, runId);
+    if (causes.some((cause) => cause === "budget")) {
+      yield* orchestrator.dispatch({
+        type: "thread.pause.add",
+        commandId: CommandId.make("pause:budget"),
+        threadId,
+        cause: { type: "budget", id: "budget:1", at: PAUSED_AT },
+      });
+    }
 
     yield* threads.forceStopThread({ threadId, runId });
     assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.pause ?? null);

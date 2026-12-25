@@ -357,6 +357,7 @@ describe("guardShellChains", () => {
     ],
     ["a promoted agent", { promotedAt: DateTime.makeUnsafe(1) }],
     ["an agent with a task elsewhere", { remoteAgents: [{} as never] }],
+    ["an unarchived agent with agents of its own", { agentCount: 1 }],
   ] satisfies ReadonlyArray<readonly [string, Partial<OrchestrationV2ThreadShell>]>)(
     "sends the chain above %s that is not running",
     ([, overrides]) =>

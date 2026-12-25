@@ -541,6 +541,7 @@ export function resolveProjectFolderDot(
       status === "action" ||
       status === "approval" ||
       status === "request" ||
+      status === "plan" ||
       status === "limited"
     )
       return "attention";

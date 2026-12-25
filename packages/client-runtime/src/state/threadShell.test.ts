@@ -168,10 +168,14 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
   it("stops counting an agent as working while its machine is out of reach", () => {
-    const { registry, threads, snapshotAtom, connectionPhaseAtom, catalogValueAtom } = makeHarness([
-      environmentId,
-      remoteEnvironmentId,
-    ]);
+    const {
+      registry,
+      threads,
+      snapshotAtom,
+      connectionPhaseAtom,
+      shellStateAtom,
+      catalogValueAtom,
+    } = makeHarness([environmentId, remoteEnvironmentId]);
     const idle = {
       ...v2ThreadShell,
       status: "completed" as const,
@@ -235,6 +239,23 @@ describe("v2 thread shell lists", () => {
         expect(reach(phase)).toEqual([outOfReach, "agents_offline"]);
       }
       expect(reach("connected")).toEqual([reached, "agents"]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // One that connects but never sends its threads is out of reach too, until it does.
+    const list = (status: EnvironmentShellState["status"]) =>
+      registry.set(shellStateAtom(remoteEnvironmentId), { status, removedAt: new Map() });
+    const unconfirmed = () =>
+      registry.get(threads.threadAgentsAtom(environmentId)).get(parent.id)?.unconfirmed === true;
+    vi.useFakeTimers();
+    try {
+      list("synchronizing");
+      expect([registry.get(summary), unconfirmed()]).toEqual([reached, true]);
+      vi.advanceTimersByTime(30_000);
+      expect([registry.get(summary), unconfirmed()]).toEqual([outOfReach, false]);
+      list("live");
+      expect([registry.get(summary), unconfirmed()]).toEqual([reached, false]);
     } finally {
       vi.useRealTimers();
     }
@@ -367,6 +388,13 @@ describe("v2 thread shell lists", () => {
       ],
     });
     expect(shown()).toMatchObject({ row: "ready", inWorking: false, done: true });
+    // A follow-up that failed says so, though the plan before it is still open.
+    const followUp = (lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"]) => {
+      const plan = { interactionMode: "plan" as const, hasActionableProposedPlan: true };
+      needs({ ...plan, status: "failed", lastErrorClass });
+      return resolveThreadListStatus(registry.get(threads.threadShellAtom(ref))!);
+    };
+    expect([followUp("provider_error"), followUp("usage_limit")]).toEqual(["failed", "limited"]);
     unmount();
     registry.dispose();
   });
@@ -411,6 +439,36 @@ describe("v2 thread shell lists", () => {
     expect(unseen({}, { latestRunCompletedAt: at(6) })).toBe(true);
     expect(unseen({ agentsEndedAt: at(6) }, {})).toBe(true);
     expect(unseen({ agentsEndedAt: at(6), lastVisitedAt: at(7) }, {})).toBe(false);
+    // An agent that broke off has ended too; one that was asked to stop is no news.
+    for (const status of ["interrupted", "cancelled"] as const) {
+      expect(unseen({}, { status, latestRunCompletedAt: at(6) })).toBe(true);
+      expect(
+        unseen({}, { status, latestRunCompletedAt: at(6), latestRunStopRequested: true }),
+      ).toBe(false);
+    }
+
+    // An older server counts no agents and says nothing about their end, but still sends their rows.
+    const local = (agentCount?: number) => {
+      registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [] });
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [
+          { ...parent, agentCount },
+          {
+            ...parent,
+            id: agent.id,
+            lineage: {
+              ...agent.lineage,
+              parentThreadId: parent.id,
+              relationshipToParent: "subagent",
+            },
+            latestRunCompletedAt: at(6),
+          },
+        ],
+      });
+      return hasUnseenCompletion(registry.get(threads.threadShellAtom(ref))!);
+    };
+    expect([local(), local(1)]).toEqual([true, false]);
     unmount();
     registry.dispose();
   });

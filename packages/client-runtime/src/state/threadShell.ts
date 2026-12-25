@@ -110,10 +110,15 @@ function addAgentsBelow(agents: Map<string, AgentsBelow>, key: string, below: Ag
 
 /** When the agent or one below it last finished, by its own machine's word. */
 function agentEndedAt(thread: OrchestrationV2ThreadShell): string | null {
-  const own =
-    thread.status === "completed" || thread.status === "failed" || thread.status === "idle"
-      ? (thread.latestRunCompletedAt ?? null)
-      : null;
+  const { status } = thread;
+  const ended =
+    status === "completed" ||
+    status === "failed" ||
+    status === "idle" ||
+    // One that was asked to stop is no news.
+    ((status === "interrupted" || status === "cancelled") &&
+      thread.latestRunStopRequested !== true);
+  const own = ended ? (thread.latestRunCompletedAt ?? null) : null;
   return laterStamp(
     own === null ? null : DateTime.formatIso(own),
     thread.agentsEndedAt === undefined ? null : DateTime.formatIso(thread.agentsEndedAt),
@@ -156,6 +161,8 @@ export interface AgentTreeSummary {
 
 /** How long a dropped connection keeps the last state of its agents. */
 const BRIEF_RECONNECT_MS = 5_000;
+/** How long a connected machine has to send its thread list before it counts as out of reach. */
+const THREAD_LIST_WAIT_MS = 30_000;
 
 const EMPTY_AGENT_TREE_SUMMARY: AgentTreeSummary = {
   live: 0,
@@ -776,16 +783,28 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
   );
 
+  const shellIsLiveAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(input.shellStateAtom(environmentId)).status === "live").pipe(
+      Atom.withLabel(`environment-shell-is-live:${environmentId}`),
+    ),
+  );
+
   // A socket drops for a moment often, and its agents work on meanwhile. Only a connection that
-  // stays away takes them out of the counts, and only one that is back puts them in again.
+  // stays away takes them out of the counts, or one that never sends its threads, and only one
+  // that sent them puts them in again.
   const unreachableAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): boolean => {
       const phase = get(input.connectionPhaseAtom(environmentId));
       const before = Option.getOrUndefined(get.self<boolean>());
       if (phase === "connecting") return before ?? false;
-      if (phase !== "reconnecting" || before !== false) return environmentIsUnreachable(phase);
+      const silent = phase === "connected" && !get(shellIsLiveAtom(environmentId));
+      if (silent && before === true) return true;
+      if (!silent && (phase !== "reconnecting" || before !== false)) {
+        return environmentIsUnreachable(phase);
+      }
+      const patience = silent ? THREAD_LIST_WAIT_MS : BRIEF_RECONNECT_MS;
       // oxlint-disable-next-line effecttsgo/global-timers -- Atoms compute outside an Effect runtime.
-      const timer = setTimeout(() => get.setSelf(true), BRIEF_RECONNECT_MS);
+      const timer = setTimeout(() => get.setSelf(true), patience);
       get.addFinalizer(() => clearTimeout(timer));
       return false;
     }).pipe(Atom.withLabel(`environment-unreachable:${environmentId}`)),
@@ -801,7 +820,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         environmentId,
         get(unreachableAtom(environmentId))
           ? "unreachable"
-          : get(input.shellStateAtom(environmentId)).status === "live"
+          : get(shellIsLiveAtom(environmentId))
             ? "live"
             : "settling",
       );
@@ -838,12 +857,16 @@ export function createEnvironmentThreadShellAtoms(input: {
             ),
           );
         if (atWork && reach === "unreachable") offline.add(own);
-        // Only an agent on another machine is missing from what its parent's server says.
         const elsewhere = thread.delegatedFrom != null;
+        // A parent's server says when its own agents ended, unless it is too old to count them.
+        const unsaid =
+          elsewhere ||
+          get(environmentThreadIndexAtom(environmentId)).get(parent.threadId)?.agentCount ===
+            undefined;
         const below: AgentsBelow = {
           working: atWork && reach !== "unreachable",
           offline,
-          endedAt: elsewhere ? agentEndedAt(thread) : null,
+          endedAt: unsaid ? agentEndedAt(thread) : null,
           unconfirmed: unconfirmed || (elsewhere && reach === "settling"),
         };
         while (parent !== null) {

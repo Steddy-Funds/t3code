@@ -7,20 +7,17 @@ import {
   toSortableTimestamp,
 } from "./threadSort.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { agentsHoldThread, planAwaitsUser } from "./threadStatus.ts";
+import { agentsHoldThread, planAwaitsUser, planWaits, type PlanThreadInput } from "./threadStatus.ts";
 
-type WorkingThreadInput = Pick<
-  EnvironmentThreadShell,
-  | "hasActionableProposedPlan"
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "interactionMode"
-  | "latestRun"
-  | "runtime"
-  | "agentsWorking"
-  | "unreachableAgentCount"
->;
+type WorkingThreadInput = PlanThreadInput &
+  Pick<
+    EnvironmentThreadShell,
+    | "hasPendingApprovals"
+    | "hasPendingUserInput"
+    | "pendingSubagentRequest"
+    | "agentsWorking"
+    | "unreachableAgentCount"
+  >;
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
@@ -346,7 +343,7 @@ export function createInboxReturnTracker() {
             thread.hasPendingUserInput ||
             thread.pendingSubagentRequest != null ||
             (thread.pendingGuestMessageCount ?? 0) > 0 ||
-            (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
+            planWaits(thread) ||
             thread.runtime?.lastError != null ||
             thread.latestRun?.status === "failed";
           const moved =

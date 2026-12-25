@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
-  planAwaitsApproval,
+  PLAN_READY_HEADLINE,
   projectThreadAwarenessV2,
   subagentUserWait,
   turnItemCanChangeUserWait,
@@ -391,47 +391,55 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
+  // The headline too: the thread's own plan and a child's question have the same phase.
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
-    state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+    state?.headline !== projectThreadAwarenessV2(awarenessInput)?.headline;
   const ownRequest = input.thread.value.pendingRuntimeRequest;
   const subagentWait = childDrivesWait ? input.pendingSubagentRequest : null;
+  const planReadyAt =
+    state?.headline === PLAN_READY_HEADLINE ? input.thread.value.planReadyAt : undefined;
   return {
     projectId: input.thread.value.projectId,
-    state: snoozedCompletion(input.thread.value, state, input.agentsEndedAt)
+    state: snoozedResult(input.thread.value, state, input.agentsEndedAt)
       ? null
       : sanitizeRelayAgentActivityState(state),
     completion: state?.phase === "completed" ? sanitizeRelayAgentActivityState(state) : null,
     subagentWait,
     waitRequestId:
       subagentWait?.requestId ??
+      (planReadyAt !== undefined ? `plan:${DateTime.formatIso(planReadyAt)}` : null) ??
       (ownRequest !== null && ownRequest.kind !== "auth_refresh" ? ownRequest.id : null),
     reason: "snapshot",
   };
 }
 
+type AnnouncedState = { readonly phase: string; readonly headline: string };
+
+/** When the result the state announces came; null for work or a request, which last until they end. */
+function resultAt(thread: AgentAwarenessThread, state: AnnouncedState | null): number | null {
+  const at =
+    state?.headline === PLAN_READY_HEADLINE
+      ? thread.planReadyAt
+      : state?.phase === "completed" || state?.phase === "failed"
+        ? (thread.latestRunCompletedAt ?? DateTime.makeUnsafe(0))
+        : null;
+  return at == null ? null : DateTime.toEpochMillis(at);
+}
+
 // Checked at completion time, so a completion processed after the wake stays silent too.
-function snoozedCompletion(
+function snoozedResult(
   thread: AgentAwarenessThread,
-  state: { readonly phase: string } | null,
+  state: AnnouncedState | null,
   agentsEndedAt: number | undefined,
 ): boolean {
-  if (state?.phase !== "completed" || thread.latestRunCompletedAt == null) return false;
-  const completedAt = Math.max(
-    DateTime.toEpochMillis(thread.latestRunCompletedAt),
-    agentsEndedAt ?? 0,
-  );
+  const at = resultAt(thread, state);
+  if (at === null || state?.phase === "failed") return false;
+  const completedAt = state?.phase === "completed" ? Math.max(at, agentsEndedAt ?? 0) : at;
   if (thread.snoozedAt != null && completedAt < DateTime.toEpochMillis(thread.snoozedAt)) {
     return false;
   }
   return isSnoozed(thread, completedAt);
-}
-
-function terminalWorkSinceStart(thread: AgentAwarenessThread, startedAt: number): boolean {
-  return (
-    thread.latestRunCompletedAt != null &&
-    DateTime.toEpochMillis(thread.latestRunCompletedAt) > startedAt
-  );
 }
 
 export function resolveAgentAwarenessRelayActiveThreadIds(input: {
@@ -455,10 +463,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
         thread,
       });
       return (
-        state !== null &&
-        (state.phase !== "completed" && state.phase !== "failed"
-          ? true
-          : terminalWorkSinceStart(thread, input.startedAt))
+        state !== null && (resultAt(thread, state) ?? Number.POSITIVE_INFINITY) > input.startedAt
       );
     })
     .map((thread) => thread.id);
@@ -754,10 +759,11 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     };
     let { snapshot, publishIdentity } = readSnapshot(false);
     if (
-      (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
-      !relayMayHoldRow
+      Option.isSome(thread) &&
+      !relayMayHoldRow &&
+      (resultAt(thread.value, snapshot.state) ?? Number.POSITIVE_INFINITY) <= startedAt
     ) {
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
+      return;
     }
     // The completion goes out once, when the last agent has finished, so agents put to work after
     // that don't take it back.
@@ -767,7 +773,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         agentAwarenessPublishIdentity(completion, null, threadShell?.latestRunId);
     const held =
       Option.isSome(thread) &&
-      !planAwaitsApproval(thread.value) &&
       owesCompletion(snapshot.completion) &&
       (yield* threads.hasWorkingAgents(threadId));
     if (held) {

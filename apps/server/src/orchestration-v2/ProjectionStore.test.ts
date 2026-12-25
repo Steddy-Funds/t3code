@@ -3679,6 +3679,7 @@ it.effect(
 it.effect("SQL shells read a subagent family and a worktree's threads", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const projectId = ProjectId.make("project:family");
     const worktreePath = "/repo/.t3/worktrees/family";
@@ -3851,6 +3852,23 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       (yield* store.getThreadShell(id("child")))?.remoteAgents?.map(({ threadId }) => threadId),
       [ThreadId.make("remote-a")],
     );
+    // One that broke off has ended too, unless it was asked to stop.
+    const brokeOffAt = DateTime.formatIso(DateTime.add(now, { minutes: 9 }));
+    for (const status of ["interrupted", "cancelled"]) {
+      yield* sql`INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at,
+          completed_at, payload_json)
+        VALUES ('family-run', ${id("grandchild")}, 1, ${driver}, ${providerInstanceId}, ${status},
+          ${brokeOffAt}, ${brokeOffAt}, '{}')`;
+      assert.equal(yield* endedAt, brokeOffAt);
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('family-stop', ${id("grandchild")}, 'family-run', 1, 'run_interrupt_request',
+          'completed', ${brokeOffAt}, '{}')`;
+      assert.equal(yield* endedAt, DateTime.formatIso(DateTime.add(now, { minutes: 7 })));
+      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'family-stop'`;
+      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = 'family-run'`;
+    }
 
     const discovery = yield* store.getPullRequestSnapshot({});
     const sweep = yield* store.getPullRequestSnapshot({
@@ -3884,7 +3902,6 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       [id("windows")],
     );
     // A path, ASCII or not, names a few threads; scanning every thread parses every payload.
-    const sql = yield* SqlClient.SqlClient;
     const threadQueries = statements.filter((statement) =>
       statement.includes("AS latest_run_stop_requested"),
     );

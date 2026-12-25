@@ -157,6 +157,7 @@ export type PartitionableThread = Pick<
   | "pendingUserInputAt"
   | "pinOrderKey"
   | "pinnedAt"
+  | "planReadyAt"
   | "promotedAt"
   | "projectId"
   | "agentsWorking"

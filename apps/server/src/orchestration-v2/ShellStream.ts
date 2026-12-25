@@ -606,7 +606,12 @@ function changesAgentTree(event: OrchestrationV2StoredEvent["event"]): boolean {
       return true;
     case "run.updated":
     case "subagent.updated":
-      return event.payload.status === "completed" || event.payload.status === "failed";
+      return (
+        event.payload.status === "completed" ||
+        event.payload.status === "failed" ||
+        event.payload.status === "interrupted" ||
+        event.payload.status === "cancelled"
+      );
     default:
       return false;
   }
@@ -1243,8 +1248,9 @@ const nextInWalk = (thread: OrchestrationV2ThreadShell) =>
 /** The walk of a row that shows below its ancestors must reach them; mirrors `subagentChainIds`. */
 const needsChain = (thread: OrchestrationV2ThreadShell) =>
   isAlwaysHeldAgentRow(thread) ||
-  // Its agents in other environments hang from it.
-  (isAgentRow(thread) && (thread.remoteAgents?.length ?? 0) > 0) ||
+  // Its agents hang from it: those in other environments, and all of them once it is unarchived.
+  (isAgentRow(thread) &&
+    ((thread.remoteAgents?.length ?? 0) > 0 || (thread.agentCount ?? 0) > 0)) ||
   (!isListedAppThread(thread, false) && isLiveSubagentShell(thread));
 
 function firstMissingAncestor(

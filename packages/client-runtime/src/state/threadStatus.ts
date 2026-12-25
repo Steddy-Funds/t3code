@@ -15,6 +15,7 @@ export type ThreadListStatus =
   | "waiting"
   | "failed"
   | "limited"
+  | "plan"
   | "ready";
 
 export type ThreadListStatusInput = Pick<
@@ -34,24 +35,37 @@ export type ThreadListStatusInput = Pick<
     readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
   };
 
-type PlanThreadInput = Pick<
+export type PlanThreadInput = Pick<
   EnvironmentThreadShell,
-  "hasActionableProposedPlan" | "interactionMode" | "latestRun" | "runtime"
+  | "hasActionableProposedPlan"
+  | "interactionMode"
+  | "latestRun"
+  | "planReadyAt"
+  | "runtime"
+  | "settledOverride"
 >;
 
-/** A finished plan run left a plan to approve: a question, so nothing at work holds it back. */
-export function planAwaitsUser(thread: Partial<PlanThreadInput>): boolean {
+/** A finished plan run left a plan the user has yet to answer, whatever else the thread shows. */
+export function planWaits(thread: Partial<PlanThreadInput>): boolean {
+  if (
+    thread.interactionMode !== "plan" ||
+    thread.hasActionableProposedPlan !== true ||
+    thread.settledOverride === "settled"
+  ) {
+    return false;
+  }
+  if (thread.planReadyAt !== undefined) return true;
+  // An older server also counts plans already answered, so only its latest run says.
   const run = thread.latestRun;
+  return run?.status === "completed" && thread.runtime?.activeRunId !== run.runId;
+}
+
+/** The plan is a question, so nothing at work holds it back; a failure since comes first. */
+export function planAwaitsUser(thread: Partial<PlanThreadInput>): boolean {
   return (
-    thread.interactionMode === "plan" &&
-    thread.hasActionableProposedPlan === true &&
-    run != null &&
-    run.status !== "preparing" &&
-    run.status !== "queued" &&
-    run.status !== "starting" &&
-    run.status !== "running" &&
-    run.status !== "waiting" &&
-    thread.runtime?.activeRunId !== run.runId
+    planWaits(thread) &&
+    thread.latestRun?.status !== "failed" &&
+    thread.runtime?.status !== "failed"
   );
 }
 
@@ -132,6 +146,7 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   const request = resolveThreadRequest(thread);
   if (request) return request;
+  if (planAwaitsUser(thread)) return "plan";
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
@@ -146,7 +161,6 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   ) {
     return "working";
   }
-  if (planAwaitsUser(thread)) return "ready";
   if (thread.runtime?.status === "idle") {
     return "waiting";
   }
@@ -175,6 +189,7 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   const seenFailure =
     status === "failed" && thread.latestRun?.status === "failed" && !hasUnseenRunFailure(thread);
   if (!seenFailure) return status;
+  if (planWaits(thread)) return "plan";
   return holdsCompletion(thread) ? "waiting" : "ready";
 }
 
@@ -191,7 +206,8 @@ export function shouldRecedeThreadListRow(input: {
     input.isSelected ||
     input.status === "input" ||
     input.status === "action" ||
-    input.status === "request"
+    input.status === "request" ||
+    input.status === "plan"
   ) {
     return false;
   }

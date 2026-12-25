@@ -14,6 +14,7 @@ import {
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadTimelineItem,
+  type OrchestrationV2AppThread,
   type OrchestrationV2RecheckRemoteAgentsInput,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
@@ -32,6 +33,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -63,7 +65,10 @@ import * as PeerLinks from "./PeerLinks.ts";
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
-/** A linked environment that stops answering is retried, at most this far apart once it is back. */
+/**
+ * A linked environment that stops answering is retried, at most this far apart once it is back,
+ * and spread, so its open tasks don't all ask at the same moment.
+ */
 const FOLLOW_MAX_BACKOFF = Duration.seconds(15);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
 const FOLLOW_MAX_DEFECTS = 3;
@@ -74,7 +79,9 @@ export const FollowRetrySchedule = Context.Reference<Schedule.Schedule<unknown>>
     defaultValue: () =>
       Schedule.exponential(Duration.seconds(2)).pipe(
         Schedule.modifyDelay(({ duration }) =>
-          Effect.succeed(Duration.min(duration, FOLLOW_MAX_BACKOFF)),
+          Random.nextBetween(0.5, 1).pipe(
+            Effect.map((part) => Duration.times(Duration.min(duration, FOLLOW_MAX_BACKOFF), part)),
+          ),
         ),
       ),
   },
@@ -1270,22 +1277,15 @@ const make = Effect.gen(function* () {
 
   const rechecking = new Set<string>();
   const recheckOne = Effect.fn("RemoteDelegation.recheckOne")(function* (
-    parentThreadId: ThreadId,
-    agent: OrchestrationV2RecheckRemoteAgentsInput["agents"][number],
+    thread: OrchestrationV2AppThread,
+    remote: OrchestrationV2RemoteTaskChild,
   ) {
-    const { thread, subagents } = yield* threads.getThreadRecords(parentThreadId, ["subagents"]);
-    const remote = subagents.find(
-      ({ remoteChild }) =>
-        remoteChild?.environmentId === agent.environmentId &&
-        remoteChild.threadId === agent.threadId &&
-        remoteChild.gone !== true,
-    )?.remoteChild;
-    if (remote === undefined) return;
+    const { environmentId, threadId } = remote;
     const gone = yield* forwarding
       .readThread(
         followScope({ threadId: thread.id, providerInstanceId: thread.providerInstanceId }, remote),
-        agent.environmentId,
-        { threadId: agent.threadId, limit: 1, runLimit: 1 },
+        environmentId,
+        { threadId, limit: 1, runLimit: 1 },
       )
       .pipe(
         Effect.map((read) => read.thread.archived),
@@ -1299,24 +1299,34 @@ const make = Effect.gen(function* () {
     yield* threads.dispatch({
       type: "delegated_task.remote.gone",
       commandId: CommandId.make(`command:remote-agent-gone:${yield* random.uuidV4()}`),
-      parentThreadId,
-      ...agent,
+      parentThreadId: thread.id,
+      environmentId,
+      threadId,
     });
   });
 
   const recheck: RemoteDelegation["Service"]["recheck"] = Effect.fn("RemoteDelegation.recheck")(
     function* ({ threadId, agents }) {
+      const parent = yield* threads.getThreadRecords(threadId, ["subagents"]);
       for (const agent of agents) {
+        const remote = parent.subagents.find(
+          ({ remoteChild }) =>
+            remoteChild?.environmentId === agent.environmentId &&
+            remoteChild.threadId === agent.threadId &&
+            remoteChild.gone !== true,
+        )?.remoteChild;
+        if (remote === undefined) continue;
         const key = `${threadId}:${agent.environmentId}:${agent.threadId}`;
         if (rechecking.has(key)) continue;
         rechecking.add(key);
-        yield* recheckOne(threadId, agent).pipe(
+        yield* recheckOne(parent.thread, remote).pipe(
           Effect.ensuring(Effect.sync(() => rechecking.delete(key))),
           Effect.ignoreCause({ log: true }),
           Effect.forkIn(followers),
         );
       }
     },
+    Effect.ignoreCause({ log: true }),
   );
 
   const start: RemoteDelegation["Service"]["start"] = () =>

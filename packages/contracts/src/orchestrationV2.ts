@@ -3014,7 +3014,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** A plan the user has yet to answer. An agent's plan goes to the thread that started it. */
   hasActionableProposedPlan: Schema.Boolean,
+  /** When that plan was ready. Absent without one, or from older servers. */
+  planReadyAt: Schema.optional(Schema.DateTimeUtc),
   /** Provider-native subagents that finished. They have no runs, so clients count their turns here. Omitted at 0. */
   nativeSubagentsCompleted: Schema.optional(NonNegativeInt),
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
@@ -3127,6 +3130,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   hasActionableProposedPlan: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.hasActionableProposedPlan,
   ),
+  planReadyAt: OrchestrationV2ThreadShell.fields.planReadyAt,
   pendingBackgroundTasks: Schema.optionalKey(Schema.Array(OrchestrationV2PendingBackgroundTask)),
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   startingSubagentCount: OrchestrationV2ThreadShell.fields.startingSubagentCount,
@@ -5096,6 +5100,9 @@ export const OrchestrationV2ThreadOpeningPrompt = Schema.Struct({
 });
 export type OrchestrationV2ThreadOpeningPrompt = typeof OrchestrationV2ThreadOpeningPrompt.Type;
 
+/** The most agents one `recheckRemoteAgents` call takes; a client splits a longer list. */
+export const MAX_RECHECKED_REMOTE_AGENTS = 50;
+
 /**
  * Agents of `threadId` that their environments no longer list. The server asks each environment
  * and leaves out of `remoteAgents` the ones that are gone. Send only to servers that advertise
@@ -5103,7 +5110,9 @@ export type OrchestrationV2ThreadOpeningPrompt = typeof OrchestrationV2ThreadOpe
  */
 export const OrchestrationV2RecheckRemoteAgentsInput = Schema.Struct({
   threadId: ThreadId,
-  agents: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
+  agents: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })).check(
+    Schema.isMaxLength(MAX_RECHECKED_REMOTE_AGENTS),
+  ),
 });
 export type OrchestrationV2RecheckRemoteAgentsInput =
   typeof OrchestrationV2RecheckRemoteAgentsInput.Type;

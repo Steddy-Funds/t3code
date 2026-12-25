@@ -1,7 +1,9 @@
 import {
+  isDelegatedAppThread,
   isListedAppThread,
   type EnvironmentId,
   isProviderNativeSubagentThread,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type Project,
   type ThreadId,
@@ -119,6 +121,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "delegatedFrom"
     | "promotedAt"
     | "hasActionableProposedPlan"
+    | "planReadyAt"
     | "id"
     | "interactionMode"
     | "lineage"
@@ -139,11 +142,64 @@ export interface ProjectThreadAwarenessV2Input {
   readonly agentsWorking?: boolean;
 }
 
-/** A plan thread's finished run left a plan for the user to approve. */
-export function planAwaitsApproval(
-  thread: Pick<OrchestrationV2ThreadShell, "hasActionableProposedPlan" | "interactionMode">,
-): boolean {
-  return thread.interactionMode === "plan" && thread.hasActionableProposedPlan;
+/** An agent's plan answers the thread that started it, so the user has nothing to approve there. */
+export function planGoesToUser(thread: Parameters<typeof isDelegatedAppThread>[0]): boolean {
+  return (
+    thread.promotedAt != null || thread.lineage.sideChat === true || !isDelegatedAppThread(thread)
+  );
+}
+
+type OpenPlanProjection = {
+  readonly thread: Parameters<typeof isDelegatedAppThread>[0];
+  readonly plans: ReadonlyArray<
+    Pick<OrchestrationV2ThreadProjection["plans"][number], "kind" | "runId" | "status">
+  >;
+} & Pick<OrchestrationV2ThreadProjection, "runs" | "messages">;
+
+/**
+ * When the plan the user has yet to answer was ready; null without one. Nothing marks a plan as
+ * answered, so any message of theirs after it does. The runs that wake the agent don't.
+ */
+export function openPlanReadyAt(projection: OpenPlanProjection): DateTime.Utc | null {
+  if (!planGoesToUser(projection.thread)) return null;
+  const planned = projection.plans
+    .filter((plan) => plan.kind === "proposed_plan" && plan.status === "active")
+    .flatMap((plan) => projection.runs.filter((run) => run.id === plan.runId))
+    .toSorted((left, right) => right.ordinal - left.ordinal)
+    .find((run) => run.status === "completed" && !answeredAfter(projection, run.ordinal));
+  return planned?.completedAt ?? null;
+}
+
+function answeredAfter(projection: OpenPlanProjection, ordinal: number): boolean {
+  const later = new Set(
+    projection.runs
+      .filter(
+        (run) =>
+          run.ordinal > ordinal && run.status !== "cancelled" && run.status !== "rolled_back",
+      )
+      .map((run) => run.id),
+  );
+  return projection.messages.some(
+    (message) =>
+      message.role === "user" &&
+      message.createdBy === "user" &&
+      message.scheduledTaskId === undefined &&
+      message.runId !== null &&
+      later.has(message.runId),
+  );
+}
+
+/** What tells a plan from a question: both go out as `waiting_for_input`, which old apps know. */
+export const PLAN_READY_HEADLINE = "Plan ready";
+
+/** The thread waits for the user to answer its plan, also while a wake works beside it. */
+function planAwaitsApproval(thread: ProjectThreadAwarenessV2Input["thread"]): boolean {
+  return (
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    thread.settledOverride !== "settled" &&
+    (thread.activityRunStatus ?? thread.status) !== "failed"
+  );
 }
 
 export function projectThreadAwarenessV2(
@@ -152,12 +208,14 @@ export function projectThreadAwarenessV2(
   const { environmentId, project, thread } = input;
   if (!isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
-  // A plan to approve is a question, so it doesn't wait for the agents.
   const workHolds =
-    !planAwaitsApproval(thread) &&
-    (input.agentsWorking === true ||
-      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []));
-  const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest, workHolds);
+    input.agentsWorking === true ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
+  const asked = resolveRequestPhase(thread, subagentRequest);
+  // A plan to approve is a question, so it doesn't wait for the agents.
+  const planReady = asked === null && planAwaitsApproval(thread);
+  const phase =
+    asked ?? (planReady ? "waiting_for_input" : resolveRunPhase(thread, workHolds));
   if (phase === null) {
     return null;
   }
@@ -199,24 +257,26 @@ export function projectThreadAwarenessV2(
     projectTitle: project.title,
     threadTitle: thread.title,
     phase,
-    headline: headlineForPhase(phase),
+    headline: planReady ? PLAN_READY_HEADLINE : headlineForPhase(phase),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
-    // A child's request leaves the parent's own timestamp alone. Alerts are
-    // keyed by phase and time, so a second wait needs the child's time.
+    // Alerts are keyed by phase and time, so a plan keeps its own time while wakes touch the
+    // thread. A child's request leaves the parent's own timestamp alone, so a second wait needs
+    // the child's time.
     updatedAt: DateTime.formatIso(
-      subagentRequest === null
-        ? thread.updatedAt
-        : DateTime.max(thread.updatedAt, subagentRequest.updatedAt),
+      planReady
+        ? (thread.planReadyAt ?? thread.updatedAt)
+        : subagentRequest === null
+          ? thread.updatedAt
+          : DateTime.max(thread.updatedAt, subagentRequest.updatedAt),
     ),
     deepLink: buildAgentAwarenessDeepLink({ environmentId, threadId: thread.id }),
   };
 }
 
-function resolveThreadAwarenessPhaseV2(
+function resolveRequestPhase(
   thread: ProjectThreadAwarenessV2Input["thread"],
   subagentRequest: SubagentRequestAwareness | null,
-  workHolds: boolean,
 ): AgentAwarenessPhase | null {
   if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
   if (
@@ -233,6 +293,13 @@ function resolveThreadAwarenessPhaseV2(
   if (subagentRequest !== null) {
     return subagentRequest.waitsForInput === true ? "waiting_for_input" : "waiting_for_approval";
   }
+  return null;
+}
+
+function resolveRunPhase(
+  thread: ProjectThreadAwarenessV2Input["thread"],
+  workHolds: boolean,
+): AgentAwarenessPhase | null {
   switch (thread.activityRunStatus ?? thread.status) {
     case "preparing":
     case "starting":

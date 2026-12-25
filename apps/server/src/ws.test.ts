@@ -119,7 +119,14 @@ import {
 import { createThreadFamilyAtoms } from "../../../packages/client-runtime/src/state/threadFamilies.ts";
 import { flattenAgentTree } from "../../../packages/client-runtime/src/state/threadRelationships.ts";
 import { createEnvironmentThreadShellAtoms } from "../../../packages/client-runtime/src/state/threadShell.ts";
-import { agentsHoldThread } from "../../../packages/client-runtime/src/state/threadStatus.ts";
+import {
+  createThreadNotificationGate,
+  observeThreadForNotification,
+} from "../../../packages/client-runtime/src/state/threadNotifications.ts";
+import {
+  agentsHoldThread,
+  hasUnseenCompletion,
+} from "../../../packages/client-runtime/src/state/threadStatus.ts";
 import * as Statement from "effect/sql/Statement";
 
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -4085,12 +4092,20 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
   const driver = ProviderDriverKind.make("codex");
   const log: string[] = [];
 
+  // Ends and visits each have a time of their own, so either can be the later one.
+  let clock = at;
+  const tick = () => (clock = DateTime.add(clock, { seconds: 1 }));
+  type AgentEnd = "completed" | "interrupted" | "cancelled";
+  const ends: ReadonlyArray<AgentEnd> = ["completed", "interrupted", "cancelled"];
   interface Agent {
     readonly server: number;
     readonly thread: OrchestrationV2AppThread;
     readonly parent: Agent | null;
     readonly run: OrchestrationV2Run;
     running: boolean;
+    ended: AgentEnd;
+    endedAt: DateTime.Utc;
+    visitedAt: DateTime.Utc | null;
     gone: "archived" | "deleted" | null;
     settledAt: DateTime.Utc | null;
     promotedAt: DateTime.Utc | null;
@@ -4126,6 +4141,7 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
     settledOverride: agent.settledAt === null ? null : ("settled" as const),
     settledAt: agent.settledAt,
     promotedAt: agent.promotedAt,
+    lastVisitedAt: agent.visitedAt,
   });
   const threadEvent = (type: string, agent: Agent) => ({
     type,
@@ -4138,8 +4154,8 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
     runId: agent.run.id,
     payload: {
       ...agent.run,
-      status: agent.running ? "running" : "completed",
-      completedAt: agent.running ? null : at,
+      status: agent.running ? "running" : agent.ended,
+      completedAt: agent.running ? null : agent.endedAt,
     },
   });
   /** The task its parent holds on it, open while it works. */
@@ -4147,7 +4163,7 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
     const { parent } = agent;
     if (parent === null || agent.thread.lineage.sideChat === true) return [];
     const nodeId = NodeId.make(`node:${agent.thread.id}`);
-    const status = agent.running ? "running" : "completed";
+    const status = agent.running ? "running" : agent.ended;
     const child =
       parent.server === agent.server
         ? { childThreadId: agent.thread.id }
@@ -4170,7 +4186,7 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
       status,
       result: agent.running ? null : "done",
       startedAt: at,
-      completedAt: agent.running ? null : at,
+      completedAt: agent.running ? null : agent.endedAt,
       updatedAt: at,
       threadId: parent.thread.id,
       runId: parent.run.id,
@@ -4222,6 +4238,9 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
       server,
       parent,
       running,
+      ended: "completed",
+      endedAt: tick(),
+      visitedAt: null,
       gone: null,
       settledAt: null,
       promotedAt: null,
@@ -4284,10 +4303,28 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
     agent.gone === null && (agent.parent === null || present(agent.parent));
   const childrenOf = (agent: Agent) =>
     agents.filter((other) => other.parent === agent && other.gone === null);
-  const setRunning = Effect.fnUntraced(function* (agent: Agent, running: boolean) {
+  const setRunning = Effect.fnUntraced(function* (
+    agent: Agent,
+    running: boolean,
+    ended: AgentEnd = "completed",
+  ) {
     agent.running = running;
+    if (!running) {
+      agent.ended = ended;
+      agent.endedAt = tick();
+    }
     yield* write(agent.server, [runEvent("run.updated", agent)]);
     yield* writeTask(agent);
+  });
+  const end = Effect.fnUntraced(function* (agent: Agent) {
+    const how = pick(ends)!;
+    log.push(`${how} ${agent.thread.id}`);
+    yield* setRunning(agent, false, how);
+  });
+  const visit = Effect.fnUntraced(function* (agent: Agent) {
+    agent.visitedAt = tick();
+    log.push(`visit ${agent.thread.id}`);
+    yield* write(agent.server, [threadEvent("thread.visited", agent)]);
   });
   const change = Effect.fnUntraced(function* () {
     const agent = pick(agents.filter((other) => !marks.includes(other) && present(other)))!;
@@ -4307,8 +4344,11 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
         break;
       case 6:
       case 7:
-        log.push(`${agent.running ? "finish" : "start"} ${name}`);
-        yield* setRunning(agent, !agent.running);
+        if (agent.running) yield* end(agent);
+        else {
+          log.push(`start ${name}`);
+          yield* setRunning(agent, true);
+        }
         break;
       case 8:
       case 9: {
@@ -4585,7 +4625,42 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
       threadId: agent.thread.id,
     });
     const summaryOf = (agent: Agent) => registry.get(threads.agentTreeSummaryAtom(refOf(agent)));
+    const said = new Map<ThreadId, number>();
+    const gate = createThreadNotificationGate<ThreadId>((id, kind) => {
+      if (kind === "completion") said.set(id, (said.get(id) ?? 0) + 1);
+      if (id === last) lastSaid();
+    }, 0);
+    // Graces end in the order they began, so one more that is over says all before it are.
+    const last = ThreadId.make("last");
+    let lastSaid = () => {};
+    let lastAt = 0;
+    const graceOver = Effect.callback<void>((resume) => {
+      lastSaid = () => resume(Effect.void);
+      const [shown] = watched.values();
+      const ended = { attention: null, unconfirmed: false, runCompletedAt: (lastAt += 1) };
+      const held = { ...shown!, ...ended, settled: false, completedAt: null };
+      const options = { archived: false, quiet: false, snoozed: false };
+      gate.observe(last, held, { ...held, settled: true, completedAt: lastAt }, options);
+    });
+    const watched = new Map<ThreadId, ReturnType<typeof observeThreadForNotification>>();
     return {
+      /** How often the app said that a thread was through. */
+      said,
+      graceOver,
+      watch: (agent: Agent) => {
+        const { environmentId, threadId } = refOf(agent);
+        const observe = () => {
+          const shell = registry.get(threads.threadShellAtom(refOf(agent)));
+          if (shell === null) return;
+          const below = registry.get(threads.threadAgentsAtom(environmentId)).get(threadId);
+          const next = observeThreadForNotification(shell, below?.unconfirmed);
+          const prior = watched.get(threadId);
+          watched.set(threadId, next);
+          gate.observe(threadId, prior, next, { archived: false, quiet: false, snoozed: false });
+        };
+        registry.subscribe(threads.threadShellAtom(refOf(agent)), observe, { immediate: true });
+        registry.subscribe(threads.threadAgentsAtom(environmentId), observe);
+      },
       connections,
       connect,
       drop,
@@ -4630,7 +4705,22 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
         }),
     };
   });
-  return { agents, client, servers, create, change, mark, childrenOf, present, random, pick, log };
+  return {
+    agents,
+    client,
+    servers,
+    create,
+    change,
+    setRunning,
+    end,
+    visit,
+    mark,
+    childrenOf,
+    present,
+    random,
+    pick,
+    log,
+  };
 });
 
 // The faults here came from sequences nobody had thought of, so the seeds make them up.
@@ -4642,32 +4732,81 @@ it.live.each([3, 12, 21])(
       const { agents, random, pick, log } = world;
       const roots = [yield* world.create(0, null, false), yield* world.create(1, null, true)];
       const clients = [yield* world.client(), yield* world.client()];
+      for (const client of clients) for (const root of roots) client.watch(root);
+      const disturb = Effect.fnUntraced(function* () {
+        const client = pick(clients)!;
+        const connection = pick(client.connections)!;
+        switch (random(6)) {
+          case 0:
+            log.push(`client ${clients.indexOf(client)} slow ${connection.environmentId}`);
+            yield* connection.gate.close;
+            break;
+          case 1:
+            log.push(`client ${clients.indexOf(client)} drops ${connection.environmentId}`);
+            yield* client.drop(connection);
+            break;
+          case 2:
+            log.push(`client ${clients.indexOf(client)} connects ${connection.environmentId}`);
+            yield* client.connect(connection, random(2) === 0);
+            break;
+          case 3:
+            client.hover(pick(roots)!);
+            break;
+          case 4:
+            client.leave(pick(roots)!);
+            break;
+        }
+      });
+      const caughtUp = Effect.gen(function* () {
+        yield* world.mark;
+        for (const client of clients) yield* client.caughtUp;
+        for (const client of clients) yield* client.graceOver;
+      });
+      /** Runs a thread to its end, its agents last, and hears each client say so once. */
+      const runToItsEnd = Effect.fnUntraced(function* (root: (typeof roots)[number]) {
+        const { id } = root.thread;
+        if (!root.running) {
+          log.push(`start ${id}`);
+          yield* world.setRunning(root, true);
+        }
+        const tree = (of: typeof root): ReadonlyArray<typeof root> => [
+          of,
+          ...world
+            .childrenOf(of)
+            .filter(({ thread }) => thread.lineage.sideChat !== true)
+            .flatMap(tree),
+        ];
+        yield* world.create(random(2), pick(tree(root))!, true);
+        yield* caughtUp;
+        for (const client of clients) client.said.delete(id);
+        log.push(`finish ${id}`);
+        yield* world.setRunning(root, false);
+        let endedAt = root.endedAt;
+        for (;;) {
+          if (random(2) === 0) yield* disturb();
+          if (random(3) === 0) yield* caughtUp;
+          if (random(2) === 0) yield* world.visit(root);
+          const agent = pick(tree(root).filter(({ running }) => running));
+          if (agent === undefined) break;
+          yield* world.end(agent);
+          endedAt = agent.endedAt;
+        }
+        yield* caughtUp;
+        const seen = root.visitedAt !== null && DateTime.isGreaterThan(root.visitedAt, endedAt);
+        for (const [index, client] of clients.entries()) {
+          const at = `${id}, client ${index}:\n${log.join("\n")}`;
+          const said = client.said.get(id) ?? 0;
+          assert.isTrue(said === 1 || (seen && said === 0), `said ${said} times: ${at}`);
+          const shell = client.registry.get(client.threads.threadShellAtom(client.refOf(root)))!;
+          assert.equal(hasUnseenCompletion(shell), root.visitedAt !== null && !seen, `mark: ${at}`);
+        }
+      });
       for (let round = 0; round < 10; round += 1) {
         for (let step = 0; step < 6; step += 1) {
           yield* world.change();
-          const client = pick(clients)!;
-          const connection = pick(client.connections)!;
-          switch (random(6)) {
-            case 0:
-              log.push(`client ${clients.indexOf(client)} slow ${connection.environmentId}`);
-              yield* connection.gate.close;
-              break;
-            case 1:
-              log.push(`client ${clients.indexOf(client)} drops ${connection.environmentId}`);
-              yield* client.drop(connection);
-              break;
-            case 2:
-              log.push(`client ${clients.indexOf(client)} connects ${connection.environmentId}`);
-              yield* client.connect(connection, random(2) === 0);
-              break;
-            case 3:
-              client.hover(pick(roots)!);
-              break;
-            case 4:
-              client.leave(pick(roots)!);
-              break;
-          }
+          yield* disturb();
         }
+        if (round % 2 === 1) yield* runToItsEnd(roots[random(2)]!);
         yield* world.mark;
         const stored = yield* Effect.forEach(world.servers, (server) =>
           ThreadManagement.ThreadManagementService.pipe(

@@ -1,5 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { openPlanReadyAt } from "@t3tools/shared/agentAwareness";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { mSource, getMessages, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -1680,6 +1681,7 @@ export function presentThreadShellFromProjection(
   const { updatedAt, lastVisitedAt } = live;
   const latestRun = deriveLatestThreadRun(projection);
   const runtime = deriveThreadRuntime({ ...projection, updatedAt });
+  const planReadyAt = openPlanReadyAt(projection);
   const pendingRuntimeRequest =
     projection.runtimeRequests.findLast((request) => request.status === "pending") ?? null;
   // Direct links can hydrate detail before the thread enters the shell index.
@@ -1694,9 +1696,8 @@ export function presentThreadShellFromProjection(
       latestVisibleMessage: null,
       latestUserMessageAt:
         projection.messages.findLast((message) => message.role === "user")?.updatedAt ?? null,
-      hasActionableProposedPlan: projection.plans.some(
-        (plan) => plan.kind === "proposed_plan" && plan.status === "active",
-      ),
+      hasActionableProposedPlan: planReadyAt !== null,
+      ...(planReadyAt === null ? {} : { planReadyAt }),
       providerInstanceHistory: [
         ...new Set(
           projection.providerThreads

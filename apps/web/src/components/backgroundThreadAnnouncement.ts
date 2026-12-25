@@ -18,11 +18,11 @@ import {
 export interface BackgroundThreadSnapshot {
   readonly key: string;
   readonly title: string;
-  readonly request: "approval" | "input" | null;
+  readonly request: "approval" | "input" | "plan" | null;
   /** A subagent's request is keyed by the child's own request id, never the parent's. */
   readonly requestId: string | null;
-  /** Names one ask of an agent below the thread; null for the thread's own. */
-  readonly agentRequest: string | null;
+  /** Names one ask that can leave the thread and come back: an agent's, or a plan. */
+  readonly returningRequest: string | null;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
   /** The run doing work now, which can be older than a queued run cancelled while it ran. */
@@ -65,6 +65,8 @@ export function resolveBackgroundThreadRunStatus(
     | "interactionMode"
     | "latestRun"
     | "pendingBackgroundTasks"
+    | "planReadyAt"
+    | "settledOverride"
     | "runtime"
     | "unreachableAgentCount"
   > & {
@@ -95,8 +97,8 @@ export function resolveBackgroundThreadRunStatus(
 interface BackgroundThreadMemoryEntry {
   readonly request: BackgroundThreadSnapshot["request"];
   readonly requestId: string | null;
-  /** Agents' requests it had so far: one comes back when a run of the thread left it unanswered. */
-  readonly askedByAgents: ReadonlySet<string>;
+  /** The returning requests it had so far, so none is told twice. */
+  readonly asked: ReadonlySet<string>;
   /** The last run whose ending is known, so each run's ending is announced once. */
   readonly settledRunId: RunId | null;
 }
@@ -121,20 +123,20 @@ export function nextBackgroundThreadAnnouncement(
     const before = previous.get(thread.key);
     // Its first sighting counts once every machine it has an agent on has answered.
     if (before === undefined && thread.unconfirmed) continue;
-    const asked = before?.askedByAgents ?? NOTHING_ASKED;
-    const known = thread.agentRequest === null || asked.has(thread.agentRequest);
+    const asked = before?.asked ?? NOTHING_ASKED;
+    const known = thread.returningRequest === null || asked.has(thread.returningRequest);
     const outcome = runOutcomeText(thread.runStatus, resolve);
     const settled = outcome !== null || thread.runStatus === "rolled_back";
     memory.set(thread.key, {
       request: thread.request,
       requestId: thread.requestId,
-      askedByAgents: known ? asked : new Set(asked).add(thread.agentRequest!),
+      asked: known ? asked : new Set(asked).add(thread.returningRequest!),
       settledRunId: settled ? thread.runId : (before?.settledRunId ?? null),
     });
     if (before === undefined || thread.key === openThreadKey || thread.snoozed) continue;
     if (
       thread.request !== null &&
-      (thread.agentRequest === null || !known) &&
+      (thread.returningRequest === null || !known) &&
       (thread.request !== before.request || thread.requestId !== before.requestId)
     ) {
       announcements.push(
@@ -147,7 +149,9 @@ export function nextBackgroundThreadAnnouncement(
     // cancelled before it started) isn't the thread finishing. The shell then
     // only reports the latest run, so the working run's own ending stays quiet.
     const anotherRunWorking = thread.activeRunId !== null && thread.activeRunId !== thread.runId;
-    if (outcome !== null && thread.runId !== before.settledRunId && !anotherRunWorking) {
+    // The run that ended on a plan is told as the plan.
+    const planned = thread.request === "plan" && thread.runStatus === "completed";
+    if (outcome !== null && !planned && thread.runId !== before.settledRunId && !anotherRunWorking) {
       announcements.push(resolve(msg`${{ status: outcome }}: ${{ title: thread.title }}`));
     }
   }

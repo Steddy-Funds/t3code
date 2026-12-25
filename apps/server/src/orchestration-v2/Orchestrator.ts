@@ -13014,6 +13014,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: task.id,
         driver: task.driver,
         occurredAt: now,
+        // The agent went there, and nothing happened on this thread.
+        cleanup: true,
         payload: { ...task, remoteChild: { ...remoteChild, gone: true }, updatedAt: now },
       });
     }

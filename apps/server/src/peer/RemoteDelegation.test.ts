@@ -2722,6 +2722,11 @@ it.effect(
         yield* Queue.take(retries.failed);
         expect(yield* remoteChildren).toEqual([remoteChild]);
 
+        const changedAt = a.projections
+          .getThreadRecords(parentThreadId, ["subagents"])
+          .pipe(Effect.map(({ thread: parent }) => parent.updatedAt));
+        const changedBefore = yield* changedAt;
+        yield* TestClock.adjust("1 minute");
         yield* Ref.set(b.descriptor, box);
         yield* Queue.offer(retries.retry, undefined);
         yield* a.orchestrator
@@ -2738,6 +2743,7 @@ it.effect(
             Stream.runHead,
           );
         expect(yield* remoteChildren).toEqual([{ ...remoteChild, gone: true }]);
+        expect(yield* changedAt).toEqual(changedBefore);
 
         const attempts = yield* Ref.make(0);
         yield* Ref.update(attempts, (count) => count + 1).pipe(
@@ -2748,7 +2754,7 @@ it.effect(
         yield* TestClock.adjust("10 minutes");
         const afterLongAway = yield* Ref.get(attempts);
         yield* TestClock.adjust("15 seconds");
-        expect(yield* Ref.get(attempts)).toBe(afterLongAway + 1);
+        expect(yield* Ref.get(attempts)).toBeGreaterThan(afterLongAway);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

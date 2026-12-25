@@ -17,10 +17,12 @@ const working: ThreadNotificationObservation = {
   attention: null,
   requestId: null,
   agentRequest: null,
+  agentRequestedAt: null,
   settled: false,
   completedAt: null,
   runCompletedAt: null,
   endedAt: null,
+  agentsEndedAt: null,
   unconfirmed: false,
   seen: false,
   backgroundWake: false,
@@ -179,14 +181,47 @@ describe("a finished run held by its agents", () => {
     expect(notify.mock.calls).toEqual([["thread", "completion"]]);
   });
 
-  it("stays silent for one the user has looked at since its last agent ended", () => {
+  it.each([
+    ["at a time after the last visit covers", { agentsEndedAt: 3 }, 0],
+    ["at no known time, like on an older server", {}, 1],
+    ["after another one whose end the visit covers", { agentsEndedAt: 2 }, 1],
+  ])("skips one the user has looked at only if its last agent ended %s", (_name, end, times) => {
+    using _timers = fakeTimers();
+    const { notify, observe } = harness();
+    observe(working);
+    observe({ ...held(1), agentsEndedAt: 2 });
+    observe({ ...completed(1), seen: true, ...end });
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+    expect(notify).toHaveBeenCalledTimes(times);
+  });
+
+  it("skips one the user looks at during the grace", () => {
     using _timers = fakeTimers();
     const { notify, observe } = harness();
     observe(working);
     observe(held(1));
-    observe({ ...completed(1), seen: true });
+    observe({ ...completed(1), agentsEndedAt: 2 });
+    observe({ ...completed(1), agentsEndedAt: 2, seen: true });
     vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing again that an agent asked before a reload, when its machine answers later", () => {
+    using _timers = fakeTimers();
+    vi.setSystemTime(1_000);
+    const asked = (id: string, at: number): ThreadNotificationObservation => ({
+      ...held(1),
+      attention: `input:${id}`,
+      requestId: id,
+      agentRequest: `user_input:${id}`,
+      agentRequestedAt: at,
+    });
+    const { notify, observe } = harness();
+    observe({ ...held(1), unconfirmed: true });
+    observe(asked("old", 999));
+    expect(notify).not.toHaveBeenCalled();
+    observe(asked("new", 1_001));
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
   });
 
   it("is judged at first sight only once every machine has answered", () => {

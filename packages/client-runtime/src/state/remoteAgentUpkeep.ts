@@ -1,8 +1,9 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2RecheckRemoteAgentsInput,
-  OrchestrationV2ShellSnapshot,
-  ServerConfig,
+import {
+  type EnvironmentId,
+  MAX_RECHECKED_REMOTE_AGENTS,
+  type OrchestrationV2RecheckRemoteAgentsInput,
+  type OrchestrationV2ShellSnapshot,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -66,12 +67,16 @@ export function startRemoteAgentUpkeep(input: {
       );
       for (const checks of byParent.values()) {
         const { environmentId, threadId } = checks[0]![1].parent;
-        void runAtomCommand(
-          registry,
-          input.recheck,
-          { environmentId, input: { threadId, agents: checks.map(([, { agent }]) => agent) } },
-          { reportFailure: false },
-        );
+        const agents = checks.map(([, { agent }]) => agent);
+        for (let start = 0; start < agents.length; start += MAX_RECHECKED_REMOTE_AGENTS) {
+          const some = agents.slice(start, start + MAX_RECHECKED_REMOTE_AGENTS);
+          void runAtomCommand(
+            registry,
+            input.recheck,
+            { environmentId, input: { threadId, agents: some } },
+            { reportFailure: false },
+          );
+        }
       }
     },
     { immediate: true },

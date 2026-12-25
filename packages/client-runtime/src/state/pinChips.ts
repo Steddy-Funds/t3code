@@ -17,6 +17,7 @@ import { arrayElementsEqual, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { planWaits } from "./threadStatus.ts";
 
 /** Members are `environmentId:threadId` keys (scopedThreadKey), so a chip holds no thread objects. */
 export interface PinChip {
@@ -118,7 +119,7 @@ function isPinnedShelfThread(
   return !effectiveSnoozed(thread, { now: options.now });
 }
 
-/** Runs that need the user: failed, stopped by a limit, or ending on a plan to accept. */
+/** Runs that need the user: failed, or stopped by a limit. */
 function runNeedsUser(thread: EnvironmentThreadShell): boolean {
   const run = thread.latestRun;
   if (run === null || run.completedAt === null) return false;
@@ -127,8 +128,7 @@ function runNeedsUser(thread: EnvironmentThreadShell): boolean {
     run.status === "failed" ||
     (run.status !== "completed" &&
       (thread.runtime?.lastErrorClass === "usage_limit" ||
-        thread.runtime?.usageLimitResetAt != null)) ||
-    (thread.interactionMode === "plan" && thread.hasActionableProposedPlan)
+        thread.runtime?.usageLimitResetAt != null))
   );
 }
 
@@ -150,6 +150,8 @@ function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
   if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
     waiting.push({ since: run.completedAt, key: run.runId });
   }
+  const planAt = planWaits(thread) ? (thread.planReadyAt ?? run?.completedAt) : null;
+  if (planAt != null) waiting.push({ since: planAt, key: `plan:${planAt}` });
   return waiting;
 }
 

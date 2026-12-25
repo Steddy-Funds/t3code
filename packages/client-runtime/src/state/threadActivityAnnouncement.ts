@@ -10,6 +10,7 @@ export const THREAD_STATUS_TEXT = {
   working: msg("Working"),
   approval: msg("Needs approval"),
   input: msg("Needs your input"),
+  plan: msg("Plan Ready"),
   done: msg("Done"),
   failed: msg("Failed"),
   stopped: msg("Stopped"),
@@ -21,6 +22,8 @@ export interface ThreadActivitySnapshot {
   readonly requestId: string | null;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
+  /** When the plan the user has yet to answer was ready, which says more than Done. */
+  readonly planReadyAt: string | null;
 }
 
 export interface ThreadAnnouncementMemory {
@@ -34,6 +37,8 @@ export interface ThreadAnnouncementMemory {
   readonly settledRunId: RunId | null;
   /** The run shown while idle belongs to the last turn, even if it is still settling. */
   readonly idleRunId: RunId | null;
+  /** The plan already told, so a wake that ends beside it says nothing new. */
+  readonly toldPlan: string | null;
 }
 
 const ACTIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus | null> = new Set([
@@ -125,6 +130,7 @@ export function nextThreadAnnouncement(
         turnRunId: idle ? null : (newRunId ?? "unknown"),
         settledRunId: runOutcomeText(next.runStatus) === null ? null : next.runId,
         idleRunId,
+        toldPlan: next.planReadyAt,
       },
       announcement: null,
     };
@@ -175,9 +181,14 @@ export function nextThreadAnnouncement(
   if (turnRunId === "unknown" && next.runId === previous.idleRunId) {
     return { memory: { ...memory, settledRunId: next.runId }, announcement: null };
   }
+  const ended = { ...memory, turnRunId: null, settledRunId: next.runId };
+  if (next.planReadyAt === null || next.runStatus !== "completed") {
+    return { memory: ended, announcement: outcome };
+  }
   return {
-    memory: { ...memory, turnRunId: null, settledRunId: next.runId },
-    announcement: outcome,
+    memory: { ...ended, toldPlan: next.planReadyAt },
+    announcement:
+      previous.toldPlan === next.planReadyAt ? null : resolve(THREAD_STATUS_TEXT.plan),
   };
 }
 

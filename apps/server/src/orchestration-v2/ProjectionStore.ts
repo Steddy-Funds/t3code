@@ -1,4 +1,8 @@
-import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
+import {
+  openPlanReadyAt,
+  planGoesToUser,
+  type ProjectThreadAwarenessV2Input,
+} from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
@@ -1774,6 +1778,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
+    | "planReadyAt"
     | "blockedOnThreadWait"
   >;
 
@@ -1811,7 +1816,7 @@ type ShellThreadRow = {
   readonly pending_card_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
-  readonly has_actionable_proposed_plan: number;
+  readonly plan_ready_at: string | null;
 };
 
 type ShellForkRow = {
@@ -2607,9 +2612,7 @@ export function threadShellFromProjection(
     latestVisibleMessage: null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
-    hasActionableProposedPlan: projection.plans.some(
-      (plan) => plan.kind === "proposed_plan" && plan.status === "active",
-    ),
+    ...planReadyFields(openPlanReadyAt(projection)),
     ...nativeSubagentsCompletedField(
       projection.subagents.filter(
         (subagent) => subagent.origin === "provider_native" && subagent.status === "completed",
@@ -2852,7 +2855,7 @@ type ShellThreadState = {
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
-  readonly hasActionableProposedPlan: boolean;
+  readonly planReadyAt: DateTime.Utc | null;
   readonly nativeSubagentsCompleted: number;
   readonly agentCount: number;
   readonly agentsEndedAt: DateTime.Utc | null;
@@ -2883,6 +2886,15 @@ function shellStatusFromStoredRunStatus(status: string | null): OrchestrationV2S
     default:
       return "failed";
   }
+}
+
+function planReadyFields(
+  planReadyAt: DateTime.Utc | null,
+): Pick<OrchestrationV2ThreadShell, "hasActionableProposedPlan" | "planReadyAt"> {
+  return {
+    hasActionableProposedPlan: planReadyAt !== null,
+    ...(planReadyAt === null ? {} : { planReadyAt }),
+  };
 }
 
 function shellFromState(input: {
@@ -2953,7 +2965,7 @@ function shellFromState(input: {
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
-    hasActionableProposedPlan: input.state.hasActionableProposedPlan,
+    ...planReadyFields(input.state.planReadyAt),
     ...nativeSubagentsCompletedField(input.state.nativeSubagentsCompleted),
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagents.running > 0 ||
@@ -12260,13 +12272,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS pending_card_payload_json,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
               ${awarenessOnly ? cardReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
-              EXISTS (
-                SELECT 1
+              -- Mirrors openPlanReadyAt.
+              (
+                SELECT planned.completed_at
                 FROM orchestration_v2_projection_plans plan
+                CROSS JOIN orchestration_v2_projection_runs planned ON planned.run_id = plan.run_id
                 WHERE plan.thread_id = t.thread_id
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
-              ) AS has_actionable_proposed_plan
+                  AND planned.status = 'completed'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runs later
+                    CROSS JOIN orchestration_v2_projection_messages answer
+                      ON answer.run_id = later.run_id
+                    WHERE later.thread_id = t.thread_id
+                      AND later.ordinal > planned.ordinal
+                      AND later.status NOT IN ('cancelled', 'rolled_back')
+                      AND answer.role = 'user'
+                      AND json_extract(answer.payload_json, '$.createdBy') = 'user'
+                      AND json_extract(answer.payload_json, '$.scheduledTaskId') IS NULL
+                  )
+                ORDER BY planned.ordinal DESC
+                LIMIT 1
+              ) AS plan_ready_at
             FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
@@ -12455,7 +12483,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         GROUP BY thread_id
       `;
 
-    /** Side chats and what is below them are left out. `ended_at` is '' while no agent has finished. */
+    /**
+     * Side chats and what is below them are left out. `ended_at` is '' while no agent has ended;
+     * one that was asked to stop is no news, so its end is left out.
+     */
     const selectAgentCounts = (threadIds: ReadonlyArray<ThreadId>) =>
       sql<{ readonly thread_id: string; readonly count: number; readonly ended_at: string }>`
         WITH RECURSIVE tree(top, id) AS (
@@ -12471,7 +12502,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         SELECT top AS thread_id, COUNT(*) - 1 AS count,
           MAX(max(
             CASE WHEN id = top THEN '' ELSE COALESCE((
-              SELECT CASE WHEN run.status IN ('completed', 'failed') THEN run.completed_at END
+              SELECT CASE
+                WHEN run.status IN ('completed', 'failed') THEN run.completed_at
+                WHEN run.status IN ('interrupted', 'cancelled') AND NOT EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_turn_items stop_request
+                    INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
+                  WHERE stop_request.thread_id = run.thread_id
+                    AND stop_request.run_id = run.run_id
+                    AND stop_request.type = 'run_interrupt_request'
+                    AND stop_request.status <> 'cancelled'
+                ) THEN run.completed_at
+              END
               FROM orchestration_v2_projection_runs run
               WHERE run.thread_id = tree.id
               ORDER BY run.ordinal DESC LIMIT 1
@@ -12484,7 +12525,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               SELECT MAX(done.completed_at) FROM orchestration_v2_projection_subagents done
                 INDEXED BY orchestration_v2_projection_subagents_remote_idx
               WHERE done.thread_id = tree.id AND done.origin = 'app_owned'
-                AND done.child_thread_id IS NULL AND done.status IN ('completed', 'failed')
+                AND done.child_thread_id IS NULL
+                AND (done.status IN ('completed', 'failed') OR (
+                  done.status IN ('interrupted', 'cancelled') AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runs run
+                    WHERE run.run_id = done.run_id
+                      AND json_extract(run.payload_json, '$.delegatedCompletion.disposition') = 'stopped'
+                  )
+                ))
             ), '')
           )) AS ended_at
         FROM tree GROUP BY top HAVING count > 0 OR ended_at <> ''
@@ -13166,7 +13214,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
-          hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
+          planReadyAt:
+            row.plan_ready_at === null || !planGoesToUser(thread)
+              ? null
+              : DateTime.makeUnsafe(row.plan_ready_at),
           nativeSubagentsCompleted,
           agentCount,
           agentsEndedAt: agentsEndedAt === "" ? null : DateTime.makeUnsafe(agentsEndedAt),
@@ -13579,7 +13630,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
-              hasActionableProposedPlan: state.hasActionableProposedPlan,
+              ...planReadyFields(state.planReadyAt),
               title: state.thread.title,
               lineage: state.thread.lineage,
               promotedAt: state.thread.promotedAt,

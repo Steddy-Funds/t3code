@@ -19,7 +19,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
+import { EnvironmentHttpApi, IdentityError, type RepositoryIdentity } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -117,6 +117,7 @@ import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
+import * as PeerIdentitySync from "./peer/PeerIdentitySync.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as ReviewNotes from "./mcp/ReviewNotes.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
@@ -1029,8 +1030,26 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provideMerge(HostedSites.layer),
     ),
     HostedSiteComments.layer,
-    Identity.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const bridge = yield* Identity.SignatureCheck.SignatureAttachBridge;
+      const orchestrator = yield* OrchestratorV2;
+      yield* bridge.bind((command) =>
+        orchestrator.dispatch(command).pipe(
+          Effect.asVoid,
+          Effect.mapError(
+            (cause) =>
+              new IdentityError({
+                code: "storage_error",
+                message: "Could not attach rechecked signature.",
+                cause,
+              }),
+          ),
+        ),
+      );
+    }),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;
@@ -1057,7 +1076,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
+  Layer.provideMerge(layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layer))),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
@@ -1255,6 +1274,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
+  Layer.effectDiscard(PeerIdentitySync.PeerIdentitySync.pipe(Effect.flatMap((sync) => sync.start))),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
   GatewayBudgetKeyFile.layerWatch,
@@ -1300,6 +1320,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerThreadRelay.layer,
       PeerMachineRelay.layer,
       PeerClientPairing.layer,
+      PeerIdentitySync.layer,
     ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.

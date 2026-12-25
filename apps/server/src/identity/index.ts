@@ -1,5 +1,7 @@
+import { type IdentityRosterSnapshot } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { handlerGroup } from "../wsHandlers/handlerGroup.ts";
 import * as BackSigning from "./BackSigning.ts";
@@ -11,7 +13,7 @@ import * as SignatureCheck from "./SignatureCheck.ts";
 import { backSigningHandlers } from "./backSigningHandlers.ts";
 import { overrideHandlers } from "./overrideHandlers.ts";
 import { quoteHandlers } from "./quoteHandlers.ts";
-import { rosterHandlers } from "./rosterHandlers.ts";
+import { recheckRosterTransition, rosterHandlers } from "./rosterHandlers.ts";
 
 export * as IdentityRoster from "./IdentityRoster.ts";
 export * as GitHubKeys from "./GitHubKeys.ts";
@@ -20,14 +22,37 @@ export * as QuoteResolver from "./QuoteResolver.ts";
 export * as Overrides from "./Overrides.ts";
 export * as BackSigning from "./BackSigning.ts";
 
-export const layer = Layer.mergeAll(
-  IdentityRoster.layer,
+export const layerRosterRecheckWatcher = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const roster = yield* IdentityRoster.IdentityRoster;
+    const signatureCheck = yield* SignatureCheck.SignatureCheck;
+    let previous: IdentityRosterSnapshot | undefined;
+    yield* roster.changes.pipe(
+      Stream.runForEach((next) =>
+        Effect.gen(function* () {
+          if (previous !== undefined) {
+            yield* recheckRosterTransition(signatureCheck, previous, next);
+          }
+          previous = next;
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  }),
+);
+
+export const layerCore = Layer.mergeAll(
+  SignatureCheck.layer.pipe(
+    Layer.provideMerge(IdentityRoster.layer),
+    Layer.provideMerge(SignatureCheck.layerAttachBridge),
+  ),
   GitHubKeys.layer,
-  SignatureCheck.layer,
   QuoteResolver.layer,
   Overrides.layer,
   BackSigning.layer,
 );
+
+export const layer = layerRosterRecheckWatcher.pipe(Layer.provideMerge(layerCore));
 
 export const identityHandlers = Effect.gen(function* () {
   return handlerGroup<`identity.${string}`>()({

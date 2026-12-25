@@ -27,10 +27,12 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -148,6 +150,7 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
+    readonly linkedChanges?: Stream.Stream<EnvironmentId>;
   }
 >()("t3/peer/PeerLinks") {}
 
@@ -266,6 +269,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const linkedPubSub = yield* PubSub.unbounded<EnvironmentId>();
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -675,6 +679,7 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    yield* PubSub.publish(linkedPubSub, linked.environmentId);
     return { link: linked, alreadyLinked: false };
   });
 
@@ -927,6 +932,7 @@ const make = Effect.gen(function* () {
     resolve,
     recordOutcome,
     recordExpiry,
+    linkedChanges: Stream.fromPubSub(linkedPubSub),
   });
 });
 

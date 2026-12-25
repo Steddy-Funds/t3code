@@ -20,6 +20,7 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { MAIL_REPLY_ID, THEY_SAY } from "../mailbox/mailReplyMessage.ts";
 import { isProviderCommand } from "./runOutput.ts";
 
 // The history says that it is no new request. Without an end, models take the message behind it for
@@ -53,18 +54,40 @@ export const typedLengthOf = (
     : 0;
 };
 
+type MessageForProvider = Parameters<typeof withMessageSenderNote>[0] &
+  Pick<OrchestrationV2ConversationMessage, "text" | "context"> & {
+    readonly id?: string;
+    readonly messageId?: string;
+  };
+
+const isMailReply = ({ id, messageId }: MessageForProvider) =>
+  (messageId ?? id)?.startsWith(MAIL_REPLY_ID) === true;
+
+const mailReplyForProvider = ({ text, context }: MessageForProvider) => {
+  const records = context?.records ?? [];
+  const typed = context?.typedLength ?? 0;
+  const introduction = `\n\n${THEY_SAY}\n\n`;
+  const fromT3 = text.slice(0, text.length - typed);
+  return typed > 0 && fromT3.endsWith(introduction)
+    ? projectComposerContextForProvider({ text: fromT3.slice(0, -introduction.length), records }) +
+        introduction +
+        text.slice(fromT3.length)
+    : projectComposerContextForProvider({ text, records });
+};
+
 /** The message as the provider gets it. In a person's message only what they typed starts anything. */
 export const messageTextForProvider = (
-  message: Parameters<typeof withMessageSenderNote>[0] &
-    Pick<OrchestrationV2ConversationMessage, "text" | "context">,
+  message: MessageForProvider,
   options: { readonly reviewReplies: boolean },
 ): string => {
   const text = withMessageSenderNote(
     message,
-    projectComposerContextForProvider(
-      { text: message.text, records: message.context?.records ?? [] },
-      options,
-    ),
+    isMailReply(message)
+      ? mailReplyForProvider(message)
+      : projectComposerContextForProvider(
+          { text: message.text, records: message.context?.records ?? [] },
+          options,
+        ),
   );
   const typed = message.createdBy === "user" ? typedLengthOf(message, text) : undefined;
   if (typed === undefined) return text;

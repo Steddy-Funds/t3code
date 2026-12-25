@@ -65,6 +65,17 @@ export class MailFiles extends Context.Service<
   }
 >()("t3/mailbox/MailFiles") {}
 
+export const hashOfFile = Effect.fn("MailFiles.hashOfFile")(function* (file: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { hash, bytes } = yield* fileSystem.stream(file).pipe(
+    Stream.runFold(
+      () => ({ hash: NodeCrypto.createHash("sha256"), bytes: 0 }),
+      ({ hash, bytes }, chunk) => ({ hash: hash.update(chunk), bytes: bytes + chunk.byteLength }),
+    ),
+  );
+  return { sha256: MailFileHash.make(hash.digest("hex")), bytes };
+});
+
 const asStorageError =
   (operation: string) =>
   <A, E, R>(body: Effect.Effect<A, E, R>) =>
@@ -81,6 +92,8 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+  const hashOf = (file: string) =>
+    hashOfFile(file).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
   const folder = path.join(stateDir, "mailbox", "files");
 
   const locks = yield* KeyedLock.make<string>();
@@ -117,18 +130,6 @@ const make = Effect.gen(function* () {
       { concurrency: 8 },
     );
   });
-
-  const hashOf = (file: string) =>
-    fileSystem.stream(file).pipe(
-      Stream.runFold(
-        () => ({ hash: NodeCrypto.createHash("sha256"), bytes: 0 }),
-        ({ hash, bytes }, chunk) => ({
-          hash: hash.update(chunk),
-          bytes: bytes + chunk.byteLength,
-        }),
-      ),
-      Effect.map(({ hash, bytes }) => ({ sha256: MailFileHash.make(hash.digest("hex")), bytes })),
-    );
 
   const keepCopyOf = Effect.fn("MailFiles.keepCopyOf")(function* (source: string) {
     yield* fileSystem.makeDirectory(folder, { recursive: true });

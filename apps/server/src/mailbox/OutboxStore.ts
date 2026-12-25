@@ -179,6 +179,9 @@ export class OutboxStore extends Context.Service<
       news: MailAnswersResponse["mails"],
       now: IsoDateTime,
     ) => Rows<void>;
+    readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
+    readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
+    readonly countRefusal: (messageId: MailMessageId) => Rows<void>;
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
       messageIds: ReadonlyArray<MailMessageId>,
@@ -517,6 +520,22 @@ const make = Effect.gen(function* () {
           `;
         }
       }
+    }),
+    mailsForThreads: sql<{ readonly mailId: string }>`
+      SELECT mail_id AS "mailId" FROM mailbox_outbox_message
+      WHERE author = 'user' AND arrival_reported_at IS NULL AND arrival_json IS NULL
+      GROUP BY mail_id ORDER BY MIN(position)
+    `.pipe(Effect.map((rows) => rows.map(({ mailId }) => MailId.make(mailId)))),
+    recordArrival: Effect.fn("OutboxStore.recordArrival")(function* (messageId, arrival) {
+      yield* sql`
+        UPDATE mailbox_outbox_message SET arrival_json = ${yield* jsonOf.arrival(arrival)}
+        WHERE message_id = ${messageId} AND arrival_json IS NULL
+      `;
+    }),
+    countRefusal: Effect.fn("OutboxStore.countRefusal")(function* (messageId) {
+      yield* sql`
+        UPDATE mailbox_outbox_message SET refusals = refusals + 1 WHERE message_id = ${messageId}
+      `;
     }),
     arrivals: Effect.fn("OutboxStore.arrivals")(function* (mailbox) {
       return yield* sql`

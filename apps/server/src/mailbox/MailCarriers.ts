@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
@@ -23,6 +24,7 @@ const make = Effect.gen(function* () {
   const arrivals = yield* MailArrivals.MailArrivals;
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
   const { environmentId: here, label: machine } = yield* environment.getDescriptor;
   const overLink = yield* linkCarriers;
 
@@ -50,6 +52,17 @@ const make = Effect.gen(function* () {
           () => new MailRefusedError({ refused: "file_not_found" }),
         ),
       ),
+    fetchFile: Effect.fn("MailCarriers.fetchFile")(function* ({ path, ...file }) {
+      const found = yield* arrivals.userFile(file).pipe(asCarried);
+      if (found === null) return yield* new MailRefusedError({ refused: "file_not_found" });
+      yield* fileSystem
+        .copyFile(found.path, path)
+        .pipe(
+          Effect.mapError(
+            (cause) => new MailboxAwayError({ mailbox: here, reason: "unreachable", cause }),
+          ),
+        );
+    }),
     answers: (request) => arrivals.answers(request).pipe(asCarried),
     withdraw: (request) =>
       arrivals.withdraw(request).pipe(

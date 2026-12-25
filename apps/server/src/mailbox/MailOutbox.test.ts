@@ -187,7 +187,9 @@ describe("mail over a link", () => {
     onTwoMachines(
       Effect.gen(function* () {
         const { peer } = yield* serveMailbox({ mailbox: false });
-        const laptop = yield* senderMachine((yield* Ref.get(peer.descriptor)).environmentId);
+        const laptop = yield* senderMachine({
+          mailboxIs: (yield* Ref.get(peer.descriptor)).environmentId,
+        });
         yield* linkTo(laptop.links, peer);
         const { outbox, until } = yield* laptop.start;
         const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
@@ -258,7 +260,7 @@ describe("who may bring mail and ask for answers", () => {
         desk.disk.free = Number.POSITIVE_INFINITY;
         assert.include((yield* putAt(2, "tes")).text, `"here"`);
 
-        const other = yield* senderMachine(environmentId);
+        const other = yield* senderMachine({ mailboxIs: environmentId });
         yield* linkTo(other.links, desk.peer, "read-only");
         const readOnly = yield* other.links.resolve(environmentId);
         const refused = yield* ask({ authorization: `Bearer ${readOnly.token}` });

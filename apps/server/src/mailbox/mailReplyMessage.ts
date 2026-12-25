@@ -20,6 +20,9 @@ import {
 import { imageCommentSectionId } from "@t3tools/shared/reviewNote";
 import { breakMentions, truncate } from "@t3tools/shared/String";
 
+export const MAIL_REPLY_ID = "mail-reply:";
+export const THEY_SAY = "They say:";
+
 const AGENT_TEXT_MAX_CHARS = 200;
 const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
@@ -330,7 +333,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const typed = [onOneLine(clicked?.label ?? ""), reply.text.trim()].filter(Boolean).join("\n\n");
   return {
-    text: [...fromT3, ...(typed === "" ? [] : ["They say:", typed])].join("\n\n"),
+    text: [...fromT3, ...(typed === "" ? [] : [THEY_SAY, typed])].join("\n\n"),
     typedLength: typed.length,
     records: [
       ...attachmentRecords,

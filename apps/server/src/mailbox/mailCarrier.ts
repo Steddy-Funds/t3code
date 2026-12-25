@@ -39,6 +39,14 @@ export interface MailFileToSend {
   readonly offset: number;
 }
 
+export interface MailFileToFetch {
+  readonly mailId: MailId;
+  readonly key: MailKey;
+  readonly sha256: MailFileHash;
+  readonly bytes: number;
+  readonly path: string;
+}
+
 export interface MailCarrier {
   readonly deliver: (
     input: MailDeliverRequest,
@@ -47,6 +55,7 @@ export interface MailCarrier {
     input: MailWriteBackRequest,
   ) => Effect.Effect<MailWriteBackResponse, MailCarrierError>;
   readonly sendFile: (input: MailFileToSend) => Effect.Effect<MailFileProgress, MailCarrierError>;
+  readonly fetchFile: (input: MailFileToFetch) => Effect.Effect<void, MailCarrierError>;
   readonly answers: (
     input: MailAnswersRequest,
   ) => Effect.Effect<MailAnswersResponse, MailCarrierError>;

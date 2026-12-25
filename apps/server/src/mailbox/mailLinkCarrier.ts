@@ -26,8 +26,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -69,9 +72,11 @@ export const linkCarriers = Effect.gen(function* () {
     const away = (reason: MailStuck["reason"], cause?: unknown) =>
       new MailboxAwayError({ mailbox, reason, ...(cause === undefined ? {} : { cause }) });
 
-    const ask = Effect.fn("mailLinkCarrier.ask")(function* <Response>(
+    const send = Effect.fn("mailLinkCarrier.send")(function* <Body>(
       request: HttpClientRequest.HttpClientRequest,
-      decode: (body: unknown) => Effect.Effect<Response, Schema.SchemaError>,
+      bodyOf: (
+        response: HttpClientResponse.HttpClientResponse,
+      ) => Effect.Effect<Body, HttpClientError.HttpClientError>,
       timeout: Duration.Duration,
     ) {
       if (links.disabled !== undefined) return yield* away("link_missing");
@@ -79,16 +84,21 @@ export const linkCarriers = Effect.gen(function* () {
         .resolve(mailbox)
         .pipe(Effect.mapError((error) => away(reasonOf(error), error)));
       if (capabilities.mailbox !== true) return yield* away("mailbox_too_old");
-      const { status, headers, body } = yield* httpClient
+      const { status, headers, body, refusal } = yield* httpClient
         .execute(
           request.pipe(HttpClientRequest.prependUrl(url), HttpClientRequest.bearerToken(token)),
         )
         .pipe(
-          Effect.flatMap((response) =>
-            response.json.pipe(
-              Effect.option,
-              Effect.map((body) => ({ status: response.status, headers: response.headers, body })),
-            ),
+          Effect.flatMap(
+            Effect.fnUntraced(function* (response) {
+              const { status, headers } = response;
+              if (status === 200 || status === 206) {
+                return { status, headers, body: Option.some(yield* bodyOf(response)) };
+              }
+              const said = yield* Effect.option(response.json);
+              const refusal = Option.flatMap(said, decodeRefusal);
+              return { status, headers, body: Option.none<Body>(), refusal };
+            }),
           ),
           Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
           Effect.timeout(timeout),
@@ -101,11 +111,8 @@ export const linkCarriers = Effect.gen(function* () {
         DateTime.make,
       );
       if (Option.isSome(renewed)) yield* links.recordExpiry(mailbox, renewed.value);
-      if (status === 200 && Option.isSome(body)) {
-        return yield* decode(body.value).pipe(Effect.mapError(() => away("mailbox_too_old")));
-      }
-      const refusal = Option.flatMap(body, decodeRefusal);
-      if (Option.isSome(refusal)) {
+      if (Option.isSome(body)) return body.value;
+      if (refusal !== undefined && Option.isSome(refusal)) {
         const { refused } = refusal.value;
         if (refused === "link_read_only") return yield* away("link_read_only");
         if (refused === "not_a_link") return yield* away("link_refused");
@@ -114,6 +121,16 @@ export const linkCarriers = Effect.gen(function* () {
       }
       if (status === 401 || status === 403) return yield* away("link_refused");
       return yield* away(status === 404 ? "mailbox_too_old" : "unreachable");
+    });
+
+    const ask = Effect.fn("mailLinkCarrier.ask")(function* <Response>(
+      request: HttpClientRequest.HttpClientRequest,
+      decode: (body: unknown) => Effect.Effect<Response, Schema.SchemaError>,
+      timeout: Duration.Duration,
+    ) {
+      const body = yield* send(request, ({ json }) => Effect.option(json), timeout);
+      if (Option.isNone(body)) return yield* away("unreachable");
+      return yield* decode(body.value).pipe(Effect.mapError(() => away("mailbox_too_old")));
     });
 
     const post =
@@ -179,6 +196,41 @@ export const linkCarriers = Effect.gen(function* () {
           Schema.decodeUnknownEffect(MailFileProgress),
           FILE_TIMEOUT,
         );
+      }),
+      fetchFile: Effect.fn("mailLinkCarrier.fetchFile")(function* ({
+        mailId,
+        key,
+        sha256,
+        bytes,
+        path,
+      }) {
+        const onDisk = <A>(work: Effect.Effect<A, PlatformError.PlatformError>) =>
+          work.pipe(Effect.mapError((cause) => away("unreachable", cause)));
+        let have = yield* fileSystem.stat(path).pipe(
+          Effect.map(({ size }) => Number(size)),
+          Effect.orElseSucceed(() => 0),
+        );
+        if (have > bytes) {
+          yield* fileSystem.remove(path).pipe(onDisk);
+          have = 0;
+        }
+        while (have < bytes) {
+          const last = Math.min(have + FILE_CHUNK_BYTES, bytes) - 1;
+          const piece = yield* send(
+            HttpClientRequest.get(mailFileRouteOf(sha256)).pipe(
+              HttpClientRequest.setUrlParams({ mailId }),
+              HttpClientRequest.setHeader("range", `bytes=${have}-${last}`),
+              withKey(key),
+            ),
+            ({ arrayBuffer }) => arrayBuffer,
+            FILE_TIMEOUT,
+          );
+          if (piece.byteLength === 0 || have + piece.byteLength > bytes) {
+            return yield* away("unreachable", new Error("The file came in pieces that don't fit."));
+          }
+          yield* fileSystem.writeFile(path, new Uint8Array(piece), { flag: "a" }).pipe(onDisk);
+          have += piece.byteLength;
+        }
       }),
     };
   };

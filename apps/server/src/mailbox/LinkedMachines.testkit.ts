@@ -11,6 +11,7 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
@@ -23,9 +24,11 @@ import {
   servePeer,
 } from "../peer/PeerLinks.testkit.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as MailArrivals from "./MailArrivals.ts";
@@ -84,17 +87,38 @@ const layerWire = (wire: Wire) =>
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const layerThreads = (named: { title: string }) =>
+type Threads = ThreadManagementService.ThreadManagementService["Service"];
+type Command = Parameters<Threads["dispatch"]>[0];
+
+const threadsTitled = (named: { title: string }, received: Array<Command>) =>
+  ({
+    getThreadShell: (threadId: ThreadId) =>
+      Effect.succeed({
+        id: threadId,
+        title: named.title,
+        projectId: ProjectId.make("project-1"),
+        modelSelection: { model: "claude-opus-5-6" },
+        deletedAt: null,
+        archivedAt: null,
+        pendingRuntimeRequest: null,
+      }),
+    dispatch: (command: Command) =>
+      Effect.sync(() => {
+        received.push(command);
+        return { storedEvents: [] };
+      }),
+  }) as unknown as Threads;
+
+interface SenderMachine {
+  readonly mailboxIs?: EnvironmentId;
+  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
+  readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
+}
+
+const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
   Layer.mergeAll(
-    Layer.succeed(ThreadManagementService.ThreadManagementService, {
-      getThreadShell: (threadId: ThreadId) =>
-        Effect.succeed({
-          id: threadId,
-          title: named.title,
-          projectId: ProjectId.make("project-1"),
-          modelSelection: { model: "claude-opus-5-6" },
-        }),
-    } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
+    Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
+    Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
     Layer.succeed(ProjectService.ProjectService, {
       getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),
     } as unknown as ProjectService.ProjectService["Service"]),
@@ -103,10 +127,11 @@ const layerThreads = (named: { title: string }) =>
     } as unknown as HtmlRender.HtmlRender["Service"]),
   );
 
-export const senderMachine = (mailboxIs?: EnvironmentId) =>
+export const senderMachine = ({ mailboxIs, threads, peers }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
     const thread = { title: "Paint the door" };
+    const received: Array<Command> = [];
     const machine = yield* Layer.build(
       Layer.mergeAll(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-sender-test-" }),
@@ -116,7 +141,8 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerThreads(thread),
+        layerWorkspace(threads ?? threadsTitled(thread, received)),
+        peers === undefined ? Layer.empty : Layer.succeed(PeerMcpClient.PeerMcpClient, peers),
       ).pipe(
         Layer.provideMerge(
           layerLinkingEnvironment(
@@ -133,7 +159,7 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
     const links = Context.get(machine, PeerLinks.PeerLinks);
     const fileSystem = Context.get(machine, FileSystem.FileSystem);
     const path = Context.get(machine, Path.Path);
-    const { stateDir } = Context.get(machine, ServerConfig.ServerConfig);
+    const { stateDir, attachmentsDir } = Context.get(machine, ServerConfig.ServerConfig);
     const desk = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
 
     const start = Effect.gen(function* () {
@@ -167,9 +193,12 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
     return {
       wire,
       thread,
+      received,
+      sql: Context.get(machine, SqlClient.SqlClient),
       links,
       start,
       stateDir,
+      attachmentsDir,
       fileSystem,
       file: (name: string, content: string | Uint8Array) => {
         const file = path.join(desk, name);
@@ -183,7 +212,7 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
 export const linkedMachines = Effect.gen(function* () {
   const desk = yield* serveMailbox();
   const { environmentId } = yield* Ref.get(desk.peer.descriptor);
-  const laptop = yield* senderMachine(environmentId);
+  const laptop = yield* senderMachine({ mailboxIs: environmentId });
   yield* linkTo(laptop.links, desk.peer);
   return { desk, laptop };
 });

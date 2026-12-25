@@ -7,6 +7,7 @@ const GATEWAY = { url: "http://127.0.0.1:8317/", key: "sk-t3c-0123456789abcdef01
 describe("modelEnvProblem", () => {
   it.each([
     ["CLIPROXYAPI_API_KEY", "{key}"],
+    ["CLIPROXYAPI_BASE_URL", "{url}/v1"],
     ["ANTHROPIC_API_KEY", "{key}"],
     ["GEMINI_API_KEY", "{key}"],
     ["GOOGLE_API_KEY", "{key}"],

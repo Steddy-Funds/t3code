@@ -357,6 +357,7 @@ const APP_NAMES = {
   OPENAI_API_KEY: "{key}",
   OPENAI_BASE_URL: "{url}/v1",
   CLIPROXYAPI_API_KEY: "{key}",
+  CLIPROXYAPI_BASE_URL: "{url}/v1",
   LLM_API_KEY: "{key}",
   PATH: "{url}",
 };
@@ -366,6 +367,7 @@ const IN_THE_SHELL = {
   OPENAI_API_KEY: APP_KEY,
   OPENAI_BASE_URL: "http://127.0.0.1:8317/v1",
   CLIPROXYAPI_API_KEY: APP_KEY,
+  CLIPROXYAPI_BASE_URL: "http://127.0.0.1:8317/v1",
   LLM_API_KEY: APP_KEY,
 };
 const environmentsFor = Effect.fnUntraced(function* (
@@ -392,7 +394,10 @@ it.effect(
         shell: IN_THE_SHELL,
       });
       assert.deepEqual(yield* environmentsFor(grokInstanceId), {
-        process: { CLIPROXYAPI_API_KEY: APP_KEY },
+        process: {
+          CLIPROXYAPI_API_KEY: APP_KEY,
+          CLIPROXYAPI_BASE_URL: "http://127.0.0.1:8317/v1",
+        },
         shell: {},
       });
       assert.deepEqual(yield* environmentsFor(sharedProcessInstanceId), { process: {}, shell: {} });

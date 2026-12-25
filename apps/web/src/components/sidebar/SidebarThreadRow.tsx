@@ -63,6 +63,7 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
+  PauseIcon,
 } from "lucide-react";
 import {
   memo,
@@ -161,6 +162,8 @@ import {
   ThreadOpeningPrompt,
   ThreadStartedLine,
 } from "./SidebarTooltipDetails";
+import { stopReason, stopReasonWords } from "@t3tools/client-runtime/state/threadBudget";
+import { threadBudgetMarkId } from "../ThreadBudgetMark";
 import { resolveWaitStatus, WAIT_STATUS_ICONS } from "./sidebarWaitStatus";
 import { useGlintSnoozeTrigger } from "./useGlintSnoozeTrigger";
 import { useSidebarRowAgents } from "./useSidebarRowAgents";
@@ -745,6 +748,7 @@ const TOP_STATUS_ICONS = {
   connection: UnplugIcon,
   working: CircleDashedIcon,
   waiting: CircleDotDashedIcon,
+  stopped: PauseIcon,
   ...WAIT_STATUS_ICONS,
   input: CircleHelpFilledIcon,
   action: UserAlertFilledIcon,
@@ -766,6 +770,11 @@ export function TopStatusIcon(props: {
   );
 }
 
+export const threadStoppedLabel = (
+  thread: Pick<SidebarThreadSummary, "source">,
+  resolve: MessageResolver,
+) => (thread.source.budget ? stopReasonWords(stopReason(thread.source.budget), resolve) : "");
+
 /** A thread's status as rows show it: label, icon and color. Null when there is nothing to show. */
 export function resolveThreadStatusPresentation(
   gt: ReturnType<typeof useGT>,
@@ -777,6 +786,7 @@ export function resolveThreadStatusPresentation(
     readonly unread: boolean;
     /** A wait that names itself; without it the status only says Waiting. */
     readonly wait?: ReturnType<typeof resolveWaitStatus>;
+    readonly stoppedLabel: string;
   },
 ) {
   return input.status === "preparing" || input.status === "working"
@@ -803,58 +813,64 @@ export function resolveThreadStatusPresentation(
           icon: "waiting" as const,
           className: "text-muted-foreground",
         })
-      : input.status === "approval"
+      : input.status === "stopped"
         ? {
-            label: gt({ context: "thread status: needs approval" })`Approval`,
-            icon: "approval" as const,
+            label: input.stoppedLabel,
+            icon: "stopped" as const,
             className: "text-warning-foreground",
           }
-        : input.status === "input"
+        : input.status === "approval"
           ? {
-              label: gt({ context: "thread status: needs user input" })`Input`,
-              icon: "input" as const,
-              className: "text-indigo-600 dark:text-indigo-300",
+              label: gt({ context: "thread status: needs approval" })`Approval`,
+              icon: "approval" as const,
+              className: "text-warning-foreground",
             }
-          : input.status === "action"
+          : input.status === "input"
             ? {
-                label: gt({
-                  context:
-                    "thread status: the agent waits until the user does something outside the thread",
-                })`Needs you`,
-                icon: "action" as const,
+                label: gt({ context: "thread status: needs user input" })`Input`,
+                icon: "input" as const,
                 className: "text-indigo-600 dark:text-indigo-300",
               }
-            : input.status === "request"
+            : input.status === "action"
               ? {
-                  label: gt({ context: "thread status: guest request" })`Request`,
-                  icon: "request" as const,
-                  className: "text-guest-foreground",
+                  label: gt({
+                    context:
+                      "thread status: the agent waits until the user does something outside the thread",
+                  })`Needs you`,
+                  icon: "action" as const,
+                  className: "text-indigo-600 dark:text-indigo-300",
                 }
-              : input.status === "limited"
+              : input.status === "request"
                 ? {
-                    label: gt({ context: "thread status: usage limited" })`Limited`,
-                    icon: "failed" as const,
-                    className: "text-warning-foreground",
+                    label: gt({ context: "thread status: guest request" })`Request`,
+                    icon: "request" as const,
+                    className: "text-guest-foreground",
                   }
-                : input.status === "failed"
+                : input.status === "limited"
                   ? {
-                      label: gt({ context: "thread status" })`Failed`,
+                      label: gt({ context: "thread status: usage limited" })`Limited`,
                       icon: "failed" as const,
-                      className: "text-error-foreground",
+                      className: "text-warning-foreground",
                     }
-                  : input.woke
+                  : input.status === "failed"
                     ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
-                        className: "text-info-foreground",
+                        label: gt({ context: "thread status" })`Failed`,
+                        icon: "failed" as const,
+                        className: "text-error-foreground",
                       }
-                    : input.unread
+                    : input.woke
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                          icon: "woke" as const,
+                          className: "text-info-foreground",
                         }
-                      : null;
+                      : input.unread
+                        ? {
+                            label: gt({ context: "thread status" })`Done`,
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
 }
 
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
@@ -895,6 +911,7 @@ export function resolveSidebarThreadStatus(
           unread: isUnread,
           // The agent badge already says agents work, so the status just waits.
           wait: liveAgents > 0 ? null : resolveWaitStatus(thread, resolve),
+          stoppedLabel: threadStoppedLabel(thread, resolve),
         });
   return { status, topStatus, isWoke, isUnread };
 }
@@ -2008,6 +2025,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
+              aria-describedby={threadBudgetMarkId(threadRef, thread.source)}
               data-testid={
                 outline
                   ? "sidebar-row-outline"
@@ -2366,6 +2384,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
+            aria-describedby={threadBudgetMarkId(threadRef, thread.source)}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}

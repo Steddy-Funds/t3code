@@ -35,6 +35,7 @@ import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
 import { useOpenThreadSandboxed } from "../../state/compute";
 import { ThreadDetailsSandbox } from "../compute/SandboxCard";
+import { ThreadDetailsBudget } from "./ThreadDetailsBudget";
 import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,
@@ -272,6 +273,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Rows about a started thread, dropped first when the card runs short of height.
         const threadRows = density === "full" && !props.draftId;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+          budget:
+            visible.budget && !props.draftId ? (
+              <ThreadDetailsBudget threadRef={activeThreadRef} showAgents={density === "full"} />
+            ) : null,
           environment: show.environment ? (
             <BranchToolbar
               {...runContextProps}

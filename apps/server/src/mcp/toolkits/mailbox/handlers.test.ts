@@ -26,6 +26,7 @@ import { failure } from "../../../compute/Core.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -156,6 +157,40 @@ const harness = Effect.fnUntraced(function* (options?: {
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
+
+it("shows agents the required preview and available full views on both mail tools", () => {
+  for (const tool of Object.values(MailboxToolkit.tools)) {
+    expect(advertisedJsonSchema(tool)).toMatchObject({
+      properties: {
+        cards: {
+          additionalProperties: {
+            required: expect.arrayContaining(["title", "preview", "full"]),
+            properties: {
+              preview: {
+                properties: {
+                  show: { enum: expect.arrayContaining(["bullets", "pictures", "drawing"]) },
+                },
+              },
+              full: {
+                properties: {
+                  preset: {
+                    enum: expect.arrayContaining([
+                      "gallery",
+                      "results",
+                      "before_after",
+                      "document",
+                      "html",
+                    ]),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+});
 
 it.layer(NodeServices.layer)("mail tools", (it) => {
   it.effect("a mail goes out as its own thread's, with files and threads the outbox can use", () =>

@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   IsoDateTime,
   MailAgentMessage,
+  MailCard,
   MailCards,
   MailClosing,
   MailCombinedAnswer,
@@ -85,9 +86,11 @@ const saidParameters = {
       }),
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
-  cards: Schema.optional(MailCards).annotate({
+  cards: Schema.optional(
+    Schema.Record(Schema.String, MailCard).pipe(Schema.decodeTo(MailCards)),
+  ).annotate({
     description:
-      "Linked as `[text](card:<id>)` or `question.card`. Preview is required; use a preset for exact comments.",
+      "By id: `[text](card:id)` or `questions[].card`. Preview required. For exact comments use a preset, not HTML.",
   }),
   files: Schema.optional(
     Schema.Array(

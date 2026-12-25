@@ -3060,16 +3060,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
       .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
 
+  const KEPT_KEY_PAUSE_MS = 60_000;
   const queuesBehindWork = new Set<ThreadId>();
   const serverScope = yield* Effect.scope;
-  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+  const startQueueAfterWork = (
+    threadId: ThreadId,
+    limited: OrchestrationV2Run,
+    every: Duration.Input = "5 seconds",
+  ) =>
     Effect.suspend(() => {
       if (queuesBehindWork.has(threadId)) return Effect.void;
       queuesBehindWork.add(threadId);
       return projectionStore.canStartQueuedRun(threadId).pipe(
         Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
         Effect.orElseSucceed(() => false),
-        Effect.delay("5 seconds"),
+        Effect.delay(every),
         Effect.repeat({ while: (isBusy) => isBusy }),
         Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
         Effect.andThen(startQueue(threadId)),
@@ -3096,13 +3101,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
     instanceId: ModelSelection["instanceId"],
   ) {
-    const limited = latestExecutedRun(runs.filter((run) => run.providerInstanceId === instanceId));
+    const ownRuns = runs.filter((run) => run.providerInstanceId === instanceId);
+    const limited = latestExecutedRun(ownRuns);
     const failure = latestRootProviderFailure(limited, turnItems);
-    if (
-      limited === null ||
-      limited.keptGatewayKey ||
-      (failure?.outage !== "key_budget" && failure?.causeUnread !== true)
-    )
+    if (limited === null || (failure?.outage !== "key_budget" && failure?.causeUnread !== true))
       return false;
     const wanted = yield* gatewayKeys.nameFor(thread.id);
     if (wanted === (limited.gatewayKey ?? "own")) return false;
@@ -3112,6 +3114,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
     if (name === (limited.gatewayKey ?? "own")) return false;
     const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (limited.keptGatewayKey) {
+      const before = latestExecutedRun(ownRuns.filter((run) => run.id !== limited.id));
+      if (before?.keptGatewayKey) return false;
+      const endedAt = limited.completedAt ?? limited.requestedAt;
+      const since = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt);
+      if (isBusy || since < KEPT_KEY_PAUSE_MS) {
+        yield* startQueueAfterWork(thread.id, limited, KEPT_KEY_PAUSE_MS);
+        return false;
+      }
+    }
     if (!isBusy) return true;
     yield* startQueueAfterWork(thread.id, limited);
     return false;

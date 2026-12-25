@@ -76,21 +76,55 @@ describe("Spec: a turn whose session kept its old gateway key", () => {
     );
   });
 
-  it.effect("keeps the user's queue whole when the old key's budget refuses it", () => {
-    let isKept = false;
-    return keptStory("kept-key-queue", () => isKept)(
-      ...agentsTurn,
-      setKept(() => {
-        isKept = true;
-      }),
-      Story.when(Thread.send(chat, "First from a person")),
-      Story.turnStarts(chat, "First from a person"),
-      Story.when(Thread.queue(chat, "Second from a person")),
-      Story.when(Thread.queue(chat, "Third from a person")),
-      Story.emit(Provider.turnFailed(chat, refused)),
-      Story.runs(chat, ["completed", "failed", "queued", "queued"]),
-      Story.advance("1 minute"),
-      Story.runs(chat, ["completed", "failed", "queued", "queued"]),
-    );
-  });
+  it.effect.each([
+    [
+      "all of it once the session is free",
+      false,
+      ["completed", "failed", "completed", "completed"],
+      ["own", "own", "user", "user"],
+    ],
+    [
+      "one line while it isn't, and then none before the budget opens",
+      true,
+      ["completed", "failed", "failed", "queued"],
+      ["own", "own", "own"],
+    ],
+  ] as const)(
+    "holds the user's queue for a minute when the old key's budget refuses it, then starts %s",
+    ([, staysKept, statuses, keys]) => {
+      let isKept = false;
+      return keptStory(`kept-key-queue-${staysKept}`, () => isKept)(
+        ...agentsTurn,
+        setKept(() => {
+          isKept = true;
+        }),
+        Story.when(Thread.send(chat, "First from a person")),
+        Story.turnStarts(chat, "First from a person"),
+        Story.when(Thread.queue(chat, "Second from a person")),
+        Story.when(Thread.queue(chat, "Third from a person")),
+        Story.emit(Provider.turnFailed(chat, refused)),
+        setKept(() => {
+          isKept = staysKept;
+        }),
+        Story.advance("50 seconds"),
+        Story.runs(chat, ["completed", "failed", "queued", "queued"]),
+        Story.advance("11 seconds"),
+        Story.turnStarts(chat, "Second from a person"),
+        Story.emit(staysKept ? Provider.turnFailed(chat, refused) : Provider.turnCompleted(chat)),
+        ...(staysKept
+          ? [Story.advance("10 minutes")]
+          : [
+              Story.turnStarts(chat, "Third from a person"),
+              Story.emit(Provider.turnCompleted(chat)),
+            ]),
+        Story.runs(chat, statuses),
+        Story.projection(chat, ({ runs }) =>
+          assert.deepEqual(
+            runs.filter(({ status }) => status !== "queued").map((run) => run.gatewayKey ?? "own"),
+            [...keys],
+          ),
+        ),
+      );
+    },
+  );
 });

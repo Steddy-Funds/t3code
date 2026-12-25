@@ -4521,6 +4521,7 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       yield* h.claude.emitAndWait(wakeAssistant);
       yield* h.claude.emitAndWait(wakeResult);
       assert.equal(yield* keyOfNextTurn(), ProviderAdapter.gatewayKeyDigest(users));
+      assert.equal(yield* keyOfNextTurn("wake"), "own");
       yield* h.startTurn("And after it", { runtimePolicy: users });
       assert.equal(h.claude.latestOptions()?.env?.ANTHROPIC_AUTH_TOKEN, "made-up-user-key");
     }).pipe(Effect.provide(layerAdapterTest)),

@@ -10072,7 +10072,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           takeGatewayKey: Effect.fn("CodexAdapter.takeGatewayKey")(
             function* (input) {
               const nativeThreadId = yield* getNativeThreadId(input.providerThread);
-              yield* loadOnKey(nativeThreadId, input);
+              yield* loadOnKey(nativeThreadId, input).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Couldn't load a Codex thread on another key", {
+                    threadId: input.threadId,
+                    cause,
+                  }),
+                ),
+              );
               const loaded = loadedConfig.get(nativeThreadId);
               return loaded === undefined
                 ? ProviderAdapter.gatewayKeyDigest(input.runtimePolicy)

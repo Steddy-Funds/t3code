@@ -6631,6 +6631,7 @@ describe("CodexAdapter gateway key", () => {
     let isStuck = false;
     let isUnreadable = false;
     let hasSettings = true;
+    let failsUnload = false;
     let running: ReadonlyArray<{ readonly processId: string }> = [];
     const keyIn = (params: unknown) => {
       const token = configOf(params, TOKEN);
@@ -6668,6 +6669,10 @@ describe("CodexAdapter gateway key", () => {
                 ? fallback()
                 : Effect.fail(codexRpcError(method, -32600, "settings can't be read"));
             case "thread/unsubscribe":
+              if (failsUnload) {
+                failsUnload = false;
+                return Effect.fail(codexRpcError(method, -32603, "made-up failure"));
+              }
               if (isStuck) return Effect.succeed({ status: "unsubscribed" });
               loaded.delete(threadId);
               return ctrl
@@ -6700,6 +6705,9 @@ describe("CodexAdapter gateway key", () => {
       askedWithout,
       keepLoaded: (isKept = true) => {
         isStuck = isKept;
+      },
+      failNextUnload: () => {
+        failsUnload = true;
       },
       loseSettings: (areLost = true) => {
         hasSettings = !areLost;
@@ -6990,6 +6998,25 @@ experimental_bearer_token = "the-login-key"
         controller.requests().filter(({ method }) => method === "thread/unsubscribe"),
         2,
       );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("tells the old key when changing it fails, and the turn goes out on that one", () =>
+    Effect.gen(function* () {
+      const { harness, thread, askedWith, keepLoaded, failNextUnload } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      keepLoaded();
+      failNextUnload();
+      const used = yield* harness.session.takeGatewayKey!({
+        threadId: harness.defaultThreadId,
+        providerThread: thread.currentProviderThread(),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...keyed("key-user") },
+        message: { createdBy: "user", creationSource: "web" },
+      });
+      assert.equal(used, "own");
+      yield* thread.turn("on the key it told");
+      assert.deepEqual(askedWith, [LOGIN, LOGIN]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

@@ -162,6 +162,14 @@ const admitted = (record: MailRecord, now: IsoDateTime) => ({
   queuedAt: record.queuedAt ?? queueTimeOf(record, now),
 });
 
+const screenedKindOf = ({ envelope, origin }: MailRecord) => {
+  const claimed = envelope.from.origin;
+  return MailScreener.screenedKind({
+    kind: envelope.draft.kind,
+    origin: claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed,
+  });
+};
+
 const sameFile = (left: MailFile, right: MailFile) =>
   left.sha256 === right.sha256 &&
   left.name === right.name &&
@@ -330,10 +338,12 @@ const make = Effect.gen(function* () {
 
   const saveDraft: Mailbox["Service"]["saveDraft"] = Effect.fn("Mailbox.saveDraft")(function* ({
     mailId,
+    newest,
     reply,
   }) {
     const now = yield* nowIso;
-    yield* shown(mailId, now);
+    const record = yield* shown(mailId, now);
+    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) return;
     yield* store.putDraft(mailId, hasSomething(reply) ? { reply, savedAt: now } : null);
   }, store.keep("mailbox.saveDraft"));
 
@@ -549,7 +559,7 @@ const make = Effect.gen(function* () {
       const current = yield* store.load(id, now);
       if (incomingOf(current.standing)?.waitsFor !== "writer") return;
       const used = written !== null && !(yield* store.wasOpened(id)) ? written : null;
-      const isScreened = MailScreener.screenedKind({ kind, origin: envelope.from.origin }) !== null;
+      const isScreened = screenedKindOf(record) !== null;
       yield* store.update(
         current,
         {
@@ -570,14 +580,15 @@ const make = Effect.gen(function* () {
     }).pipe(store.change("mailbox.written"));
   });
 
-  const toScreen = ({ id, envelope, origin }: MailRecord) => {
-    const { kind, title, questions } = envelope.draft;
-    const screened = MailScreener.screenedKind({ kind, origin: envelope.from.origin });
-    return screened === null
+  const toScreen = (record: MailRecord) => {
+    const { id, envelope, origin } = record;
+    const { title, questions } = envelope.draft;
+    const kind = screenedKindOf(record);
+    return kind === null
       ? null
       : {
           id,
-          kind: screened,
+          kind,
           title,
           questions: questions.map(withoutPrediction),
           origin,

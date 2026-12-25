@@ -148,7 +148,7 @@ const messageViewOf =
   (now: IsoDateTime, stateOf: (file: MailFile) => MailFileState) =>
   (said: Said): MailMessageView => {
     if (said.by === "agent") {
-      const { actions: _actions, panel: _panel, questions, files, ...message } = said.message;
+      const { questions, files, ...message } = said.message;
       return {
         ...message,
         ...(questions === undefined ? {} : { questions: questions.map(withoutPrediction) }),
@@ -199,6 +199,7 @@ export const mailDetailOf = (
   const { iconId: _, ...shown } = summary;
   const { title, about = [], userAskedIn } = envelope.draft;
   const asks = mailAsks(agentMessagesOf(record));
+  const panel = agentMessagesOf(record).findLast((said) => said.panel !== undefined);
   const icon = envelope.from.project?.icon;
   return {
     ...shown,
@@ -208,7 +209,7 @@ export const mailDetailOf = (
     questions: asks.questions.map(withoutPrediction),
     combined: asks.combined,
     actions: asks.actions,
-    panel: asks.panel,
+    panel: panel?.panel ? { ...panel.panel, seq: panel.seq } : null,
     predictions: predictionsOf(record, now),
     draft,
     messages: [first, ...later],

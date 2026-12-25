@@ -164,6 +164,8 @@ describe("what the user sends", () => {
       const { mailbox, arrivals } = yield* withOpenMail;
       const answer = words("", { answers: { colour: { picked: ["Red"] } } });
       yield* mailbox.reply(says("first", answer));
+      yield* mailbox.saveDraft({ mailId, newest: 1, reply: answer });
+      assert.isNull((yield* mailbox.get({ mailId })).draft);
       yield* mailbox.reply(says("second", words("and soon")));
       assert.strictEqual(
         (yield* mailbox.undo(undone("first")).pipe(Effect.flip))._tag,
@@ -173,7 +175,7 @@ describe("what the user sends", () => {
       yield* mailbox.undo(undone("second"));
       const once = yield* mailbox.get({ mailId });
       assert.deepStrictEqual([once.status.state, once.draft?.reply], ["held", words("and soon")]);
-      yield* mailbox.saveDraft({ mailId, reply: words("") });
+      yield* mailbox.saveDraft({ mailId, newest: 2, reply: words("") });
       yield* mailbox.undo(undone("first"));
       const twice = yield* mailbox.get({ mailId });
       assert.deepStrictEqual([twice.status.state, twice.draft?.reply], ["open", answer]);
@@ -210,7 +212,7 @@ describe("what the user sends", () => {
       const other = mailIdOf("mail-2");
       yield* arrivals.deliver({ envelope: envelopeOf(other), key, arrivedOver: overLink });
       yield* untilMailIs(mailbox, "open", other);
-      yield* mailbox.saveDraft({ mailId, reply: words("my draft") });
+      yield* mailbox.saveDraft({ mailId, newest: 1, reply: words("my draft") });
       yield* arrivals.writeBack(writesBack("news"));
       const before = yield* eventsOf;
       const refused = yield* mailbox

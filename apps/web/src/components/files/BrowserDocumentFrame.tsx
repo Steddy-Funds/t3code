@@ -586,7 +586,7 @@ export function HtmlRenderDocument(props: {
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
         sandbox="allow-scripts allow-forms"
         // Lets a page's video or image viewer take the screen.
-        allow="fullscreen"
+        allow={isComposerPanel ? undefined : "fullscreen"}
         loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
         onError={props.onLoadError}
         onLoad={(event) => {

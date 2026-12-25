@@ -544,7 +544,7 @@ describe("MailWriter", () => {
           },
         },
       };
-      const layer = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+      const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
         Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
         Layer.provide(
           Layer.mergeAll(
@@ -567,21 +567,22 @@ describe("MailWriter", () => {
             MailPush.layer,
           ),
         ),
-        Layer.provide(layerMachine),
       );
 
       const detail = yield* Effect.gen(function* () {
         yield* setTime("10:00:00");
-        const mailbox = yield* Mailbox.Mailbox;
-        const arrivals = yield* MailArrivals.MailArrivals;
-        yield* arrivals.deliver({
-          envelope: envelopeOf(mailId, { cards }),
-          key,
-          arrivedOver: overLink,
-        });
-        yield* untilMailIs(mailbox, "open");
-        return yield* mailbox.get({ mailId });
-      }).pipe(Effect.provide(layer));
+        return yield* Effect.gen(function* () {
+          const mailbox = yield* Mailbox.Mailbox;
+          const arrivals = yield* MailArrivals.MailArrivals;
+          yield* arrivals.deliver({
+            envelope: envelopeOf(mailId, { cards }),
+            key,
+            arrivedOver: overLink,
+          });
+          yield* untilMailIs(mailbox, "open");
+          return yield* mailbox.get({ mailId });
+        }).pipe(Effect.provide(layerMailbox));
+      }).pipe(Effect.provide(layerMachine));
 
       expect(received).toHaveLength(1);
       expect(received[0]?.cardPreviews).toEqual([

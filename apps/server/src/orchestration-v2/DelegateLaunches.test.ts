@@ -271,14 +271,23 @@ const makeLogin = Effect.fnUntraced(function* (
     return yield* launches.check(ProviderInstanceId.make(id), model);
   });
   /** The start of a sub-agent. One that is not accepted keeps the login in use. */
-  const start = (model: string, id = model, isAccepted = true) =>
+  const start = (model: string, id = model, isAccepted = true, isRoots = false) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const setLimitedUntil = (until: number | null) =>
         Effect.sync(() => void heldUntil.push([model, until]));
       const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
       const attempt = RunAttemptId.make(id);
-      const { valid } = yield* launches.acquire(limited, threadId, attempt, slot, model);
+      const { valid } = yield* launches.acquire(
+        limited,
+        threadId,
+        attempt,
+        slot,
+        model,
+        undefined,
+        undefined,
+        isRoots,
+      );
       assert.isTrue(yield* valid);
       started.push(id);
       if (isAccepted) yield* launches.accepted(attempt);
@@ -797,6 +806,50 @@ it.effect("a key's budget holds the refused model on its instance, and nothing b
       serves.add("one");
       yield* TestClock.adjust("16 minutes");
       assert.isEmpty(outages());
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a top-level thread's start waits for a key's budget, but for no login's limit", () =>
+  Effect.gen(function* () {
+    const { layer, started, words, shown, fail, start } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      assert.isFalse(yield* launches.isBudgetClosed(limited, "one"));
+      words.set("one", keyBudget);
+      yield* fail("one", keyBudget);
+      yield* TestClock.adjust(1);
+      assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
+      assert.isFalse(yield* launches.isBudgetClosed(limited, "two"));
+      yield* start("one", "sub-agent's");
+      yield* start("one", "root's", true, true);
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 second");
+      assert.isEmpty(started);
+      assert.lengthOf(shown, 2);
+      words.set("one", usedUp);
+      yield* TestClock.adjust("2 minutes");
+      assert.isFalse(yield* launches.isBudgetClosed(limited, "one"));
+      assert.deepEqual(started, ["root's"]);
+      yield* TestClock.adjust("20 minutes");
+      assert.deepEqual(started, ["root's"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("starts of top-level threads and of sub-agents go one by one once a budget opens", () =>
+  Effect.gen(function* () {
+    const { layer, started, words, serves, fail, start } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      words.set("one", keyBudget);
+      yield* fail("one", keyBudget);
+      yield* TestClock.adjust(1);
+      for (const id of ["a", "b", "c"]) yield* start("one", id, true, id !== "b");
+      yield* TestClock.adjust("1 minute");
+      assert.isEmpty(started);
+      serves.add("one");
+      yield* TestClock.adjust("16 minutes");
+      assert.sameMembers(started, ["a", "b", "c"]);
     }).pipe(Effect.provide(layer));
   }),
 );

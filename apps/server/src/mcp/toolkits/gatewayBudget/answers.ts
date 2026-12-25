@@ -220,7 +220,10 @@ export const statusText = (status: GatewayBudgetsOn, nameThread: NameThread) => 
     limits === null
       ? "Whether limits are on is unknown."
       : limits.on
-        ? "Limits are on."
+        ? status.providers.length > 0 &&
+          status.providers.every(({ enforcing }) => enforcing === false)
+          ? "Limits are off: no provider enforces yet. A spare key is refused all the same."
+          : "Limits are on."
         : `${sentence(`Limits are off until ${timeOrUnknown(limits.off_until)}`, madeBy(limits.set_by_thread, limits.reason, nameThread))}.`;
   const seesAll = status.you.role === "manager";
   return [

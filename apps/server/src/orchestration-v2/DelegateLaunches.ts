@@ -201,6 +201,7 @@ interface Job {
   readonly attemptId: RunAttemptId;
   readonly slot: LaunchSlot;
   readonly parent: ThreadId;
+  readonly waitsForBudgetOnly: boolean;
   readonly arrival: number;
   parentTurn: number;
   grantOrder?: number;
@@ -501,6 +502,21 @@ const heardUntil = ({ answers, looks }: Account) =>
 const isBlocked = (account: Account, model: string | undefined, now: number) =>
   isHeld(account, model, now) || outEnding(account, model, now) !== undefined;
 
+const budgetHolds = (account: Account, model: string | undefined, now: number) =>
+  outBlocking(account, model, now)?.kind === "key_budget";
+
+const isJobBlocked = (
+  account: Account,
+  { model, waitsForBudgetOnly }: Pick<Job, "model" | "waitsForBudgetOnly">,
+  now: number,
+) => (waitsForBudgetOnly ? budgetHolds(account, model, now) : isBlocked(account, model, now));
+
+const isPastTheGate = (
+  account: Account,
+  { model, waitsForBudgetOnly }: Pick<Job, "model" | "waitsForBudgetOnly">,
+  now: number,
+) => waitsForBudgetOnly && !budgetHolds(account, model, now) && isBlocked(account, model, now);
+
 function endpointModel({ models, limitedAt }: Account, model: string, now: number) {
   const known = models?.get(model);
   if (known) return known;
@@ -597,7 +613,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>, now: number) {
   let retry: Job | undefined;
   for (const job of account.pending) {
     if (job.checkout && waiting.has(job.checkout)) continue;
-    if (isBlocked(account, job.model, now)) continue;
+    if (isJobBlocked(account, job, now)) continue;
     if (job.grantOrder !== undefined) {
       if (job.grantOrder < (retry?.grantOrder ?? Infinity)) retry = job;
       continue;
@@ -617,6 +633,11 @@ export class DelegateLaunches extends Context.Service<
   DelegateLaunches,
   {
     readonly quotaBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
+    readonly budgetBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
+    readonly isBudgetClosed: (
+      instanceId: ProviderInstanceId,
+      model: string,
+    ) => Effect.Effect<boolean>;
     readonly acquire: (
       instanceId: ProviderInstanceId,
       parent: ThreadId,
@@ -625,6 +646,7 @@ export class DelegateLaunches extends Context.Service<
       model?: string,
       checkout?: string,
       options?: ModelSelection["options"],
+      waitsForBudgetOnly?: boolean,
     ) => Effect.Effect<
       {
         valid: Effect.Effect<boolean>;
@@ -1387,6 +1409,13 @@ const make = Effect.gen(function* () {
       }
       for (const out of account.outs.values()) addDue(out.nextAt, account, key, out.ask);
       for (const job of pending) {
+        if (!isPastTheGate(account, job, now)) continue;
+        pending.delete(job);
+        launches.set(job.attemptId, { launchedAt: now, phase: "granted", checkout: job.checkout });
+        yield* Deferred.succeed(job.ready, undefined);
+      }
+      for (const job of pending) {
+        if (job.waitsForBudgetOnly) continue;
         const { instanceId, model, options } = job;
         const ending = outEnding(account, model, now);
         const ask = model ? { instanceId, model, options } : ending?.ask;
@@ -1802,116 +1831,149 @@ const make = Effect.gen(function* () {
       }
       return blocked;
     }),
-    acquire: Effect.fn("DelegateLaunches.acquire")(
-      function* (instanceId, parent, attemptId, slot, requested, checkout, options) {
-        const model = yield* canonicalModel(instanceId, requested);
-        const ready = yield* Deferred.make<void, DelegateStartRefused>();
-        const limits = yield* Queue.sliding<number | null>(1);
-        const { key, provider } = yield* accountKey(instanceId);
-        const job = yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            movePending((id) => (id === instanceId ? key : undefined));
-            const account = accountFor(launchKey(key, model));
-            if (provider) updateLogin(account, provider);
-            const queued: Job = {
-              parent,
-              arrival: ++sequence,
-              parentTurn: sequence,
-              instanceId,
-              model,
-              options,
-              account,
-              attemptId,
-              slot,
-              ready,
-              limits,
-              limitedUntil: null,
-              checkout,
-            };
-            account.pending.add(queued);
-            return queued;
-          }),
-          (job) =>
-            Effect.gen(function* () {
-              const { account } = job;
-              if (
-                !account.pending.delete(job) &&
-                account.launches.get(attemptId)?.acceptedAt === undefined
-              ) {
-                account.launches.delete(attemptId);
-              }
-              yield* signal;
-            }),
-        );
-        const wait = Effect.gen(function* () {
-          if (slot.setResendWaiting) yield* slot.setResendWaiting(true);
-          yield* slot.release;
-          yield* signal;
-          const { setLimitedUntil } = slot;
-          const showing = setLimitedUntil
-            ? yield* Queue.take(job.limits).pipe(
-                Effect.flatMap((until) => quiescence.busy(setLimitedUntil(until))),
-                Effect.forever,
-                Effect.forkScoped,
-              )
-            : undefined;
-          const settled = Effect.gen(function* () {
-            if (showing) yield* Fiber.interrupt(showing);
-            if (setLimitedUntil) yield* setLimitedUntil(null);
-            if (slot.setResendWaiting) yield* slot.setResendWaiting(false);
-          });
-          yield* quiescence.waiting(Deferred.await(job.ready)).pipe(Effect.tapError(() => settled));
-          yield* settled;
-        }).pipe(Effect.scoped);
-        yield* wait;
-        const retry = Effect.gen(function* () {
-          const current = yield* accountKey(instanceId);
-          // Transfer the grant back into the queue without a gap for a younger sibling.
-          job.account.launches.delete(attemptId);
-          movePending((id) => (id === instanceId ? current.key : undefined));
-          job.account = accountFor(launchKey(current.key, model));
-          job.ready = Deferred.makeUnsafe<void, DelegateStartRefused>();
-          job.limitedUntil = null;
-          job.account.pending.add(job);
-          yield* wait;
-        });
-        const valid = Effect.gen(function* () {
-          const current = yield* accountKey(instanceId);
-          const { account } = job;
-          if (accounts.get(launchKey(current.key, model)) !== account) return false;
-          if (current.provider) updateLogin(account, current.provider);
-          const now = yield* Clock.currentTimeMillis;
-          const launch = account.launches.get(attemptId);
-          if (!launch || launch.phase === "stale" || isBlocked(account, model, now)) return false;
-          if (launch.phase === "starting") return true;
-          const { pressure } = account;
-          if (
-            pressure.phase !== "healthy" &&
-            (pressure.nextAt > now || recentLaunches(account) >= pressure.limit)
-          )
-            return false;
-          // Checkout waits can outlast their worker reservation. When git releases
-          // several waiters, charge capacity in lease order, even for older grants.
-          let occupied = 0;
-          let local = 0;
-          for (const owner of accounts.values()) {
-            for (const other of owner.launches.values()) {
-              if (other.acceptedAt !== undefined || other.phase === "granted") continue;
-              if (other.launchedAt + OBSERVATION_MS > now) occupied++;
-              if (owner === account && other.phase === "starting") local++;
+    budgetBlocks: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const blocked: [ProviderInstanceId, string | null][] = [];
+      for (const { instanceId, snapshot } of yield* instances.listInstances) {
+        const { key } = yield* accountKey(instanceId);
+        if (!accounts.get(key)?.outs.size) continue;
+        for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models) {
+          const account = accounts.get(launchKey(key, slug));
+          if (account && budgetHolds(account, slug, now))
+            for (const model of [slug, ...aliases]) blocked.push([instanceId, model]);
+        }
+      }
+      return blocked;
+    }),
+    isBudgetClosed: Effect.fn("DelegateLaunches.isBudgetClosed")(function* (instanceId, requested) {
+      const model = yield* canonicalModel(instanceId, requested);
+      const { key } = yield* accountKey(instanceId);
+      const account = accounts.get(launchKey(key, model));
+      return account !== undefined && budgetHolds(account, model, yield* Clock.currentTimeMillis);
+    }),
+    acquire: Effect.fn("DelegateLaunches.acquire")(function* (
+      instanceId,
+      parent,
+      attemptId,
+      slot,
+      requested,
+      checkout,
+      options,
+      waitsForBudgetOnly = false,
+    ) {
+      const model = yield* canonicalModel(instanceId, requested);
+      const ready = yield* Deferred.make<void, DelegateStartRefused>();
+      const limits = yield* Queue.sliding<number | null>(1);
+      const { key, provider } = yield* accountKey(instanceId);
+      const job = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          movePending((id) => (id === instanceId ? key : undefined));
+          const account = accountFor(launchKey(key, model));
+          if (provider) updateLogin(account, provider);
+          const queued: Job = {
+            waitsForBudgetOnly,
+            parent,
+            arrival: ++sequence,
+            parentTurn: sequence,
+            instanceId,
+            model,
+            options,
+            account,
+            attemptId,
+            slot,
+            ready,
+            limits,
+            limitedUntil: null,
+            checkout,
+          };
+          account.pending.add(queued);
+          return queued;
+        }),
+        (job) =>
+          Effect.gen(function* () {
+            const { account } = job;
+            if (
+              !account.pending.delete(job) &&
+              account.launches.get(attemptId)?.acceptedAt === undefined
+            ) {
+              account.launches.delete(attemptId);
             }
-          }
-          if (occupied >= slot.capacity || local >= slot.capacity) return false;
-          launch.launchedAt = now;
+            yield* signal;
+          }),
+      );
+      const wait = Effect.gen(function* () {
+        if (slot.setResendWaiting) yield* slot.setResendWaiting(true);
+        yield* slot.release;
+        yield* signal;
+        const { setLimitedUntil } = slot;
+        const showing = setLimitedUntil
+          ? yield* Queue.take(job.limits).pipe(
+              Effect.flatMap((until) => quiescence.busy(setLimitedUntil(until))),
+              Effect.forever,
+              Effect.forkScoped,
+            )
+          : undefined;
+        const settled = Effect.gen(function* () {
+          if (showing) yield* Fiber.interrupt(showing);
+          if (setLimitedUntil) yield* setLimitedUntil(null);
+          if (slot.setResendWaiting) yield* slot.setResendWaiting(false);
+        });
+        yield* quiescence.waiting(Deferred.await(job.ready)).pipe(Effect.tapError(() => settled));
+        yield* settled;
+      }).pipe(Effect.scoped);
+      yield* wait;
+      const retry = Effect.gen(function* () {
+        const current = yield* accountKey(instanceId);
+        // Transfer the grant back into the queue without a gap for a younger sibling.
+        job.account.launches.delete(attemptId);
+        movePending((id) => (id === instanceId ? current.key : undefined));
+        job.account = accountFor(launchKey(current.key, model));
+        job.ready = Deferred.makeUnsafe<void, DelegateStartRefused>();
+        job.limitedUntil = null;
+        job.account.pending.add(job);
+        yield* wait;
+      });
+      const valid = Effect.gen(function* () {
+        const current = yield* accountKey(instanceId);
+        const { account } = job;
+        if (accounts.get(launchKey(current.key, model)) !== account) return false;
+        if (current.provider) updateLogin(account, current.provider);
+        const now = yield* Clock.currentTimeMillis;
+        const launch = account.launches.get(attemptId);
+        if (!launch || launch.phase === "stale" || isJobBlocked(account, job, now)) return false;
+        if (isPastTheGate(account, job, now)) {
           launch.phase = "starting";
           launch.checkout = undefined;
-          account.pressure = transition(pressure, now, { type: "launch" });
-          yield* signal;
           return true;
-        });
-        return { valid, retry };
-      },
-    ),
+        }
+        if (launch.phase === "starting") return true;
+        const { pressure } = account;
+        if (
+          pressure.phase !== "healthy" &&
+          (pressure.nextAt > now || recentLaunches(account) >= pressure.limit)
+        )
+          return false;
+        // Checkout waits can outlast their worker reservation. When git releases
+        // several waiters, charge capacity in lease order, even for older grants.
+        let occupied = 0;
+        let local = 0;
+        for (const owner of accounts.values()) {
+          for (const other of owner.launches.values()) {
+            if (other.acceptedAt !== undefined || other.phase === "granted") continue;
+            if (other.launchedAt + OBSERVATION_MS > now) occupied++;
+            if (owner === account && other.phase === "starting") local++;
+          }
+        }
+        if (occupied >= slot.capacity || local >= slot.capacity) return false;
+        launch.launchedAt = now;
+        launch.phase = "starting";
+        launch.checkout = undefined;
+        account.pressure = transition(pressure, now, { type: "launch" });
+        yield* signal;
+        return true;
+      });
+      return { valid, retry };
+    }),
     startFailed,
     check,
     lookNow,

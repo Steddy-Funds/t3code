@@ -85,6 +85,19 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           KEEP: "1",
         });
 
+        expect(
+          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, {
+            CLAUDE_ENV_FILE: "/another-t3/claude-shell-env/file.sh",
+            T3CODE_SHELL_EXPORTS: "export ANTHROPIC_API_KEY='another thread'",
+            T3CODE_USER_ENV_FILE: "",
+          }),
+        ).toEqual({ CLAUDE_CODE_ENTRYPOINT: "t3-code" });
+        expect(
+          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, {
+            CLAUDE_ENV_FILE: "/my/own.sh",
+          }),
+        ).toEqual({ CLAUDE_CODE_ENTRYPOINT: "t3-code", CLAUDE_ENV_FILE: "/my/own.sh" });
+
         yield* fileSystem.writeFileString(
           path.join(homePath, "settings.json"),
           JSON.stringify({ env: { CLAUDE_CODE_ENTRYPOINT: "custom" } }),

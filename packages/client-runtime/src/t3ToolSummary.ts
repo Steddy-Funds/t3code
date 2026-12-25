@@ -690,6 +690,17 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "app-key": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Made ${{ count }} app key`, other: gtPart`Made ${{ count }} app keys` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to make ${{ count }} app key`, other: gtPart`Tried to make ${{ count }} app keys` })}`,
+          );
+      break;
+    }
     case "resource-claims": {
       const count = selected.length;
       label = done

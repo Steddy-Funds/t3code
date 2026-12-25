@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 
+import * as AppKeys from "../../../appKeys/AppKeys.ts";
 import type { GatewayBudgetChangeRequest } from "../../../gatewayBudget/GatewayBudgetApi.ts";
 import * as GatewayBudgetClient from "../../../gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "../../../gatewayBudget/GatewayBudgetConnection.ts";
@@ -105,6 +106,7 @@ export const layer = McpToolAccess.toLayer(
     const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
     const client = yield* GatewayBudgetClient.GatewayBudgetClient;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const appKeys = yield* AppKeys.AppKeys;
     const digest = yield* Digest.Digest;
     const random = yield* SecureRandom.SecureRandom;
 
@@ -126,7 +128,8 @@ export const layer = McpToolAccess.toLayer(
         Effect.map((read) => withoutKey(gateway, read)),
         Effect.mapError((error) => failure("orchestration_error", Answers.unavailableText(error))),
       );
-      if (!status.enabled) return Answers.budgetsOffText(status);
+      const onNoThread = Answers.onNoThreadText(withoutKey(gateway, yield* appKeys.unclaimedToday));
+      if (!status.enabled) return [Answers.budgetsOffText(status), ...onNoThread].join("\n\n");
       const { thread } = yield* McpInvocationContext.McpInvocationContext;
       const managing = Option.isNone(connected.managingThreadId)
         ? null
@@ -146,7 +149,7 @@ export const layer = McpToolAccess.toLayer(
             : managing.id === thread?.threadId
               ? "This thread may change the budget."
               : Answers.onlyThreadMayChangeText(managing.thread);
-      return `${Answers.statusText(status, nameThread)}\n\n${caller}`;
+      return [Answers.statusText(status, nameThread), ...onNoThread, caller].join("\n\n");
     });
 
     const readForecast = Effect.fnUntraced(function* ({ gateway }: Connected, hours: number) {

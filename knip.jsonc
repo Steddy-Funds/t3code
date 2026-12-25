@@ -46,6 +46,9 @@
         "prove-scenario.ts",
         "scenarios/*.ts",
         "gateway-budget-refusals.ts",
+        // Run by hand, and it loads its counter into the server by path.
+        "model-env-in-shells.ts",
+        "scenarios/countAppKeysBuilds.mjs",
         "setup-worktree.ts",
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",

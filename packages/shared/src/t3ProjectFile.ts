@@ -1,7 +1,12 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { T3ProjectFile, T3_PROJECT_FILE_SCHEMA_URL } from "@t3tools/contracts";
+import {
+  MODEL_ENV_NAME_PATTERN,
+  MODEL_ENV_VALUE_PATTERN,
+  T3ProjectFile,
+  T3_PROJECT_FILE_SCHEMA_URL,
+} from "@t3tools/contracts";
 
 import { fromLenientJson } from "./schemaJson.ts";
 
@@ -21,6 +26,11 @@ export function buildT3ProjectFileJsonSchema(): Record<string, unknown> {
     $id: T3_PROJECT_FILE_SCHEMA_URL,
     ...document.schema,
   };
+  const { modelEnv } = document.schema.properties as Record<string, Record<string, unknown>>;
+  Object.assign(modelEnv!, {
+    propertyNames: { pattern: MODEL_ENV_NAME_PATTERN },
+    additionalProperties: { type: "string", pattern: MODEL_ENV_VALUE_PATTERN },
+  });
   if (document.definitions && Object.keys(document.definitions).length > 0) {
     jsonSchema.$defs = document.definitions;
   }

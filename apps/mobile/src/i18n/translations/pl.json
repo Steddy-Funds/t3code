@@ -9119,6 +9119,14 @@
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
   "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
   "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "6ab220a47fc9da98": "Powłoki i inne programy same używają tej nazwy. Wybierz inną.",
+  "7ca8872969111be0": "T3 Code lub agent sam używa tej nazwy. Wybierz inną.",
+  "abbcb5a546445722": "Podaj ścieżkę, która zaczyna się od / i zawiera tylko litery, cyfry oraz . _ ~ / -",
+  "d9cd1defd2829680": "Własny klucz wątku",
+  "05f2a29daf51d07e": "Adres bramy",
+  "d8ba83559e598953": "Pusta wartość",
+  "2ba71d4b421cd138": "T3 Code nie ustawia tej wartości. Użyj klucza, adresu albo pustej wartości.",
+  "ce0698ebfef7e6fb": ["Adres bramy, a po nim ", ["path"]],
   "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
   "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "919ef6f81dd41eb6": "Uśpiony",
@@ -13798,6 +13806,14 @@
   ],
   "97dc8d17b7903d75": "Aktualizuj",
   "29ae57a173db626e": "Nowsza wersja nie jest jeszcze dostępna.",
+  "7ac188b474401a46": "Nie udało się zapisać zmiennych",
+  "373a431aa984e70d": "Dodaj zmienną",
+  "b80aee6a7a3b1f15": "Ścieżka po adresie (opcjonalnie)",
+  "fdeff5b932246f75": "Dalej",
+  "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "a62038f663ebc6b7": "Usuń",
+  "4f98a58a8f112e36": "Dodaj zmienną",
+  "f274820b4705cd3e": ["Użyj ", ["file"]],
   "4e75e24839ff0af8": ["Usuń ", ["name"], " z projektu"],
   "37e80263a4e725ab": "Usuń",
   "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
@@ -13916,6 +13932,8 @@
   "ece74a6a5db59887": ["Nie udało się usunąć „", ["project"], "”"],
   "631cdfb02e12bd33": "Odarchiwizuj projekt",
   "ae211d5b43d0bd29": "Ukrywa projekt w listach wyboru projektów. Wątki i pliki są zachowywane.",
+  "1adf67467381f999": "Zmienne dla aplikacji",
+  "88e3b5061772e02d": ["Zmienne dla aplikacji · ", ["environment"]],
   "fbc4eeaff3065c7c": "Niebezpieczeństwo",
   "728196a992e71c49": "Usuń ten projekt wszędzie",
   "d58cd2a76b084587": "Usuwa wpisy checkoutu wybranej maszyny i ich wątki. Inne maszyny i pliki na dysku pozostają nietknięte.",
@@ -16711,6 +16729,30 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Utworzono ", ["count"], " klucze aplikacji"],
+        "many": ["Utworzono ", ["count"], " kluczy aplikacji"],
+        "one": ["Utworzono ", ["count"], " klucz aplikacji"],
+        "other": ["Utworzono ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano utworzyć ", ["count"], " klucze aplikacji"],
+        "many": ["Próbowano utworzyć ", ["count"], " kluczy aplikacji"],
+        "one": ["Próbowano utworzyć ", ["count"], " klucz aplikacji"],
+        "other": ["Próbowano utworzyć ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -16795,6 +16837,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Dla aplikacji, która sama wywołuje modele, na przykład evala lub skryptu. Powłoka agenta otrzymuje te zmienne z własnym kluczem bramy danego wątku, więc wywołania aplikacji liczą się w tym wątku.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

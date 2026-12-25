@@ -303,6 +303,7 @@ export const CodexDriver: ProviderDriver<
       driver: DRIVER_KIND,
       checksVersionAtHandshake: true,
       computeV1: true,
+      keepsShellEnvironmentFromItsProcess: true,
       requiresInstallationWhileRunning: true,
       viewedIdlePolicy: () => codexViewedIdlePolicy(Deferred.await(login.changed)),
       getCapabilities: () => Effect.succeed(CodexProviderCapabilities),

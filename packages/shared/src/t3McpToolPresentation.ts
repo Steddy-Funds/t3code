@@ -63,6 +63,7 @@ export type T3McpToolSummaryAction =
   | "thread-budget-change"
   | "gateway-budget"
   | "gateway-budget-change"
+  | "app-key"
   | "resource-claims"
   | "site-publish"
   | "site-list"
@@ -479,6 +480,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "thread-budget-change",
   ),
   t3_gateway_budget: tool(["Check", "Checking", "Checked", "the gateway budget"], "gateway-budget"),
+  t3_app_key: tool(["Make", "Making", "Made", "a key for an app's run"], "app-key"),
   t3_gateway_budget_change: tool(
     ["Change", "Changing", "Changed", "the gateway budget"],
     "gateway-budget-change",

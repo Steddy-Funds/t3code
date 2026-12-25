@@ -86,6 +86,7 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
+import { ModelEnv } from "./modelEnv.ts";
 import { SavedValuePatch, SavedValues } from "./savedValues.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
@@ -1455,7 +1456,12 @@ export const ProjectSettingsOverrides = Schema.Struct({
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   /** Only a project has them. A replacement without this key keeps the stored ones. */
   savedValues: ForwardCompatibleOptional(SavedValues),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "savedValues", unknown>);
+  /** Only a project has it. Absent inherits t3.json; an empty one switches t3.json's off. */
+  modelEnv: ForwardCompatibleOptional(ModelEnv),
+} satisfies Record<
+  ProjectScopedServerSettingKey | "providerInstances" | "savedValues" | "modelEnv",
+  unknown
+>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.

@@ -126,6 +126,7 @@ import {
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { budgetPauseText } from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
+import { AppKeyToolkit } from "../../apps/server/src/mcp/toolkits/appKey/tools.ts";
 import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gatewayBudget/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -735,6 +736,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadUsageToolkit,
   ThreadBudgetToolkit,
   GatewayBudgetToolkit,
+  AppKeyToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,

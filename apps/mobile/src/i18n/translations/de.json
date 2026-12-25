@@ -8393,6 +8393,14 @@
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
   "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
   "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "6ab220a47fc9da98": "Shells und andere Programme verwenden diesen Namen selbst. Wähle einen anderen.",
+  "7ca8872969111be0": "T3 Code oder ein Agent verwendet diesen Namen selbst. Wähle einen anderen.",
+  "abbcb5a546445722": "Gib einen Pfad ein, der mit / beginnt und nur Buchstaben, Ziffern und . _ ~ / - enthält",
+  "d9cd1defd2829680": "Der eigene Schlüssel des Threads",
+  "05f2a29daf51d07e": "Die Adresse des Gateways",
+  "d8ba83559e598953": "Ein leerer Wert",
+  "2ba71d4b421cd138": "T3 Code setzt diesen Wert nicht. Verwende den Schlüssel, die Adresse oder nichts.",
+  "ce0698ebfef7e6fb": ["Die Adresse des Gateways, dann ", ["path"]],
   "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
   "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "919ef6f81dd41eb6": "Schläft",
@@ -12787,6 +12795,14 @@
   ],
   "97dc8d17b7903d75": "Aktualisieren",
   "29ae57a173db626e": "Noch keine neuere Version verfügbar.",
+  "7ac188b474401a46": "Die Variablen konnten nicht gespeichert werden",
+  "373a431aa984e70d": "Variable hinzufügen",
+  "b80aee6a7a3b1f15": "Pfad nach der Adresse (optional)",
+  "fdeff5b932246f75": "Weiter",
+  "9ae3279ec45de26c": ["Dieses Projekt hat ", ["name"], " bereits."],
+  "a62038f663ebc6b7": "Entfernen",
+  "4f98a58a8f112e36": "Variable hinzufügen",
+  "f274820b4705cd3e": [["file"], " verwenden"],
   "4e75e24839ff0af8": [["name"], " aus dem Projekt entfernen"],
   "37e80263a4e725ab": "Entfernen",
   "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
@@ -12903,6 +12919,8 @@
   "ece74a6a5db59887": ["„", ["project"], "“ konnte nicht entfernt werden"],
   "631cdfb02e12bd33": "Projekt wiederherstellen",
   "ae211d5b43d0bd29": "Blendet das Projekt in der Projektauswahl aus. Threads und Dateien bleiben erhalten.",
+  "1adf67467381f999": "Variablen für Apps",
+  "88e3b5061772e02d": ["Variablen für Apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Gefahrenzone",
   "728196a992e71c49": "Dieses Projekt überall entfernen",
   "d58cd2a76b084587": "Löscht die Checkout-Einträge des ausgewählten Rechners und ihre Threads. Andere Rechner und Dateien auf der Festplatte bleiben unberührt.",
@@ -15570,6 +15588,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " App-Schlüssel erstellt"],
+        "other": [["count"], " App-Schlüssel erstellt"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"],
+        "other": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15654,6 +15692,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Für eine App, die selbst Modelle aufruft, etwa eine Eval oder ein Skript. Die Shell eines Agenten erhält diese Variablen mit einem eigenen Gateway-Schlüssel des Threads, sodass die Aufrufe der App zu diesem Thread zählen.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

@@ -23286,6 +23286,52 @@
   "819c3ca502415a0b": "El entorno local está desactivado.",
   "79183ccad52902e4": "Entrada de la terminal",
   "44d5235a44eca3e1": "Historial de desplazamiento de la terminal",
+  "c89c26ff31f00733": "Este artefacto ya no está.",
+  "22c8ab940f3bbd28": "Se está preparando el historial. Inténtalo de nuevo en un minuto.",
+  "340d70534f2e771a": "No se pudo leer el artefacto.",
+  "db608cf0ac3c435f": "El registro de este hilo empieza con tu segundo mensaje, o con el primero si es largo. Aquí también aparecen los diseños y las listas que guardan los agentes.",
+  "9184dcf746f94016": "Activa «Llevar un registro de cada hilo» en Ajustes → Hilos.",
+  "b6f8eea2f225061e": [["open"], " de ", ["asks"], " sin terminar"],
+  "5d70d8f4b4a9f151": "Notas",
+  "046734272c9708c5": "Archivos del sandbox",
+  "9a7eeafc5fb4e289": "Todos los artefactos",
+  "e1007f75a5a78492": "Versiones anteriores",
+  "7e175559b6351bd1": ["Versión del ", ["time"]],
+  "1a41cdbff593ada9": "Mostrar versiones más antiguas",
+  "ee5afc78fc432abf": "Aún no hay artefactos",
+  "c3b589c9735095c4": [
+    "Cambio: ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "actualización en camino",
+  "7c2a49f3e90bab97": "sin guardar en Cloudflare, T3 Code lo intentará de nuevo",
+  "ddf74c645bf6fa59": "Mostrar la última",
+  "ca6685e0a8f76859": "Artefactos · registro",
+  "8800bba6b1475f42": [
+    "Artefactos · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " nota"],
+        "other": [["notes"], " notas"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefactos · registro, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " nota"],
+        "other": [["notes"], " notas"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Diapositiva ", ["number"]],
   "d27c0abf15356201": "Este navegador no puede dibujar diapositivas.",
   "687612b219717474": "La vista previa se limita a presentaciones de 1 a 500 diapositivas.",
@@ -24452,6 +24498,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Mostrar los artefactos del hilo",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24483,6 +24530,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefactos",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

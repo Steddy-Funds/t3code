@@ -22104,6 +22104,50 @@
   "819c3ca502415a0b": "로컬 환경이 꺼져 있습니다.",
   "79183ccad52902e4": "터미널 입력",
   "44d5235a44eca3e1": "터미널 스크롤백",
+  "c89c26ff31f00733": "이 아티팩트는 더 이상 없습니다.",
+  "22c8ab940f3bbd28": "기록을 준비하고 있습니다. 1분 후에 다시 시도하세요.",
+  "340d70534f2e771a": "아티팩트를 읽을 수 없습니다.",
+  "db608cf0ac3c435f": "이 스레드의 기록은 두 번째 메시지부터 시작되며, 첫 메시지가 길면 첫 메시지부터 시작됩니다. 에이전트가 저장한 설계와 체크리스트도 여기에 표시됩니다.",
+  "9184dcf746f94016": "설정 → 스레드에서 '스레드마다 기록 남기기'을(를) 켜세요.",
+  "b6f8eea2f225061e": [["asks"], "개 중 ", ["open"], "개 미완료"],
+  "5d70d8f4b4a9f151": "메모",
+  "046734272c9708c5": "샌드박스의 파일",
+  "9a7eeafc5fb4e289": "모든 아티팩트",
+  "e1007f75a5a78492": "이전 버전",
+  "7e175559b6351bd1": [["time"], " 버전"],
+  "1a41cdbff593ada9": "더 오래된 버전 보기",
+  "ee5afc78fc432abf": "아직 아티팩트가 없습니다",
+  "c3b589c9735095c4": [
+    "변경: ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "곧 업데이트됨",
+  "7c2a49f3e90bab97": "Cloudflare에 저장되지 않음, T3 Code가 다시 시도합니다",
+  "ddf74c645bf6fa59": "최신 버전 보기",
+  "ca6685e0a8f76859": "아티팩트 · 기록",
+  "8800bba6b1475f42": [
+    "아티팩트 · ",
+    [
+      "notes",
+      "plural",
+      {
+        "other": [["notes"], "개 메모"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "아티팩트 · 기록, ",
+    [
+      "notes",
+      "plural",
+      {
+        "other": [["notes"], "개 메모"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["슬라이드 ", ["number"]],
   "d27c0abf15356201": "이 브라우저는 슬라이드를 표시할 수 없습니다.",
   "687612b219717474": "미리 보기는 슬라이드가 1~500개인 프레젠테이션만 지원합니다.",
@@ -23203,6 +23247,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "스레드 아티팩트 보기",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -23234,6 +23279,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "아티팩트",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

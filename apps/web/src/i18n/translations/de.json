@@ -23372,6 +23372,52 @@
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
   "79183ccad52902e4": "Terminal-Eingabe",
   "44d5235a44eca3e1": "Terminal-Verlauf",
+  "c89c26ff31f00733": "Dieses Artefakt gibt es nicht mehr.",
+  "22c8ab940f3bbd28": "Der Verlauf wird gerade zusammengestellt. Versuche es in einer Minute erneut.",
+  "340d70534f2e771a": "Das Artefakt konnte nicht gelesen werden.",
+  "db608cf0ac3c435f": "Das Protokoll dieses Threads beginnt mit deiner zweiten Nachricht oder schon mit der ersten, wenn sie lang ist. Entwürfe und Checklisten, die Agenten speichern, erscheinen auch hier.",
+  "9184dcf746f94016": "Aktiviere „Protokoll zu jedem Thread führen“ unter Einstellungen → Threads.",
+  "b6f8eea2f225061e": [["open"], " von ", ["asks"], " offen"],
+  "5d70d8f4b4a9f151": "Notizen",
+  "046734272c9708c5": "Dateien aus der Sandbox",
+  "9a7eeafc5fb4e289": "Alle Artefakte",
+  "e1007f75a5a78492": "Frühere Versionen",
+  "7e175559b6351bd1": ["Version vom ", ["time"]],
+  "1a41cdbff593ada9": "Ältere Versionen anzeigen",
+  "ee5afc78fc432abf": "Noch keine Artefakte",
+  "c3b589c9735095c4": [
+    "Geändert ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "Aktualisierung folgt",
+  "7c2a49f3e90bab97": "nicht bei Cloudflare gespeichert, T3 Code versucht es erneut",
+  "ddf74c645bf6fa59": "Neueste anzeigen",
+  "ca6685e0a8f76859": "Artefakte · Protokoll",
+  "8800bba6b1475f42": [
+    "Artefakte · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " Notiz"],
+        "other": [["notes"], " Notizen"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakte · Protokoll, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " Notiz"],
+        "other": [["notes"], " Notizen"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Folie ", ["number"]],
   "d27c0abf15356201": "Dieser Browser kann keine Folien darstellen.",
   "687612b219717474": "Vorschau nur für Präsentationen mit 1 bis 500 Folien.",
@@ -24522,6 +24568,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Artefakte des Threads anzeigen",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24553,6 +24600,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakte",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",

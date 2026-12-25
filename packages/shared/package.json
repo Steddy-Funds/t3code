@@ -123,9 +123,9 @@
       "types": "./src/model.ts",
       "import": "./src/model.ts"
     },
-    "./namedProviderInstance": {
-      "types": "./src/namedProviderInstance.ts",
-      "import": "./src/namedProviderInstance.ts"
+    "./newThreadPick": {
+      "types": "./src/newThreadPick.ts",
+      "import": "./src/newThreadPick.ts"
     },
     "./advertisedEndpoint": {
       "types": "./src/advertisedEndpoint.ts",

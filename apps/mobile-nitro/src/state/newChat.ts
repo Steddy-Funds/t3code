@@ -18,7 +18,7 @@ import {
   type ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
-import { newThreadPick } from "@t3tools/shared/namedProviderInstance";
+import { newThreadPick } from "@t3tools/shared/newThreadPick";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";

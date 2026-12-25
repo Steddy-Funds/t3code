@@ -28,7 +28,7 @@ import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/c
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PauseIcon } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { useQuietThreadShellSelector } from "../../state/entities";
@@ -234,10 +234,10 @@ function useBudgetEdit({
   const [openedWith, setOpenedWith] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const returnFocus = useRef(false);
+  const [returnsFocus, setReturnsFocus] = useState(false);
 
   const close = ({ focusValue }: { readonly focusValue: boolean }) => {
-    returnFocus.current = focusValue;
+    setReturnsFocus(focusValue);
     setText(null);
     setError(null);
   };
@@ -271,11 +271,7 @@ function useBudgetEdit({
     text,
     error,
     isSaving,
-    takeFocusBack: (button: HTMLButtonElement | null) => {
-      if (button === null || !returnFocus.current) return;
-      returnFocus.current = false;
-      button.focus();
-    },
+    returnsFocus,
     open: () => {
       setOpenedWith(typed);
       setText(typed);
@@ -317,7 +313,7 @@ function EditableValue({
     return edit.canEdit ? (
       <InlineButton
         tone="editable"
-        ref={edit.takeFocusBack}
+        autoFocus={edit.returnsFocus}
         aria-label={gt`${{ label }} ${{ value: children }}. Change it.`}
         onClick={edit.open}
       >

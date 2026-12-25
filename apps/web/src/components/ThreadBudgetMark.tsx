@@ -43,16 +43,22 @@ export function ThreadBudgetRowMark({
   if (stop?.by === "above") return <StoppedAboveMark threadRef={threadRef} thread={thread} />;
   if (thread.budget == null || isSettled) return null;
   return (
-    <span
+    <LiveBudgetMark
+      threadRef={threadRef}
+      budget={thread.budget}
+      isStopped={stop !== null}
       id={threadBudgetMarkId(threadRef, thread)}
-      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums"
-    >
-      <LiveBudgetMark threadRef={threadRef} budget={thread.budget} isStopped={stop !== null} />
-    </span>
+    />
   );
 }
 
-export function ThreadBudgetTitleBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function ThreadBudgetTitleBadge({
+  threadRef,
+  onOpenDetails,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onOpenDetails: () => void;
+}) {
   const m = useMessages();
   const budget = useQuietThreadShellSelector(threadRef, (shell) =>
     shell === null || shell.settledOverride === "settled" ? null : (shell.source.budget ?? null),
@@ -63,10 +69,17 @@ export function ThreadBudgetTitleBadge({ threadRef }: { readonly threadRef: Scop
   );
   if (budget === null || stoppedBy === "above") return null;
   if (stoppedBy === null) {
-    return <LiveBudgetMark threadRef={threadRef} budget={budget} isStopped={false} />;
+    return (
+      <LiveBudgetMark
+        threadRef={threadRef}
+        budget={budget}
+        isStopped={false}
+        onOpenDetails={onOpenDetails}
+      />
+    );
   }
   return (
-    <Badge variant="warning">
+    <Badge variant="warning" render={<button type="button" onClick={onOpenDetails} />}>
       <PauseIcon aria-hidden />
       {stopReasonWords(stopReason(budget), m)}
     </Badge>
@@ -107,27 +120,41 @@ function LiveBudgetMark({
   threadRef,
   budget,
   isStopped,
+  id,
+  onOpenDetails,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly budget: ThreadBudget;
   readonly isStopped: boolean;
+  readonly id?: string | undefined;
+  readonly onOpenDetails?: () => void;
 }) {
   const m = useMessages();
   const { view, nowMs } = useThreadBudgetView(threadRef, budget);
   const momentOf = useBudgetMoment(nowMs);
   const words = isStopped ? null : nearWords(view, m);
+  if (words === null && !view.isPartial) return null;
   return (
-    <>
+    <span id={id} className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
       {words === null || view.near === null ? null : (
         <SharedTooltipTrigger
-          render={<Badge variant="warning" />}
+          render={
+            <Badge
+              variant="warning"
+              render={
+                onOpenDetails === undefined ? undefined : (
+                  <button type="button" onClick={onOpenDetails} />
+                )
+              }
+            />
+          }
           label={whereItStopsWords(view, view.near, momentOf, m)}
         >
           {words}
         </SharedTooltipTrigger>
       )}
       {view.isPartial ? <NotCountedMark threadRef={threadRef} /> : null}
-    </>
+    </span>
   );
 }
 

@@ -62,7 +62,7 @@ const LiveSitesMark: RowMark = ({ thread }) => (
   />
 );
 
-const BudgetMark: RowMark = ({ thread }) => (
+export const SidebarBudgetMark: RowMark = ({ thread }) => (
   <ThreadBudgetRowMark
     threadRef={{ environmentId: thread.environmentId, threadId: thread.id }}
     thread={thread.source}
@@ -71,7 +71,6 @@ const BudgetMark: RowMark = ({ thread }) => (
 );
 
 const ROW_MARKS: ReadonlyArray<readonly [id: string, Mark: RowMark]> = [
-  ["budget", BudgetMark],
   ["load-pause", LoadPauseMark],
   ["live-sites", LiveSitesMark],
 ];

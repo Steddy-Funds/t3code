@@ -77,6 +77,7 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  onOpenThreadDetails: () => void;
   loadPaused?: boolean;
   loadPauseOfferNormal?: boolean;
 }
@@ -104,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  onOpenThreadDetails,
   loadPaused = false,
   loadPauseOfferNormal = false,
 }: ChatHeaderProps) {
@@ -485,7 +487,10 @@ export const ChatHeader = memo(function ChatHeader({
             />
           ) : null}
           {renamingTitle === null && isServerThread ? (
-            <ThreadBudgetTitleBadge threadRef={activeThreadRef} />
+            <ThreadBudgetTitleBadge
+              threadRef={activeThreadRef}
+              onOpenDetails={onOpenThreadDetails}
+            />
           ) : null}
           {renamingTitle === null && isServerThread ? (
             <SandboxBadge threadRef={activeThreadRef} />

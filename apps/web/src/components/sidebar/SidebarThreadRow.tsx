@@ -155,7 +155,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
-import { ParentThreadLink, SidebarRowMarks } from "./SidebarRowMarks";
+import { ParentThreadLink, SidebarBudgetMark, SidebarRowMarks } from "./SidebarRowMarks";
 import { SidebarRowProjectName } from "./SidebarRowProjectName";
 import {
   ThreadMachineVerdict,
@@ -1914,6 +1914,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
+  const namedTopTokens = Math.max(
+    leadingTopTokens,
+    topTokens.findIndex((token) => token.id === "projectName") + 1,
+  );
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -2086,6 +2090,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
+            <SidebarBudgetMark thread={thread} />
             <SidebarRowMarks thread={thread} />
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2429,7 +2434,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               <SidebarRowMarks thread={thread} />
-              {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {renderLine("top", topTokens.slice(leadingTopTokens, namedTopTokens))}
+              <SidebarBudgetMark thread={thread} />
+              {renderLine("top", topTokens.slice(namedTopTokens))}
             </div>
             {statusSlotLine === "top" ? statusSlot : null}
           </div>

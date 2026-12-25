@@ -44,7 +44,7 @@ const NEAR_PERCENT = 90;
 const AGENTS_SHOWN = 4;
 const NO_AMOUNTS: ReadonlyArray<ThreadBudgetAmounts> = [];
 
-export function threadBudgetsShown(
+function threadBudgetsShown(
   config: Pick<ServerConfig, "environment"> | null | undefined,
 ): boolean {
   return config?.environment.capabilities.threadBudgets === true;
@@ -249,7 +249,7 @@ export function formatBudgetUsd(usd: number, round: "down" | "up" | "exact" = "e
 export const usedWords = (used: { readonly usedUsd: number; readonly isPartial: boolean }) =>
   `${formatBudgetUsd(used.usedUsd, "down")}${used.isPartial ? "+" : ""}`;
 
-export const isOver = (money: ThreadBudgetMoney) => cents(money.leftUsd) < 0;
+const isOver = (money: ThreadBudgetMoney) => cents(money.leftUsd) < 0;
 
 export function moneyLeftWords(money: ThreadBudgetMoney, resolve: M = mSource): string {
   return isOver(money)

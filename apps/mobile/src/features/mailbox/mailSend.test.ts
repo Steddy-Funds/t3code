@@ -159,6 +159,7 @@ describe("sendMailReply after a lost connection", () => {
               } as unknown as MailMessageView,
             ]),
           postDone: async () => ({ _tag: "Success", value: HELD }),
+          postDelay: async () => ({ _tag: "Success", value: undefined }),
           postUndo: async () => ({ _tag: "Success", value: undefined }),
           clearSentDraft: () => {
             cleared += 1;
@@ -219,6 +220,7 @@ describe("sendMailReply after a lost connection", () => {
       },
       readMail: async () => mailDetail(),
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: () => {
         cleared += 1;
@@ -259,6 +261,7 @@ describe("sendMailReply after a lost connection", () => {
       postReply: async () => outcomes.shift() ?? { _tag: "Success", value: HELD },
       readMail: async () => null,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: () => {
         cleared += 1;
@@ -298,6 +301,7 @@ describe("sendMailReply after a lost connection", () => {
       postReply: async () => outcomes.shift() ?? { _tag: "Success", value: HELD },
       readMail: async () => mailDetail(),
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: () => {
         cleared += 1;
@@ -319,5 +323,104 @@ describe("sendMailReply after a lost connection", () => {
     });
     expect(cleared).toBe(0);
     expect(kept.read()[mailKey(ref)]).toBeUndefined();
+  });
+});
+
+describe("putting off mail", () => {
+  const later = "2026-12-26T09:00:00.000Z";
+
+  function setup() {
+    const posts: Array<string | null> = [];
+    const timers: Array<() => void> = [];
+    let time = Date.parse(AT);
+    let outcome: MailCommandOutcome<unknown> = { _tag: "Success", value: undefined };
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(42),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailDetail(),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postUndo: async () => {
+        throw new Error("A delay must not undo a reply");
+      },
+      postDelay: async (_ref, until) => {
+        posts.push(until);
+        return outcome;
+      },
+      clearSentDraft: () => {
+        throw new Error("A delay must not clear the draft");
+      },
+      putBackUndone: () => {
+        throw new Error("A delay must not replace the draft");
+      },
+      now: () => time,
+      schedule: (fn, ms) => {
+        expect(ms).toBe(10_000);
+        timers.push(fn);
+      },
+    });
+    return {
+      sender,
+      posts,
+      timers,
+      advance: (ms: number) => {
+        time += ms;
+      },
+      respond: (value: MailCommandOutcome<unknown>) => {
+        outcome = value;
+      },
+    };
+  }
+
+  it("starts ten seconds of Undo on acceptance and brings the mail back without touching the reply", async () => {
+    const { sender, posts, advance } = setup();
+    const request = sender.delayMail(ref, later);
+    expect(await sender.finishMail(ref, 1)).toEqual({ state: "sending" });
+    expect(await request).toEqual({ state: "delayed" });
+    const [held] = sender.getHeldList();
+    expect(held).toEqual({
+      ...ref,
+      kind: "delay",
+      until: later,
+      undoUntil: Date.parse(UNDO_UNTIL),
+    });
+    advance(9999);
+    expect(await sender.undoMail(held!)).toBeNull();
+    expect(posts).toEqual([later, null]);
+    expect(sender.getHeldList()).toEqual([]);
+  });
+
+  it("doesn't let an older timer or a late Undo take back a replacement delay", async () => {
+    const { sender, posts, timers, advance } = setup();
+    await sender.delayMail(ref, later);
+    const [first] = sender.getHeldList();
+    advance(5000);
+    await sender.delayMail(ref, UNDO_UNTIL);
+    advance(5000);
+    timers[0]!();
+    expect(await sender.undoMail(first!)).not.toBeNull();
+    const [second] = sender.getHeldList();
+    expect(second).toMatchObject({ kind: "delay", until: UNDO_UNTIL });
+    advance(5000);
+    expect(await sender.undoMail(second!)).not.toBeNull();
+    timers[1]!();
+    expect(sender.getHeldList()).toEqual([]);
+    expect(posts).toEqual([later, UNDO_UNTIL]);
+  });
+
+  it("only clears the hold when Bring back now succeeds", async () => {
+    const { sender, respond } = setup();
+    respond({ _tag: "Unknown" });
+    expect(await sender.delayMail(ref, later)).toMatchObject({ state: "refused" });
+    expect(sender.getHeldList()).toHaveLength(0);
+    respond({ _tag: "Success", value: undefined });
+    await sender.delayMail(ref, later);
+    respond({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } });
+    expect(await sender.delayMail(ref, null)).toMatchObject({ state: "refused" });
+    expect(sender.getHeldList()).toHaveLength(1);
+    respond({ _tag: "Success", value: undefined });
+    await sender.delayMail(ref, null);
+    expect(sender.getHeldList()).toEqual([]);
   });
 });

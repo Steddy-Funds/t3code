@@ -75,6 +75,43 @@ describe("thread relationships", () => {
     ).toBe(expected);
   });
 
+  it.each([
+    ["budget", "interrupted"],
+    ["load", "awaiting_children"],
+  ])("labels a parent stopped for %s on its agent's page %s", (type, expected) => {
+    const parent = ThreadId.make("parent");
+    const child = ThreadId.make("child");
+    const graph = deriveThreadRelationshipGraph({
+      threads: [
+        {
+          id: parent,
+          activityRunStatus: null,
+          latestRunId: "run-parent",
+          status: "interrupted",
+          pause: { cutRunId: null, causes: [{ type, id: "stop", at: DateTime.makeUnsafe(0) }] },
+          pendingBackgroundTasks: [{ taskId: "child", kind: "subagent", awaited: true }],
+          lineage: { parentThreadId: null },
+        },
+        {
+          id: child,
+          status: "interrupted",
+          lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
+        },
+      ] as never,
+      projection: {
+        thread: {
+          id: child,
+          lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
+        },
+        subagents: [],
+        contextTransfers: [],
+      } as never,
+    });
+    expect(threadRelationshipRowStatus(graph, immediateThreadRelationships(graph, child)[0]!)).toBe(
+      expected,
+    );
+  });
+
   const prWatch = { taskId: "pull-request-watch:github.com/o/r#1", kind: "monitor" };
   it.each([
     [[{ taskId: "a", kind: "subagent" }, prWatch], false, "agents", "1 agent"],

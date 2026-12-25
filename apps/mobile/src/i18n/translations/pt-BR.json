@@ -4901,6 +4901,38 @@
   "064af21492c230de": "Não foi possível enviar sua resposta. Tente novamente.",
   "efae3b7c2acd13c8": "Pré-visualização cancelada.",
   "3e707505cd7d6d4c": "As pré-visualizações de arquivos por streaming não estão disponíveis neste runtime.",
+  "2eace7cec8b66611": ["Uma conta de ", ["vendor"], " precisa de login em ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uma conta de ", ["vendor"], " precisa de login em ", ["host"]],
+        "other": [["count"], " contas de ", ["vendor"], " precisam de login em ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " suspendeu uma conta"],
+        "other": [["vendor"], " suspendeu ", ["count"], " contas"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " bloqueou uma conta por causa dos seus termos"],
+        "other": [["vendor"], " bloqueou ", ["count"], " contas por causa dos seus termos"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " precisam de atenção"],
   "f2fb5b61a63f3149": "Aceito",
   "883d489d2c10e9c0": ["Aceito para ", ["machine"]],
   "9438f05ee269d191": "Recusado",
@@ -5010,6 +5042,14 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Uso",
   "e968b80a38a09e77": ["Desde ", ["time"]],
+  "0a9d7d2e2661b925": ["É preciso entrar em ", ["vendor"], ", desde ", ["time"]],
+  "f7fcb6f0c6956db2": ["Suspensa por ", ["vendor"], ", desde ", ["time"]],
+  "d55f5e1487672beb": [
+    "Bloqueada por ",
+    ["vendor"],
+    " por causa dos seus termos, desde ",
+    ["time"]
+  ],
   "8f061692e703803d": ["Até ", ["time"]],
   "8c03077982024eb2": ["Até cerca de ", ["time"]],
   "a4656c0da1840e7b": [

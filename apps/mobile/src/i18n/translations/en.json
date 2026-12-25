@@ -4827,6 +4827,38 @@
   "064af21492c230de": "Could not send your answer. Try again.",
   "efae3b7c2acd13c8": "Preview cancelled.",
   "3e707505cd7d6d4c": "Streaming file previews are unavailable in this runtime.",
+  "2eace7cec8b66611": ["An ", ["vendor"], " login needs a sign-in at ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["A ", ["vendor"], " login needs a sign-in at ", ["host"]],
+        "other": [["count"], " ", ["vendor"], " logins need a sign-in at ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " put a login on hold"],
+        "other": [["vendor"], " put ", ["count"], " logins on hold"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " blocked a login over its terms"],
+        "other": [["vendor"], " blocked ", ["count"], " logins over its terms"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " need attention"],
   "f2fb5b61a63f3149": "Accepted",
   "883d489d2c10e9c0": ["Accepted for ", ["machine"]],
   "9438f05ee269d191": "Declined",
@@ -4926,6 +4958,9 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
   "e968b80a38a09e77": ["Since ", ["time"]],
+  "0a9d7d2e2661b925": [["vendor"], " needs a sign-in, since ", ["time"]],
+  "f7fcb6f0c6956db2": [["vendor"], " put it on hold, since ", ["time"]],
+  "d55f5e1487672beb": [["vendor"], " blocked it over its terms, since ", ["time"]],
   "8f061692e703803d": ["Until ", ["time"]],
   "8c03077982024eb2": ["Until around ", ["time"]],
   "a4656c0da1840e7b": [

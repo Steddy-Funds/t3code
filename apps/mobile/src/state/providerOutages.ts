@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  dismissOutages,
+  dismissUserNotices,
+  settleUserNoticeDismissals,
+  userNotices,
+} from "@t3tools/client-runtime/gateway-logins";
+import {
   type OutageFormat,
   type OutageLanguage,
   type OutageDismissals,
   outageChecks,
-  outageNotices,
-  settleOutageDismissals,
   type StandingOutage,
 } from "@t3tools/client-runtime/provider-outages";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -44,20 +46,22 @@ export function useOutageFormat(): OutageFormat {
 }
 
 export function useOutageNotices() {
+  const machines = useAtomValue(environmentPresentations.outageMachinesAtom);
   const causes = useAtomValue(environmentPresentations.outageCausesAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const notices = AsyncResult.isSuccess(preferences)
-    ? outageNotices(causes, preferences.value.providerOutageDismissals ?? NO_DISMISSALS)
+    ? userNotices(machines, causes, preferences.value.providerOutageDismissals ?? NO_DISMISSALS)
     : [];
   return {
     notices,
     dismiss: () =>
       void savePreferences({
         transform: (current) => ({
-          providerOutageDismissals: dismissOutages(
+          providerOutageDismissals: dismissUserNotices(
             current.providerOutageDismissals ?? NO_DISMISSALS,
             notices,
+            machines,
           ),
         }),
       }),
@@ -69,7 +73,7 @@ const settledDismissalsAtom = Atom.make((get): OutageDismissals | null => {
   if (!AsyncResult.isSuccess(preferences)) return null;
   const dismissals = preferences.value.providerOutageDismissals ?? NO_DISMISSALS;
   if (dismissals.length === 0) return null;
-  const settled = settleOutageDismissals(
+  const settled = settleUserNoticeDismissals(
     dismissals,
     get(environmentPresentations.outageCausesAtom),
     get(environmentPresentations.outageMachinesAtom),
@@ -84,7 +88,7 @@ export function installOutageDismissalSettling(): () => void {
       if (settled === null) return;
       void runAtomCommand(appAtomRegistry, saveMobilePreferences, {
         transform: (current) => ({
-          providerOutageDismissals: settleOutageDismissals(
+          providerOutageDismissals: settleUserNoticeDismissals(
             current.providerOutageDismissals ?? NO_DISMISSALS,
             appAtomRegistry.get(environmentPresentations.outageCausesAtom),
             appAtomRegistry.get(environmentPresentations.outageMachinesAtom),

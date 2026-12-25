@@ -248,6 +248,43 @@
   "d07e2b7e8fb4477a": "Le fichier n’a pas pu être chargé. Reconnectez-vous et réessayez.",
   "efae3b7c2acd13c8": "Aperçu annulé.",
   "3e707505cd7d6d4c": "Les aperçus de fichiers en streaming ne sont pas disponibles dans cet environnement d’exécution.",
+  "2eace7cec8b66611": ["Un compte ", ["vendor"], " nécessite une connexion sur ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Un compte ", ["vendor"], " nécessite une connexion sur ", ["host"]],
+        "other": [["count"], " comptes ", ["vendor"], " nécessitent une connexion sur ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " a suspendu un compte"],
+        "other": [["vendor"], " a suspendu ", ["count"], " comptes"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " a bloqué un compte en raison de ses conditions d’utilisation"],
+        "other": [
+          ["vendor"],
+          " a bloqué ",
+          ["count"],
+          " comptes en raison de ses conditions d’utilisation"
+        ]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " éléments à vérifier"],
   "f2fb5b61a63f3149": "Accepté",
   "883d489d2c10e9c0": ["Accepté pour ", ["machine"]],
   "9438f05ee269d191": "Refusé",
@@ -357,6 +394,14 @@
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
   "e968b80a38a09e77": ["Depuis ", ["time"]],
+  "0a9d7d2e2661b925": ["Connexion requise pour ", ["vendor"], ", depuis ", ["time"]],
+  "f7fcb6f0c6956db2": ["Suspendu par ", ["vendor"], ", depuis ", ["time"]],
+  "d55f5e1487672beb": [
+    "Bloqué par ",
+    ["vendor"],
+    " en raison de ses conditions d’utilisation, depuis ",
+    ["time"]
+  ],
   "8f061692e703803d": ["Jusqu’à ", ["time"]],
   "8c03077982024eb2": ["Jusqu’à environ ", ["time"]],
   "a4656c0da1840e7b": [

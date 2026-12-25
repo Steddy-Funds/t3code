@@ -312,6 +312,32 @@ export const ProviderOutage = Schema.Struct({
 });
 export type ProviderOutage = typeof ProviderOutage.Type;
 
+export const GatewayDashboardUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2_048),
+  Schema.isPattern(/^https:\/\/[^\s\p{Cc}/\\?#@]+(?:\/[^\s\p{Cc}\\?#]*)?(?:#[^\s\p{Cc}]*)?$/u),
+  Schema.makeFilter((url) => URL.canParse(url)),
+);
+
+export const GatewayLoginHoldReason = Schema.Literals(["account_on_hold", "terms"]);
+export type GatewayLoginHoldReason = typeof GatewayLoginHoldReason.Type;
+
+export const GatewayLogin = Schema.Struct({
+  vendor: TrimmedNonEmptyString,
+  maskedLogin: TrimmedNonEmptyString,
+  index: TrimmedNonEmptyString,
+  signInNeededSince: Schema.optionalKey(IsoDateTime),
+  hold: Schema.optionalKey(Schema.Struct({ reason: GatewayLoginHoldReason, since: IsoDateTime })),
+  switchedOff: Schema.optionalKey(Schema.Boolean),
+});
+export type GatewayLogin = typeof GatewayLogin.Type;
+
+export const GatewayLogins = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  dashboardUrl: ForwardCompatibleOptional(GatewayDashboardUrl),
+  needingUser: ForwardCompatibleArray(GatewayLogin),
+});
+export type GatewayLogins = typeof GatewayLogins.Type;
+
 export const ServerProvider = Schema.Struct({
   mcpStartupFailures: Schema.optionalKey(Schema.Array(McpStartupFailure)),
   // Only instanceId is stable enough for provider routing.
@@ -1256,6 +1282,7 @@ export const ServerConfig = Schema.Struct({
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
   /** Stream-only and opt-in, like `usageLimitSources`; absent while there is none. */
   hostPressure: Schema.optional(HostPressure),
+  gatewayLogins: Schema.optional(GatewayLogins),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -1463,6 +1490,14 @@ export const ServerConfigStreamHostPressureUpdatedEvent = Schema.Struct({
 export type ServerConfigStreamHostPressureUpdatedEvent =
   typeof ServerConfigStreamHostPressureUpdatedEvent.Type;
 
+export const ServerConfigStreamGatewayLoginsUpdatedEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("gatewayLoginsUpdated"),
+  payload: Schema.Struct({ gatewayLogins: Schema.NullOr(GatewayLogins) }),
+});
+export type ServerConfigStreamGatewayLoginsUpdatedEvent =
+  typeof ServerConfigStreamGatewayLoginsUpdatedEvent.Type;
+
 export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   availableEditors: Schema.optionalKey(ForwardCompatibleArray(EditorId)),
   shellRevealInFileManager: Schema.optionalKey(Schema.Boolean),
@@ -1506,6 +1541,7 @@ export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamEnvironmentThemesUpdatedEvent,
   ServerConfigStreamUsageLimitSourcesUpdatedEvent,
   ServerConfigStreamHostPressureUpdatedEvent,
+  ServerConfigStreamGatewayLoginsUpdatedEvent,
   ServerConfigStreamDiscoveryUpdatedEvent,
   ServerConfigStreamCheckStampsUpdatedEvent,
 ]);

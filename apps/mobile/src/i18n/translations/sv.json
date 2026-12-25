@@ -4870,6 +4870,38 @@
   "064af21492c230de": "Det gick inte att skicka ditt svar. Försök igen.",
   "efae3b7c2acd13c8": "Förhandsvisningen avbröts.",
   "3e707505cd7d6d4c": "Strömmande förhandsvisning av filer är inte tillgänglig i den här körmiljön.",
+  "2eace7cec8b66611": ["Ett ", ["vendor"], "-konto behöver loggas in på ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ett ", ["vendor"], "-konto behöver loggas in på ", ["host"]],
+        "other": [["count"], " ", ["vendor"], "-konton behöver loggas in på ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " har stängt av ett konto tills vidare"],
+        "other": [["vendor"], " har stängt av ", ["count"], " konton tills vidare"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " har spärrat ett konto på grund av sina villkor"],
+        "other": [["vendor"], " har spärrat ", ["count"], " konton på grund av sina villkor"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " behöver åtgärdas"],
   "f2fb5b61a63f3149": "Godkänd",
   "883d489d2c10e9c0": ["Godkänd för ", ["machine"]],
   "9438f05ee269d191": "Avböjd",
@@ -4972,6 +5004,9 @@
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",
   "e968b80a38a09e77": ["Sedan ", ["time"]],
+  "0a9d7d2e2661b925": ["Inloggning krävs för ", ["vendor"], ", sedan ", ["time"]],
+  "f7fcb6f0c6956db2": ["Avstängt tills vidare av ", ["vendor"], ", sedan ", ["time"]],
+  "d55f5e1487672beb": ["Spärrat av ", ["vendor"], " på grund av villkoren, sedan ", ["time"]],
   "8f061692e703803d": ["Till ", ["time"]],
   "8c03077982024eb2": ["Till omkring ", ["time"]],
   "a4656c0da1840e7b": [

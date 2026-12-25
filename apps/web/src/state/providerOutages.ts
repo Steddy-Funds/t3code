@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  dismissOutages,
+  dismissUserNotices,
+  settleUserNoticeDismissals,
+  userNotices,
+} from "@t3tools/client-runtime/gateway-logins";
+import {
   type OutageFormat,
   type OutageLanguage,
   OutageDismissals,
   outageChecks,
-  outageNotices,
-  settleOutageDismissals,
   type StandingOutage,
 } from "@t3tools/client-runtime/provider-outages";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -47,12 +49,13 @@ export function useOutageFormat(): OutageFormat {
 }
 
 export function useOutageNotices() {
+  const machines = useAtomValue(environmentPresentations.outageMachinesAtom);
   const causes = useAtomValue(environmentPresentations.outageCausesAtom);
   const [dismissals, setDismissals] = useOutageDismissals();
-  const notices = outageNotices(causes, dismissals);
+  const notices = userNotices(machines, causes, dismissals);
   return {
     notices,
-    dismiss: () => setDismissals((current) => dismissOutages(current, notices)),
+    dismiss: () => setDismissals((current) => dismissUserNotices(current, notices, machines)),
   };
 }
 
@@ -60,7 +63,7 @@ export function useSettledOutageDismissals() {
   const machines = useAtomValue(environmentPresentations.outageMachinesAtom);
   const causes = useAtomValue(environmentPresentations.outageCausesAtom);
   const [dismissals, setDismissals] = useOutageDismissals();
-  const settled = settleOutageDismissals(dismissals, causes, machines);
+  const settled = settleUserNoticeDismissals(dismissals, causes, machines);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves which dismissals still stand when a machine reports that an outage spread or ended
   useEffect(() => {
     if (settled !== dismissals) setDismissals(settled);

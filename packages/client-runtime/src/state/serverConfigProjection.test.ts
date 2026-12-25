@@ -13,7 +13,10 @@ import {
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { RpcSession } from "../rpc/session.ts";
+
 import {
+  applyServerConfigFromSession,
   applyServerConfigProjection,
   expandServerConfigStreamEvent,
   reuseUnchanged,
@@ -382,6 +385,47 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
     expect(afterClear.shellRevealInFileManager).toBeUndefined();
     expect(afterClear.shellRevealInFileManagerKind).toBeUndefined();
     expect(afterClear.directEndpoints).toBe(afterEndpoints.directEndpoints);
+  });
+});
+
+describe("applyServerConfigProjection gatewayLoginsUpdated", () => {
+  const gatewayLogins = { host: "gateway.example", needingUser: [] };
+  const apply = (current: ServerConfig, event: object) =>
+    Option.getOrThrow(
+      applyServerConfigProjection(
+        Option.some({
+          config: current,
+          latestEvent: {} as ServerConfigStreamEvent,
+          source: "live" as const,
+        }),
+        { version: 1, ...event } as ServerConfigStreamEvent,
+      ),
+    ).config;
+  const learned = (gatewayLogins: ServerConfig["gatewayLogins"] | null) => ({
+    type: "gatewayLoginsUpdated",
+    payload: { gatewayLogins },
+  });
+
+  it("holds the logins until they aren't known any more", () => {
+    const fresh = { cwd: "/workspace" } as ServerConfig;
+    const known = apply(fresh, learned(gatewayLogins));
+    expect(known).toEqual({ ...fresh, gatewayLogins });
+    expect(apply(known, learned(null))).toEqual(fresh);
+  });
+
+  it("keeps them when the server renames itself, and forgets them on a new connection", () => {
+    const [session, nextSession] = [{}, {}] as [RpcSession, RpcSession];
+    const snapshot = (cwd: string) =>
+      ({ version: 1, type: "snapshot", config: { cwd } }) as ServerConfigStreamEvent;
+    const first = applyServerConfigFromSession(Option.none(), session, snapshot("/workspace"));
+    const known = applyServerConfigFromSession(first, session, {
+      version: 1,
+      ...learned(gatewayLogins),
+    } as ServerConfigStreamEvent);
+    const renamed = applyServerConfigFromSession(known, session, snapshot("/renamed"));
+    expect(Option.getOrThrow(renamed).config).toEqual({ cwd: "/renamed", gatewayLogins });
+    const reconnected = applyServerConfigFromSession(renamed, nextSession, snapshot("/renamed"));
+    expect(Option.getOrThrow(reconnected).config).toEqual({ cwd: "/renamed" });
   });
 });
 

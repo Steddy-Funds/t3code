@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
+  type GatewayLogins,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -20,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
@@ -30,6 +32,7 @@ import {
   FAKE_READER_KEY,
   fakeBudgets,
   fakeClaudeBudget,
+  loginStatus,
   makeFakeBudgetGateway,
 } from "../../testkit/FakeBudgetGateway.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -47,6 +50,7 @@ import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 import * as GatewayBudgetFirstRead from "./GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetMessenger from "./GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./GatewayBudgetOpenings.ts";
+import * as GatewayLoginsState from "./GatewayLoginsState.ts";
 
 const START = "2030-01-01T15:00:00Z";
 const OLD = "2030-01-01T14:00:00Z";
@@ -84,6 +88,11 @@ const spareOpen = (since: string, fields: object = {}) => ({
 
 const spareClosed = (since: string, closedAt: string, reason = "used") =>
   spareOpen(since, { open: false, usd_now: 0, last_closed_at: closedAt, closed_reason: reason });
+
+const signedOut = (index: string, since: string) => ({
+  ...loginStatus("a…@example.com", index, 22),
+  sign_in_needed_since: since,
+});
 
 const withServer = <A, E, R>(
   name: string,
@@ -140,6 +149,7 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
   const parts = Layer.mergeAll(
     GatewayBudgetConnection.layer,
     GatewayBudgetFirstRead.layer,
+    GatewayLoginsState.layer,
     Layer.succeed(
       GatewayBudgetOpenings.GatewayBudgetOpenings,
       GatewayBudgetOpenings.GatewayBudgetOpenings.of({
@@ -151,10 +161,21 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
     Layer.provide(layerHttpClient),
     Layer.provide(SecretResolver.layer),
   );
-  const startPolling = Effect.map(
-    GatewayBudgetMessenger.make.pipe(Effect.provide(parts, { local: true })),
-    ({ poll }) => poll,
-  );
+  const start = Effect.gen(function* () {
+    const { poll } = yield* GatewayBudgetMessenger.make;
+    const { changes } = yield* GatewayLoginsState.GatewayLoginsState;
+    return { poll, loginChanges: changes };
+  }).pipe(Effect.provide(parts, { local: true }));
+  const startPolling = Effect.map(start, ({ poll }) => poll);
+  const startWatchingLogins = Effect.gen(function* () {
+    const { poll, loginChanges } = yield* start;
+    const learned = yield* Queue.unbounded<GatewayLogins | null>();
+    yield* loginChanges.pipe(
+      Stream.runForEach((logins) => Queue.offer(learned, logins)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    return { poll, nextLogins: Queue.take(learned) };
+  });
   const show = Effect.fnUntraced(function* (claude: object, fields: object = {}) {
     gateway.budgets = {
       ...fakeBudgets,
@@ -172,7 +193,17 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
       Effect.andThen(poll),
       Effect.andThen(told),
     );
-  return { gateway, meanwhile, opened, orchestrator, startPolling, show, told, nextRead };
+  return {
+    gateway,
+    meanwhile,
+    opened,
+    orchestrator,
+    startPolling,
+    startWatchingLogins,
+    show,
+    told,
+    nextRead,
+  };
 });
 
 const setQuestion = Effect.fnUntraced(function* (status: "pending" | "resolved") {
@@ -484,40 +515,192 @@ describe("GatewayBudgetMessenger", () => {
     }),
   );
 
-  it.effect.each([
-    { gone: "archived", type: "thread.archive" as const },
-    { gone: "deleted", type: "thread.delete" as const },
-  ])("doesn't read for a managing thread that is $gone", ({ type }) =>
-    withServer("no-thread", ({ gateway, orchestrator, startPolling, show }) =>
+  const readsInThreeMinutes = Effect.fnUntraced(function* (
+    { requests }: ReturnType<typeof makeFakeBudgetGateway>,
+    poll: Effect.Effect<void>,
+  ) {
+    requests.length = 0;
+    for (let tick = 0; tick < 36; tick++) {
+      yield* poll;
+      yield* TestClock.adjust("5 seconds");
+    }
+    return requests.length;
+  });
+
+  it.effect("reads once a minute for its messages and the logins together", () =>
+    withServer("one-read", ({ gateway, startWatchingLogins, show, told }) =>
       Effect.gen(function* () {
-        const poll = yield* startPolling;
-        yield* orchestrator.dispatch({
-          type,
-          commandId: CommandId.make("put-managing-thread-away"),
-          threadId: managingThreadId,
-        });
-        yield* TestClock.adjust("1 minute");
-        yield* show(spareOpen(after(1)));
-        yield* poll;
-        assert.lengthOf(gateway.requests, 0);
+        const { poll, nextLogins } = yield* startWatchingLogins;
+        yield* show({ ...spareOpen(after(0)), logins: [signedOut("1", after(0))] });
+        assert.equal(yield* readsInThreeMinutes(gateway, poll), 3);
+        startsWith(yield* told, ["SPARE OPEN"]);
+        assert.lengthOf((yield* nextLogins)?.needingUser ?? [], 1);
       }),
     ),
   );
 
   it.effect.each([
-    { setting: "no thread", gatewayBudget: { managingThreadId: "" } },
-    { setting: "another server's thread", gatewayBudget: { managingThreadId: "thread:elsewhere" } },
-    { setting: "no address", gatewayBudget: { url: "" } },
-  ])("doesn't read with $setting set", ({ gatewayBudget }) =>
+    { gone: "archived", type: "thread.archive" as const },
+    { gone: "deleted", type: "thread.delete" as const },
+  ])("only reads the logins for a managing thread that is $gone", ({ type }) =>
+    withServer("no-thread", ({ gateway, opened, orchestrator, startWatchingLogins, show, told }) =>
+      Effect.gen(function* () {
+        const { poll, nextLogins } = yield* startWatchingLogins;
+        yield* orchestrator.dispatch({
+          type,
+          commandId: CommandId.make("put-managing-thread-away"),
+          threadId: managingThreadId,
+        });
+        yield* show({ ...spareOpen(after(0)), logins: [signedOut("1", after(0))] });
+        assert.equal(yield* readsInThreeMinutes(gateway, poll), 3);
+        assert.lengthOf((yield* nextLogins)?.needingUser ?? [], 1);
+        assert.lengthOf(opened, 0);
+        if (type === "thread.archive") assert.deepEqual(yield* told, []);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { setting: "no thread", gatewayBudget: { managingThreadId: "" }, reads: 3 },
+    {
+      setting: "another server's thread",
+      gatewayBudget: { managingThreadId: "thread:elsewhere" },
+      reads: 3,
+    },
+    { setting: "no address", gatewayBudget: { url: "" }, reads: 0 },
+  ])("reads $reads times in three minutes with $setting set", ({ gatewayBudget, reads }) =>
     withServer(
       "not-set",
-      ({ gateway, startPolling, nextRead }) =>
+      ({ gateway, opened, startPolling, show, told }) =>
         Effect.gen(function* () {
           const poll = yield* startPolling;
-          yield* nextRead(poll, spareOpen(after(1)));
-          assert.lengthOf(gateway.requests, 0);
+          yield* show(spareOpen(after(0)));
+          assert.equal(yield* readsInThreeMinutes(gateway, poll), reads);
+          assert.lengthOf(opened, 0);
+          assert.deepEqual(yield* told, []);
         }),
       gatewayBudget,
+    ),
+  );
+
+  it.effect("keeps the logins over a read that fails, and tells none from not known", () =>
+    withServer("logins", ({ gateway, startWatchingLogins, nextRead }) =>
+      Effect.gen(function* () {
+        const { poll, nextLogins } = yield* startWatchingLogins;
+        const first = signedOut("1", after(1));
+        const second = {
+          ...loginStatus("b…@example.com", "2", 40),
+          sign_in_needed_since: null,
+          provider_hold: { reason: "terms", since: after(2) },
+        };
+        const firstTold = {
+          vendor: "claude",
+          maskedLogin: "a…@example.com",
+          index: "1",
+          signInNeededSince: after(1),
+        };
+        const host = "gateway.example.test";
+        yield* nextRead(poll, { logins: [first] });
+        assert.deepEqual(yield* nextLogins, { host, needingUser: [firstTold] });
+
+        for (const fault of [
+          { _tag: "Down" } as const,
+          { _tag: "Answers", status: 500, body: "<html>" } as const,
+          { _tag: "Answers", status: 200, body: "{}" } as const,
+        ]) {
+          gateway.fault = fault;
+          yield* nextRead(poll, { logins: [] });
+        }
+        gateway.fault = null;
+        yield* nextRead(poll, { logins: [first, second] });
+        assert.deepEqual(yield* nextLogins, {
+          host,
+          needingUser: [
+            firstTold,
+            {
+              vendor: "claude",
+              maskedLogin: "b…@example.com",
+              index: "2",
+              hold: { reason: "terms", since: after(2) },
+            },
+          ],
+        });
+
+        yield* nextRead(poll, { logins: [{ ...first, sign_in_needed_since: null }] });
+        assert.deepEqual(yield* nextLogins, { host, needingUser: [] });
+        yield* nextRead(poll, {});
+        assert.isNull(yield* nextLogins);
+
+        const restarted = yield* startWatchingLogins;
+        gateway.fault = { _tag: "Down" };
+        yield* nextRead(restarted.poll, { logins: [first] });
+        gateway.fault = null;
+        yield* nextRead(restarted.poll, { logins: [first] });
+        assert.deepEqual(yield* restarted.nextLogins, { host, needingUser: [firstTold] });
+      }),
+    ),
+  );
+
+  it.effect("marks a login that is switched off, and takes a new reason for on hold", () =>
+    withServer("login-kinds", ({ startWatchingLogins, nextRead }) =>
+      Effect.gen(function* () {
+        const { poll, nextLogins } = yield* startWatchingLogins;
+        const provider_hold = { reason: "a_later_reason", since: after(0) };
+        yield* nextRead(poll, {
+          logins: [
+            { ...signedOut("1", after(0)), enabled: false },
+            { ...loginStatus("b…@example.com", "2", 40), provider_hold },
+            { ...loginStatus("c…@example.com", "3", 40), sign_in_needed_since: "soon" },
+          ],
+        });
+        assert.deepEqual((yield* nextLogins)?.needingUser, [
+          {
+            vendor: "claude",
+            maskedLogin: "a…@example.com",
+            index: "1",
+            signInNeededSince: after(0),
+            switchedOff: true,
+          },
+          {
+            vendor: "claude",
+            maskedLogin: "b…@example.com",
+            index: "2",
+            hold: { reason: "account_on_hold", since: after(0) },
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("passes on the dashboard's address with its # part, and no other kind of address", () =>
+    withServer("dashboard", ({ startWatchingLogins, nextRead }) =>
+      Effect.gen(function* () {
+        const { poll, nextLogins } = yield* startWatchingLogins;
+        const page = "https://dashboard.gateway.example/management.html#/oauth";
+        const given = [
+          page,
+          "https://dashboard.gateway.example/",
+          null,
+          "http://dashboard.gateway.example/",
+          "https://someone@dashboard.gateway.example/",
+          "https://someone:word@dashboard.gateway.example/",
+          "https://dashboard.gateway.example/?key=1#/oauth",
+          "javascript:alert(1)",
+          "https://",
+          7,
+        ];
+        const passedOn: Array<string | undefined> = [];
+        for (const [index, dashboard_url] of given.entries()) {
+          const logins = [signedOut("1", after(index - given.length))];
+          yield* nextRead(poll, { logins }, { dashboard_url });
+          passedOn.push((yield* nextLogins)?.dashboardUrl);
+        }
+        assert.deepEqual(passedOn, [
+          page,
+          "https://dashboard.gateway.example/",
+          ...given.slice(2).map(() => undefined),
+        ]);
+      }),
     ),
   );
 

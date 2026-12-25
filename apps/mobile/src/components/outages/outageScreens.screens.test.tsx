@@ -10,6 +10,7 @@ import {
   CALM_HOST_PRESSURE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  type GatewayLogins,
   type HostPressure,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -24,6 +25,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Linking } from "react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -50,6 +52,7 @@ type Machine = {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly hostPressure?: HostPressure;
   readonly settings?: ServerSettings;
+  readonly gatewayLogins?: GatewayLogins;
 };
 
 const provider = (
@@ -84,6 +87,7 @@ const configOf = ({
   providers,
   hostPressure,
   settings = DEFAULT_SERVER_SETTINGS,
+  gatewayLogins,
 }: Machine) =>
   ({
     environment: {
@@ -96,6 +100,7 @@ const configOf = ({
     settings,
     providers,
     ...(hostPressure ? { hostPressure } : {}),
+    ...(gatewayLogins ? { gatewayLogins } : {}),
   }) as unknown as ServerConfig;
 
 const entryOf = (label: string): ConnectionCatalogEntry => ({
@@ -409,5 +414,58 @@ describe("a model that can't run", () => {
         "Check",
       ]),
     );
+  });
+});
+
+describe("a login at the gateway that needs the user", () => {
+  const SINCE = "2026-07-24T12:00:00.000Z";
+  const dashboardUrl = "https://dashboard.gateway.example/management.html#/oauth";
+  const studio = (needingUser: GatewayLogins["needingUser"]): Machine => ({
+    label: "studio",
+    providers: [],
+    gatewayLogins: { host: "gateway.example", dashboardUrl, needingUser },
+  });
+  const signedOut = (index: string, maskedLogin: string) => ({
+    vendor: "claude",
+    maskedLogin,
+    index,
+    signInNeededSince: SINCE,
+  });
+  const onHold = {
+    vendor: "claude",
+    maskedLogin: "c…@example.com",
+    index: "3",
+    hold: { reason: "account_on_hold", since: SINCE },
+  } as const;
+  const line = (login: string) => expect.stringMatching(new RegExp(`^${login} · Since Jul 24 `));
+
+  it("is named on Home, and opens to each login and the gateway's dashboard", async () => {
+    using openURL = vi.spyOn(Linking, "openURL");
+    await using screen = await open(
+      [studio([signedOut("1", "a…@example.com"), signedOut("2", "b…@example.com")])],
+      home,
+    );
+    const title = "2 Claude logins need a sign-in at gateway.example";
+    expect(screen.words()).toEqual([title]);
+    await screen.press(screen.controls("button", "Details")[0]);
+    expect(screen.words()).toEqual([
+      title,
+      line("a…@example.com"),
+      line("b…@example.com"),
+      "Sign in",
+      "Dismiss",
+    ]);
+    await screen.press(screen.controls("button", "Sign in")[0]);
+    expect(openURL).toHaveBeenCalledExactlyOnceWith(dashboardUrl);
+  });
+
+  it("says what the provider did to a login it blocked, with nothing to open", async () => {
+    await using screen = await open([studio([onHold])], home);
+    const title = "Claude put a login on hold";
+    expect(screen.words()).toEqual([title]);
+    await screen.press(screen.controls("button", "Details")[0]);
+    expect(screen.words()).toEqual([title, line("c…@example.com"), "Dismiss"]);
+    await screen.press(screen.controls("button", "Dismiss").at(-1));
+    expect(screen.words()).toEqual([]);
   });
 });

@@ -260,6 +260,44 @@
   "d07e2b7e8fb4477a": "Nie udało się wczytać pliku. Połącz się ponownie i spróbuj jeszcze raz.",
   "efae3b7c2acd13c8": "Anulowano podgląd.",
   "3e707505cd7d6d4c": "Strumieniowe podglądy plików są niedostępne w tym środowisku uruchomieniowym.",
+  "2eace7cec8b66611": ["Konto ", ["vendor"], " wymaga logowania na ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " konta ", ["vendor"], " wymagają logowania na ", ["host"]],
+        "many": [["count"], " kont ", ["vendor"], " wymaga logowania na ", ["host"]],
+        "one": ["Konto ", ["vendor"], " wymaga logowania na ", ["host"]],
+        "other": [["count"], " konta ", ["vendor"], " wymaga logowania na ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " konta zawieszone przez ", ["vendor"]],
+        "many": [["count"], " kont zawieszonych przez ", ["vendor"]],
+        "one": ["Konto zawieszone przez ", ["vendor"]],
+        "other": [["count"], " konta zawieszonego przez ", ["vendor"]]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " konta zablokowane przez ", ["vendor"], " z powodu regulaminu"],
+        "many": [["count"], " kont zablokowanych przez ", ["vendor"], " z powodu regulaminu"],
+        "one": ["Konto zablokowane przez ", ["vendor"], " z powodu regulaminu"],
+        "other": [["count"], " konta zablokowanego przez ", ["vendor"], " z powodu regulaminu"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": ["Wymaga uwagi: ", ["count"]],
   "f2fb5b61a63f3149": "Zaakceptowano",
   "883d489d2c10e9c0": ["Zaakceptowano dla ", ["machine"]],
   "9438f05ee269d191": "Odrzucono",
@@ -366,6 +404,9 @@
   "b1b6544a2908aef6": "Zgłoszenia",
   "883cb1fd1467ce6f": "Użycie",
   "e968b80a38a09e77": ["Od ", ["time"]],
+  "0a9d7d2e2661b925": ["Wymagane logowanie w ", ["vendor"], ", od ", ["time"]],
+  "f7fcb6f0c6956db2": ["Zawieszone przez ", ["vendor"], ", od ", ["time"]],
+  "d55f5e1487672beb": ["Zablokowane przez ", ["vendor"], " z powodu regulaminu, od ", ["time"]],
   "8f061692e703803d": ["Do ", ["time"]],
   "8c03077982024eb2": ["Do około ", ["time"]],
   "a4656c0da1840e7b": [

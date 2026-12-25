@@ -56,6 +56,8 @@ If your CLIProxyAPI gateway gives each key a budget, connect it so agents can se
 3. Pick the **Managing thread**, the only thread that can change budgets.
 4. Click **Check connection**.
 
+**When a login at the gateway needs you**: With a manager key, T3 Code shows a notice when one of the gateway's logins needs a new sign-in or its provider blocked it, even while the other logins still answer. You need no managing thread for this. **Sign in** opens the gateway's dashboard. A dismissed notice stays away until that login works again, and **Settings → Providers → Gateway budget** keeps listing the login. It needs a gateway version that reports this.
+
 **Add the key without typing it** (Linux and macOS): Save the key on one line in `<t3-home>/userdata/gateway-budget.key` on the environment's machine, as the user T3 Code runs as, with mode `600`. Save the gateway URL first. T3 Code stores the key and deletes the file within a minute, or when you click **Check connection**, which also tells you if the file was not accepted. A new file replaces the saved key.
 
 ## Connect an HTTP quota source

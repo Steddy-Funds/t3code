@@ -41,7 +41,7 @@ import * as EnvironmentSessions from "./environmentSessions.ts";
 import { followStreamInEnvironment, removedEnvironmentIds } from "./environmentStreams.ts";
 import { persistQuery } from "./queryPersistence.ts";
 import {
-  applyServerConfigProjection,
+  applyServerConfigFromSession,
   reuseUnchanged,
   type ServerConfigProjection,
   withoutEnvironmentThemes,
@@ -60,6 +60,7 @@ export interface ServerConfigSubscriptionOptions {
   readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
+  readonly gatewayLogins?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
@@ -191,6 +192,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
         usageLimitSources: _sources,
         lastEventLoopStall: _stall,
         hostPressure: _pressure,
+        gatewayLogins: _gatewayLogins,
         serverTime: _serverTime,
         ...cacheable
       } = config;
@@ -278,6 +280,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ...(environmentThemes ? { environmentThemes: true } : {}),
       ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(subscription.hostPressure === true ? { hostPressure: true } : {}),
+      ...(subscription.gatewayLogins === true ? { gatewayLogins: true } : {}),
       ...(subscription.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
       ...(subscription.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
       ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
@@ -288,15 +291,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       Effect.succeed(configInput),
     ).pipe(
       Stream.map(([session, event]): Update => (current) => {
-        const snapshotSession =
-          event.type === "snapshot" || event.type === "compactSnapshot"
-            ? session
-            : Option.getOrUndefined(current)?.snapshotSession;
-        const next = Option.map(applyServerConfigProjection(current, event), (projection) =>
-          projection.snapshotSession === snapshotSession
-            ? projection
-            : { ...projection, snapshotSession },
-        );
+        const next = applyServerConfigFromSession(current, session, event);
         return fetchedCatalogs.length === 0
           ? next
           : Option.map(next, (projection) =>

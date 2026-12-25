@@ -253,6 +253,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
           label: serverConfig?.environment.label ?? entry.target.label,
           connected: providers !== null,
           providers: (providers ?? []).filter((provider) => (provider.outages?.length ?? 0) > 0),
+          ...(serverConfig?.gatewayLogins === undefined
+            ? {}
+            : { gatewayLogins: serverConfig.gatewayLogins }),
         };
       },
     );

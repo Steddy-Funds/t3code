@@ -1,16 +1,23 @@
 import {
+  isLoginNotice,
+  type LoginNotice,
+  loginSince,
+  type UserNotice,
+  userNoticeCountTitle,
+  userNoticeTitle,
+  userNoticeTitleWithMachines,
+} from "@t3tools/client-runtime/gateway-logins";
+import {
   type OutageNotice,
   outageAction,
-  outageCountTitle,
   outageEndKnown,
   outageExplanation,
   outagePlace,
   outageTimeText,
-  outageTitle,
-  outageTitleWithMachines,
 } from "@t3tools/client-runtime/provider-outages";
 import { msg } from "gt-i18n";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import type { ReactNode } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { openProviders } from "../../navigation/rootNavigation.ts";
@@ -30,7 +37,7 @@ import { OutageDot } from "../outages/OutageDot.tsx";
 import { OutageLogo } from "../outages/OutageLogo.tsx";
 
 export function ProviderOutagePill(props: {
-  readonly notices: readonly [OutageNotice, ...OutageNotice[]];
+  readonly notices: readonly [UserNotice, ...UserNotice[]];
   readonly expanded: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
   readonly onDismiss: () => void;
@@ -42,10 +49,10 @@ export function ProviderOutagePill(props: {
   const [first] = notices;
   const several = notices.length > 1;
   const title = several
-    ? outageCountTitle(notices.length)
+    ? userNoticeCountTitle(notices)
     : expanded
-      ? outageTitle(first, language)
-      : outageTitleWithMachines(first, language);
+      ? userNoticeTitle(first, language)
+      : userNoticeTitleWithMachines(first, language);
   return (
     <View
       layout={{ borderWidth: 1, overflow: "hidden" }}
@@ -93,15 +100,22 @@ export function ProviderOutagePill(props: {
             layout={{ flex: 0, maxHeight: 280 }}
           >
             <ScrollViewContent>
-              {notices.map((notice, index) => (
-                <OutageRow
-                  key={notice.key}
-                  notice={notice}
-                  titled={several}
-                  divider={index > 0}
-                  onLeave={() => props.onExpandedChange(false)}
-                />
-              ))}
+              {notices.map((notice, index) => {
+                const place = {
+                  titled: several,
+                  divider: index > 0,
+                };
+                return isLoginNotice(notice) ? (
+                  <LoginRow key={notice.key} notice={notice} {...place} />
+                ) : (
+                  <OutageRow
+                    key={notice.key}
+                    notice={notice}
+                    {...place}
+                    onLeave={() => props.onExpandedChange(false)}
+                  />
+                );
+              })}
             </ScrollViewContent>
           </ScrollView>
           <Pressable
@@ -118,16 +132,17 @@ export function ProviderOutagePill(props: {
   );
 }
 
-function OutageRow(props: {
-  readonly notice: OutageNotice;
+interface RowPlace {
   readonly titled: boolean;
   readonly divider: boolean;
-  readonly onLeave: () => void;
-}) {
-  const theme = useTheme();
+}
+
+function OutageRow(
+  props: RowPlace & { readonly notice: OutageNotice; readonly onLeave: () => void },
+) {
   const m = useMessages();
   const format = useOutageFormat();
-  const { notice, titled } = props;
+  const { notice, titled, divider } = props;
   const check = useOutageCheck(notice.standing);
   const place = outagePlace(notice, { brief: titled });
   const explanation = titled ? null : outageExplanation(notice.kind);
@@ -136,6 +151,57 @@ function OutageRow(props: {
     : !titled || outageEndKnown(notice, format)
       ? m(outageTimeText(notice, format))
       : null;
+  return (
+    <NoticeRow
+      notice={notice}
+      titled={titled}
+      divider={divider}
+      button={<OutageButton notice={notice} check={check} onLeave={props.onLeave} />}
+    >
+      <NoticeLine>
+        {[typeof place === "string" ? place : m(place), time].filter(Boolean).join(" · ")}
+      </NoticeLine>
+      {explanation === null ? null : <NoticeLine>{m(explanation)}</NoticeLine>}
+    </NoticeRow>
+  );
+}
+
+function LoginRow({ notice, ...rowPlace }: RowPlace & { readonly notice: LoginNotice }) {
+  const m = useMessages();
+  const format = useOutageFormat();
+  const { dashboardUrl } = notice;
+  return (
+    <NoticeRow
+      {...rowPlace}
+      notice={notice}
+      button={
+        dashboardUrl === null ? null : (
+          <Button
+            label={m(msg("Sign in"))}
+            tone="primary"
+            compact
+            onPress={() => openUrl(dashboardUrl)}
+          />
+        )
+      }
+    >
+      {notice.logins.map((need) => (
+        <NoticeLine key={need.key}>{`${need.login} · ${m(loginSince(need, format))}`}</NoticeLine>
+      ))}
+    </NoticeRow>
+  );
+}
+
+function NoticeRow(
+  props: RowPlace & {
+    readonly notice: UserNotice;
+    readonly button: ReactNode;
+    readonly children: ReactNode;
+  },
+) {
+  const theme = useTheme();
+  const m = useMessages();
+  const language = useOutageLanguage();
   return (
     <View>
       {props.divider ? (
@@ -150,25 +216,27 @@ function OutageRow(props: {
           paddingBottom: 8,
         }}
       >
-        {titled ? <OutageLogo cause={notice} /> : null}
+        {props.titled ? <OutageLogo cause={props.notice} /> : null}
         <View layout={{ flex: 1, minWidth: 0, gap: 2 }}>
-          {titled ? (
+          {props.titled ? (
             <Text fontSize={13} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
-              {m(outageTitle(notice, format))}
+              {m(userNoticeTitle(props.notice, language))}
             </Text>
           ) : null}
-          <Text fontSize={12} color={theme.muted} numberOfLines={0}>
-            {[typeof place === "string" ? place : m(place), time].filter(Boolean).join(" · ")}
-          </Text>
-          {explanation === null ? null : (
-            <Text fontSize={12} color={theme.muted} numberOfLines={0}>
-              {m(explanation)}
-            </Text>
-          )}
+          {props.children}
         </View>
-        <OutageButton notice={notice} check={check} onLeave={props.onLeave} />
+        {props.button}
       </View>
     </View>
+  );
+}
+
+function NoticeLine({ children }: { readonly children: string }) {
+  const theme = useTheme();
+  return (
+    <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+      {children}
+    </Text>
   );
 }
 

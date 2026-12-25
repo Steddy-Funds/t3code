@@ -119,6 +119,8 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
+import { GatewayBudgetStatus } from "./gatewayBudget/GatewayBudgetApi.ts";
+import * as GatewayLoginsState from "./gatewayBudget/GatewayLoginsState.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
@@ -136,6 +138,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import { fakeBudgets, fakeClaudeBudget, loginStatus } from "../testkit/FakeBudgetGateway.ts";
 import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
 import {
   sameProvidersIgnoringCheckedAt,
@@ -437,6 +440,7 @@ const makeLayerConfigSources = () => {
     ExternalLauncher.layer,
     SessionStore.layer,
     PairingGrantStore.layer,
+    GatewayLoginsState.layer,
     Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({
@@ -2881,6 +2885,94 @@ it.effect(
 
       yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
+);
+
+const decodeGatewayBudgetStatus = Schema.decodeUnknownEffect(GatewayBudgetStatus);
+
+it.effect("subscribeServerConfig passes on the gateway's logins to the client that asks", () =>
+  Effect.gen(function* () {
+    const logins = yield* GatewayLoginsState.GatewayLoginsState;
+    const gatewayUrl = "https://gateway.example";
+    const learnSignedOut = Effect.fnUntraced(function* (since: string | null) {
+      const login = { ...loginStatus("a…@example.com", "1", 22), sign_in_needed_since: since };
+      const budgets = yield* decodeGatewayBudgetStatus({
+        ...fakeBudgets,
+        providers: [{ ...fakeClaudeBudget, logins: [login] }],
+      });
+      if (!budgets.enabled) return yield* Effect.die("Expected budgets that are on");
+      yield* logins.learn(gatewayUrl, budgets);
+    });
+    yield* learnSignedOut("2026-10-25T00:00:00.000Z");
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
+              discard: true,
+            })
+          : Effect.void,
+    }).pipe(
+      Effect.provide(
+        makeServerConfigRpcLayer("gateway-logins").pipe(
+          Layer.provide(layerServerConfigRpcServices("gateway-logins")),
+        ),
+      ),
+    );
+    const subscribe = Effect.fnUntraced(function* (id: string, payload: object) {
+      const requestId = RpcMessage.RequestId(id);
+      yield* server.write(0, {
+        _tag: "Request",
+        id: requestId,
+        tag: WS_METHODS.subscribeServerConfig,
+        payload,
+        headers: Headers.empty,
+      });
+      const snapshot = yield* Queue.take(responses);
+      assert.equal(snapshot.type, "snapshot");
+      yield* server.write(0, { _tag: "Ack", requestId });
+      return requestId;
+    });
+
+    const older = yield* subscribe("older-client", {});
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ defaultAutoPull: true });
+    assert.equal((yield* Queue.take(responses)).type, "settingsUpdated");
+    yield* server.write(0, { _tag: "Interrupt", requestId: older, interruptors: [] });
+
+    const requestId = yield* subscribe("client", { gatewayLogins: true });
+    assert.deepEqual(yield* Queue.take(responses), {
+      version: 1,
+      type: "gatewayLoginsUpdated",
+      payload: {
+        gatewayLogins: {
+          host: "gateway.example",
+          needingUser: [
+            {
+              vendor: "claude",
+              maskedLogin: "a…@example.com",
+              index: "1",
+              signInNeededSince: "2026-10-25T00:00:00.000Z",
+            },
+          ],
+        },
+      },
+    });
+    yield* server.write(0, { _tag: "Ack", requestId });
+    yield* learnSignedOut(null);
+    assert.deepEqual(yield* Queue.take(responses), {
+      version: 1,
+      type: "gatewayLoginsUpdated",
+      payload: { gatewayLogins: { host: "gateway.example", needingUser: [] } },
+    });
+    yield* server.write(0, { _tag: "Ack", requestId });
+    yield* logins.forget;
+    assert.deepEqual(yield* Queue.take(responses), {
+      version: 1,
+      type: "gatewayLoginsUpdated",
+      payload: { gatewayLogins: null },
+    });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 
 it.effect("a git action that fails partway still refreshes the repository status", () =>

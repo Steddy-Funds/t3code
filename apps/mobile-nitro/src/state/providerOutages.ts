@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import {
-  dismissOutages,
+  dismissUserNotices,
+  settleUserNoticeDismissals,
+  userNotices,
+} from "@t3tools/client-runtime/gateway-logins";
+import {
   type OutageFormat,
   type OutageLanguage,
   outageChecks,
-  outageNotices,
-  settleOutageDismissals,
   type StandingOutage,
 } from "@t3tools/client-runtime/provider-outages";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -50,20 +52,22 @@ export function useOutageFormat(): OutageFormat {
 }
 
 export function useOutageNotices() {
+  const machines = useAtomValue(environmentPresentations.outageMachinesAtom);
   const causes = useAtomValue(environmentPresentations.outageCausesAtom);
   const loaded = useAtomValue(preferencesLoadedAtom);
   const dismissals = useAtomValue(
     preferencesAtom,
     (preferences) => preferences.providerOutageDismissals,
   );
-  const notices = loaded ? outageNotices(causes, dismissals) : [];
+  const notices = loaded ? userNotices(machines, causes, dismissals) : [];
   return {
     notices,
     dismiss: () =>
       void savePreferences({
-        providerOutageDismissals: dismissOutages(
+        providerOutageDismissals: dismissUserNotices(
           readPreferences().providerOutageDismissals,
           notices,
+          machines,
         ),
       }),
   };
@@ -73,7 +77,7 @@ const settledDismissalsAtom = Atom.make((get) => {
   if (!get(preferencesLoadedAtom)) return null;
   const dismissals = get(preferencesAtom).providerOutageDismissals;
   if (dismissals.length === 0) return null;
-  const settled = settleOutageDismissals(
+  const settled = settleUserNoticeDismissals(
     dismissals,
     get(environmentPresentations.outageCausesAtom),
     get(environmentPresentations.outageMachinesAtom),

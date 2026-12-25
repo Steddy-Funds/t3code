@@ -1,17 +1,23 @@
 import {
+  isLoginNotice,
+  type LoginNotice,
+  loginSince,
+  type UserNotice,
+  userNoticeCountTitle,
+  userNoticeTitle,
+} from "@t3tools/client-runtime/gateway-logins";
+import {
   type OutageNotice,
   outageAction,
-  outageCountTitle,
   outageDetails,
   outageEndKnown,
   outageExplanation,
   outagePlace,
   outageTimeText,
-  outageTitle,
 } from "@t3tools/client-runtime/provider-outages";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ArrowUpRightIcon, XIcon } from "lucide-react";
-import { memo, type ReactElement, useState } from "react";
+import { XIcon } from "lucide-react";
+import { memo, type ReactElement, type ReactNode, useState } from "react";
 
 import {
   useOutageCheck,
@@ -20,6 +26,7 @@ import {
   useOutageNotices,
 } from "../../state/providerOutages";
 import { OutageCheckButton } from "../outages/OutageCheckButton";
+import { OutageLinkButton } from "../outages/OutageLinkButton";
 import { OutageLogo } from "../outages/OutageLogo";
 import { useOutageFixes } from "../outages/useOutageFixes";
 import { Button, InlineButton } from "../ui/button";
@@ -56,25 +63,25 @@ export const SidebarOutageNotice = memo(function SidebarOutageNotice() {
   );
   return (
     <section
-      aria-label={several ? m(outageCountTitle(notices.length)) : m(outageTitle(first, language))}
+      aria-label={several ? m(userNoticeCountTitle(notices)) : m(userNoticeTitle(first, language))}
       data-outage-notice
       className="mx-(--sidebar-row-content-inset) flex max-h-[50svh] flex-col rounded-lg border bg-card text-card-foreground text-xs shadow-xs/5"
     >
       {several ? (
         <header className="flex shrink-0 items-center justify-between gap-2 border-b px-2 py-1.5 font-medium">
-          <span>{m(outageCountTitle(notices.length))}</span>
+          <span>{m(userNoticeCountTitle(notices))}</span>
           {dismissButton}
         </header>
       ) : null}
       <div className="flex min-h-0 flex-col divide-y overflow-y-auto overscroll-contain px-2">
-        {shown.map((notice) => (
-          <OutageRow
-            key={notice.key}
-            notice={notice}
-            brief={several}
-            dismissButton={several ? null : dismissButton}
-          />
-        ))}
+        {shown.map((notice) => {
+          const place = { brief: several, dismissButton: several ? null : dismissButton };
+          return isLoginNotice(notice) ? (
+            <LoginRow key={notice.key} notice={notice} {...place} />
+          ) : (
+            <OutageRow key={notice.key} notice={notice} {...place} />
+          );
+        })}
       </div>
       {foldable > 0 ? (
         <footer className="shrink-0 border-t px-2 py-1.5">
@@ -87,15 +94,13 @@ export const SidebarOutageNotice = memo(function SidebarOutageNotice() {
   );
 });
 
-function OutageRow({
-  notice,
-  brief,
-  dismissButton,
-}: {
-  readonly notice: OutageNotice;
+interface RowPlace {
   readonly brief: boolean;
   readonly dismissButton: ReactElement | null;
-}) {
+}
+
+function OutageRow({ notice, ...rowPlace }: RowPlace & { readonly notice: OutageNotice }) {
+  const { brief } = rowPlace;
   const m = useMessages();
   const format = useOutageFormat();
   const check = useOutageCheck(notice.standing);
@@ -109,8 +114,6 @@ function OutageRow({
     outageExplanation(notice.kind) !== null ||
     details.length > 1 ||
     (details[0]?.models?.includes(", ") ?? false);
-  const button = <OutageButton notice={notice} check={check} brief={brief} />;
-  const title = <span>{m(outageTitle(notice, format))}</span>;
   const timeTakesPlace = brief && outageAction(notice)?.type === "check";
   const where = timeTakesPlace ? (
     <div className="grid wrap-anywhere *:col-start-1 *:row-start-1">
@@ -120,14 +123,71 @@ function OutageRow({
   ) : (
     <p className="wrap-anywhere">{placeText}</p>
   );
-  const tooltip = <OutageDetails notice={notice} />;
-  const place = explained ? (
-    <SharedTooltipTrigger render={<div tabIndex={0} />} label={tooltip} side="right">
-      {where}
-    </SharedTooltipTrigger>
-  ) : (
-    where
+  return (
+    <NoticeRow
+      {...rowPlace}
+      notice={notice}
+      details={explained ? <OutageDetails notice={notice} /> : null}
+      place={where}
+      time={!brief || timeInPlace ? time : null}
+      button={<OutageButton notice={notice} check={check} brief={brief} />}
+    />
   );
+}
+
+function LoginRow({ notice, ...rowPlace }: RowPlace & { readonly notice: LoginNotice }) {
+  const m = useMessages();
+  const format = useOutageFormat();
+  const [first, second] = notice.logins;
+  const since = m(loginSince(first, format));
+  return (
+    <NoticeRow
+      {...rowPlace}
+      notice={notice}
+      details={
+        second === undefined ? null : (
+          <ul className="grid gap-1">
+            {notice.logins.map((need) => (
+              <li key={need.key}>
+                <span className="font-medium">{need.login}</span>
+                {` · ${m(loginSince(need, format))}`}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      place={<p className="wrap-anywhere">{second === undefined ? first.login : since}</p>}
+      time={second === undefined ? since : null}
+      button={
+        notice.dashboardUrl === null ? null : (
+          <OutageLinkButton url={notice.dashboardUrl}>
+            <T>Sign in</T>
+          </OutageLinkButton>
+        )
+      }
+    />
+  );
+}
+
+function NoticeRow({
+  notice,
+  brief,
+  dismissButton,
+  details,
+  place,
+  time,
+  button,
+}: RowPlace & {
+  readonly notice: UserNotice;
+  readonly details: ReactNode;
+  readonly place: ReactNode;
+  readonly time: string | null;
+  readonly button: ReactNode;
+}) {
+  const m = useMessages();
+  const language = useOutageLanguage();
+  const title = <span>{m(userNoticeTitle(notice, language))}</span>;
+  const buttonBesidePlace = brief || time === null;
   return (
     <div className="py-2">
       <div className="flex gap-2">
@@ -135,24 +195,30 @@ function OutageRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-1">
             <p className="min-w-0 flex-1 text-pretty font-medium leading-5 wrap-anywhere">
-              {explained ? (
-                <SharedTooltipTrigger render={title} label={tooltip} side="right" />
-              ) : (
+              {details === null ? (
                 title
+              ) : (
+                <SharedTooltipTrigger render={title} label={details} side="right" />
               )}
             </p>
             {dismissButton}
           </div>
           <div className="flex items-end justify-between gap-2 text-2xs text-muted-foreground">
             <div className="min-w-0 flex-1">
-              {place}
-              {timeInPlace ? <p className="truncate">{time}</p> : null}
+              {details === null ? (
+                place
+              ) : (
+                <SharedTooltipTrigger render={<div tabIndex={0} />} label={details} side="right">
+                  {place}
+                </SharedTooltipTrigger>
+              )}
+              {brief && time !== null ? <p className="truncate">{time}</p> : null}
             </div>
-            {brief ? button : null}
+            {buttonBesidePlace ? button : null}
           </div>
         </div>
       </div>
-      {brief ? null : (
+      {buttonBesidePlace ? null : (
         <div className="mt-1 flex items-center justify-between gap-2 text-2xs text-muted-foreground">
           <p className="min-w-0 truncate">{time}</p>
           {button}
@@ -214,13 +280,9 @@ function OutageButton({
       );
     case "billing":
       return (
-        <Button
-          size="xs"
-          render={<a href={action.url} target="_blank" rel="noopener noreferrer" />}
-        >
+        <OutageLinkButton url={action.url}>
           <T>Billing</T>
-          <ArrowUpRightIcon aria-hidden />
-        </Button>
+        </OutageLinkButton>
       );
     case "details":
       return (

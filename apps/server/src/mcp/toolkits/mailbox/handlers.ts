@@ -20,6 +20,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, loadCaller, threadNotFound, unavailable } from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
+import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
   type MailSendParameters,
@@ -131,7 +132,23 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
 const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
   const projects = yield* ProjectService.ProjectService;
+  const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+
+  const sandboxOf = ({ scope }: Pick<Caller, "scope">) =>
+    McpInvocationContext.isComputeBound(scope.compute) ? scope.thread?.threadId : undefined;
+
+  const sending = <A, E, R>(caller: Caller, send: Effect.Effect<A, E, R>) => {
+    const sandbox = sandboxOf(caller);
+    return sandbox === undefined ? send : sandboxFiles.whileCopied(sandbox, send);
+  };
+
+  const withoutSavedValues = <A>(scope: Caller["scope"], said: A) => {
+    const sandbox = sandboxOf({ scope });
+    return sandbox === undefined
+      ? Effect.succeed(said)
+      : sandboxFiles.withoutSavedValues(sandbox, said).pipe(Effect.mapError(unavailable));
+  };
 
   const checkoutOf = Effect.fnUntraced(function* ({ caller }: Caller) {
     if (caller === undefined) return null;
@@ -144,36 +161,47 @@ const make = Effect.gen(function* () {
     caller: Caller,
     { questions, combined, actions, files }: SaidParameters,
   ) {
+    const sandbox = sandboxOf(caller);
     const checkout = files === undefined ? null : yield* checkoutOf(caller);
+    const here = (path: string) =>
+      sandbox === undefined
+        ? mailFilePath({
+            path,
+            checkout,
+            anywhere: caller.limits.runtimeMode === "full-access",
+          }).pipe(Effect.provideContext(context))
+        : sandboxFiles.copyHere(sandbox, path);
     const attached = yield* Effect.forEach(files ?? [], ({ path, name, caption, group }) =>
-      mailFilePath({
-        path,
-        checkout,
-        anywhere: caller.limits.runtimeMode === "full-access",
-      }).pipe(
-        Effect.map((file) => ({
-          path: file.path,
-          ...given({ name: name ?? file.name, caption, group }),
-        })),
-        Effect.provideContext(context),
-      ),
+      Effect.map(here(path), (file) => ({
+        path: file.path,
+        ...given({ name: name ?? file.name, caption, group }),
+      })),
     );
     return given({ questions, combined, actions, files: files && attached });
   });
 
-  const draftOf = Effect.fnUntraced(function* (input: MailSendParameters) {
+  const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
     const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = input;
-    const caller = yield* loadCaller();
     const refs = yield* Effect.forEach(about ?? [], (named) => threadRef(caller, named));
     const askedIn = userAskedIn === undefined ? undefined : yield* threadRef(caller, userAskedIn);
-    return yield* MailDraft.makeEffect({
+    const draft = {
       title,
       body,
       kind,
       questions: [],
       ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
       ...(yield* partsOf(caller, input)),
-    }).pipe(Effect.mapError(refusal));
+    };
+    return yield* MailDraft.makeEffect(yield* withoutSavedValues(caller.scope, draft)).pipe(
+      Effect.mapError(refusal),
+    );
+  });
+
+  const saidOf = Effect.fnUntraced(function* (caller: Caller, body: string, parts: SaidParameters) {
+    const said = { body, ...(yield* partsOf(caller, parts)) };
+    return yield* MailSaidDraft.makeEffect(yield* withoutSavedValues(caller.scope, said)).pipe(
+      Effect.mapError(refusal),
+    );
   });
 
   const requireMailId = (mailId: MailId | undefined) =>
@@ -186,11 +214,18 @@ const make = Effect.gen(function* () {
       (input) =>
         Effect.gen(function* () {
           const caller = yield* mailCaller();
-          const draft = yield* draftOf(input);
+          const from = yield* loadCaller();
           const { clientRequestId } = input;
-          const sent = yield* outbox
-            .send({ caller, draft, ...given({ clientRequestId }) })
-            .pipe(Effect.mapError(toFailure));
+          const sent = yield* sending(
+            from,
+            draftOf(from, input).pipe(
+              Effect.flatMap((draft) =>
+                outbox
+                  .send({ caller, draft, ...given({ clientRequestId }) })
+                  .pipe(Effect.mapError(toFailure)),
+              ),
+            ),
+          );
           return { mail: summary(sent), next: whereTheAnswerGoes(caller) };
         }),
       { linkedCallers: "allowed" },
@@ -209,7 +244,11 @@ const make = Effect.gen(function* () {
           const mail = yield* outbox
             .read({ caller, mailId: yield* requireMailId(mailId) })
             .pipe(Effect.mapError(toFailure));
-          return { mail: summary(mail), messages: mail.messages.map(messageOf) };
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          return yield* withoutSavedValues(scope, {
+            mail: summary(mail),
+            messages: mail.messages.map(messageOf),
+          });
         }),
       ),
       McpToolAccess.writes(
@@ -225,13 +264,17 @@ const make = Effect.gen(function* () {
             }
             const { body, clientRequestId } = input;
             if (body === undefined) return yield* invalid("Pass `body`, what you write back.");
-            const said = yield* MailSaidDraft.makeEffect({
-              body,
-              ...(yield* partsOf(yield* loadCaller(), input)),
-            }).pipe(Effect.mapError(refusal));
-            const mail = yield* outbox
-              .reply({ caller, mailId, said, ...given({ clientRequestId }) })
-              .pipe(Effect.mapError(toFailure));
+            const from = yield* loadCaller();
+            const mail = yield* sending(
+              from,
+              saidOf(from, body, input).pipe(
+                Effect.flatMap((said) =>
+                  outbox
+                    .reply({ caller, mailId, said, ...given({ clientRequestId }) })
+                    .pipe(Effect.mapError(toFailure)),
+                ),
+              ),
+            );
             return { mail: summary(mail), next: whereTheAnswerGoes(caller) };
           }),
         { linkedCallers: "allowed" },

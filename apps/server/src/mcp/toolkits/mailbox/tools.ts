@@ -48,6 +48,9 @@ const AskedQuestion = Schema.Struct({
   allowCustomAnswer: questionFields.allowCustomAnswer.annotate({
     description: "Adds a text field. Without `options` it must be true.",
   }),
+  predicted: questionFields.predicted.annotate({
+    description: "Your guess, by label. The user never sees it before they answer.",
+  }),
 });
 
 const MailThread = Schema.Struct({

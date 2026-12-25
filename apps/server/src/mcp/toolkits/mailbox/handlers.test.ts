@@ -2,8 +2,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  type ComputeFailure,
   EnvironmentId,
   MailAlreadyClosedError,
+  type MailDraft,
   MailId,
   MailNotFoundError,
   ProviderInstanceId,
@@ -18,6 +20,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { layerStub } from "../../../compute/ComputeService.testkit.ts";
+import { failure } from "../../../compute/Core.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -52,6 +56,7 @@ const outsideClient = {
 const harness = Effect.fnUntraced(function* (options?: {
   readonly runtimeMode?: RuntimeMode;
   readonly client?: Client;
+  readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -83,6 +88,12 @@ const harness = Effect.fnUntraced(function* (options?: {
         : { thread: undefined, client: options.client }),
       capabilities: new Set(["orchestration" as const]),
       issuedAt: 0,
+      ...(options?.sandboxFile === undefined ? {} : { compute: "bound_root" as const }),
+    }),
+    layerStub({
+      readToPublish: (_, { path }) => options!.sandboxFile!(path),
+      hideSavedValues: (_, said) =>
+        Effect.succeed(JSON.parse(JSON.stringify(said).replaceAll("hunter2", "***"))),
     }),
     Layer.effect(
       ThreadManagement.ThreadManagementService,
@@ -139,8 +150,8 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.map((results) => results.at(-1)?.result),
       Effect.provide(dependencies),
     );
-  const { secretsDir } = Context.get(dependencies, ServerConfig.ServerConfig);
-  return { checkout, outside, secretsDir, sent, replied, asked, call };
+  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
+  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, call };
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
@@ -152,7 +163,13 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       const result = yield* call("t3_mail_send", {
         ...decision,
         questions: [
-          { id: "go", header: "Go", question: "Go?", options: [{ label: "Yes" }, { label: "No" }] },
+          {
+            id: "go",
+            header: "Go",
+            question: "Go?",
+            options: [{ label: "Yes" }, { label: "No" }],
+            predicted: "Yes",
+          },
         ],
         combined: [{ label: "Yes to all", answers: { go: "Yes" } }],
         actions: [{ id: "drop", label: "Drop it" }],
@@ -167,6 +184,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           caller: { origin: "internal", threadId },
           clientRequestId: "mail-1",
           draft: {
+            questions: [{ id: "go", predicted: "Yes" }],
             actions: [{ id: "drop", label: "Drop it" }],
             files: [{ path: `${checkout}/today.png`, caption: "Today", group: "Before" }],
             about: [{ environmentId, threadId: otherThreadId, title: `Title of ${otherThreadId}` }],
@@ -225,6 +243,56 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         ).toMatchObject({ code: "capability_denied" });
         expect(full.sent).toHaveLength(1);
       }),
+  );
+
+  it.effect("a sandbox's mail takes its files from the sandbox and no saved value with it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const carried: Array<{ readonly path: string; readonly text: string }> = [];
+      const carry = (files: MailDraft["files"]) =>
+        Effect.forEach(files ?? [], (file) =>
+          "path" in file
+            ? Effect.map(fs.readFileString(file.path), (text) =>
+                carried.push({ path: file.path, text }),
+              )
+            : Effect.void,
+        ).pipe(Effect.orDie, Effect.as(sentMail));
+      let sandboxFile: Effect.Effect<Uint8Array, ComputeFailure> = Effect.succeed(
+        new TextEncoder().encode("the sandbox's"),
+      );
+      const { call, stateDir } = yield* harness({
+        sandboxFile: () => sandboxFile,
+        outbox: {
+          send: ({ draft }) => {
+            expect(draft.body).toBe("Key ***");
+            expect(draft.files).toMatchObject([{ name: "today.png" }]);
+            return carry(draft.files);
+          },
+          reply: ({ said }) => carry(said.files),
+        },
+      });
+      const mail = { ...decision, body: "Key hunter2", files: [{ path: "today.png" }] };
+      yield* call("t3_mail_send", mail);
+      yield* call("t3_mail_send", mail);
+      yield* call("t3_mail", { action: "reply", mailId, body: "Done", files: mail.files });
+      expect(carried.map(({ text }) => text)).toEqual(Array(3).fill("the sandbox's"));
+      expect(new Set(carried.map(({ path }) => path)).size).toBe(1);
+      expect(yield* fs.readDirectory(`${stateDir}/mail-from-sandbox`)).toEqual([]);
+
+      for (const [refused, reason] of [
+        [failure("unavailable"), "couldn't be read from the sandbox"],
+        [failure("not_found"), "no file"],
+        [failure("denied", "roots"), "may not leave"],
+        [failure("denied", "saved_value"), "saved for this project"],
+        [failure("invalid_request", "quota"), "over 64 MB"],
+      ] as const) {
+        sandboxFile = refused;
+        expect(yield* call("t3_mail_send", mail)).toMatchObject({
+          message: expect.stringContaining(reason),
+        });
+      }
+      expect(carried).toHaveLength(3);
+    }),
   );
 
   it.effect("an outside client mails as itself; a linked machine and a read-only one can't", () =>

@@ -3055,6 +3055,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return { gatewayKey: choice.name === "own" ? undefined : choice.name };
   });
 
+  const keepsItsKey = (threadId: ThreadId, run: OrchestrationV2Run) =>
+    projectionStore
+      .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
+      .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
+
+  const queuesBehindWork = new Set<ThreadId>();
+  const serverScope = yield* Effect.scope;
+  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+    Effect.suspend(() => {
+      if (queuesBehindWork.has(threadId)) return Effect.void;
+      queuesBehindWork.add(threadId);
+      return projectionStore.canStartQueuedRun(threadId).pipe(
+        Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
+        Effect.orElseSucceed(() => false),
+        Effect.delay("5 seconds"),
+        Effect.repeat({ while: (isBusy) => isBusy }),
+        Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
+        Effect.andThen(startQueue(threadId)),
+        withoutParentSpan,
+        Effect.forkIn(serverScope),
+        Effect.asVoid,
+      );
+    });
+  const startQueue = (threadId: ThreadId): Effect.Effect<void> =>
+    threadDispatch.withLock(threadId, startNextQueuedRun(threadId)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to start a queue after a thread's background work", {
+          threadId,
+          cause,
+        }),
+      ),
+    );
+
   const limitIsOfAnotherKey = Effect.fn("Orchestrator.limitIsOfAnotherKey")(function* (
     {
       thread,
@@ -3074,13 +3107,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
     if (name === (limited.gatewayKey ?? "own")) return false;
-    const keepsItsKey = yield* projectionStore
-      .getThreadRecords(thread.id, ["providerSessions", "providerThreads"])
-      .pipe(
-        Effect.flatMap((records) => threadIsBusy(providerSessions, records, limited)),
-        Effect.orElseSucceed(() => true),
-      );
-    return !keepsItsKey;
+    const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (!isBusy) return true;
+    yield* startQueueAfterWork(thread.id, limited);
+    return false;
   });
 
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(

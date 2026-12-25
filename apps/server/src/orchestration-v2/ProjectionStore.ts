@@ -8737,12 +8737,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : yield* sql<PayloadRow>`
           SELECT payload_json FROM orchestration_v2_projection_provider_threads
           WHERE provider_thread_id = ${thread.activeProviderThreadId}
-             OR provider_thread_id = (
-               SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
-               WHERE thread_id = ${threadId} AND owner_node_id IS NULL
-                 AND provider_instance_id = ${targetInstanceId}
-               ORDER BY updated_at DESC, provider_thread_id ASC LIMIT 1
-             )
+             OR (thread_id = ${threadId} AND owner_node_id IS NULL)
           ORDER BY updated_at ASC, provider_thread_id ASC
         `;
             return {

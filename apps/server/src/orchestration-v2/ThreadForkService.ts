@@ -185,7 +185,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         sourcePoint: input.canonicalSourcePoint,
         basePoint: null,
         sourceProviderInstanceId:
-          sourceRun?.providerInstanceId ?? input.sourceProjection.thread.providerInstanceId,
+          input.sourceProviderThread?.providerInstanceId ??
+          sourceRun?.providerInstanceId ??
+          input.sourceProjection.thread.providerInstanceId,
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
           (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&

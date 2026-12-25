@@ -173,7 +173,7 @@ export function mailCommentPlace(
   }
 }
 
-export function numberMailPins(
+function numberMailPins(
   messages: MailMessages,
   comments: ReadonlyArray<MailComment>,
 ): ReadonlyArray<MailComment> {

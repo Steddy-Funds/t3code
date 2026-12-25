@@ -4841,6 +4841,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  sendQuickAction: "orchestration.sendQuickAction",
   getTurnDiff: "orchestration.getTurnDiff",
   getTurnDiffFileContents: "orchestration.getTurnDiffFileContents",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
@@ -5437,6 +5438,33 @@ export class OrchestrationV2StopWorkflowError extends Schema.TaggedError<Orchest
   }
 }
 
+export const OrchestrationV2SendQuickActionInput = Schema.Struct({
+  commandId: CommandId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  creationSource: OrchestrationV2CreationSource,
+  offer: ThreadQuickActions,
+  actionId: TrimmedNonEmptyString,
+  typed: Schema.String,
+  timeZone: Schema.optional(Schema.String),
+  context: Schema.optional(OrchestrationMessageContext),
+  attachments: Schema.Array(ChatAttachment),
+  modelSelection: Schema.optional(ModelSelection),
+  freshContext: Schema.optional(Schema.Boolean),
+  deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
+  dispatchMode: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("queue_after_active") }),
+    Schema.Struct({ type: Schema.Literal("start_immediately") }),
+  ]),
+});
+export type OrchestrationV2SendQuickActionInput = typeof OrchestrationV2SendQuickActionInput.Type;
+
+export const OrchestrationV2SendQuickActionResult = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("sent"), sequence: NonNegativeInt }),
+  Schema.Struct({ type: Schema.Literal("stale") }),
+]);
+export type OrchestrationV2SendQuickActionResult = typeof OrchestrationV2SendQuickActionResult.Type;
+
 export const OrchestrationV2ForceStopThreadInput = Schema.Struct({
   threadId: ThreadId,
   /** The run the user saw ignore Stop; Force stop refuses once a newer run has started. */
@@ -5689,6 +5717,10 @@ export const OrchestrationV2RpcSchemas = {
   dispatchCommand: {
     input: OrchestrationV2Command,
     output: OrchestrationV2DispatchCommandResult,
+  },
+  sendQuickAction: {
+    input: OrchestrationV2SendQuickActionInput,
+    output: OrchestrationV2SendQuickActionResult,
   },
   getTurnDiff: {
     input: OrchestrationGetTurnDiffInput,

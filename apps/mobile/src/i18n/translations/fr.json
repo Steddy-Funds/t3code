@@ -6129,6 +6129,8 @@
   "6783923ca6581fcb": "Tentative de lecture de TalkTo",
   "75d7bfffbbe16453": "TalkTo quitté",
   "519f58bd17a2e607": "Tentative de quitter TalkTo",
+  "e4a7f1518d581cbb": "Actions rapides proposées",
+  "bc2470c18eff3d91": "Tentative de proposer des actions rapides",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7766,6 +7768,7 @@
   "65dacd78e64ee408": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
   "d3136d981487784d": "Votre DNS ou votre pare-feu bloque peut-être T3 Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",
+  "8926458a96d123cb": "Cette action rapide n’est plus proposée. Rien n’a été envoyé.",
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",

@@ -52,6 +52,8 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
+import type { QueuedQuickAction } from "./thread-outbox-model";
 import type { UpgradedLegacyContext } from "@t3tools/shared/composerContextLegacy";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -644,6 +646,7 @@ export function useThreadComposerState(input: {
       hasAttachmentsOrContext: boolean,
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: () => void,
+    quickAction?: QueuedQuickAction,
   ) => {
     if (
       selectedThreadShell &&
@@ -687,13 +690,14 @@ export function useThreadComposerState(input: {
       ) !== null
     )
       return null;
-    if (text.length === 0 && attachments.length === 0) {
+    if (text.length === 0 && attachments.length === 0 && quickAction === undefined) {
       return null;
     }
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
     const currentModel = draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
     // A redirect's text answers its approval, so `/side` there is that text, not the command.
-    const sideChatCommand = beforeDispatch === undefined ? parseSideChatCommand(text) : null;
+    const sideChatCommand =
+      beforeDispatch === undefined && quickAction === undefined ? parseSideChatCommand(text) : null;
     const sideChat = sideChatCommand && parseSideChatPrompt(sideChatCommand.prompt, currentModel);
     const modelSelection = sideChat?.model ?? currentModel;
     const modelUnavailable =
@@ -805,6 +809,7 @@ export function useThreadComposerState(input: {
     // A redirect's text answers its approval, so /clear there is that text, not the command.
     if (
       beforeDispatch === undefined &&
+      quickAction === undefined &&
       selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.freshContext === true &&
       thread.latestRun != null &&
       attachments.length === 0 &&
@@ -824,7 +829,7 @@ export function useThreadComposerState(input: {
       (entry) => entry.instanceId === modelSelection.instanceId,
     );
     const feedbackCommand =
-      attachments.length === 0 && provider?.driver === "codex"
+      quickAction === undefined && attachments.length === 0 && provider?.driver === "codex"
         ? parseCodexFeedbackCommand(text)
         : null;
     if (feedbackCommand) {
@@ -919,6 +924,7 @@ export function useThreadComposerState(input: {
     // announced compacts, since the notice's minute clock can trail the exact deadline.
     const compactBeforeSend =
       compactTokens !== null &&
+      quickAction === undefined &&
       !freshContext &&
       followUpDispatchMode === null &&
       appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
@@ -943,6 +949,7 @@ export function useThreadComposerState(input: {
           ? {}
           : { dispatchMode: followUpDispatchMode }),
       ...(freshContext ? { freshContext: true } : {}),
+      ...(quickAction ? { quickAction } : {}),
       createdAt: metadata.createdAt,
     });
     clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
@@ -1103,6 +1110,11 @@ export function useThreadComposerState(input: {
             toggleKeepFullHistory: () => setKeepFullHistory(selectedThreadKey, !keepFullHistory),
           },
     composerDraftKey,
+    quickActions:
+      selectedThreadQueuedMessages.length > 0 ||
+      selectedThreadPendingAcknowledgedMessages.length > 0
+        ? null
+        : offeredQuickActions(selectedThreadProjection?.projection),
     followUpBehavior,
     canSteerActiveTurn,
     queueHeld,

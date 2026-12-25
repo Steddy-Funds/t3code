@@ -124,6 +124,7 @@ import {
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
+import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gatewayBudget/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -190,6 +191,7 @@ const MODELS = {
   "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
+  "gpt-6.1-terra": "GPT-6.1 Terra",
   "gpt-6.3-astra": "GPT-6.3 Astra",
   "gpt-6.2-astra": "GPT-6.2 Astra",
   "gpt-6-astra": "GPT-6 Astra",
@@ -702,6 +704,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   ThreadRecordToolkit,
   ThreadUsageToolkit,
+  GatewayBudgetToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
@@ -1299,6 +1302,7 @@ const buildCodexBase = (
       browser: options.browserAccess ?? true,
       device: options.deviceAccess ?? true,
       homeWidgets: true,
+      gatewayBudget: true,
     },
   );
   input.push(

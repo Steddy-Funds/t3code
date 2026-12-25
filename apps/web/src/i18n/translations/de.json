@@ -24197,6 +24197,46 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gateway-Budget ", ["count"], "-mal geprüft"],
+        "other": ["Gateway-Budget ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu prüfen"],
+        "other": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu prüfen"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gateway-Budget ", ["count"], "-mal geändert"],
+        "other": ["Gateway-Budget ", ["count"], "-mal geändert"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu ändern"],
+        "other": ["Versucht, das Gateway-Budget ", ["count"], "-mal zu ändern"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

@@ -23961,6 +23961,46 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kontrollerade gatewayens budget ", ["count"], " gång"],
+        "other": ["Kontrollerade gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kontrollera gatewayens budget ", ["count"], " gång"],
+        "other": ["Försökte kontrollera gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ändrade gatewayens budget ", ["count"], " gång"],
+        "other": ["Ändrade gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ändra gatewayens budget ", ["count"], " gång"],
+        "other": ["Försökte ändra gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

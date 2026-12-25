@@ -281,6 +281,10 @@ const ProbeToolkit = Toolkit.make(
   ),
   Tool.make("writes", probe),
   Tool.make("writes_with_capability", probe),
+  Tool.make("writes_when_permitted", {
+    ...probe,
+    parameters: Schema.Struct({ permitted: Schema.Boolean }),
+  }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
   Tool.make("writes_threads", {
     ...probe,
     parameters: Schema.Struct({ threadId: Schema.optional(ThreadId) }),
@@ -302,6 +306,16 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
   acts_as_caller: McpToolAccess.actsAsCaller(() => ran),
   writes: McpToolAccess.writes(() => ran, { linkedCallers: { refused: "drive the probe" } }),
   writes_with_capability: McpToolAccess.writesWithCapability(() => ran),
+  writes_when_permitted: McpToolAccess.writesWhenPermitted(
+    ({ permitted }) =>
+      permitted
+        ? Effect.succeed("permit")
+        : Effect.fail(
+            new OrchestratorMcpFailure({ code: "invalid_request", message: "not permitted" }),
+          ),
+    (_, granted, caller) =>
+      Effect.succeed({ ran: `${granted} for ${caller.scope.thread?.threadId ?? "no thread"}` }),
+  ),
   writes_threads: McpToolAccess.writesThreads(
     (input) => [input.threadId],
     () => ran,
@@ -447,6 +461,15 @@ it.layer(probeServer())("local tool access", (it) => {
     ["writes_with_capability", previewOnly, {}, "ran"],
     ["writes_with_capability", readOnlyClient, {}, "capability_denied"],
     ["writes_with_capability", ended, {}, "parent_not_active"],
+    [
+      "writes_when_permitted",
+      supervised,
+      { permitted: true },
+      `permit for ${supervised.thread?.threadId}`,
+    ],
+    ["writes_when_permitted", supervised, { permitted: false }, "invalid_request"],
+    ["writes_when_permitted", ended, { permitted: false }, "invalid_request"],
+    ["writes_when_permitted", ended, { permitted: true }, "parent_not_active"],
     ["writes", linkedClient, {}, "capability_denied"],
     ["writes_with_capability", linkedClient, {}, "capability_denied"],
     ["writes", fullAccessLinkedClient, {}, "ran"],
@@ -579,19 +602,21 @@ it.layer(probeServer())("local tool access", (it) => {
   );
 
   // Discovery hides these tools. The handler must refuse on its own if that ever changes.
-  it.effect.each(["reads_as_caller", "acts_as_caller"] as const)(
-    "%s refuses an outside client behind discovery",
-    (tool) =>
-      Effect.gen(function* () {
-        const built = yield* ProbeToolkit;
-        const { result } = yield* built
-          .handle(tool, {})
-          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
-        expect(result).toMatchObject({ code: "thread_credential_required" });
-      }).pipe(
-        Effect.provide(McpToolAccess.HandlersLayer.layer(layerProbeHandlers)),
-        Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
-      ),
+  it.effect.each([
+    ["reads_as_caller", {}],
+    ["acts_as_caller", {}],
+    ["writes_when_permitted", { permitted: true }],
+  ] as const)("%s refuses an outside client behind discovery", ([tool, input]) =>
+    Effect.gen(function* () {
+      const built = yield* ProbeToolkit;
+      const { result } = yield* built
+        .handle(tool, input)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
+      expect(result).toMatchObject({ code: "thread_credential_required" });
+    }).pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerProbeHandlers)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
+    ),
   );
 });
 

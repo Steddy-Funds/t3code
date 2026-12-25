@@ -77,6 +77,7 @@ const Login = Schema.Struct({
   enabled: Schema.Boolean,
   free_resets: orNull(Schema.Number),
   free_reset_expires_at: orNull(Time),
+  redeem_blocked: orNull(Schema.String),
   usd_per_percent: orNull(Schema.Number),
   outside_use: orNull(Schema.Number),
 });

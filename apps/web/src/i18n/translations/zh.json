@@ -22493,6 +22493,42 @@
       }
     ]
   ],
+  "a8d3cc5ccf5f3753": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已查看网关预算 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "95fd6d1cf75c9726": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试查看网关预算 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已更改网关预算 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试更改网关预算 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

@@ -1399,6 +1399,7 @@ it.effect(
         for (const name of ["t3_record_read", "t3_record_history", "t3_record_note"])
           assert.isTrue(permitted(access, "tools/call", name));
         assert.isFalse(permitted(access, "tools/call", "t3_record_list"));
+        assert.isTrue(permitted(access, "tools/call", "t3_gateway_budget"));
       }
       for (const name of [
         "tool_call",

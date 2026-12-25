@@ -62,6 +62,13 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   narrowest mode limit. A link below full access gets totals from beyond the first machine, but no
   thread names. Every hop gets less time than the one before, so a machine that sleeps far down is
   reported as not counted instead of hiding the machines in front of it.
+- **A budget's lines belong to one link's session.** A linked caller names its own environment id,
+  so that id proves nothing. The session does, and a new pairing gets a new one. To carry its lines
+  over, the linking side shows the earlier link's token when it exchanges the new code. That token
+  goes only to an address the earlier link already had, because the machine at a new address may be
+  another one. There, and after Forget, nothing is carried over and the old session stays until it
+  runs out or is revoked on that machine. An expired token still proves which link it was, a revoked
+  one proves nothing.
 
 ## Hosted web is a client
 

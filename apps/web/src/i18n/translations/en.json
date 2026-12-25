@@ -23780,6 +23780,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "fa895ba7c209a3e5": [
     "Your session on ",
     {

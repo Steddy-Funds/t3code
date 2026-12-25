@@ -115,6 +115,13 @@ export const layers = (
       ),
       Layer.provide(BudgetMessages.layer),
       Layer.provide(BudgetPauses.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+          BudgetLinks.layerNone,
+          BudgetAppKeys.layerNone,
+        ),
+      ),
       Layer.provide(layerCounting(costs)),
       Layer.provide(
         Layer.mergeAll(

@@ -11,7 +11,7 @@ import { ThreadBudgetAbove } from "./threadBudget.ts";
 export const PEER_LINK_BUDGET_LINES_ROUTE = "/api/links/budgets";
 
 export const MAX_BUDGET_LINES = 1_000;
-export const MAX_BUDGET_LINE_THREADS = 10_000;
+const MAX_BUDGET_LINE_THREADS = 10_000;
 
 const { id, from, title, startedAt, stopUsd, dueAt, via, changedAt } = ThreadBudgetAbove.fields;
 

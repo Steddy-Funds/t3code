@@ -932,8 +932,8 @@ describe("a budget over an agent on a linked machine", () => {
   it.effect("never runs between two pairings, and takes the new link's set in one step", () =>
     Effect.gen(function* () {
       const { laptop, box, link, top, child } = yield* stoppedWhileCutOff;
-      yield* revoke(link);
       const again = yield* pair(laptop, box);
+      yield* revoke(link);
       yield* look(box);
       assert.isTrue(yield* isStopped(box, child));
 
@@ -949,6 +949,21 @@ describe("a budget over an agent on a linked machine", () => {
       yield* look(laptop, box);
       assert.isFalse(yield* isStopped(box, child));
       assert.lengthOf((yield* threadOf(box, child)).budgetsAbove ?? [], 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a link revoked before the new pairing hands nothing over, and its threads go on", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link, child } = yield* stoppedWhileCutOff;
+      yield* revoke(link);
+      yield* pair(laptop, box);
+      box.isReachable = true;
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, child))?.linkSessionId, link.sessionId);
+      yield* TestClock.adjust("2 minutes");
+      yield* look(box);
+      assert.isUndefined(yield* lineAbove(box, child));
+      assert.isFalse(yield* isStopped(box, child));
     }).pipe(Effect.scoped),
   );
 

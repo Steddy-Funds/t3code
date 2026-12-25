@@ -532,9 +532,12 @@ describe("thread open stats", () => {
     const above = {
       id: "budget:2",
       from: { environmentId: "environment-other", threadId: "thread-other" },
+      title: null,
+      startedAt: "2026-10-01T00:00:00.000Z",
       stopUsd: 40,
       dueAt: null,
       revision: 3,
+      linkSessionId: "session-other",
     };
     const stored = { budget, budgetsAbove: [above] };
     expect(encode(decode(stored))).toEqual(stored);

@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
+  AuthSessionId,
   EnvironmentId,
   ForwardCompatibleArray,
   ForwardCompatibleNullable,
@@ -42,8 +43,6 @@ export type ThreadBudgetAlerts = typeof ThreadBudgetAlerts.Type;
 export const ThreadBudgetLinkedMachine = Schema.Struct({
   environmentId: EnvironmentId,
   usedUsd: Usd,
-  sentRevision: NonNegativeInt,
-  confirmedRevision: Schema.NullOr(NonNegativeInt),
 });
 export type ThreadBudgetLinkedMachine = typeof ThreadBudgetLinkedMachine.Type;
 
@@ -72,11 +71,20 @@ export type ThreadBudget = typeof ThreadBudget.Type;
 export const ThreadBudgetAbove = Schema.Struct({
   id: ThreadBudgetId,
   from: Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+  title: Schema.NullOr(Schema.String),
+  startedAt: Time,
   stopUsd: Schema.NullOr(Usd),
   dueAt: Schema.NullOr(Time),
   revision: NonNegativeInt,
+  linkSessionId: AuthSessionId,
 });
 export type ThreadBudgetAbove = typeof ThreadBudgetAbove.Type;
+
+export const ThreadManagedFrom = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+});
+export type ThreadManagedFrom = typeof ThreadManagedFrom.Type;
 
 export const ThreadBudgetFields = {
   budget: Schema.optional(ForwardCompatibleNullable(ThreadBudget)),

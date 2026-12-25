@@ -1,12 +1,14 @@
 import {
   EnvironmentId,
   ForwardCompatibleArray,
+  isMovedThreadId,
   ProviderInstanceId,
   ThreadBudget,
   ThreadBudgetAbove,
   ThreadBudgetError,
   ThreadBudgetId,
   ThreadId,
+  ThreadManagedFrom,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -57,7 +59,9 @@ interface ThreadRow {
   readonly from_environment: string | null;
   readonly from_thread: string | null;
   readonly link_session: string | null;
+  readonly link_label: string | null;
   readonly launched_over_link: number;
+  readonly launched_from: string | null;
   readonly archived_at: string | null;
   readonly deleted_at: string | null;
   readonly settled: number;
@@ -70,6 +74,8 @@ const decodeBudget = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadBudg
 const decodeAbove = Schema.decodeUnknownOption(
   Schema.fromJsonString(ForwardCompatibleArray(ThreadBudgetAbove)),
 );
+
+const decodeLauncher = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadManagedFrom));
 
 const ensureIndexes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   yield* sql`
@@ -111,12 +117,26 @@ const make = Effect.gen(function* () {
       json_extract(t.payload_json, '$.providerInstanceId') AS instance_id,
       json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
       json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_id,
-      json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS from_environment,
-      json_extract(t.payload_json, '$.delegatedFrom.threadId') AS from_thread,
+      COALESCE(
+        json_extract(t.payload_json, '$.delegatedFrom.environmentId'),
+        json_extract(t.payload_json, '$.managedFrom.environmentId')
+      ) AS from_environment,
+      COALESCE(
+        json_extract(t.payload_json, '$.delegatedFrom.threadId'),
+        json_extract(t.payload_json, '$.managedFrom.threadId')
+      ) AS from_thread,
       json_extract(t.payload_json, '$.linkOrigin.sessionId') AS link_session,
+      json_extract(t.payload_json, '$.linkOrigin.label') AS link_label,
       json_extract(t.payload_json, '$.linkOrigin.sessionId') IS NOT NULL
         AND json_extract(t.payload_json, '$.linkOrigin.adopted') IS NOT 1
         AND json_extract(t.payload_json, '$.createdBy') = 'agent' AS launched_over_link,
+      (
+        SELECT json_extract(message.payload_json, '$.linkedSender')
+        FROM orchestration_v2_projection_messages message
+        WHERE message.thread_id = t.thread_id AND message.role = 'user'
+        ORDER BY message.created_at, message.message_id
+        LIMIT 1
+      ) AS launched_from,
       json_extract(t.payload_json, '$.settledOverride') IS 'settled' AS settled,
       EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runs run
@@ -136,32 +156,40 @@ const make = Effect.gen(function* () {
     )
   `;
 
+  const remoteManagerOf = (row: ThreadRow, isLaunchedOverLink: boolean) => {
+    if (row.from_environment !== null && row.from_thread !== null)
+      return {
+        environmentId: EnvironmentId.make(row.from_environment),
+        threadId: ThreadId.make(row.from_thread),
+      };
+    if (!isLaunchedOverLink || row.parent_id !== null) return null;
+    return Option.getOrNull(decodeLauncher(row.launched_from));
+  };
+
   const threadOf = (
     row: ThreadRow,
     launcher: ThreadId | undefined,
     hasAppCalls: boolean,
-  ): BudgetThread => ({
-    id: ThreadId.make(row.thread_id),
-    title: row.title,
-    providerInstanceId: ProviderInstanceId.make(row.instance_id),
-    managerId: row.parent_id === null ? (launcher ?? null) : ThreadId.make(row.parent_id),
-    remoteManager:
-      row.from_environment === null || row.from_thread === null
-        ? null
-        : {
-            environmentId: EnvironmentId.make(row.from_environment),
-            threadId: ThreadId.make(row.from_thread),
-          },
-    linkSessionId: row.link_session,
-    isLaunchedOverLink: row.launched_over_link === 1,
-    isArchived: row.archived_at !== null,
-    isDeleted: row.deleted_at !== null,
-    isSettled: row.settled === 1,
-    hasTurn: row.has_turn === 1,
-    isAtWork: row.has_turn === 1 || hasAppCalls,
-    budget: Option.getOrNull(decodeBudget(row.budget)),
-    budgetsAbove: Option.getOrElse(decodeAbove(row.budgets_above), () => []),
-  });
+  ): BudgetThread => {
+    const isLaunchedOverLink = row.launched_over_link === 1 && !isMovedThreadId(row.thread_id);
+    return {
+      id: ThreadId.make(row.thread_id),
+      title: row.title,
+      providerInstanceId: ProviderInstanceId.make(row.instance_id),
+      managerId: row.parent_id === null ? (launcher ?? null) : ThreadId.make(row.parent_id),
+      remoteManager: remoteManagerOf(row, isLaunchedOverLink),
+      linkSessionId: row.link_session,
+      linkLabel: row.link_label,
+      isLaunchedOverLink,
+      isArchived: row.archived_at !== null,
+      isDeleted: row.deleted_at !== null,
+      isSettled: row.settled === 1,
+      hasTurn: row.has_turn === 1,
+      isAtWork: row.has_turn === 1 || hasAppCalls,
+      budget: Option.getOrNull(decodeBudget(row.budget)),
+      budgetsAbove: Option.getOrElse(decodeAbove(row.budgets_above), () => []),
+    };
+  };
 
   const treeOf = Effect.fn("BudgetStore.treeOf")(function* (threadIds: ReadonlyArray<ThreadId>) {
     const tree = new Map<ThreadId, BudgetThread>();

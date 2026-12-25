@@ -19,6 +19,7 @@ export interface BudgetThread {
     readonly threadId: ThreadId;
   } | null;
   readonly linkSessionId: string | null;
+  readonly linkLabel: string | null;
   readonly isLaunchedOverLink: boolean;
   readonly isArchived: boolean;
   readonly isDeleted: boolean;

@@ -25,6 +25,7 @@ import {
   type DpopFailureReason as DpopFailureReasonType,
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
+  type EnvironmentId,
   mcpClientScopes,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -666,6 +667,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
+      readonly peerEnvironmentId?: EnvironmentId | undefined;
       readonly client: AuthClientMetadata;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
@@ -1735,19 +1737,22 @@ export const make = Effect.gen(function* () {
   const revokeMcpClientToken: EnvironmentAuth["Service"]["revokeMcpClientToken"] = Effect.fn(
     "EnvironmentAuth.revokeMcpClientToken",
   )(function* (token) {
-    const session = yield* sessions.verify(token).pipe(
-      Effect.asSome,
-      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () => Effect.succeedNone),
+    const revocable = yield* sessions.verify(token).pipe(
+      Effect.map((session) =>
+        session.subject === MCP_CLIENT_SUBJECT && session.method === "bearer-access-token"
+          ? session.sessionId
+          : null,
+      ),
+      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, (error) =>
+        Effect.succeed(
+          error._tag === "SessionTokenExpiredError" && error.peerLink === true
+            ? error.sessionId
+            : null,
+        ),
+      ),
       Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
     );
-    if (
-      Option.isNone(session) ||
-      session.value.subject !== MCP_CLIENT_SUBJECT ||
-      session.value.method !== "bearer-access-token"
-    ) {
-      return false;
-    }
-    return yield* revokeSession(session.value.sessionId);
+    return revocable !== null && (yield* revokeSession(revocable));
   });
 
   const issueMcpClientSession: EnvironmentAuth["Service"]["issueMcpClientSession"] = (input) => {
@@ -1759,6 +1764,10 @@ export const make = Effect.gen(function* () {
         ttl: MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
+        ...(input.peerLink &&
+          input.peerEnvironmentId !== undefined && {
+            peerEnvironmentId: input.peerEnvironmentId,
+          }),
         client: { ...input.client, label: input.label, deviceType: "bot" },
       })
       .pipe(

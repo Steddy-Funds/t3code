@@ -11,9 +11,11 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   AuthSessionId,
+  EnvironmentId,
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
+import { ensurePeerLinkSessions, recordPairedMachine } from "../auth/peerLinkSessions.ts";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
@@ -53,6 +55,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  peerEnvironmentId: Schema.optionalKey(EnvironmentId),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -223,6 +226,7 @@ function toPersistenceSqlOrDecodeError(
 /** @public */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* ensurePeerLinkSessions(sql).pipe(Effect.orDie);
 
   const insertSessionRow = (ignoreExisting: boolean) =>
     SqlSchema.void({
@@ -333,7 +337,11 @@ export const make = Effect.gen(function* () {
           revoked_at AS "revokedAt"
         FROM auth_sessions
         WHERE revoked_at IS NULL
-          AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+          AND (
+            expires_at > ${now}
+            OR ${sql.in("session_id", connectedSessionIds)}
+            OR session_id IN (SELECT session_id FROM peer_link_sessions WHERE holds_budget_lines = 1)
+          )
         ORDER BY issued_at DESC, session_id DESC
       `,
   });
@@ -416,15 +424,25 @@ export const make = Effect.gen(function* () {
   });
 
   const create: AuthSessionRepository["Service"]["create"] = (input) =>
-    createSessionRow(input).pipe(
-      Effect.mapError(
-        toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.create:query",
-          "AuthSessionRepository.create:encodeRequest",
-          { sessionId: input.sessionId },
+    sql
+      .withTransaction(
+        createSessionRow(input).pipe(
+          Effect.andThen(
+            input.peerEnvironmentId === undefined
+              ? Effect.void
+              : recordPairedMachine(sql, input.sessionId, input.peerEnvironmentId),
+          ),
         ),
-      ),
-    );
+      )
+      .pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthSessionRepository.create:query",
+            "AuthSessionRepository.create:encodeRequest",
+            { sessionId: input.sessionId },
+          ),
+        ),
+      );
 
   const createReplacingActive: AuthSessionRepository["Service"]["createReplacingActive"] = (
     input,

@@ -1065,6 +1065,7 @@ it.effect("a due date refused there is named on the clock here", () =>
         remove: ["due"],
       });
       expect(failureOf(refused)).toEqual({
+        _tag: "OrchestratorMcpFailure",
         code: "invalid_request",
         message:
           '"Box lead" above it is due Thu, Jan 31, 2030, 6:00 PM America/New_York, so this can\'t be due later.',

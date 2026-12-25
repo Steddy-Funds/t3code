@@ -442,6 +442,11 @@ it.effect(
               Effect.andThen(Ref.update(events, (existing) => [...existing, "dispatch"])),
               Effect.as({ sequence: 1, storedEvents: [] }),
             ),
+          recoverDelegatedTask: (_, options) =>
+            Ref.update(events, (existing) => [
+              ...existing,
+              `tell parent of ${options?.sourceRunId}`,
+            ]),
         }),
       }).pipe(
         Layer.provide(
@@ -492,6 +497,7 @@ it.effect(
       assert.deepEqual(yield* Ref.get(events), [
         "unpause:container:busy",
         "dispatch",
+        `tell parent of ${runId}`,
         "unpause:container:busy",
       ]);
       // A deterministic id, so a replayed cleanup cannot send a second continuation.
@@ -531,6 +537,7 @@ it.effect(
         "unpause:container:busy",
         "unpause:container:busy",
         "dispatch",
+        `tell parent of ${runId}`,
       ]);
       assert.isNull(
         EffectOutbox.pauseCleanupEffect({

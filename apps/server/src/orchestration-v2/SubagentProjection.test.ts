@@ -122,6 +122,38 @@ it.each(["provider", "mcp"] as const)(
   },
 );
 
+it("a child of a thread paused by load and a budget takes only the budget's pause", () => {
+  const at = DateTime.formatIso(snoozedAt);
+  const child = makeSubagentChildThread({
+    parentThread: {
+      ...makeParentThread(),
+      pause: {
+        cutRunId: RunId.make("cut"),
+        causes: [
+          {
+            type: "load",
+            id: "episode",
+            at,
+            reason: { rule: "load", value: 2, threshold: 1, shareOfLoad: 0.5 },
+            containersPaused: [{ id: "container" }],
+          },
+          { type: "budget", id: "budget", at },
+        ],
+      },
+    },
+    childThreadId: ThreadId.make("child"),
+    parentNodeId: NodeId.make("node:subagent-parent"),
+    activeProviderThreadId: null,
+    providerInstanceId: parentProviderInstanceId,
+    modelSelection: parentModelSelection,
+    title: "Child",
+    now: childCreatedAt,
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  assert.deepEqual(child.pause, { cutRunId: null, causes: [{ type: "budget", id: "budget", at }] });
+});
+
 function taskFixture() {
   const projection = ProjectionStore.emptyProjection({
     type: "thread.created",

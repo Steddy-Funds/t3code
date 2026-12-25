@@ -1,4 +1,4 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
+import { CommandId, isPaused, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -7,13 +7,19 @@ export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 export const isBudgetPauseOverdue = (
   thread: Pick<
     ProjectionStore.ProjectionLimitRecoveryCandidate,
-    "isOurBudget" | "usageLimitResetAt"
+    "isOurBudget" | "usageLimitResetAt" | "limitRecovery" | "pause"
   >,
   nowMs: number,
-) =>
-  thread.isOurBudget === true &&
-  thread.usageLimitResetAt != null &&
-  nowMs - Date.parse(thread.usageLimitResetAt) > MAX_OVERDUE_ARM_MS;
+) => {
+  const { limitRecovery, usageLimitResetAt } = thread;
+  if (thread.isOurBudget !== true || usageLimitResetAt == null || isPaused(thread)) return false;
+  const pausedUntil = limitRecovery?.autoResume ? limitRecovery.pausedUntil : undefined;
+  const mayGoOnSince = Math.max(
+    Date.parse(usageLimitResetAt),
+    pausedUntil === undefined ? 0 : Date.parse(pausedUntil),
+  );
+  return nowMs - mayGoOnSince > MAX_OVERDUE_ARM_MS;
+};
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
@@ -65,7 +71,8 @@ export function limitRecoveryCommand(
   if (
     !recovery.autoResume ||
     resetMs > nowMs ||
-    (thread.isOurBudget && nowMs - resetMs > MAX_OVERDUE_ARM_MS) ||
+    isPaused(thread) ||
+    isBudgetPauseOverdue(thread, nowMs) ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   )
     return null;

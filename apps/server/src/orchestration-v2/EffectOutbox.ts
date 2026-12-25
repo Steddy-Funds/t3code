@@ -137,7 +137,6 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
     continuation: Schema.optional(
       Schema.Struct({
-        /** Older releases read only `runId` and `episodeId`, and wrote only them. */
         runId: RunId,
         episodeId: Schema.String,
         owed: Schema.optional(OrchestrationV2PauseContinuation),
@@ -165,6 +164,16 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
+
+type PauseCleanupContinuation = NonNullable<
+  Extract<OrchestrationEffectRequestV2, { readonly type: "load-pause.cleanup" }>["continuation"]
+>;
+
+export const owedByCleanup = ({
+  runId,
+  owed,
+}: PauseCleanupContinuation): OrchestrationV2PauseContinuation =>
+  owed ?? { afterRunId: runId, cutRunId: runId };
 
 /** Null when the pause has no containers to unpause and no run to continue. */
 export function pauseCleanupEffect(input: {
@@ -354,6 +363,9 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId?: MessageId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
+  readonly listOwedPauseContinuations: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2PauseContinuation>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -704,6 +716,30 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             ),
           ),
       ),
+      listOwedPauseContinuations: (threadId) =>
+        sql<EffectRow>`
+          SELECT *
+          FROM orchestration_v2_effect_outbox
+          WHERE thread_id = ${threadId}
+            AND status IN ('pending', 'running')
+            AND effect_type = 'load-pause.cleanup'
+          ORDER BY created_at ASC, effect_id ASC
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.flatMap((rows) => decodeRows("list-owed-pause-continuations", rows)),
+          Effect.map((effects) =>
+            effects.flatMap(({ request }) =>
+              request.type === "load-pause.cleanup" && request.continuation !== undefined
+                ? [owedByCleanup(request.continuation)]
+                : [],
+            ),
+          ),
+          Effect.mapError((cause) =>
+            isEffectOutboxError(cause)
+              ? cause
+              : new EffectOutboxError({ operation: "list-owed-pause-continuations", cause }),
+          ),
+        ),
       notifyAvailable,
       awaitAvailable: (lane) => Queue.take(available[lane]),
       listByCommandId: (commandId) =>

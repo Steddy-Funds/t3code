@@ -187,6 +187,10 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread's cost stays the same when a deleted agent's content is purged (`purged_thread_usage`; builds on #293)                                                                                  | #295                                                             | 4ee4734 |
 | A provider instance names the one its agents' work runs on: subagents, launched threads, schedules, workflow steps (`childrenInstanceId`)                                                        | #297                                                             | 88d8c7a |
 | Thread records keep their goal when nothing about it changed, and get a lost one back; agents know a thread's artifacts are its record and notes (builds on #181)                                | #296                                                             | c25af9e |
+| The gateway's budgets: address, key and managing thread in Settings > Providers, a check, and the key taken from a file (`gatewayBudget`)                                                        | #298                                                             | 7ef43e1 |
+| T3 tells the managing thread when spare tokens open or close, a pot runs low or something needs the user, once each (builds on #298)                                                             | #300                                                             | 00c6439 |
+| Agents read the gateway's budgets, and only the managing thread changes them (`t3_gateway_budget`; builds on #298)                                                                               | #301                                                             | 9702b5a |
+| What the user types in a thread of theirs runs on the instance another one names (`userInstanceId`; builds on #297)                                                                              | #302                                                             | d38c0f1 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

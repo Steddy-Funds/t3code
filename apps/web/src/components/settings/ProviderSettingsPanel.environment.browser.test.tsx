@@ -659,9 +659,7 @@ describe("the instance the user's messages here run on", () => {
     await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
     await userEvent.hover(picker());
     await expect
-      .element(
-        warning("Mine isn't installed or signed in, so your messages stay on Shared."),
-      )
+      .element(warning("Mine isn't installed or signed in, so your messages stay on Shared."))
       .toBeVisible();
   });
 

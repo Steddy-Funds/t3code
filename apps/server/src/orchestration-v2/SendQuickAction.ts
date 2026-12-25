@@ -12,7 +12,7 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
   input: OrchestrationV2SendQuickActionInput,
   sender: { readonly managesProviders: boolean },
 ) {
-  const { offer, actionId, typed, context, timeZone, ...message } = input;
+  const { offer, actionId, typed, context, timeZone, clock, ...message } = input;
   const action = offer.actions.find((candidate) => candidate.id === actionId);
   if (action === undefined) return STALE;
   const command: MessageDispatchCommand = {
@@ -20,6 +20,7 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
     ...quickActionMessage(action, typed, context, {
       now: yield* Clock.currentTimeMillis,
       ...(timeZone !== undefined && { timeZone }),
+      ...(clock !== undefined && { clock }),
     }),
     type: "message.dispatch",
     createdBy: "user",

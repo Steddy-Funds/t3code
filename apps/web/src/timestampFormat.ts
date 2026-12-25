@@ -1,4 +1,5 @@
 import { computeLastDay } from "@t3tools/client-runtime/state/compute-providers";
+import type { ReaderClock } from "@t3tools/contracts";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, getLocale, msg } from "gt-react";
 
@@ -115,6 +116,9 @@ function formatTime(date: Date, timestampFormat: TimestampFormat, timeZone?: str
 export function resolveHour12(timestampFormat: TimestampFormat): boolean {
   return getTimestampFormatter(timestampFormat, false).resolvedOptions().hour12 ?? false;
 }
+
+export const readerClock = (timestampFormat: TimestampFormat): ReaderClock =>
+  resolveHour12(timestampFormat) ? "12-hour" : "24-hour";
 
 export function parseTimestampDate(isoDate: string): Date | null {
   const date = new Date(isoDate);

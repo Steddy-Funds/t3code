@@ -18,6 +18,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  ReaderClock,
   ThreadQuickActions,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
@@ -82,7 +83,11 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   compactBeforeSend: Schema.optional(Schema.Boolean),
   freshContext: Schema.optional(Schema.Boolean),
   quickAction: Schema.optional(
-    Schema.Struct({ offer: ThreadQuickActions, action: ComposerAction }),
+    Schema.Struct({
+      offer: ThreadQuickActions,
+      action: ComposerAction,
+      clock: Schema.optional(ReaderClock),
+    }),
   ),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
@@ -119,6 +124,7 @@ export interface QueuedThreadCreation {
 export interface QueuedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
+  readonly clock?: ReaderClock | undefined;
 }
 
 export interface QueuedThreadMessage {
@@ -151,6 +157,7 @@ export const sentMessageContent = (
     ? message
     : quickActionMessage(message.quickAction.action, message.text, message.context, {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(message.quickAction.clock && { clock: message.quickAction.clock }),
       });
 
 export interface ThreadSettingsSnapshot {

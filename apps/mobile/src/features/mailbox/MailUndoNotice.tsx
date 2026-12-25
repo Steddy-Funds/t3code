@@ -50,11 +50,7 @@ export function MailUndoNotice(props: { readonly bottom?: number }) {
       singleLine
       busy={undoing}
       leading={
-        <SymbolView
-          name="arrow.uturn.backward"
-          size={16}
-          tintColorClassName="accent-icon-muted"
-        />
+        <SymbolView name="arrow.uturn.backward" size={16} tintColorClassName="accent-icon-muted" />
       }
       action={{
         label: gt`Undo`,

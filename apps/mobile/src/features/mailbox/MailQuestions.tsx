@@ -11,11 +11,7 @@ import {
   togglePicked,
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import {
-  MAIL_COMMENT_MAX_CHARS,
-  type MailAnswer,
-  type OpenMailQuestion,
-} from "@t3tools/contracts";
+import { MAIL_COMMENT_MAX_CHARS, type MailAnswer, type OpenMailQuestion } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
@@ -226,7 +222,11 @@ function QuestionSection(props: {
           {howMany === null ? header : `${header} · ${howMany}`}
         </Text>
         {place === null ? null : (
-          <Text textRole="caption" numberOfLines={1} className="shrink-0 tabular-nums text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={1}
+            className="shrink-0 tabular-nums text-foreground-muted"
+          >
             {place}
           </Text>
         )}
@@ -291,7 +291,12 @@ function CheckboxIndicator(props: { readonly checked: boolean }) {
       )}
     >
       {props.checked ? (
-        <SymbolView name="checkmark" size={12} weight="bold" tintColorClassName="accent-primary-foreground" />
+        <SymbolView
+          name="checkmark"
+          size={12}
+          weight="bold"
+          tintColorClassName="accent-primary-foreground"
+        />
       ) : null}
     </View>
   );

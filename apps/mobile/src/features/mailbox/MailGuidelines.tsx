@@ -44,7 +44,11 @@ export function MailGuidelines(props: { readonly environmentId: EnvironmentId })
         <View accessible={false} importantForAccessibility="no-hide-descendants">
           <SymbolView name="dollarsign" size={15} tintColorClassName="accent-icon-muted" />
         </View>
-        <Text textRole="footnote" numberOfLines={1} className="shrink-0 font-t3-semibold text-foreground">
+        <Text
+          textRole="footnote"
+          numberOfLines={1}
+          className="shrink-0 font-t3-semibold text-foreground"
+        >
           <T>Spend guidelines</T>
         </Text>
         <Text

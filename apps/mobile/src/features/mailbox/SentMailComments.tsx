@@ -30,7 +30,11 @@ export function SentMailComments(props: { readonly comments: ReadonlyArray<MailC
           className="self-start py-0.5 active:opacity-70"
         >
           <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-            {expanded ? <T>Show fewer</T> : gt`+ ${{ count: props.comments.length - shown.length }} more`}
+            {expanded ? (
+              <T>Show fewer</T>
+            ) : (
+              gt`+ ${{ count: props.comments.length - shown.length }} more`
+            )}
           </Text>
         </Pressable>
       ) : null}

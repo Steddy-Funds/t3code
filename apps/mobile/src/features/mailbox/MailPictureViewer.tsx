@@ -256,7 +256,11 @@ export function MailPictureViewer(props: {
             accessibilityLiveRegion="polite"
             className="min-w-[44px] items-end justify-center px-1"
           >
-            <Text textRole="footnote" numberOfLines={1} className="font-t3-semibold tabular-nums text-white">
+            <Text
+              textRole="footnote"
+              numberOfLines={1}
+              className="font-t3-semibold tabular-nums text-white"
+            >
               {`${pageIndex + 1} / ${pictures.length}`}
             </Text>
           </View>
@@ -378,7 +382,9 @@ export function MailPictureViewer(props: {
                 textRole="body"
                 className="pb-1 text-white"
                 style={
-                  textDirection(card.text) ? { writingDirection: textDirection(card.text) } : undefined
+                  textDirection(card.text)
+                    ? { writingDirection: textDirection(card.text) }
+                    : undefined
                 }
               >
                 {card.text}
@@ -524,9 +530,7 @@ function ViewerStage(props: {
   const { environmentId, mailId } = pins.mailRef;
   const isVideo = mailFileShows(file) === "video";
   const resource =
-    file.state === "here"
-      ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
-      : null;
+    file.state === "here" ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const) : null;
   const asset = useImageAssetUrlState(environmentId, resource);
   const refreshAssetUrl = useRefreshAssetUrl(environmentId, isVideo ? resource : null);
   const src = asset._tag === "Success" ? asset.url : null;
@@ -552,11 +556,7 @@ function ViewerStage(props: {
   if (problem !== null) {
     return (
       <View className="flex-1 items-center justify-center px-6">
-        <Text
-          accessibilityRole="alert"
-          textRole="body"
-          className="text-center text-white/75"
-        >
+        <Text accessibilityRole="alert" textRole="body" className="text-center text-white/75">
           {problem}
         </Text>
       </View>

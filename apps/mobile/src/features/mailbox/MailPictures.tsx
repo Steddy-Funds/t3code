@@ -95,7 +95,11 @@ function MailPictureTile(props: {
           fit === "tile"
             ? { aspectRatio: 8 / 5, width: "100%" }
             : aspectRatio !== null
-              ? { aspectRatio: Math.max(0.6, Math.min(2.4, aspectRatio)), width: "100%", maxHeight: 360 }
+              ? {
+                  aspectRatio: Math.max(0.6, Math.min(2.4, aspectRatio)),
+                  width: "100%",
+                  maxHeight: 360,
+                }
               : { height: 200, width: "100%" }
         }
         className="overflow-hidden rounded-xl border border-border bg-subtle active:opacity-85"
@@ -206,10 +210,18 @@ export function MailDownloadRow(props: {
       <View accessible={false} importantForAccessibility="no-hide-descendants">
         <SymbolView name="doc" size={16} tintColorClassName="accent-icon-muted" />
       </View>
-      <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-foreground">
+      <Text
+        textRole="footnote"
+        numberOfLines={1}
+        className="min-w-0 flex-1 font-t3-medium text-foreground"
+      >
         {title}
       </Text>
-      <Text textRole="caption" numberOfLines={1} className="shrink-0 tabular-nums text-foreground-muted">
+      <Text
+        textRole="caption"
+        numberOfLines={1}
+        className="shrink-0 tabular-nums text-foreground-muted"
+      >
         {away ?? formatBytes(file.bytes)}
       </Text>
       {away === null ? (
@@ -258,7 +270,9 @@ function PictureGroups(props: {
   const [containerWidth, setContainerWidth] = useState(0);
   const columns = containerWidth >= 560 ? 4 : containerWidth >= 340 ? 3 : 2;
   const tileWidth =
-    containerWidth > 0 ? Math.floor((containerWidth - GRID_GAP * (columns - 1)) / columns) : undefined;
+    containerWidth > 0
+      ? Math.floor((containerWidth - GRID_GAP * (columns - 1)) / columns)
+      : undefined;
   const picturesOf = (amount: number) =>
     gt`${plural(
       { count: amount },
@@ -266,10 +280,7 @@ function PictureGroups(props: {
     )}`;
 
   return (
-    <View
-      className="gap-4"
-      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
-    >
+    <View className="gap-4" onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}>
       {props.groups.length > 1 ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {`${picturesOf(props.count)} · ${gt`${plural(

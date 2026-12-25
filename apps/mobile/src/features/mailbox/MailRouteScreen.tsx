@@ -74,7 +74,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
   const summaryTitle = queue.find(({ id }) => id === mailId)?.title;
 
-  const { data, failure, refresh } = useEnvironmentQuery(
+  const { data, error, failure, refresh } = useEnvironmentQuery(
     environmentId === null ? null : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
 
@@ -97,11 +97,11 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
         onBackToList={returnToList}
       />
       <ScreenContent>
-        {environmentId === null || failure === null ? (
+        {environmentId === null || error === null ? (
           <View className="flex-1 items-center justify-center">
             <AppActivityIndicator />
           </View>
-        ) : isGone(failure) ? (
+        ) : failure !== null && isGone(failure) ? (
           <View className="flex-1 items-center justify-center px-6">
             <Text textRole="title" className="text-center font-t3-bold text-foreground">
               <T>This mail isn't in the mailbox any more</T>

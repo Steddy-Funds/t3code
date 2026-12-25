@@ -1,255 +1,127 @@
-import { errorI18nMessage, type Marked } from "@t3tools/client-runtime/errors";
+import type { Marked } from "@t3tools/client-runtime/errors";
 import {
+  type AtomCommandResult,
   isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  type MailDetail,
-  type MailHeldResult,
-  MailMessageId,
-  type MailReply,
-  type MailReplyInput,
-  type MailSurface,
-} from "@t3tools/contracts";
-import * as Equal from "effect/Equal";
-import { msg } from "gt-react-native";
+import type { MailDetail, MailReply, MailSurface } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
-import { clearSentMailDraft, type MailRef, putBackUndoneMail } from "./mailDraft";
+import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
-import { replyProblem } from "./mailReplyProblem";
+import {
+  createMailSender,
+  doneId,
+  type HeldMail,
+  type MailCommandOutcome,
+  type MailSendResult,
+  UnclearSendSchema,
+} from "./mailSendCore";
+import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStorage";
+
+export { doneId, type HeldMail, type MailSendResult };
 
 export const MAIL_SURFACE: MailSurface = "mobile";
 
-export interface HeldMail extends MailRef {
-  readonly messageId: MailMessageId | null;
-  readonly reply: MailReply | null;
-  readonly undoUntil: number;
+function toOutcome<Value>(result: AtomCommandResult<Value, unknown>): MailCommandOutcome<Value> {
+  if (result._tag === "Success") return { _tag: "Success", value: result.value };
+  if (isAtomCommandOutcomeUnknown(result)) return { _tag: "Unknown" };
+  return { _tag: "Failure", error: squashAtomCommandFailure(result) };
 }
 
-let heldList: ReadonlyArray<HeldMail> = [];
-let sentHereIds: ReadonlySet<string> = new Set();
-let sendingMailKeys: ReadonlySet<string> = new Set();
-
-const heldListeners = new Set<() => void>();
-const sentHereListeners = new Set<() => void>();
-const sendingListeners = new Set<() => void>();
-
-const notify = (listeners: ReadonlySet<() => void>) => {
-  for (const listener of listeners) listener();
-};
-
-const subscribe = (listeners: Set<() => void>) => (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const sender = createMailSender({
+  unclearSends: createKeptPerMail(
+    documentMailBacking("mailbox-unclear-sends-v1.json"),
+    UnclearSendSchema,
+  ),
+  newId: uuidv4,
+  withMarkedCopies: withMobileMarkedCopies,
+  postReply: async (ref, message) =>
+    toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.reply,
+        { environmentId: ref.environmentId, input: { mails: [message], surface: MAIL_SURFACE } },
+        { reportFailure: false },
+      ),
+    ),
+  readMail: async (ref) => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.readMail,
+      { environmentId: ref.environmentId, input: { mailId: ref.mailId } },
+      { reportFailure: false },
+    );
+    return result._tag === "Success" ? result.value : null;
+  },
+  postDone: async (ref, lastSeen) =>
+    toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.done,
+        {
+          environmentId: ref.environmentId,
+          input: { mails: [{ mailId: ref.mailId, lastSeen }], surface: MAIL_SURFACE },
+        },
+        { reportFailure: false },
+      ),
+    ),
+  postUndo: async (ref, messageId) =>
+    toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.undo,
+        { environmentId: ref.environmentId, input: { mails: [{ mailId: ref.mailId, messageId }] } },
+        { reportFailure: false },
+      ),
+    ),
+  clearSentDraft: clearSentMailDraft,
+  putBackUndone: putBackUndoneMail,
+});
 
 export const useNewestHeldMail = (): HeldMail | null =>
   useSyncExternalStore(
-    subscribe(heldListeners),
-    () => heldList.at(-1) ?? null,
+    sender.subscribeHeld,
+    () => sender.getHeldList().at(-1) ?? null,
     () => null,
   );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useSyncExternalStore(
-    subscribe(heldListeners),
-    () => heldList,
-    () => heldList,
+    sender.subscribeHeld,
+    () => sender.getHeldList(),
+    () => sender.getHeldList(),
   );
   return new Set(held.map(({ mailId }) => mailId));
 };
 
-function hold(mail: Omit<HeldMail, "undoUntil">, { now, undoUntil }: MailHeldResult) {
-  const left = Date.parse(undoUntil) - Date.parse(now);
-  if (left <= 0) return;
-  const held = { ...mail, undoUntil: Date.now() + left };
-  heldList = [...heldList, held];
-  notify(heldListeners);
-  setTimeout(() => letGo(held), left);
-}
-
-const letGo = (gone: Pick<HeldMail, "environmentId" | "mailId" | "messageId">) => {
-  heldList = heldList.filter(
-    (each) =>
-      each.environmentId !== gone.environmentId ||
-      each.mailId !== gone.mailId ||
-      each.messageId !== gone.messageId,
-  );
-  notify(heldListeners);
-};
-
 export const useWasSentHere = (id: string | null): boolean =>
   useSyncExternalStore(
-    subscribe(sentHereListeners),
-    () => id !== null && sentHereIds.has(id),
+    sender.subscribeSentHere,
+    () => sender.wasSentHere(id),
     () => false,
   );
 
-const sendsHere = (id: string) => {
-  sentHereIds = new Set([...sentHereIds, id]);
-  notify(sentHereListeners);
-};
-
-type OneMail = MailReplyInput["mails"][number];
-
-const unclear = new Map<string, { readonly typed: MailReply; readonly message: OneMail }>();
-
-const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmentId, mailId]);
-
-export const useIsMailSending = (ref: MailRef): boolean => {
-  const key = keyOf(ref);
-  return useSyncExternalStore(
-    subscribe(sendingListeners),
-    () => sendingMailKeys.has(key),
+export const useIsMailSending = (ref: MailRef): boolean =>
+  useSyncExternalStore(
+    sender.subscribeSending,
+    () => sender.isSending(ref),
     () => false,
   );
-};
-
-export type MailSendResult =
-  | { readonly state: "sent" }
-  | { readonly state: "sending" }
-  | { readonly state: "moved_on"; readonly newest: number }
-  | { readonly state: "unclear" }
-  | { readonly state: "refused"; readonly why: Marked };
-
-async function oneAtATime(
-  ref: MailRef,
-  send: () => Promise<MailSendResult>,
-): Promise<MailSendResult> {
-  const key = keyOf(ref);
-  if (sendingMailKeys.has(key)) return { state: "sending" };
-  sendingMailKeys = new Set([...sendingMailKeys, key]);
-  notify(sendingListeners);
-  try {
-    return await send();
-  } finally {
-    sendingMailKeys = new Set([...sendingMailKeys].filter((each) => each !== key));
-    notify(sendingListeners);
-  }
-}
-
-function refusal(error: unknown): MailSendResult {
-  return isMovedOn(error)
-    ? { state: "moved_on", newest: error.newest }
-    : { state: "refused", why: mailProblem(error) };
-}
 
 export const sendMailReply = (
   ref: MailRef,
   mail: MailDetail,
   lastSeen: number,
   typed: MailReply,
-): Promise<MailSendResult> =>
-  oneAtATime(ref, async () => {
-    const { environmentId, mailId } = ref;
-    const key = keyOf(ref);
-    const before = unclear.get(key);
-    const again =
-      before !== undefined &&
-      before.message.lastSeen === lastSeen &&
-      Equal.equals(before.typed, typed);
-    const typedProblem = again ? null : replyProblem(mail.messages, typed);
-    if (typedProblem !== null) return { state: "refused", why: typedProblem };
-    const message = again
-      ? before.message
-      : {
-          mailId,
-          messageId: MailMessageId.make(uuidv4()),
-          lastSeen,
-          reply: await withMobileMarkedCopies({
-            environmentId,
-            mailId,
-            messages: mail.messages,
-            reply: typed,
-          }),
-        };
-    if (!again) {
-      const problem = replyProblem(mail.messages, message.reply);
-      if (problem !== null) return { state: "refused", why: problem };
-    }
-    sendsHere(message.messageId);
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      mailboxEnvironment.reply,
-      { environmentId, input: { mails: [message], surface: MAIL_SURFACE } },
-      { reportFailure: false },
-    );
-    if (result._tag === "Success") {
-      unclear.delete(key);
-      clearSentMailDraft(ref, mail, message.messageId);
-      hold({ ...ref, messageId: message.messageId, reply: typed }, result.value);
-      return { state: "sent" };
-    }
-    if (isAtomCommandOutcomeUnknown(result)) {
-      unclear.set(key, { typed, message });
-      return { state: "unclear" };
-    }
-    unclear.delete(key);
-    return refusal(squashAtomCommandFailure(result));
-  });
+): Promise<MailSendResult> => sender.sendMailReply(ref, mail, lastSeen, typed);
 
 export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
-  oneAtATime(ref, async () => {
-    const { environmentId, mailId } = ref;
-    sendsHere(mailId);
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      mailboxEnvironment.done,
-      { environmentId, input: { mails: [{ mailId, lastSeen }], surface: MAIL_SURFACE } },
-      { reportFailure: false },
-    );
-    if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
-    hold({ ...ref, messageId: null, reply: null }, result.value);
-    return { state: "sent" };
-  });
+  sender.finishMail(ref, lastSeen);
 
-export async function undoMail({
-  environmentId,
-  mailId,
-  messageId,
-  reply,
-}: Omit<HeldMail, "undoUntil">): Promise<Marked | null> {
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    mailboxEnvironment.undo,
-    { environmentId, input: { mails: [{ mailId, messageId }] } },
-    { reportFailure: false },
-  );
-  if (result._tag === "Failure") return mailProblem(squashAtomCommandFailure(result));
-  letGo({ environmentId, mailId, messageId });
-  if (messageId !== null && reply !== null) {
-    putBackUndoneMail({ environmentId, mailId }, { messageId, reply });
-  }
-  return null;
-}
-
-const tagOf = (error: unknown): string | null =>
-  typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string"
-    ? error._tag
-    : null;
-
-const isMovedOn = (error: unknown): error is { readonly newest: number } =>
-  tagOf(error) === "MailMovedOnError";
-
-const PROBLEMS: Readonly<Record<string, Marked>> = {
-  MailNotFoundError: msg("This mail isn't in the mailbox any more."),
-  MailAlreadyClosedError: msg("This mail is already closed."),
-  MailNotYourTurnError: msg("This mail was already answered. You can still send words."),
-  MailReplyRefusedError: msg("The mailbox didn't take this reply."),
-  MailHasQuestionsError: msg("This mail has questions, so it closes with an answer."),
-  MailUndoTooLateError: msg("It's too late to undo this."),
-  MailUndoNotNewestError: msg("You wrote again after this. Undo the newer message first."),
-  MailboxUnreachableError: msg("The mailbox machine can't be reached."),
-};
-
-function mailProblem(error: unknown): Marked {
-  const known = PROBLEMS[tagOf(error) ?? ""];
-  return known ?? errorI18nMessage(error)?.[0] ?? msg("That didn't work. Try again.");
-}
+export const undoMail = (held: Omit<HeldMail, "undoUntil">): Promise<Marked | null> =>
+  sender.undoMail(held);

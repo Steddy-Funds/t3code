@@ -2,12 +2,25 @@ import type { Marked } from "@t3tools/client-runtime/errors";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
+  MAIL_COMMENT_MAX_CHARS,
+  MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_COMMENTS,
   MAIL_REPLY_MAX_FILES,
   mailOpenAsks,
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
+
+const isTooLong = ({ text, answers, comments }: MailReply): boolean => {
+  const typed = Object.values(answers).map((answer) => ("typed" in answer ? answer.typed : ""));
+  const single = [...typed, ...comments.map((comment) => comment.text)];
+  return (
+    comments.length > MAIL_REPLY_MAX_COMMENTS ||
+    single.some(({ length }) => length > MAIL_COMMENT_MAX_CHARS) ||
+    [text, ...single].join("").length > MAIL_REPLY_MAX_CHARS
+  );
+};
 
 export function replyProblem(messages: MailMessages, reply: MailReply): Marked | null {
   if (mailReplyProblem(messages, reply) === null) return null;
@@ -25,5 +38,7 @@ export function replyProblem(messages: MailMessages, reply: MailReply): Marked |
   if (twice !== undefined) {
     return msg`Two files are called "${{ name: twice }}". Remove one of them.`;
   }
-  return msg("This is too long for one message. Send it in two.");
+  return isTooLong(reply)
+    ? msg("This is too long for one message. Send it in two.")
+    : msg("The mailbox didn't take this reply.");
 }

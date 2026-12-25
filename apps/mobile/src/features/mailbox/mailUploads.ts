@@ -7,7 +7,8 @@ import * as Effect from "effect/Effect";
 import { useSyncExternalStore } from "react";
 
 import { uuidv4 } from "../../lib/uuid";
-import { changeMailDraft, type MailRef, readMailDraft } from "./mailDraft";
+import { changeMailDraft, readMailDraft } from "./mailDraft";
+import { mailKey, type MailRef } from "./mailStorage";
 import { type LocalMailUploadFile, uploadMailFile } from "./mailUpload";
 
 export interface MailUpload {
@@ -34,12 +35,10 @@ const subscribeUploads = (listener: () => void) => {
   };
 };
 
-const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmentId, mailId]);
-
-const uploadsOf = (ref: MailRef) => byMail[keyOf(ref)] ?? NONE;
+const uploadsOf = (ref: MailRef) => byMail[mailKey(ref)] ?? NONE;
 
 export function useMailUploads(ref: MailRef): ReadonlyArray<MailUpload> {
-  const key = keyOf(ref);
+  const key = mailKey(ref);
   return useSyncExternalStore(
     subscribeUploads,
     () => byMail[key] ?? NONE,
@@ -51,7 +50,7 @@ function changeUploads(
   ref: MailRef,
   change: (uploads: ReadonlyArray<MailUpload>) => ReadonlyArray<MailUpload>,
 ) {
-  const key = keyOf(ref);
+  const key = mailKey(ref);
   const next = change(uploadsOf(ref));
   byMail = { ...byMail, [key]: next };
   notify();

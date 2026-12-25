@@ -25,10 +25,17 @@ export function MailCommentStrip() {
         accessibilityLiveRegion="polite"
         className="flex-row items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2"
       >
-        <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1 text-foreground-muted">
+        <Text
+          textRole="footnote"
+          numberOfLines={1}
+          className="min-w-0 flex-1 text-foreground-muted"
+        >
           {gt`Removed ${plural(
             { count: removedCount },
-            { one: part`${{ count: removedCount }} comment`, other: part`${{ count: removedCount }} comments` },
+            {
+              one: part`${{ count: removedCount }} comment`,
+              other: part`${{ count: removedCount }} comments`,
+            },
           )}`}
         </Text>
         <Pressable
@@ -167,7 +174,11 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
   return (
     <View
       style={divider ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
-      className={divider ? "flex-row items-center gap-2 border-border px-3.5 py-2" : "flex-row items-center gap-2 px-3.5 py-2"}
+      className={
+        divider
+          ? "flex-row items-center gap-2 border-border px-3.5 py-2"
+          : "flex-row items-center gap-2 px-3.5 py-2"
+      }
     >
       {on.what === "picture" ? (
         <Pressable

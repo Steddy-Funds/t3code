@@ -67,7 +67,9 @@ export function MailboxScreen(props: {
     setRefreshing(true);
     const run =
       mailbox.state === "ready"
-        ? Promise.resolve(appAtomRegistry.refresh(mailboxEnvironment.mailbox(mailbox.environmentId)))
+        ? Promise.resolve(
+            appAtomRegistry.refresh(mailboxEnvironment.mailbox(mailbox.environmentId)),
+          )
         : mailbox.state === "unreachable" && mailbox.inThisApp
           ? Promise.resolve(retryNow(mailbox.environmentId))
           : Promise.resolve();
@@ -123,7 +125,11 @@ export function MailboxScreen(props: {
         <View
           accessibilityLiveRegion="polite"
           className="px-4 pb-2"
-          style={{ position: "absolute", top: Platform.OS === "ios" ? contentTopInset + 4 : 4, right: 0 }}
+          style={{
+            position: "absolute",
+            top: Platform.OS === "ios" ? contentTopInset + 4 : 4,
+            right: 0,
+          }}
         >
           <Text textRole="caption" className="text-foreground-muted">
             {gt`Reconnecting…`}
@@ -178,7 +184,11 @@ function MailQueueContent(props: {
             size={14}
             tintColorClassName="accent-icon-muted"
           />
-          <Text textRole="caption" numberOfLines={1} className="min-w-0 flex-1 text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={1}
+            className="min-w-0 flex-1 text-foreground-muted"
+          >
             <Text textRole="caption" className="font-t3-semibold text-foreground">
               {gt`${{ count: crowd.waiting }} waiting`}
             </Text>
@@ -192,9 +202,7 @@ function MailQueueContent(props: {
         accessibilityRole="list"
         accessibilityLabel={gt`Mail waiting for you`}
         className={
-          props.sidebar
-            ? "gap-0.5"
-            : "overflow-hidden rounded-2xl border border-border bg-card"
+          props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
         }
       >
         {mails.map((mail, index) => {
@@ -442,9 +450,7 @@ function MailboxUnreachableCard({
           : gt`${{ machine: name }} isn't connected to this app. Connect it, or pick another machine in Settings.`
       }
       actionLabel={mailbox.inThisApp ? gt`Retry` : gt`Open settings`}
-      onAction={
-        mailbox.inThisApp ? () => void retryNow(mailbox.environmentId) : onOpenSettings
-      }
+      onAction={mailbox.inThisApp ? () => void retryNow(mailbox.environmentId) : onOpenSettings}
     />
   );
 }
@@ -459,12 +465,12 @@ export function MailboxErrorCard(props: {
     <View className="flex-1 justify-center py-12">
       <View className="gap-3.5 rounded-2xl border border-danger-border bg-danger p-4">
         <View accessible accessibilityRole="alert" className="flex-row items-start gap-3">
-          <View className="pt-0.5" accessible={false} importantForAccessibility="no-hide-descendants">
-            <SymbolView
-              name="wifi.slash"
-              size={18}
-              tintColorClassName="accent-danger-foreground"
-            />
+          <View
+            className="pt-0.5"
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+          >
+            <SymbolView name="wifi.slash" size={18} tintColorClassName="accent-danger-foreground" />
           </View>
           <View className="min-w-0 flex-1 gap-1">
             <Text textRole="body" className="font-t3-semibold text-danger-foreground">

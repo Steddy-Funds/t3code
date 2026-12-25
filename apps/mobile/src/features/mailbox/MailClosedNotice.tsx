@@ -1,6 +1,10 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import { askedMailQuestion, saidAnswer } from "@t3tools/client-runtime/state/mailQuestions";
-import { isUsersTurn, type UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import {
+  isUsersTurn,
+  newestAgentSeq,
+  type UserMailMessage,
+} from "@t3tools/client-runtime/state/mailReply";
 import type { MailClosing, MailDetail, MailSurface } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -11,7 +15,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/time";
-import { useWasSentHere } from "./mailSend";
+import { doneId, useWasSentHere } from "./mailSend";
 
 export type ClosedMeanwhile =
   | { readonly how: "withdrawn"; readonly at: string }
@@ -32,7 +36,9 @@ export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null
   const newest = mail.messages.at(-1);
   const answer = newest?.by === "user" ? newest : null;
   const isAnsweredHere = useWasSentHere(answer?.id ?? null);
-  const isDoneHere = useWasSentHere(mail.closing?.outcome === "done" ? mail.id : null);
+  const isDoneHere = useWasSentHere(
+    mail.closing?.outcome === "done" ? doneId(mail.id, newestAgentSeq(mail.messages)) : null,
+  );
   if (isUsersTurn(mail)) return null;
   const closed = closedBy(mail.closing);
   if (closed?.how === "withdrawn") return closed;
@@ -83,12 +89,7 @@ export function MailClosedNotice(props: {
     .join(" · ");
 
   return (
-    <ClosedBanner
-      icon={SURFACE_ICONS[surface]}
-      tone="info"
-      label={label}
-      onDismiss={onDismiss}
-    />
+    <ClosedBanner icon={SURFACE_ICONS[surface]} tone="info" label={label} onDismiss={onDismiss} />
   );
 }
 

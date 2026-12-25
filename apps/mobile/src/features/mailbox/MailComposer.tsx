@@ -1,3 +1,4 @@
+import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import {
   type ComposerAction,
@@ -43,7 +44,8 @@ function toUploadFiles(
   attachments: ReadonlyArray<DraftComposerAttachment>,
 ): ReadonlyArray<LocalMailUploadFile> {
   return attachments.flatMap((attachment): ReadonlyArray<LocalMailUploadFile> => {
-    const uri = attachment.fileUri ?? (attachment.type === "image" ? attachment.previewUri : undefined);
+    const uri =
+      attachment.fileUri ?? (attachment.type === "image" ? attachment.previewUri : undefined);
     if (uri === undefined) return [];
     return [
       {
@@ -66,8 +68,9 @@ export function MailComposer(props: {
   const gt = useGT();
   const chrome = useComposerChrome();
   const { control } = props;
-  const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
-  const { text, files } = reply;
+  const { mailRef, agent, reply, uploads, chips, sending, canReply, seen, send } = control;
+  const { text } = reply;
+  const files = filesWithoutMarkedCopies(reply);
   const locked = sending || !canReply;
   const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
   const maxUploadBytes =
@@ -91,7 +94,7 @@ export function MailComposer(props: {
       return;
     }
     const chip = chips.find((each) => each.action === action);
-    if (chip) control.sendChip(chip, text);
+    if (chip) void send(text, seen, chip);
   };
 
   const submitDisabled = locked || uploads.length > 0 || control.isEmpty;
@@ -176,7 +179,12 @@ export function MailComposer(props: {
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               accessibilityLabel={gt`Attached files`}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 4 }}
+              contentContainerStyle={{
+                gap: 8,
+                paddingHorizontal: 6,
+                paddingTop: 6,
+                paddingBottom: 4,
+              }}
             >
               {files.map((file) => (
                 <ReplyFileTile
@@ -252,7 +260,7 @@ export function MailComposer(props: {
                 icon="arrow.up"
                 variant="primary"
                 disabled={submitDisabled}
-                onPress={() => control.send(text)}
+                onPress={() => void send(text, seen)}
               />
             )}
           </View>

@@ -247,7 +247,9 @@ export function WorkspaceNativeTabs(props: {
                 key={slot}
                 screenKey={slot}
                 title=""
-                badgeValue={!settings && tab === "mail" && mailCount > 0 ? String(mailCount) : undefined}
+                badgeValue={
+                  !settings && tab === "mail" && mailCount > 0 ? String(mailCount) : undefined
+                }
                 tabBarItemAccessibilityLabel={
                   settings
                     ? gt`Settings`

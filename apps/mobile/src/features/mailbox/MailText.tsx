@@ -30,10 +30,7 @@ function stripHeldCardLinks(text: string): string {
   );
 }
 
-export function MailText(props: {
-  readonly message: AgentMailMessage;
-  readonly text?: string;
-}) {
+export function MailText(props: { readonly message: AgentMailMessage; readonly text?: string }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
   const styles = useMarkdownPreviewStyles();

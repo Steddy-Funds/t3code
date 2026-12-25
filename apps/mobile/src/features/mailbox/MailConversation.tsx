@@ -139,12 +139,7 @@ function UserMessage(props: {
         {files.length > 0 ? (
           <View className="flex-row flex-wrap gap-1.5">
             {files.map((file) => (
-              <SentFile
-                key={file.name}
-                mailRef={mailRef}
-                file={file}
-                onPreview={setPreview}
-              />
+              <SentFile key={file.name} mailRef={mailRef} file={file} onPreview={setPreview} />
             ))}
           </View>
         ) : null}
@@ -227,7 +222,11 @@ function SentFile(props: {
       ) : (
         <View className="flex-row items-center gap-1.5 px-2.5 py-1.5">
           <SymbolView name="doc" size={13} tintColorClassName="accent-icon-muted" />
-          <Text textRole="caption" numberOfLines={1} className="max-w-[160px] text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={1}
+            className="max-w-[160px] text-foreground-muted"
+          >
             {file.name}
           </Text>
         </View>

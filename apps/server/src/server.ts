@@ -155,6 +155,7 @@ import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
 import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
+import * as GatewayLoginsState from "./gatewayBudget/GatewayLoginsState.ts";
 import * as GatewayKeyBudget from "./gatewayBudget/GatewayKeyBudget.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -921,6 +922,7 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerGatewayBudget = GatewayBudgetKeyFile.layer.pipe(
+  Layer.provideMerge(GatewayLoginsState.layer),
   Layer.provideMerge(GatewayBudgetConnection.layer),
   Layer.provideMerge(GatewayBudgetClient.layer),
   Layer.provide(SecretResolver.layer),

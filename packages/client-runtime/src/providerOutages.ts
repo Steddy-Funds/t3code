@@ -2,6 +2,7 @@
 import {
   type EnvironmentId,
   EnvironmentId as EnvironmentIdSchema,
+  type GatewayLogins,
   ProviderDriverKind,
   type ProviderOutage,
   type ProviderOutageKind,
@@ -48,6 +49,7 @@ export interface OutageMachine {
   readonly label: string;
   readonly connected: boolean;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly gatewayLogins?: GatewayLogins;
 }
 
 export interface StandingOutage {
@@ -95,7 +97,7 @@ const VENDORS: Record<string, { readonly name: string; readonly driver?: Provide
   qwen: { name: "Qwen" },
 };
 
-const vendorNamed = (vendor: string) =>
+export const vendorNamed = (vendor: string) =>
   VENDORS[vendor.toLowerCase()] ?? {
     name: vendor.charAt(0).toUpperCase() + vendor.slice(1),
   };
@@ -133,7 +135,7 @@ function causeOf({ outage, provider }: ProviderAndOutage): Omit<OutageCause, "st
 }
 
 const startedAt = (standing: ProviderAndOutage) => Date.parse(standing.outage.since);
-const firstStart = (cause: OutageCause) => Math.min(...cause.standing.map(startedAt));
+export const firstStart = (cause: OutageCause) => Math.min(...cause.standing.map(startedAt));
 
 function groupByCause(outages: ReadonlyArray<StandingOutage>): ReadonlyArray<OutageCause> {
   const causes = new Map<string, OutageCause>();
@@ -188,25 +190,45 @@ export const DismissedOutage = Schema.Struct({
 export const OutageDismissals = Schema.Array(DismissedOutage);
 export type OutageDismissals = typeof OutageDismissals.Type;
 
-const covers = (dismissed: typeof DismissedOutage.Type, cause: OutageCause) =>
-  cause.standing.some((standing) =>
+export interface Dismissible {
+  readonly key: string;
+  readonly reports: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly since: number;
+  }>;
+}
+
+const dismissibleOutage = (cause: OutageCause): Dismissible => ({
+  key: cause.key,
+  reports: cause.standing.map((standing) => ({
+    environmentId: standing.environmentId,
+    since: startedAt(standing),
+  })),
+});
+
+const covers = (dismissed: typeof DismissedOutage.Type, { reports }: Dismissible) =>
+  reports.some((report) =>
     dismissed.machines.some(
-      (machine) =>
-        machine.environmentId === standing.environmentId && startedAt(standing) <= machine.since,
+      (machine) => machine.environmentId === report.environmentId && report.since <= machine.since,
     ),
   );
 
-function dismissedMachines(cause: OutageCause) {
+export const isDismissed = (dismissals: OutageDismissals, item: Dismissible) =>
+  dismissals.some((entry) => entry.cause === item.key && covers(entry, item));
+
+function dismissedMachines({ reports }: Dismissible) {
   const latest = new Map<EnvironmentId, number>();
-  for (const standing of cause.standing) {
-    const since = startedAt(standing);
-    latest.set(
-      standing.environmentId,
-      Math.max(since, latest.get(standing.environmentId) ?? since),
-    );
+  for (const { environmentId, since } of reports) {
+    latest.set(environmentId, Math.max(since, latest.get(environmentId) ?? since));
   }
   return [...latest].map(([environmentId, since]) => ({ environmentId, since }));
 }
+
+const standingWithNotice = ({ standing }: OutageCause) =>
+  standing.filter(({ outage, provider }) => provider.enabled && outage.startsWait !== true);
+
+export const deservesNotice = (cause: OutageCause) =>
+  hasNotice(cause.kind) && standingWithNotice(cause).length > 0;
 
 export function outageNotices(
   causes: ReadonlyArray<OutageCause>,
@@ -214,39 +236,50 @@ export function outageNotices(
 ): ReadonlyArray<OutageNotice> {
   return causes.flatMap(({ kind, ...cause }): ReadonlyArray<OutageNotice> => {
     if (!hasNotice(kind)) return [];
-    if (dismissals.some((entry) => entry.cause === cause.key && covers(entry, { ...cause, kind })))
-      return [];
-    const [first, ...rest] = cause.standing.filter(
-      ({ outage, provider }) => provider.enabled && outage.startsWait !== true,
-    );
+    if (isDismissed(dismissals, dismissibleOutage({ ...cause, kind }))) return [];
+    const [first, ...rest] = standingWithNotice({ ...cause, kind });
     return first ? [{ ...cause, kind, standing: [first, ...rest] }] : [];
   });
 }
 
-export function dismissOutages(
+export function dismiss(
   dismissals: OutageDismissals,
-  causes: ReadonlyArray<OutageCause>,
+  items: ReadonlyArray<Dismissible>,
 ): OutageDismissals {
   return [
-    ...dismissals.filter((entry) => !causes.some((cause) => cause.key === entry.cause)),
-    ...causes.map((cause) => ({ cause: cause.key, machines: dismissedMachines(cause) })),
+    ...dismissals.filter((entry) => !items.some((item) => item.key === entry.cause)),
+    ...items.map((item) => ({ cause: item.key, machines: dismissedMachines(item) })),
   ];
 }
 
-export function settleOutageDismissals(
+export const dismissOutages = (
+  dismissals: OutageDismissals,
+  causes: ReadonlyArray<OutageCause>,
+): OutageDismissals => dismiss(dismissals, causes.map(dismissibleOutage));
+
+export const settleOutageDismissals = (
   dismissals: OutageDismissals,
   causes: ReadonlyArray<OutageCause>,
   machines: ReadonlyArray<OutageMachine>,
-): OutageDismissals {
-  const connected = new Set(
-    machines.flatMap((machine) => (machine.connected ? [machine.environmentId] : [])),
+): OutageDismissals =>
+  settleDismissals(
+    dismissals,
+    causes.map(dismissibleOutage),
+    machines.filter(({ connected }) => connected),
   );
+
+export function settleDismissals(
+  dismissals: OutageDismissals,
+  items: ReadonlyArray<Dismissible>,
+  reporting: ReadonlyArray<OutageMachine>,
+): OutageDismissals {
+  const heardFrom = new Set(reporting.map(({ environmentId }) => environmentId));
   const settled = dismissals.flatMap((entry) => {
-    const cause = causes.find(({ key }) => key === entry.cause);
-    const unseen = entry.machines.filter(({ environmentId }) => !connected.has(environmentId));
+    const item = items.find(({ key }) => key === entry.cause);
+    const unseen = entry.machines.filter(({ environmentId }) => !heardFrom.has(environmentId));
     const next = [
       ...unseen,
-      ...(cause !== undefined && covers(entry, cause) ? dismissedMachines(cause) : []),
+      ...(item !== undefined && covers(entry, item) ? dismissedMachines(item) : []),
     ];
     if (next.length === 0) return [];
     const unchanged =
@@ -360,7 +393,7 @@ const machineNames = (cause: OutageCause) => [
   ).values(),
 ];
 
-function outageMoment(iso: string, format: OutageFormat): string {
+export function outageMoment(iso: string, format: OutageFormat): string {
   const date = new Date(iso);
   const now = new Date(format.now);
   const time = format.formatTime(iso);
@@ -857,6 +890,7 @@ export function sameOutageMachines(
         machine.environmentId === other.environmentId &&
         machine.label === other.label &&
         machine.connected === other.connected &&
+        machine.gatewayLogins === other.gatewayLogins &&
         machine.providers.length === other.providers.length &&
         machine.providers.every((provider, at) => provider === other.providers[at])
       );

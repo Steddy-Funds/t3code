@@ -239,6 +239,38 @@
   "d07e2b7e8fb4477a": "No se pudo cargar el archivo. Vuelve a conectarte e inténtalo de nuevo.",
   "efae3b7c2acd13c8": "Vista previa cancelada.",
   "3e707505cd7d6d4c": "Las vistas previas de archivos en streaming no están disponibles en este entorno de ejecución.",
+  "2eace7cec8b66611": ["Una cuenta de ", ["vendor"], " requiere iniciar sesión en ", ["host"]],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Una cuenta de ", ["vendor"], " requiere iniciar sesión en ", ["host"]],
+        "other": [["count"], " cuentas de ", ["vendor"], " requieren iniciar sesión en ", ["host"]]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " suspendió una cuenta"],
+        "other": [["vendor"], " suspendió ", ["count"], " cuentas"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " bloqueó una cuenta por sus condiciones de uso"],
+        "other": [["vendor"], " bloqueó ", ["count"], " cuentas por sus condiciones de uso"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " requieren atención"],
   "f2fb5b61a63f3149": "Aceptado",
   "883d489d2c10e9c0": ["Aceptado para ", ["machine"]],
   "9438f05ee269d191": "Rechazado",
@@ -349,6 +381,14 @@
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
   "e968b80a38a09e77": ["Desde ", ["time"]],
+  "0a9d7d2e2661b925": [["vendor"], " requiere iniciar sesión, desde ", ["time"]],
+  "f7fcb6f0c6956db2": ["Suspendida por ", ["vendor"], ", desde ", ["time"]],
+  "d55f5e1487672beb": [
+    "Bloqueada por ",
+    ["vendor"],
+    " por sus condiciones de uso, desde ",
+    ["time"]
+  ],
   "8f061692e703803d": ["Hasta ", ["time"]],
   "8c03077982024eb2": ["Hasta aproximadamente ", ["time"]],
   "a4656c0da1840e7b": [

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { outageTitleWithMachines } from "@t3tools/client-runtime/provider-outages";
+import { userNoticeTitleWithMachines } from "@t3tools/client-runtime/gateway-logins";
 import { useGT, useMessages } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
@@ -340,7 +340,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const m = useMessages();
   const outageLanguage = useOutageLanguage();
   const outageText = hiddenNotices
-    .map((notice) => m(outageTitleWithMachines(notice, outageLanguage)))
+    .map((notice) => m(userNoticeTitleWithMachines(notice, outageLanguage)))
     .join("\n");
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);

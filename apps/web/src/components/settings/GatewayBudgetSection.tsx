@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { audibleLoginNeeds, loginNeedStatus } from "@t3tools/client-runtime/gateway-logins";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
@@ -11,7 +12,7 @@ import {
   type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, MessageSquareIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -22,12 +23,16 @@ import {
   useDestinationThreadShells,
   useQuietThreadShellSelector,
 } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
+import { useOutageFormat } from "../../state/providerOutages";
 import { useThreadSearch } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
+import { OutageDot } from "../outages/OutageDot";
+import { OutageLinkButton } from "../outages/OutageLinkButton";
 import { Button } from "../ui/button";
 import {
   Combobox,
@@ -273,10 +278,38 @@ export function GatewayBudgetSection({
               </Button>
             }
           />
+          <LoginsNeedingUser environmentId={environmentId} />
         </>
       )}
     </SettingsSection>
   );
+}
+
+function LoginsNeedingUser({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const m = useMessages();
+  const format = useOutageFormat();
+  const machines = useAtomValue(environmentPresentations.outageMachinesAtom);
+  const needs = audibleLoginNeeds(
+    machines.filter((machine) => machine.environmentId === environmentId),
+  );
+  return needs.map((need) => (
+    <SettingsRow
+      key={need.key}
+      title={need.login}
+      status={
+        <span className="flex items-center gap-1.5">
+          <OutageDot tone="act" />
+          {m(loginNeedStatus(need, format))}
+        </span>
+      }
+      control={
+        need.dashboardUrl === null ? undefined : (
+          <OutageLinkButton url={need.dashboardUrl}>{gt`Sign in`}</OutageLinkButton>
+        )
+      }
+    />
+  ));
 }
 
 function RemoveButton({

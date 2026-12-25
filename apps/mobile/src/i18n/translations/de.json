@@ -4893,6 +4893,45 @@
   "064af21492c230de": "Deine Antwort konnte nicht gesendet werden. Versuche es erneut.",
   "efae3b7c2acd13c8": "Vorschau abgebrochen.",
   "3e707505cd7d6d4c": "Streamende Dateivorschauen sind in dieser Laufzeitumgebung nicht verfügbar.",
+  "2eace7cec8b66611": ["Ein ", ["vendor"], "-Login muss bei ", ["host"], " neu angemeldet werden"],
+  "4561c577f6c07ca3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ein ", ["vendor"], "-Login muss bei ", ["host"], " neu angemeldet werden"],
+        "other": [
+          ["count"],
+          " ",
+          ["vendor"],
+          "-Logins müssen bei ",
+          ["host"],
+          " neu angemeldet werden"
+        ]
+      }
+    ]
+  ],
+  "65f85923225885d4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " hat einen Login ausgesetzt"],
+        "other": [["vendor"], " hat ", ["count"], " Logins ausgesetzt"]
+      }
+    ]
+  ],
+  "6555e8be63f1e0fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["vendor"], " hat einen Login wegen der Nutzungsbedingungen gesperrt"],
+        "other": [["vendor"], " hat ", ["count"], " Logins wegen der Nutzungsbedingungen gesperrt"]
+      }
+    ]
+  ],
+  "599b90e5444cf345": [["count"], " brauchen Aufmerksamkeit"],
   "f2fb5b61a63f3149": "Angenommen",
   "883d489d2c10e9c0": ["Für ", ["machine"], " angenommen"],
   "9438f05ee269d191": "Abgelehnt",
@@ -5001,6 +5040,14 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
   "e968b80a38a09e77": ["Seit ", ["time"]],
+  "0a9d7d2e2661b925": ["Anmeldung für ", ["vendor"], " erforderlich, seit ", ["time"]],
+  "f7fcb6f0c6956db2": ["Von ", ["vendor"], " ausgesetzt, seit ", ["time"]],
+  "d55f5e1487672beb": [
+    "Von ",
+    ["vendor"],
+    " wegen der Nutzungsbedingungen gesperrt, seit ",
+    ["time"]
+  ],
   "8f061692e703803d": ["Bis ", ["time"]],
   "8c03077982024eb2": ["Bis etwa ", ["time"]],
   "a4656c0da1840e7b": [

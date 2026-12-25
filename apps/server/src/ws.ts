@@ -331,6 +331,7 @@ import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
+import * as GatewayLoginsState from "./gatewayBudget/GatewayLoginsState.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -2283,6 +2284,7 @@ export const layerServerConfigWsRpc = (options: {
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
+      const gatewayLoginsState = yield* GatewayLoginsState.GatewayLoginsState;
       const processOwnership = yield* ProcessOwnership.ProcessOwnership;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
@@ -2773,6 +2775,16 @@ export const layerServerConfigWsRpc = (options: {
                       })),
                     )
                   : Stream.empty;
+              const gatewayLoginsUpdates =
+                input.gatewayLogins === true
+                  ? gatewayLoginsState.changes.pipe(
+                      Stream.map((gatewayLogins) => ({
+                        version: 1 as const,
+                        type: "gatewayLoginsUpdated" as const,
+                        payload: { gatewayLogins },
+                      })),
+                    )
+                  : Stream.empty;
               const settingsUpdates = settingsChanges.pipe(
                 Stream.map((settings) =>
                   ServerSettings.redactServerSettingsForClient(settings, settingsClient),
@@ -2792,7 +2804,10 @@ export const layerServerConfigWsRpc = (options: {
                     settingsUpdates,
                     Stream.merge(
                       environmentThemeUpdates,
-                      Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),
+                      Stream.merge(
+                        usageLimitSourceUpdates,
+                        Stream.merge(hostPressureUpdates, gatewayLoginsUpdates),
+                      ),
                     ),
                   ),
                 ),

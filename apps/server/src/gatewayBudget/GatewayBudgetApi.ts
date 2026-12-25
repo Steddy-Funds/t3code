@@ -1,3 +1,4 @@
+import { ForwardCompatibleOptional } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -80,6 +81,10 @@ const Login = Schema.Struct({
   redeem_blocked: orNull(Schema.String),
   usd_per_percent: orNull(Schema.Number),
   outside_use: orNull(Schema.Number),
+  sign_in_needed_since: ForwardCompatibleOptional(Schema.NullOr(Time)),
+  provider_hold: ForwardCompatibleOptional(
+    Schema.NullOr(Schema.Struct({ reason: orNull(Schema.String), since: Time })),
+  ),
 });
 
 const Provider = Schema.Struct({
@@ -181,6 +186,7 @@ const BudgetsOn = Schema.Struct({
   events: listOf(Event),
   next: orNull(Schema.String),
   problems: listOf(Problem),
+  dashboard_url: ForwardCompatibleOptional(Schema.NullOr(Schema.String)),
 });
 export type GatewayBudgetsOn = typeof BudgetsOn.Type;
 

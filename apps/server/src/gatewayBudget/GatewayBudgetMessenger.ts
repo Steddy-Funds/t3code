@@ -15,6 +15,7 @@ import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 import * as GatewayBudgetFirstRead from "./GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetOpenings from "./GatewayBudgetOpenings.ts";
 import { budgetNews, whatIsOpen, type BudgetNews } from "./gatewayBudgetNews.ts";
+import * as GatewayLoginsState from "./GatewayLoginsState.ts";
 
 const READ_EVERY_MS = 60_000;
 const ASK_A_READER_KEY_AGAIN_AFTER_MS = 60 * 60 * 1000;
@@ -39,6 +40,7 @@ export const make = Effect.gen(function* () {
   const client = yield* GatewayBudgetClient.GatewayBudgetClient;
   const firstRead = yield* GatewayBudgetFirstRead.GatewayBudgetFirstRead;
   const openings = yield* GatewayBudgetOpenings.GatewayBudgetOpenings;
+  const logins = yield* GatewayLoginsState.GatewayLoginsState;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const scope = yield* Effect.scope;
@@ -132,20 +134,15 @@ export const make = Effect.gen(function* () {
   const look = Effect.fn("GatewayBudgetMessenger.look")(function* (nowMs: number) {
     const current = yield* connection.current;
     if (current._tag === "NotConfigured") {
+      yield* logins.forget;
       trouble = null;
       return;
     }
+    if (current._tag === "InvalidAddress") yield* logins.forget;
     if (current._tag !== "Ready") return yield* inTrouble(current._tag);
-    if (Option.isNone(current.managingThreadId)) {
-      trouble = null;
-      return;
-    }
-    const threadId = current.managingThreadId.value;
-    if (!isLive(yield* threads.getThreadShell(threadId))) {
-      return yield* inTrouble("managing_thread_not_here", { threadId });
-    }
 
     const { url } = current.gateway;
+    yield* logins.forgetOtherThan(url);
     const key = Redacted.value(current.gateway.key);
     if (
       readerKey?.url === url &&
@@ -156,15 +153,25 @@ export const make = Effect.gen(function* () {
     }
     const budgets = yield* client.status(current.gateway);
     readerKey = null;
-    if (!budgets.enabled) return yield* inTrouble("budgets_off");
+    if (!budgets.enabled) {
+      yield* logins.forget;
+      return yield* inTrouble("budgets_off");
+    }
     if (budgets.you.role !== "manager") {
+      yield* logins.forget;
       readerKey = { url, key, atMs: nowMs };
       return yield* inTrouble("not_a_manager_key");
     }
-    yield* announceOpenings(url, budgets);
-    const firstReadAt = yield* firstRead.of(url, budgets.now);
+    yield* logins.learn(url, budgets);
+    if (Option.isNone(current.managingThreadId)) {
+      trouble = null;
+      return;
+    }
+    const threadId = current.managingThreadId.value;
     const thread = yield* threads.getThreadShell(threadId);
     if (!isLive(thread)) return yield* inTrouble("managing_thread_not_here", { threadId });
+    yield* announceOpenings(url, budgets);
+    const firstReadAt = yield* firstRead.of(url, budgets.now);
     const waitsForTheUser =
       thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing";
     if (waitsForTheUser || (yield* tell(threadId, budgetNews(budgets, firstReadAt), key, nowMs))) {

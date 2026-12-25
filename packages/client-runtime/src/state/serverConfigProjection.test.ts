@@ -385,6 +385,33 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
   });
 });
 
+describe("applyServerConfigProjection gatewayLoginsUpdated", () => {
+  const gatewayLogins = { host: "gateway.example", needingUser: [] };
+  const apply = (current: ServerConfig, event: object) =>
+    Option.getOrThrow(
+      applyServerConfigProjection(
+        Option.some({
+          config: current,
+          latestEvent: {} as ServerConfigStreamEvent,
+          source: "live" as const,
+        }),
+        { version: 1, ...event } as ServerConfigStreamEvent,
+      ),
+    ).config;
+  const learned = (gatewayLogins: ServerConfig["gatewayLogins"] | null) => ({
+    type: "gatewayLoginsUpdated",
+    payload: { gatewayLogins },
+  });
+
+  it("holds the logins until they aren't known any more or the server starts over", () => {
+    const fresh = { cwd: "/workspace" } as ServerConfig;
+    const known = apply(fresh, learned(gatewayLogins));
+    expect(known).toEqual({ ...fresh, gatewayLogins });
+    expect(apply(known, learned(null))).toEqual(fresh);
+    expect(apply(known, { type: "snapshot", config: fresh })).toEqual(fresh);
+  });
+});
+
 describe("applyServerConfigProjection checkStampsUpdated", () => {
   it("advances provider and usage-limit checkedAt stamps while keeping catalogs and unchanged entries by reference", () => {
     const models = [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }];

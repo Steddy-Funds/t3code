@@ -30,7 +30,7 @@ const encodeAnswer = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unkno
 const MAX_MINUTES = 720;
 const MAX_EXTRA_USD = 300;
 
-const loginStatus = (login: string, index: string, usedPercent: number): JsonObject => ({
+export const loginStatus = (login: string, index: string, usedPercent: number): JsonObject => ({
   login,
   index,
   used_percent: usedPercent,

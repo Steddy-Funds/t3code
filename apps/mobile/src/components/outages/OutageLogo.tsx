@@ -1,10 +1,10 @@
-import type { OutageCause } from "@t3tools/client-runtime/provider-outages";
+import { isLoginNotice, type UserNotice } from "@t3tools/client-runtime/gateway-logins";
 
 import { ProviderIcon } from "../ProviderIcon";
 import { SymbolView } from "../ui/AppSymbol";
 import { WithOutageDot } from "./OutageDot";
 
-export function OutageLogo({ cause }: { readonly cause: OutageCause }) {
+export function OutageLogo({ cause }: { readonly cause: UserNotice }) {
   return (
     <WithOutageDot tone={cause.tone}>
       {cause.driver === null ? (
@@ -17,7 +17,7 @@ export function OutageLogo({ cause }: { readonly cause: OutageCause }) {
       ) : (
         <ProviderIcon
           provider={cause.driver}
-          iconUrl={cause.standing[0].provider.iconUrl}
+          iconUrl={isLoginNotice(cause) ? undefined : cause.standing[0].provider.iconUrl}
           size={20}
         />
       )}

@@ -232,6 +232,10 @@
       "types": "./src/hostPressureDismissals.ts",
       "default": "./src/hostPressureDismissals.ts"
     },
+    "./gateway-logins": {
+      "types": "./src/gatewayLogins.ts",
+      "default": "./src/gatewayLogins.ts"
+    },
     "./provider-outages": {
       "types": "./src/providerOutages.ts",
       "default": "./src/providerOutages.ts"

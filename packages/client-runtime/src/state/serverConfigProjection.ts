@@ -30,7 +30,8 @@ export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
   if (
     config.environmentThemes === undefined &&
     config.usageLimitSources === undefined &&
-    config.hostPressure === undefined
+    config.hostPressure === undefined &&
+    config.gatewayLogins === undefined
   ) {
     return config;
   }
@@ -38,6 +39,7 @@ export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
     environmentThemes: _themes,
     usageLimitSources: _sources,
     hostPressure: _pressure,
+    gatewayLogins: _gatewayLogins,
     ...rest
   } = config;
   return rest;
@@ -312,6 +314,19 @@ export function applyServerConfigProjection(
           latestEvent: event,
           source: "live",
         });
+      });
+    case "gatewayLoginsUpdated":
+      return Option.map(current, (projection) => {
+        const { gatewayLogins: previous, ...config } = projection.config;
+        const { gatewayLogins } = event.payload;
+        return {
+          config:
+            gatewayLogins === null
+              ? config
+              : { ...config, gatewayLogins: reuseUnchanged(previous, gatewayLogins) },
+          latestEvent: event,
+          source: "live",
+        };
       });
     case "usageLimitSourcesUpdated":
       return Option.map(current, (projection) => ({

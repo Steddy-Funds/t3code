@@ -10,13 +10,16 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
 import { ThreadUsageToolkit } from "./tools.ts";
 
+const usageFailed = (error: { readonly message: string }) =>
+  new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
+
 export const layer = McpToolAccess.toLayer(
   ThreadUsageToolkit,
   Effect.gen(function* () {
     const usage = yield* ThreadUsageService;
     const keyUse = yield* KeyUse;
     return {
-      t3_thread_usage: McpToolAccess.reads(({ threadIds, since, withinMs, keyHash }) =>
+      t3_thread_usage: McpToolAccess.reads(({ threadIds, since, withinMs, keyHash, startedBy }) =>
         Effect.gen(function* () {
           const caller = yield* readCaller();
           const { scope } = caller;
@@ -26,35 +29,34 @@ export const layer = McpToolAccess.toLayer(
               return { threads: [], onKeyUsd: yield* keyUse.here({ keyHash, since: after }) };
           }
           const isLinkedRead = scope.client?.linked === true && withinMs !== undefined;
+          const askedBy = isLinkedRead ? startedBy : undefined;
           const own = scope.thread?.threadId;
           const wanted = threadIds?.length ? threadIds : own === undefined ? [] : [own];
-          if (wanted.length === 0) {
+          if (wanted.length === 0 && askedBy === undefined) {
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
               message: "Pass threadIds: this client has no thread of its own.",
             });
           }
+          const input = {
+            threads: [...new Set(wanted)].map((threadId) => ({ threadId, since })),
+            // An agent's client may fill in every optional field, so only a link's limit counts.
+            withinMs: isLinkedRead ? withinMs : undefined,
+            // Counting a tree goes on over this environment's own links. Work of a link below
+            // full access gets the totals from there, never the names of threads there.
+            ownNamesOnly: fencingLinkOrigin(caller) !== undefined,
+          };
+          if (askedBy !== undefined)
+            return yield* usage
+              .answerLink({ ...input, startedBy: { ...askedBy, since } })
+              .pipe(Effect.mapError(usageFailed));
           const threads = yield* usage
-            .readTrees({
-              threads: [...new Set(wanted)].map((threadId) => ({ threadId, since })),
-              // An agent's client may fill in every optional field, so only a link's limit counts.
-              withinMs: isLinkedRead ? withinMs : undefined,
-              // Counting a tree goes on over this environment's own links. Work of a link below
-              // full access gets the totals from there, never the names of threads there.
-              ownNamesOnly: fencingLinkOrigin(caller) !== undefined,
-            })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorMcpFailure({
-                    code: "orchestration_error",
-                    message: error.message,
-                  }),
-              ),
-            );
+            .readTrees({ ...input, treeOnly: true })
+            .pipe(Effect.mapError(usageFailed));
           return {
-            threads: threads.map(({ counted, machines: _, ...entry }) =>
-              isLinkedRead ? { ...entry, counted } : entry,
+            threads: threads.map(
+              ({ counted, elsewhere: _, machines: __, roots: ___, missing, all: ____, ...entry }) =>
+                isLinkedRead ? { ...entry, counted, missing } : entry,
             ),
           };
         }),

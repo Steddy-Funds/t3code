@@ -444,7 +444,7 @@ const layerNamedProjectsRoot = Layer.effect(
   ),
 );
 
-const layerKeysWith = (hasSpareKey: boolean) =>
+const layerKeysWith = (hasSpareKey: boolean, starters: Array<GatewayKeys.ThreadStarter> = []) =>
   Layer.effect(
     GatewayKeys.GatewayKeys,
     Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
@@ -456,14 +456,15 @@ const layerKeysWith = (hasSpareKey: boolean) =>
             : { name, url: "https://gateway.example", key: Redacted.make("made-up-key") },
         ),
       nameForStart: (startedBy) =>
-        Effect.succeed(
-          typeof startedBy === "object" &&
+        Effect.sync(() => {
+          starters.push(startedBy);
+          return typeof startedBy === "object" &&
             ("spendsSpareTokens" in startedBy
               ? startedBy.spendsSpareTokens
               : startedBy.threadId === "thread:laptop-full")
             ? "spare"
-            : "own",
-        ),
+            : "own";
+        }),
     })),
   );
 
@@ -932,11 +933,12 @@ it.effect.each([
     Effect.scoped(
       Effect.gen(function* () {
         const seen = yield* Ref.make<Seen>(nothingSeen);
+        const startersThere: Array<GatewayKeys.ThreadStarter> = [];
         const b = yield* serveBox(
           seen,
           yield* Ref.make(""),
           descriptorOf("environment-box", "Box", { spareTokens }),
-          layerKeysWith(hasSpareKey),
+          layerKeysWith(hasSpareKey, startersThere),
         );
         const a = yield* makeLaptopWith(layerKeysWith(true));
         yield* linkTo(a.links, b, "full-access");
@@ -965,6 +967,10 @@ it.effect.each([
         if (word === undefined) expect(nextOf(spare)).toBeUndefined();
         else expect(nextOf(spare)).toContain(word);
         expect(nextOf(other)).toBeUndefined();
+        startersThere.length = 0;
+        for (const caller of ["thread:laptop-full", "thread:laptop-plan"])
+          yield* a.call(caller, "orchestrator_capabilities", { environmentId: box.environmentId });
+        expect(startersThere).toEqual([{ spendsSpareTokens: true }, { spendsSpareTokens: false }]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

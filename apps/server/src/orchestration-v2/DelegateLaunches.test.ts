@@ -1895,17 +1895,18 @@ describe("where the user's threads have a gateway key of their own", () => {
       const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: { spare: "spare-key" } });
       const { layer, asked, started, words, serves, outages, fail, start, setKeys } = login;
       yield* Effect.gen(function* () {
-        yield* settle;
+        yield* start("one", "before", true, false, "spare");
+        yield* after("1 second");
         yield* setKeys({});
         words.set("one", usedUp).set("one on spare-key", usedUp);
         yield* fail("one", usedUp);
         yield* settle;
-        yield* start("one", "spare's", true, false, "spare");
+        yield* start("one", "after", true, false, "spare");
         yield* after("1 second");
-        assert.deepEqual([started, asked], [[], ["one"]]);
+        assert.deepEqual([started, asked], [["before"], ["one"]]);
         yield* setKeys({ spare: "spare-key" });
         yield* after("50 seconds");
-        assert.deepEqual([started, asked], [[], ["one", "one on spare-key"]]);
+        assert.deepEqual([started, asked], [["before"], ["one", "one on spare-key"]]);
         assert.deepEqual(heard(outages()), [
           ["usage_limit", "one", ["own", "user"]],
           ["usage_limit", "one", ["spare"]],
@@ -1913,7 +1914,7 @@ describe("where the user's threads have a gateway key of their own", () => {
         serves.add("one on spare-key");
         yield* after("16 minutes");
         yield* after("40 seconds");
-        assert.deepEqual(started, ["spare's"]);
+        assert.deepEqual(started, ["before", "after"]);
       }).pipe(Effect.provide(layer));
     }),
   );

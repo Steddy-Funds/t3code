@@ -1172,7 +1172,7 @@ const make = Effect.gen(function* () {
         return;
       otherKeys.set(id, choice.key);
       const account = accounts.get(onKey(binding, name));
-      if (account && before !== "not read yet") askWithNewKey(account, now);
+      if (account) askWithNewKey(account, now);
       if (before === undefined) takeOverWhatStopsLogins(binding, name, now);
     }
     yield* Queue.offer(keyNews, undefined);

@@ -143,6 +143,26 @@ describe("Spec: the gateway key of a thread", () => {
     );
   });
 
+  it.effect(
+    "tells the user's thread that its agent is paused, though both use the same model",
+    () =>
+      keyStory("keys-pause-told")(
+        Story.when(Thread.create(chat)),
+        Story.when(Thread.send(chat, "Delegate the work")),
+        Story.turnStarts(chat, "Delegate the work"),
+        Story.when(
+          Thread.delegate(chat, "Do the long work", { as: child, completionWake: "always" }),
+        ),
+        Story.turnStarts(child),
+        Story.emit(Provider.turnCompleted(chat)),
+        Story.emit(Provider.turnFailed(child, refused)),
+        Story.advance("5 seconds"),
+        Story.turnStarts(chat, /is paused/),
+        keysOfRuns(child, ["own"]),
+        keysOfRuns(chat, ["user", "user"]),
+      ),
+  );
+
   it.effect.each([
     [true, "own"],
     [false, "user"],

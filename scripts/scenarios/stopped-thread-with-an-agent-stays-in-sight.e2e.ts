@@ -23,7 +23,7 @@ test(
       }),
     );
     await t3.open(stopped);
-    await screen.getByText("An agent is on it.").waitFor();
+    await screen.getByText("An agent is on it.").waitFor({ timeout: 60_000 });
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");

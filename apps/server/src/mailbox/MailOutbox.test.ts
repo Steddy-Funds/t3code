@@ -12,6 +12,7 @@ import {
   PEER_LINK_MAIL_ANSWERS_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -20,6 +21,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
 import { linkTo } from "../peer/PeerLinks.testkit.ts";
 import {
   agent,
@@ -157,6 +160,60 @@ describe("mail over a link", () => {
         const detail = yield* desk.mailbox.get({ mailId: id });
         assert.strictEqual(detail.status.state, "open");
         assert.deepStrictEqual(saidIn(detail.messages), ["1 agent", "2 user", "3 agent"]);
+      }),
+    ),
+  );
+
+  it.effect("brings the user's file in ranges, and to the mail it was added to alone", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+
+        const { attachmentsDir } = Context.get(desk.machine, ServerConfig.ServerConfig);
+        const attachmentId = createPendingAttachmentId("bin");
+        const content = new Uint8Array(8 * 1024 ** 2 + 3).fill(7).fill(9, -3);
+        yield* laptop.fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+        yield* laptop.fileSystem.writeFile(`${attachmentsDir}/${attachmentId}.bin`, content);
+        const name = MailFileName.make("plan.bin");
+        const file = yield* desk.mailbox.addFile({ mailId: id, attachmentId, name });
+        yield* desk.mailbox.reply(says("answer", words("See this.", { files: [file] }), 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(outbox.read({ caller: agent, mailId: id }), ({ messages }) =>
+          messages.some((said) => said.by === "user" && said.delivery.reached === "thread"),
+        );
+
+        const [command] = laptop.received;
+        const attachment =
+          command?.type === "message.dispatch" ? command.attachments[0] : undefined;
+        const path = resolveAttachmentPath({
+          attachmentsDir: laptop.attachmentsDir,
+          attachment: attachment!,
+        });
+        assert.isTrue(Buffer.from(content).equals(yield* laptop.fileSystem.readFile(path!)));
+        const route = mailFileRouteOf(file.sha256);
+        assert.lengthOf(
+          laptop.wire.calls.filter((made) => made === `GET ${route}`),
+          2,
+        );
+
+        yield* desk.arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+        const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+        const { url, token } = yield* laptop.links.resolve(environmentId);
+        const askFor = (mail: string) =>
+          Effect.promise(async () => {
+            const response = await fetch(`${url}${route}?mailId=${mail}`, {
+              headers: {
+                authorization: `Bearer ${token}`,
+                [PEER_LINK_MAIL_KEY_HEADER]: "k".repeat(43),
+              },
+            });
+            return response.text();
+          });
+        assert.include(yield* askFor(mailId), "file_not_found");
+        assert.include(yield* askFor(id), "mail_not_found");
       }),
     ),
   );

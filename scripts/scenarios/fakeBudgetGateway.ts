@@ -6,6 +6,7 @@ import * as NodeZlib from "node:zlib";
 
 export type Step =
   | { readonly do: "delegate"; readonly role: string }
+  | { readonly do: "launch"; readonly role: string }
   | { readonly do: "native"; readonly role: string }
   | { readonly do: "background"; readonly name: string; readonly seconds: number }
   | { readonly do: "work"; readonly seconds?: number }
@@ -31,7 +32,16 @@ type Json = Record<string, unknown>;
 
 const LEAST_RETRY_AFTER_SECONDS = 61;
 const KEY_NAME = "swarm";
-const DELEGATE_TOOL = "mcp__t3-code__delegate_task";
+const T3_TOOLS = {
+  delegate: "mcp__t3-code__delegate_task",
+  launch: "mcp__t3-code__t3_thread_launch",
+} as const;
+type T3Step = Extract<Step, { readonly do: keyof typeof T3_TOOLS }>;
+const isT3Step = (step: Step): step is T3Step => step.do in T3_TOOLS;
+const argumentsOf = ({ do: tool, role }: T3Step) => ({
+  title: role,
+  [tool === "launch" ? "message" : "task"]: `${roleMark(role)} Do the work of ${role}.`,
+});
 
 export const roleMark = (role: string) => `[[role:${role}]]`;
 
@@ -437,12 +447,12 @@ export class FakeBudgetGateway {
         : this.#next(role, conversation);
     const names = isClaude ? asList(body.tools).map(({ name }) => String(name)) : [];
     if (
-      step.do === "delegate" &&
+      isT3Step(step) &&
       names.includes("ToolSearch") &&
-      !conversation.finishedCalls.some((call) => call.includes(DELEGATE_TOOL))
+      !conversation.finishedCalls.some((call) => call.includes(T3_TOOLS[step.do]))
     ) {
       this.#log({ ...caller, path, model, status: 200, answered: "search" });
-      return this.#sayClaude(response, body, { do: "search" });
+      return this.#sayClaude(response, body, { do: "search", tool: T3_TOOLS[step.do] });
     }
     this.#log({
       ...caller,
@@ -465,17 +475,11 @@ export class FakeBudgetGateway {
   #sayClaude(
     response: NodeHttp.ServerResponse,
     body: Json,
-    step: Step | { readonly do: "search" },
+    step: Step | { readonly do: "search"; readonly tool: string },
   ) {
     const call =
-      step.do === "delegate"
-        ? {
-            name: DELEGATE_TOOL,
-            input: {
-              title: step.role,
-              task: `${roleMark(step.role)} Do the work of ${step.role}.`,
-            },
-          }
+      step.do === "delegate" || step.do === "launch"
+        ? { name: T3_TOOLS[step.do], input: argumentsOf(step) }
         : step.do === "work" || step.do === "piece" || step.do === "background"
           ? {
               name: "Bash",
@@ -495,7 +499,7 @@ export class FakeBudgetGateway {
                 },
               }
             : step.do === "search"
-              ? { name: "ToolSearch", input: { query: `select:${DELEGATE_TOOL}` } }
+              ? { name: "ToolSearch", input: { query: `select:${step.tool}` } }
               : undefined;
     const id = this.#nextId++;
     const text = step.do === "say" ? step.text : "";
@@ -552,7 +556,10 @@ export class FakeBudgetGateway {
             status: "completed",
             content: [{ type: "output_text", text: step.text, annotations: [] }],
           }
-        : step.do === "work" || step.do === "piece" || step.do === "background"
+        : step.do === "work" ||
+            step.do === "piece" ||
+            step.do === "background" ||
+            step.do === "launch"
           ? {
               type: "custom_tool_call",
               id: `ctc_fake${id}`,
@@ -560,7 +567,10 @@ export class FakeBudgetGateway {
               status: "completed",
               name: "exec",
               namespace: "functions",
-              input: `const r = await tools.exec_command({cmd: ${JSON.stringify(this.#commandOf(step))}${step.do === "background" ? ", yield_time_ms: 1000" : ""}}); text(r.output);`,
+              input:
+                step.do === "launch"
+                  ? `const r = await tools.mcp__t3_code__t3_thread_launch(${JSON.stringify(argumentsOf(step))}); text(JSON.stringify(r));`
+                  : `const r = await tools.exec_command({cmd: ${JSON.stringify(this.#commandOf(step))}${step.do === "background" ? ", yield_time_ms: 1000" : ""}}); text(r.output);`,
             }
           : {
               type: "function_call",
@@ -576,10 +586,7 @@ export class FakeBudgetGateway {
                       task_name: step.role.toLowerCase(),
                       message: `${roleMark(step.role)} Do the work of ${step.role}.`,
                     }
-                  : {
-                      title: step.role,
-                      task: `${roleMark(step.role)} Do the work of ${step.role}.`,
-                    },
+                  : argumentsOf(step),
               ),
             };
     const made = { id: `resp_fake${id}` };

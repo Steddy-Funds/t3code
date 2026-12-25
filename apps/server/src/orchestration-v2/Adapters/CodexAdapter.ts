@@ -1837,7 +1837,6 @@ interface CodexMcpServerNames {
    * to compact at that limit, so a background start above it would never run.
    */
   readonly defaultCompactLimit: boolean;
-  readonly modelProvider?: string;
 }
 
 const NO_CODEX_MCP_SERVER_NAMES: CodexMcpServerNames = {
@@ -1850,13 +1849,11 @@ const NO_CODEX_MCP_SERVER_NAMES: CodexMcpServerNames = {
 function codexMcpServerNames(config: {
   readonly mcp_servers?: unknown;
   readonly model_auto_compact_token_limit?: number | null;
-  readonly model_provider?: string | null;
 }): CodexMcpServerNames {
   const defaultCompactLimit = config.model_auto_compact_token_limit == null;
   const mcpServers = config.mcp_servers;
-  const modelProvider = config.model_provider ? { modelProvider: config.model_provider } : {};
   if (mcpServers === null || typeof mcpServers !== "object")
-    return { ...NO_CODEX_MCP_SERVER_NAMES, defaultCompactLimit, ...modelProvider };
+    return { ...NO_CODEX_MCP_SERVER_NAMES, defaultCompactLimit };
   // Codex splits config override keys on every dot.
   const entries = Object.entries(mcpServers).filter(
     ([name, server]) => !name.includes(".") && server !== null && typeof server === "object",
@@ -1867,23 +1864,10 @@ function codexMcpServerNames(config: {
       .map(([name]) => name),
     all: entries.map(([name]) => name),
     defaultCompactLimit,
-    ...modelProvider,
   };
 }
 
 type CodexKeyConfig = Readonly<Record<string, string>>;
-
-const codexKeyConfig = (
-  policy: Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "gatewayKey"> | undefined,
-  modelProvider: string | undefined,
-): CodexKeyConfig =>
-  policy?.gatewayKey !== undefined && modelProvider !== undefined && /^[\w-]+$/u.test(modelProvider)
-    ? {
-        [`model_providers.${modelProvider}.experimental_bearer_token`]: Redacted.value(
-          policy.gatewayKey,
-        ),
-      }
-    : {};
 
 const keyConfigIn = (config: Readonly<Record<string, Schema.Json>>): CodexKeyConfig =>
   Object.fromEntries(
@@ -2406,7 +2390,13 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     Pick<CodexAdapterOptions, "viewedIdlePolicy">,
   hooks: Pick<
     CodexAdapterOptions,
-    "onUsageLimits" | "usageLogin" | "resolveRuntime" | "compatibility" | "models" | "renewLogin"
+    | "onUsageLimits"
+    | "usageLogin"
+    | "resolveRuntime"
+    | "compatibility"
+    | "models"
+    | "renewLogin"
+    | "keyProvider"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2464,6 +2454,7 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
 export interface CodexAdapterOptions {
   /** Runs this provider's status check, which renews a login close to its end. */
   readonly renewLogin?: Effect.Effect<unknown>;
+  readonly keyProvider?: Effect.Effect<string | undefined>;
   readonly sampleUsage: CodexSampleUsage.CodexSampleUsage["Service"];
   readonly viewedIdlePolicy?: () => ProviderAdapter.ViewedIdlePolicy;
   readonly instanceId: ProviderInstanceId;
@@ -2796,13 +2787,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
                 withAppServerDeadline("config/read"),
               );
-        const readComputeModelProvider = client
-          .request("config/read", { includeLayers: false })
-          .pipe(
-            Effect.map((response) => response.config.model_provider ?? undefined),
-            Effect.catch(() => Effect.undefined),
-            withAppServerDeadline("config/read"),
-          );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -2895,16 +2879,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const wantedKeyConfigs = new Map<string, CodexKeyConfig>();
         const wantedKeyConfig = (nativeThreadId: string) =>
           wantedKeyConfigs.get(nativeThreadId) ?? {};
-        const keyConfigOf = (
-          nativeThreadId: string,
-          input: {
-            readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined;
-          },
-          { modelProvider }: CodexMcpServerNames,
-        ) =>
-          input.runtimePolicy === undefined
-            ? wantedKeyConfig(nativeThreadId)
-            : codexKeyConfig(input.runtimePolicy, modelProvider);
+        const keyConfigOf = Effect.fnUntraced(function* (
+          policy: Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "gatewayKey"> | undefined,
+          loadedBefore?: string,
+        ) {
+          if (policy === undefined) return wantedKeyConfig(loadedBefore ?? "");
+          if (policy.gatewayKey === undefined) return {};
+          const provider = yield* adapterOptions.keyProvider ?? Effect.undefined;
+          if (provider === undefined)
+            return yield* toProtocolError(
+              "T3 Code couldn't read the model provider in Codex's config.toml, so the turn did not start.",
+            );
+          return {
+            [`model_providers.${provider}.experimental_bearer_token`]: Redacted.value(
+              policy.gatewayKey,
+            ),
+          };
+        });
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
         const recordLoad = (
@@ -9356,10 +9347,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
             // Reloading without the server list would lose the user's disabled MCP overrides.
-            const keyConfig = codexKeyConfig(
-              turnInput.runtimePolicy,
-              mcpServerNames?.modelProvider,
-            );
+            const keyConfig = yield* keyConfigOf(turnInput.runtimePolicy);
             const changesKey =
               pinned !== undefined &&
               mcpServerNames !== undefined &&
@@ -10066,7 +10054,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       client,
                       bridge,
                       model,
-                      codexKeyConfig(threadInput.runtimePolicy, yield* readComputeModelProvider),
+                      yield* keyConfigOf(threadInput.runtimePolicy),
                     ).pipe(
                       Effect.mapError(() =>
                         toProtocolError(
@@ -10077,10 +10065,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     isolatedThreadId = reply.thread.id;
                     return reply;
                   }
-                  const keyConfig = codexKeyConfig(
-                    threadInput.runtimePolicy,
-                    mcpServerNames.modelProvider,
-                  );
+                  const keyConfig = yield* keyConfigOf(threadInput.runtimePolicy);
                   const response = yield* client.request("thread/start", {
                     ...codexThreadRuntimeParams({
                       guardEnv: guardEnvironment.env(),
@@ -10156,7 +10141,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   mcpServerNames,
-                  keyConfig: keyConfigOf(nativeThreadId, threadInput, mcpServerNames),
+                  keyConfig: yield* keyConfigOf(threadInput.runtimePolicy, nativeThreadId),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -11516,7 +11501,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     mcpServerNames,
-                    keyConfig: keyConfigOf(threadId, threadInput, mcpServerNames),
+                    keyConfig: yield* keyConfigOf(threadInput.runtimePolicy, threadId),
                   }),
                 });
               }
@@ -11564,7 +11549,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
-              const keyConfig = keyConfigOf(threadId, threadInput, mcpServerNames);
+              const keyConfig = yield* keyConfigOf(threadInput.runtimePolicy, threadId);
               const fork = client.request("thread/fork", {
                 threadId,
                 excludeTurns: true,

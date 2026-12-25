@@ -16,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -529,6 +530,48 @@ it.layer(layerTest)("CodexDriver", (it) => {
         "-c",
         "model_auto_compact_token_limit=250000",
       ]);
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
+  );
+
+  it.effect("asks the gateway with the key in an instance's own home, not the shared one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-driver-" });
+      const sharedHome = path.join(tempDir, "codex-home");
+      const shadowHome = path.join(tempDir, "codex-shadow");
+      for (const [home, key] of [
+        [sharedHome, "shared-key"],
+        [shadowHome, "own-key"],
+      ] as const) {
+        yield* fs.makeDirectory(home);
+        yield* fs.writeFileString(
+          path.join(home, "auth.json"),
+          JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: key }),
+        );
+      }
+      yield* fs.writeFileString(
+        path.join(sharedHome, "config.toml"),
+        [
+          'model_provider = "gateway"',
+          "[model_providers.gateway]",
+          'base_url = "https://gateway.example/v1"',
+          "requires_openai_auth = true",
+        ].join("\n"),
+      );
+      const keys = yield* Effect.forEach(["", shadowHome], (shadowHomePath) =>
+        CodexDriver.create({
+          instanceId: ProviderInstanceId.make("codex-at-gateway"),
+          displayName: "Codex test",
+          enabled: false,
+          environment: [],
+          config: { ...CodexDriver.defaultConfig(), homePath: sharedHome, shadowHomePath },
+        }).pipe(
+          Effect.flatMap(({ gatewayAccess }) => gatewayAccess ?? Effect.undefined),
+          Effect.map((access) => access && Redacted.value(access.key)),
+        ),
+      );
+      expect(keys).toEqual(["shared-key", "own-key"]);
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
   );
 

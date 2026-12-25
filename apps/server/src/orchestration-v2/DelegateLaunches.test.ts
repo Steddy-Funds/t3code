@@ -955,7 +955,11 @@ it.effect("a budget that opens at its gateway is looked at at once, whatever log
   }),
 );
 
-const codexAtGateway = Effect.fnUntraced(function* (signIn: string, env: NodeJS.ProcessEnv = {}) {
+const codexAtGateway = Effect.fnUntraced(function* (
+  signIn: string,
+  env: NodeJS.ProcessEnv = {},
+  login?: Schema.Json,
+) {
   const fs = yield* FileSystem.FileSystem;
   const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-budget-" });
   yield* fs.writeFileString(
@@ -969,9 +973,10 @@ base_url = "https://other.test/v1"
 experimental_bearer_token = "other-token"
 `,
   );
+  if (login) yield* fs.writeFileString(`${homePath}/auth.json`, JSON.stringify(login));
   const gateway = makeFakeBudgetGateway();
   const access = yield* codexGatewayAccess(fs, env, { homePath, launchArgs: "" });
-  const login = yield* makeLogin(endpoint, {
+  const atGateway = yield* makeLogin(endpoint, {
     gatewayAccess: Effect.succeed(access),
     layerKeyBudget: GatewayKeyBudget.layer.pipe(
       Layer.provide(GatewayBudgetClient.layer),
@@ -989,9 +994,16 @@ experimental_bearer_token = "other-token"
       ),
     };
   };
-  return { ...login, gateway, refusals };
+  return { ...atGateway, gateway, refusals };
 });
 const bearerToken = `experimental_bearer_token = "${FAKE_READER_KEY}"`;
+const ownSignIn = `requires_openai_auth = true
+http_headers = { Authorization = "Bearer shared-key", X-Api-Key = "shared-key" }`;
+const apiKeyLogin = {
+  auth_mode: "apikey",
+  OPENAI_API_KEY: FAKE_READER_KEY,
+  tokens: { access_token: "earlier-account" },
+};
 const refusedNow = {
   provider: "codex",
   model: "one",
@@ -1001,11 +1013,12 @@ const refusedNow = {
 };
 
 it.effect.each([
-  { form: "token in its settings", signIn: bearerToken, env: {} },
-  { form: "variable", signIn: 'env_key = "KEY"', env: { KEY: FAKE_READER_KEY } },
+  { form: "token in its settings", signIn: bearerToken, env: {}, login: undefined },
+  { form: "variable", signIn: 'env_key = "KEY"', env: { KEY: FAKE_READER_KEY }, login: undefined },
+  { form: "API key it signs in with", signIn: ownSignIn, env: {}, login: apiKeyLogin },
 ])("Codex's usage limit is its key's budget when the gateway says so, asked by $form", (codex) =>
   Effect.gen(function* () {
-    const login = yield* codexAtGateway(codex.signIn, codex.env);
+    const login = yield* codexAtGateway(codex.signIn, codex.env, codex.login);
     const { layer, words, serves, asked, published, gateway, nextNews, refusals } = login;
     const { outages, fail, check } = login;
     const shown: unknown[] = [];
@@ -1085,6 +1098,21 @@ it.effect.each([
     assert.notMatch(text, /more (?:item|character)/u);
     assert.include(text, "GatewayKeyBudget.refusalOf");
     assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  ["it is a ChatGPT account", ownSignIn, { ...apiKeyLogin, auth_mode: "chatgpt", tokens: null }],
+  ["Codex doesn't use it there", "", apiKeyLogin],
+] as const)("Codex's sign-in never goes to the gateway when %s", ([, signIn, login]) =>
+  Effect.gen(function* () {
+    const { layer, words, gateway, nextNews, fail } = yield* codexAtGateway(signIn, {}, login);
+    yield* Effect.gen(function* () {
+      words.set("one", usedUpWithoutEnd);
+      yield* fail("one", usedUpWithoutEnd);
+      yield* nextNews;
+      assert.isEmpty(gateway.requests);
+    }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

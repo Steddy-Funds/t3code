@@ -16559,25 +16559,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [["provider"], " is disabled, so agents here can't start others."],
-  "3f809a57ff1cef06": [["provider"], " no longer exists, so your messages stay on ", ["own"], "."],
-  "268ed73bc16ebaa6": [["provider"], " no longer exists, so agents here can't start others."],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " doesn't offer ",
-    ["models"],
-    ". Messages with a model it doesn't offer stay on ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Agents started here run on",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " isn't installed or signed in, so your messages stay on ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [["provider"], " is disabled, so your messages stay on ", ["own"], "."],
   "e2965944edd98775": "Could not install t3",
   "53d25c6a8148e181": "Could not remove t3",
   "c5e4d388ae5d901d": "Could not add t3 to PATH",
@@ -18194,7 +18175,6 @@
       "c": "More info"
     }
   ],
-  "e2f95efd342f60f1": "Your messages here run on",
   "b98758fde5f1896b": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
   "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",

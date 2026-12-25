@@ -59,7 +59,6 @@ import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
 const HERE = EnvironmentId.make("environment-here");
 const THERE = EnvironmentId.make("environment-there");
 const BEHIND = EnvironmentId.make("environment-behind");
-const BEHIND = EnvironmentId.make("environment-behind");
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -210,6 +209,7 @@ const startServer = (world: World) =>
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const pauses = yield* BudgetPauses.make;
     const figures = yield* BudgetFigures.make;
+    const counting = yield* countingOf(world);
     const watched: Orchestrator.OrchestratorV2["Service"] = {
       ...orchestrator,
       dispatch: (command) => {
@@ -226,7 +226,7 @@ const startServer = (world: World) =>
     const layer = Layer.mergeAll(
       Layer.succeed(Orchestrator.OrchestratorV2, watched),
       Layer.succeed(BudgetFigures.BudgetFigures, figures),
-      Layer.effect(BudgetCounting.BudgetCounting, countingOf(world)),
+      Layer.succeed(BudgetCounting.BudgetCounting, counting),
       Layer.succeed(BudgetPauses.BudgetPauses, {
         ...pauses,
         stop: (at) =>

@@ -89,6 +89,24 @@ it.effect("a turn belongs to who opened it, and so do its continuations, also on
       from: { delegatedCompletion: { parentRunId: "far-one" } },
     });
     yield* insertRun({ thread, run: "again", ordinal: 7, from: fromRoot });
+    yield* insertRun({
+      thread,
+      run: "build-ended",
+      ordinal: 8,
+      from: { notification: { source: { kind: "background_command" } } },
+    });
+    yield* insertRun({
+      thread,
+      run: "answer-came",
+      ordinal: 9,
+      from: { notification: { source: { kind: "system" }, sourceRunId: "far-one" } },
+    });
+    yield* insertRun({
+      thread,
+      run: "pull-request-moved",
+      ordinal: 10,
+      from: { notification: { source: { kind: "monitor", pullRequest: { number: 1 } } } },
+    });
     yield* sql`
       INSERT INTO orchestration_v2_projection_messages (
         message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
@@ -113,14 +131,14 @@ it.effect("a turn belongs to who opened it, and so do its continuations, also on
         threadId: thread,
         firstAt: minute(1),
         startedThread: true,
-        runIds: ["after-load", "again", "opened", "restarted"],
+        runIds: ["after-load", "again", "build-ended", "opened", "restarted"],
       },
       {
         from: { environmentId: box, threadId: "far" },
         threadId: thread,
         firstAt: minute(5),
         startedThread: false,
-        runIds: ["far-one", "helper-done"],
+        runIds: ["answer-came", "far-one", "helper-done"],
       },
     ]);
     expect(
@@ -136,6 +154,9 @@ it.effect("a turn belongs to who opened it, and so do its continuations, also on
     expect(yield* places).toEqual([{ from: "root", threadId: thread }]);
 
     yield* savePurgedThreadOrders(sql, thread);
+    yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE created_at < ${minute(5)}`;
+    yield* savePurgedThreadOrders(sql, thread);
+    expect(yield* read).toEqual(before);
     yield* sql`DELETE FROM orchestration_v2_projection_messages`;
     yield* sql`DELETE FROM orchestration_v2_projection_runs`;
     yield* savePurgedThreadOrders(sql, thread);
@@ -166,8 +187,42 @@ it.effect("names everyone above a thread, up to the machine its work came from",
     const managers = yield* orders.managersOf([id("cell"), id("alone")]);
     expect(managers.get(id("cell"))).toEqual({
       here: new Set(["launched", "top"]),
-      elsewhere: { environmentId: box, threadId: "far" },
+      elsewhere: [{ environmentId: box, threadId: "far" }],
     });
-    expect(managers.get(id("alone"))).toEqual({ here: new Set(), elsewhere: null });
+    expect(managers.get(id("alone"))).toEqual({ here: new Set(), elsewhere: [] });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("follows a move to who is above a thread", () =>
+  Effect.gen(function* () {
+    const orders = yield* ThreadOrders;
+    yield* insertThread("arrived");
+    yield* insertRun({ thread: "arrived", run: "before-the-move", ordinal: 1 });
+    yield* insertRun({
+      thread: "arrived",
+      run: "moved",
+      ordinal: 2,
+      message: "arrived:continue",
+      from: { linkedSender: { environmentId: box, threadId: "left-there" } },
+    });
+    yield* insertThread("left", {
+      handoff: { state: "departed", environmentId: attic, threadId: "left-for-attic" },
+    });
+    yield* insertThread("launched");
+    yield* insertRun({
+      thread: "launched",
+      run: "launched",
+      ordinal: 1,
+      from: { senderThreadId: "left" },
+    });
+    const managers = yield* orders.managersOf([id("arrived"), id("launched")]);
+    expect(managers.get(id("arrived"))).toEqual({
+      here: new Set(),
+      elsewhere: [{ environmentId: box, threadId: "left-there" }],
+    });
+    expect(managers.get(id("launched"))).toEqual({
+      here: new Set(["left"]),
+      elsewhere: [{ environmentId: attic, threadId: "left-for-attic" }],
+    });
   }).pipe(Effect.provide(layerTest)),
 );

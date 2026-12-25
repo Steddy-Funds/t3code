@@ -7134,6 +7134,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE CASE WHEN json_valid(payload_json)
                   THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
                   ELSE 0 END
+                UNION
+                SELECT task.thread_id FROM orchestration_v2_projection_subagents AS task
+                  INDEXED BY orchestration_v2_projection_subagents_settled_idx
+                CROSS JOIN orchestration_v2_projection_runs AS owner ON owner.run_id = task.run_id
+                WHERE task.completion_delivery_state = 'claimed'
+                  AND CASE WHEN json_valid(owner.payload_json)
+                    THEN json_type(owner.payload_json, '$.delegatedCompletion.runningWake') = 'object'
+                    ELSE 0 END
               `;
             case "elsewhere-commands":
               return sql`

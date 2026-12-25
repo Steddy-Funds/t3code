@@ -496,7 +496,7 @@ const run = Effect.fn("Story.run")(function* (
       case "Advance": {
         yield* TestClock.adjust(step.by);
         yield* settle;
-        for (const sweep of sweeps) yield* sweep;
+        if (step.asleep !== true) for (const sweep of sweeps) yield* sweep;
         return yield* settle;
       }
       case "Reconcile": {

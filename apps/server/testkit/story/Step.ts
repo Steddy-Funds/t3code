@@ -67,7 +67,7 @@ export type Step =
       readonly expected: boolean;
     }
   | { readonly _tag: "ResumeQueuedRuns" }
-  | { readonly _tag: "Advance"; readonly by: Duration.Input }
+  | { readonly _tag: "Advance"; readonly by: Duration.Input; readonly asleep?: true }
   | {
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
@@ -164,6 +164,9 @@ export const browserFocus = (threadId: ThreadId, expected: boolean): Step => ({
 export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 
 export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
+
+/** Time passes while no server runs, so nothing that falls due is looked at. */
+export const advanceAsleep = (by: Duration.Input): Step => ({ _tag: "Advance", by, asleep: true });
 
 /** `abortInFlightCalls` models a process death: in-flight provider calls never return. */
 export const reconcile = (

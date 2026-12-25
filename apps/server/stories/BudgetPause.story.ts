@@ -117,6 +117,25 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
     ),
   );
 
+  it.effect.each([
+    ["was off", [Story.advanceAsleep("2 days"), Story.reconcile("startup")]],
+    ["slept", [Story.advance("2 days")]],
+  ] as const)(
+    "is told as failed, and starts nothing, after the server %s for two days",
+    ([, away]) =>
+      budgetStory("budget-two-days")(
+        delegated(parent, child),
+        Story.emit(Provider.turnFailed(child, refusedByCodex)),
+        isOpenFor(parent),
+        ...away,
+        Story.turnStarts(parent, /usage limit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 hour"),
+        Story.runs(child, ["failed"]),
+        Story.runs(parent, ["completed", "completed"]),
+      ),
+  );
+
   it.effect("is told as failed once somebody stops it", () =>
     budgetStory("budget-stopped")(
       delegated(parent, child),

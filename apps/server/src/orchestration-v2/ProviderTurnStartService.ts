@@ -87,7 +87,7 @@ import {
   isStartedByAgent,
   withMessageReferences,
 } from "./NotificationMailbox.ts";
-import { sessionIsBusy } from "./ProviderSessionBusy.ts";
+import { threadIsBusy } from "./ProviderSessionBusy.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -4137,14 +4137,9 @@ export const layer: Layer.Layer<
         ["providerSessions", "providerThreads", "messages"],
         { messageIds: [run.userMessageId] },
       );
-      const sessionId = projection.providerThreads.find(
-        ({ id }) => id === run.providerThreadId,
-      )?.providerSessionId;
-      const session = projection.providerSessions.find(({ id }) => id === sessionId);
       return (
         projection.messages.some(isBufferedProviderNotification) ||
-        (session !== undefined &&
-          (yield* sessionIsBusy(providerSessions, session, projection.providerThreads)))
+        (yield* threadIsBusy(providerSessions, projection, run))
       );
     });
 

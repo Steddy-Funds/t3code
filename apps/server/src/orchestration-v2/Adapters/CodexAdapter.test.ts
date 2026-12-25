@@ -6670,6 +6670,7 @@ describe("CodexAdapter gateway key", () => {
                 return { thread: { ...thread, status: { type } } };
               });
             case "turn/start":
+            case "thread/compact/start":
               askedWith.push(loaded.get(threadId) ?? "not loaded");
               return fallback();
             default:
@@ -6766,6 +6767,16 @@ describe("CodexAdapter gateway key", () => {
         controller.requests().filter(({ method }) => method === "thread/unsubscribe"),
         1,
       );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("changes for a compaction too, which can be the user's first line", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      yield* thread.resume({ runtimePolicy: keyed("key-user") });
+      yield* thread.compact("/compact", { runtimePolicy: keyed("key-user") });
+      assert.deepEqual(askedWith, [LOGIN, "key-user"]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

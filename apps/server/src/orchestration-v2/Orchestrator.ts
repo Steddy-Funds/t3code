@@ -273,6 +273,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
+import { threadIsBusy } from "./ProviderSessionBusy.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import {
@@ -3072,7 +3073,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.orElseSucceed(() => null),
     );
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
-    return name !== (limited.gatewayKey ?? "own");
+    if (name === (limited.gatewayKey ?? "own")) return false;
+    const keepsItsKey = yield* projectionStore
+      .getThreadRecords(thread.id, ["providerSessions", "providerThreads"])
+      .pipe(
+        Effect.flatMap((records) => threadIsBusy(providerSessions, records, limited)),
+        Effect.orElseSucceed(() => true),
+      );
+    return !keepsItsKey;
   });
 
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(

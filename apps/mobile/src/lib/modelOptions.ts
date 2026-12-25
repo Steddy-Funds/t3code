@@ -19,6 +19,7 @@ import {
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { newThreadPick } from "@t3tools/shared/namedProviderInstance";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -250,12 +251,18 @@ export function describeUnavailableModelSelection(
 
 export function resolveSelectableModelSelection(
   config: T3ServerConfig | null | undefined,
-  selection: ModelSelection | null,
+  savedSelection: ModelSelection | null,
   projectId: ProjectId | null,
 ): ModelSelection | null {
-  if (!selection || !config) {
-    return selection;
+  if (!savedSelection || !config) {
+    return savedSelection;
   }
+  const selection = newThreadPick({
+    settings: config.settings,
+    providers: config.providers,
+    projectId,
+    selection: savedSelection,
+  });
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );

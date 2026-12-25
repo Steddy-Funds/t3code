@@ -274,9 +274,16 @@ it.effect(
   },
 );
 
-it.effect(
-  "hands a turn the key of its run, or of its thread when no run says, and never as text",
-  () => {
+it.effect.each([
+  ["on this machine", layerTest, "/project-root"],
+  [
+    "in a sandbox",
+    layerWithPolicy(undefined, { compute: layerStub({ bound: () => Effect.succeed(true) }) }),
+    undefined,
+  ],
+] as const)(
+  "hands a turn %s the key of its run, or of its thread when no run says, and never as text",
+  ([_where, layerPolicy, folder]) => {
     const folders: Array<string | undefined> = [];
     const layerKeys = Layer.effect(
       GatewayKeys.GatewayKeys,
@@ -306,8 +313,8 @@ it.effect(
       assert.equal(yield* keyOf(), "made-up-user-key");
       assert.equal(yield* keyOf("spare"), "made-up-spare-key");
       assert.isUndefined(yield* keyOf("own"));
-      assert.deepEqual(folders, ["/project-root", "/project-root", "/project-root"]);
-    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerKeys))));
+      assert.deepEqual(folders, [folder, folder, folder]);
+    }).pipe(Effect.provide(layerPolicy.pipe(Layer.provide(layerKeys))));
   },
 );
 

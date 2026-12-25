@@ -24,7 +24,7 @@ const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <c
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysCompactFirst, keysBehindWork.
+pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysCompactFirst, keysBehindWork, keysBehindRefusal.
 The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
 queuedMessage and unreadResult stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
@@ -890,6 +890,37 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
         machine.runs().at(-1)?.status === "completed",
     );
     machine.check(`after it: ${lastKey()}`, lastKey() === USER_KEY);
+    machine.check("the command ran once, to its end", machine.timesOf("start").get("slow") === 1);
+  },
+  keysBehindRefusal: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [
+      { do: "background", name: "slow", seconds: 45 },
+      work(3),
+      say("never said"),
+    ]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot();
+    await until("the command started", () => machine.timesOf("start").get("slow") === 1);
+    machine.close();
+    await until("turn 1 was refused", () => ended(machine, "R", 1, "failed"));
+    const root = machine.threadOf("R");
+    const before = gateway.callsOf("R").length;
+    await machine.type(root, "A person types.");
+    await until("the command ended", () => machine.timesOf("end").get("slow") === 1, 60_000);
+    const beside = [
+      ...new Set(
+        gateway
+          .callsOf("R")
+          .slice(before)
+          .map(({ key }) => key),
+      ),
+    ];
+    machine.check(`beside the running command: ${beside.join()}`, !beside.includes(USER_KEY));
+    await NodeTimersPromises.setTimeout(6_000);
+    await machine.type(root, "And again.");
+    await until("a call on the user's key", () => gateway.callsOf("R").at(-1)?.key === USER_KEY);
     machine.check("the command ran once, to its end", machine.timesOf("start").get("slow") === 1);
   },
   midTurn: async (machine) => {

@@ -520,7 +520,9 @@ args = ["${homePath}/started"]
         },
       }),
     );
-    const { thread, modelProvider } = yield* ComputeCodex.start(client, bridge, "gpt-5.5");
+    const { thread, modelProvider } = yield* ComputeCodex.start(client, bridge, "gpt-5.5", {
+      "model_providers.gateway.experimental_bearer_token": "threads-key",
+    });
     assert.equal(modelProvider, "gateway");
     yield* client.request("turn/start", {
       threadId: thread.id,
@@ -529,7 +531,7 @@ args = ["${homePath}/started"]
     const request = yield* Deferred.await(called).pipe(Effect.timeout("20 seconds"));
     assert.equal(request.url, "/v1/responses");
     assert.include(yield* Deferred.await(logged).pipe(Effect.timeout("5 seconds")), thread.id);
-    assert.equal(request.headers.authorization, "Bearer route-token");
+    assert.equal(request.headers.authorization, "Bearer threads-key");
     assert.isEmpty(tunnels.filter((to) => to.startsWith("api.openai.com")));
     assert.isFalse(yield* fs.exists(`${homePath}/started`));
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeHttpServer.layerTest, NodeServices.layer))),

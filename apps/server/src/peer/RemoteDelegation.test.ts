@@ -58,6 +58,7 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import {
   budgetReading,
   emptyBudgetRead,
@@ -863,7 +864,7 @@ const boxToolkitLayer = (thread: BoxThread, budgets: Layer.Layer<ThreadBudgets.T
         ),
       ),
     ),
-    Layer.provide(budgets),
+    Layer.provide(Layer.merge(budgets, UserClock.layerOf(null))),
     Layer.provide(layerBoxSupport),
     Layer.provide(layerBoxCore),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -1018,7 +1019,9 @@ const makeLaptop = (
           ),
         ),
       ),
-      Layer.provide(budgets),
+      Layer.provide(
+        Layer.merge(budgets, UserClock.layerOf({ timeZone: "America/New_York", hour12: true })),
+      ),
       Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeedContext(linking)),
@@ -1637,20 +1640,36 @@ it.effect("a budget without room here never reaches the box", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("a span asked for the box is one moment, read on this clock", () =>
+it.effect("a time asked for the box is one moment, read and said on this clock", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const here = recordingBudgets();
-      const there = recordingBudgets();
+      const there = recordingBudgets({
+        read: (threadId) => ({
+          ...emptyBudgetRead(threadId),
+          budget: {
+            ...budgetReading(threadId, { leftUsd: 97 }),
+            dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z"),
+          },
+        }),
+      });
       const { a } = yield* setupDelegation({
         budgetsHere: here.layer,
         budgetsThere: there.layer,
       });
       const change = { environmentId: box.environmentId, threadId: ThreadId.make("thread:box") };
       yield* a.call("t3_thread_budget", { ...change, action: "set", due: "3 hours" });
+      const six = { ...change, action: "set", due: "2030-01-31T18:00" };
+      const answered = yield* a.call("t3_thread_budget", six);
       const dueHere = here.calls.map(({ input }) => ("dueAt" in input ? input.dueAt : undefined));
-      expect(dueHere[0]).toBeDefined();
-      expect(there.calls).toMatchObject([{ method: "set", input: { dueAt: dueHere[0] } }]);
+      expect(dueHere).toEqual([expect.anything(), DateTime.makeUnsafe("2030-01-31T23:00:00Z")]);
+      expect(there.calls).toMatchObject(
+        dueHere.map((dueAt) => ({ method: "set", input: { dueAt } })),
+      );
+      expect(answered.structuredContent).toMatchObject({
+        budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" },
+        now: expect.stringMatching(/America\/New_York$/),
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

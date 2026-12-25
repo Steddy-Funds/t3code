@@ -85,6 +85,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import type { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -523,6 +524,8 @@ const layerOrchestratorMcp = (
   return layer;
 };
 
+const newYork = { timeZone: "America/New_York", hour12: true };
+
 type BudgetsLayer = Layer.Layer<
   ThreadBudgets,
   never,
@@ -639,6 +642,7 @@ const layerIsolatedMcpEnvironment = (options: {
     Layer.provide(layerRemote),
     Layer.provide(layerLaunches),
     Layer.provide(options.budgets ?? Layer.empty),
+    Layer.provide(UserClock.layerOf(newYork)),
     Layer.provideMerge(layerSupport),
     Layer.fresh,
   );
@@ -4339,7 +4343,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepInclude(yield* budgetOf(childThreadId!), {
           usd: 5,
           usedUsd: 0,
-          dueAt: "2026-01-31T17:00:00.000Z",
+          dueAt: "Sat, Jan 31, 2026, 12:00 PM America/New_York",
         });
         assert.deepInclude(yield* budgetOf(created.threads[0]!.threadId), { usd: 7, dueAt: null });
         assert.isUndefined(yield* budgetOf(created.threads[1]!.threadId));
@@ -4357,7 +4361,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       Effect.gen(function* () {
         const service = yield* startParent;
         const layerTool = McpToolAccess.HandlersLayer.layer(ThreadBudgetHandlers.layer).pipe(
-          Layer.provide(budgets),
+          Layer.provide(Layer.merge(budgets, UserClock.layerOf(newYork))),
         );
         const by = (threadId: ThreadId) => (input: ThreadBudgetToolInput) =>
           TestClock.adjust("1 minute").pipe(
@@ -4412,7 +4416,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         yield* parent({ action: "go_on", threadId: childThreadId!, due: "1970-01-01T05:30:00Z" });
         const { thread } = yield* service.readThread(scope, { threadId: childThreadId! });
-        assert.deepInclude(thread.budget, { usd: 20, dueAt: "1970-01-01T05:30:00.000Z" });
+        assert.deepInclude(thread.budget, {
+          usd: 20,
+          dueAt: "Thu, Jan 1, 1970, 12:30 AM America/New_York",
+        });
 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         yield* TestClock.adjust("1 minute");

@@ -34,7 +34,8 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
-import { firstBudget, sentDue } from "../threadBudget/calls.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
+import { type BudgetServices, firstBudget, sentDue } from "../threadBudget/calls.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import { GatewayKeys } from "../../../gatewayBudget/GatewayKeys.ts";
 import { providersOnKey } from "../../../provider/outagesOnKey.ts";
@@ -199,6 +200,10 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
   const branch = head?.exitCode === 0 ? head.stdout.trim() : "";
   if (branch.length === 0) return yield* unreadable;
   return { type: "worktree" as const, baseRef: branch };
+});
+
+const budgetServices = Effect.gen(function* () {
+  return { budgets: yield* ThreadBudgets, clock: yield* UserClock } satisfies BudgetServices;
 });
 
 const access = Effect.gen(function* () {
@@ -428,7 +433,9 @@ const launchesThread = McpToolAccess.startsThreads(
       const launchedModel =
         launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
       const replaying = launchedModel !== undefined;
-      const budget = replaying ? undefined : yield* firstBudget(yield* ThreadBudgets, scope, asked);
+      const budget = replaying
+        ? undefined
+        : yield* firstBudget(yield* budgetServices, scope, asked);
       const askedRun = yield* runStrategy(asked.workspaceStrategy);
       const fromRun = askedRun?.fromRun;
       const earlier =
@@ -1271,13 +1278,13 @@ const handlers = {
 
 export const layer = McpToolAccess.toLayer(
   ProjectToolkit,
-  Effect.map(ThreadBudgets, (budgets) => ({
+  Effect.map(budgetServices, (budgeting) => ({
     ...handlers,
     t3_thread_launch: McpToolAccess.beforeForwarding(
       handlers.t3_thread_launch,
       Effect.fnUntraced(function* (input: LaunchParameters) {
         const scope = yield* McpInvocationContext.McpInvocationContext;
-        const budget = yield* firstBudget(budgets, scope, input, "linked");
+        const budget = yield* firstBudget(budgeting, scope, input, "linked");
         return { ...input, ...sentDue(budget?.dueAt) };
       }),
     ),

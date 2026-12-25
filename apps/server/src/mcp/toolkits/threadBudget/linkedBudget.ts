@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import { usdText } from "../../../budget/budgetText.ts";
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { mayUseMachine } from "../../ThreadPlace.ts";
 import { budgetRefused, requireBudgetCaller, sentDue } from "./calls.ts";
@@ -41,7 +42,7 @@ const roomFrom = Effect.fn("threadBudget.roomFrom")(function* (
 
 const raisedUsd = (
   { action, usd, hard }: Input,
-  current: NonNullable<ThreadBudgetRead["budget"]>,
+  current: Pick<NonNullable<ThreadBudgetRead["budget"]>, "usd" | "stopUsd" | "hard">,
 ) => {
   if (action === "go_on")
     return usd !== undefined && current.stopUsd !== null && usd > current.stopUsd ? usd : null;
@@ -54,6 +55,7 @@ const raisedUsd = (
 
 export const linkedBudget = Effect.gen(function* () {
   const budgets = yield* ThreadBudgets;
+  const clock = yield* UserClock;
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
 
   const fitsRoomHere = Effect.fn("threadBudget.fitsRoomHere")(function* (
@@ -86,7 +88,7 @@ export const linkedBudget = Effect.gen(function* () {
   ) {
     if (input.action === "read") return input;
     const by = yield* requireBudgetCaller(yield* McpInvocationContext.McpInvocationContext);
-    const dueAt = yield* parseOptionalDue(input.due);
+    const dueAt = yield* parseOptionalDue(clock, input.due);
     if (input.action === "go_on" && input.usd === undefined && dueAt === undefined)
       return yield* invalid(
         "For a thread on another machine, pass how far it may go: usd, due or both. Nothing was changed.",

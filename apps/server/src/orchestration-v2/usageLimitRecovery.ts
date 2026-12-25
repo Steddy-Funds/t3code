@@ -31,7 +31,12 @@ export function limitRecoveryCommand(
     thread.pendingRuntimeRequest !== null
   )
     return null;
-  if (thread.isOurBudget && thread.hasMovedModel) return null;
+  if (
+    thread.isOurBudget &&
+    (thread.hasMovedModel ||
+      (thread.limitRecovery?.runId === thread.latestRunId && !thread.limitRecovery.autoResume))
+  )
+    return null;
   const resumes = autoResume || thread.isOurBudget === true;
   const resetMs = Date.parse(thread.usageLimitResetAt);
   // An already-expired window reported with a fresh failure cannot start a retry loop.

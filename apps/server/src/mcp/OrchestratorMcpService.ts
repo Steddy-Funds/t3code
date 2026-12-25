@@ -2450,7 +2450,7 @@ const make = Effect.gen(function* () {
           .getThreadShell(task.childThreadId)
           .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
       : undefined;
-    const paused = workState === "working" && goesOnByItself(budgetStop) ? budgetStop : undefined;
+    const paused = goesOnByItself(budgetStop) ? budgetStop : undefined;
     const status =
       paused !== undefined
         ? "paused"

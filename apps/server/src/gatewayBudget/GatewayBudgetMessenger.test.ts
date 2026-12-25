@@ -455,16 +455,16 @@ describe("GatewayBudgetMessenger", () => {
             threadId: byUser,
             limitRecovery: { runId: runs[0]!.id, resetAt: after(30), autoResume: false },
           });
-          yield* refuse("child", null, managingThreadId);
+          yield* refuse("child", after(30), managingThreadId);
+          yield* refuse("second", after(30));
           yield* nextRead(poll, {});
           assert.deepEqual(yield* stops, []);
 
           yield* TestClock.adjust("25 hours");
           yield* orchestrator.settleBudgetPauses;
-          yield* refuse("second", null);
           const both = [
             "- thread:first, stopped 2030-01-01T15:00Z: first",
-            "- thread:second, stopped 2030-01-02T16:01Z: second",
+            "- thread:second, stopped 2030-01-01T15:00Z: second",
           ];
           yield* nextRead(poll, {});
           assert.deepEqual(yield* stops, [both]);
@@ -474,6 +474,10 @@ describe("GatewayBudgetMessenger", () => {
           assert.deepEqual(yield* stops, [both]);
 
           yield* refuse("third", null);
+          yield* nextRead(restarted, {});
+          assert.deepEqual(yield* stops, [both]);
+          yield* TestClock.adjust("25 hours");
+          yield* orchestrator.settleBudgetPauses;
           yield* nextRead(restarted, {});
           assert.deepEqual(yield* stops, [
             both,

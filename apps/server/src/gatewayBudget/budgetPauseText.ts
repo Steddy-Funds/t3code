@@ -16,10 +16,14 @@ export interface PausedTask {
 }
 
 export const budgetPauseMessageId = (
+  kind: NoticeKind,
   taskId: OrchestrationV2Subagent["id"],
   firstRunId: RunId,
-  kind: NoticeKind,
-) => MessageId.make(`${MESSAGE_PREFIX}${kind}:${taskId}:${firstRunId}`);
+  untilMs: number,
+) => MessageId.make(`${MESSAGE_PREFIX}${kind}:${untilMs}:${taskId}:${firstRunId}`);
+
+export const timeGivenIn = (messageId: MessageId) =>
+  Number(messageId.slice(MESSAGE_PREFIX.length).split(":")[1]);
 
 export const isBudgetPauseMessage = (messageId: MessageId, kind?: NoticeKind) =>
   messageId.startsWith(kind === undefined ? MESSAGE_PREFIX : `${MESSAGE_PREFIX}${kind}:`);

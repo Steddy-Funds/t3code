@@ -69,7 +69,10 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
-  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  readonly settings?: {
+    readonly backgroundCompactionEnabled?: boolean;
+    readonly autoResumeLimitedThreads?: boolean;
+  };
   /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
   readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
 }
@@ -122,7 +125,9 @@ const run = Effect.fn("Story.run")(function* (
   const causeNow = (instanceId: ProviderInstanceId) =>
     Effect.map(Clock.currentTimeMillis, (now): RefusalCause => {
       const cause = gatewayCause?.(instanceId) ?? { by: "unknown" };
-      return cause.by === "keyBudget" && (cause.opensAt ?? 0) <= now ? { by: "unknown" } : cause;
+      return cause.by === "keyBudget" && (cause.opensAt ?? Infinity) <= now
+        ? { by: "unknown" }
+        : cause;
     });
   const storyKey = Redacted.make("story-key");
   const gatewayUrlOf = (instanceId: ProviderInstanceId) => `https://${instanceId}.gateway.example`;
@@ -188,7 +193,7 @@ const run = Effect.fn("Story.run")(function* (
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
-              ServerSettings.layerTest(),
+              ServerSettings.layerTest(settings),
               Layer.effect(
                 ProviderInstanceRegistry.ProviderInstanceRegistry,
                 Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({

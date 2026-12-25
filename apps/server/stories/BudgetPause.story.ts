@@ -29,6 +29,8 @@ const delegated = (parent: ThreadId, child: ThreadId) => [
   Story.emit(Provider.turnCompleted(parent)),
 ];
 
+const another = { instanceId: ProviderInstanceId.make("codex"), model: "another-model" };
+
 const isOpenFor = (parent: ThreadId, index = 0) =>
   Story.projection(parent, (p) => {
     assert.isDefined(p.subagents[index]);
@@ -240,6 +242,133 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
     );
   });
 
+  it.effect("goes on with an unanswered question of its own still open", () =>
+    budgetStory("budget-question")(
+      delegated(parent, child),
+      Story.emit(
+        Provider.userInputRequest(child, { id: "request:question", responseMode: "message" }),
+      ),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      Story.projection(parent, (p) => assert.isNull(p.subagents[0]?.result)),
+      Story.advance("31 minutes"),
+      Story.runTurns((threadId) => [
+        Provider.assistantMessage(threadId, `DONE ${threadId}.`),
+        Provider.turnCompleted(threadId),
+      ]),
+      Story.runs(child, ["failed", "completed"]),
+    ),
+  );
+
+  it.effect("keeps its one held start through restarts, however long the budget is closed", () => {
+    let opensAt = 30 * MINUTE_MS;
+    return budgetStory("budget-held-long", () => ({ by: "keyBudget", opensAt }))(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      Story.projection(child, () => {
+        opensAt = 30 * 60 * MINUTE_MS;
+      }),
+      Story.advance("31 minutes"),
+      Story.runs(child, ["failed", "starting"]),
+      Story.reconcile("startup"),
+      Story.runs(child, ["failed", "starting"]),
+      Story.advance("26 hours"),
+      Story.reconcile("startup"),
+      Story.runs(child, ["failed", "starting"]),
+      isOpenFor(parent),
+      Story.runs(parent, ["completed"]),
+      Story.advance("205 minutes"),
+      Story.advance("8 minutes"),
+      goesOnAndReports(parent, child, "WORK_DONE"),
+      Story.runs(child, ["failed", "completed"]),
+    );
+  });
+
+  it.effect.each([[false], [true]] as const)(
+    "never goes on once its parent was told, with resuming after every limit set to %s",
+    ([autoResumeLimitedThreads]) =>
+      Story.make({
+        name: "budget-archived",
+        continueThreadsAfterServerUpdate: false,
+        gatewayCause: () => ourBudget,
+        settings: { autoResumeLimitedThreads },
+      })(
+        delegated(parent, child),
+        Story.emit(Provider.turnFailed(child, refusedByCodex)),
+        Story.advance("1 minute"),
+        Story.when(Thread.setModel(child, another)),
+        Story.runs(parent, ["completed", "starting"]),
+        Story.when(Thread.setModel(child, { ...another, model: "test-model" })),
+        Story.advance("30 minutes"),
+        Story.turnStarts(parent, /usage limit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 hour"),
+        Story.runs(child, ["failed"]),
+        Story.runs(parent, ["completed", "completed"]),
+      ),
+  );
+
+  it.effect("goes on with what a person asked after its task was done", () =>
+    budgetStory("budget-after-task")(
+      delegated(parent, child),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /WORK_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("1 minute"),
+      Story.when(Thread.send(child, "From a person")),
+      Story.turnStarts(child, "From a person"),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      Story.advance("31 minutes"),
+      Story.turnStarts(child, "Continue where you left off."),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.runs(child, ["completed", "failed", "completed"]),
+      Story.turnStarts(parent, /completed/),
+      Story.emit(Provider.turnCompleted(parent)),
+    ),
+  );
+
+  it.effect("isn't settled by itself while it is paused, without a parent too", () =>
+    budgetStory("budget-auto-settle")(
+      Story.runningTurn(parent, "Do the work"),
+      Story.emit(Provider.turnFailed(parent, refusedByCodex)),
+      Story.advance("20 minutes"),
+      Story.when(Thread.autoSettle(parent)),
+      Story.rejected("OrchestratorDispatchError", /waiting for usage-limit recovery/),
+      Story.advance("11 minutes"),
+      Story.turnStarts(parent, "Continue where you left off."),
+    ),
+  );
+
+  it.effect("goes on when the gateway gives no time", () => {
+    let isOpen = false;
+    const { resetInMs: _resetInMs, ...undated } = refusedByCodex;
+    const pieces: Array<string> = [];
+    const run = Story.runTurns((threadId, text) => {
+      if (threadId === child) pieces.push(text);
+      return [
+        Provider.assistantMessage(threadId, `DONE ${threadId}.`),
+        Provider.turnCompleted(threadId),
+      ];
+    });
+    const minutes = (count: number) =>
+      Array.from({ length: count }, () => [Story.advance("1 minute"), run]).flat();
+    return budgetStory("budget-undated", () =>
+      isOpen ? open : { by: "keyBudget", opensAt: undefined },
+    )(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, undated)),
+      minutes(5),
+      isOpenFor(parent),
+      Story.projection(child, () => {
+        assert.isEmpty(pieces);
+        isOpen = true;
+      }),
+      minutes(20),
+      Story.runs(child, ["failed", "completed"]),
+      Story.projection(parent, (p) => assert.equal(p.subagents[0]?.status, "completed")),
+    );
+  });
+
   it.effect("is told as failed once somebody stops it", () =>
     budgetStory("budget-stopped")(
       delegated(parent, child),
@@ -390,6 +519,31 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       );
     });
 
+    it.effect("of each closure on its own when it worked in between", () => {
+      let opensAt = 40;
+      return onTwoProviders("budget-told-again", (id) =>
+        id === "codex" ? closedUntil(opensAt) : open,
+      )(
+        childOnCodex,
+        Story.emit(Provider.turnFailed(child, refusedUntil(40))),
+        Story.advance("5 seconds"),
+        Story.turnStarts(parent, /is paused/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("41 minutes"),
+        Story.turnStarts(child, "Continue where you left off."),
+        Story.advance("9 minutes"),
+        Story.projection(child, () => {
+          opensAt = 400;
+        }),
+        Story.emit(Provider.turnFailed(child, refusedUntil(350))),
+        Story.advance("1 minute"),
+        Story.turnStarts(parent, /is paused.*around 1970-01-01 06:40 UTC/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("30 minutes"),
+        Story.runs(parent, ["completed", "completed", "completed"]),
+      );
+    });
+
     it.effect("a second and last time an hour after the first time given", () => {
       let opensAt = 40;
       return onTwoProviders("budget-told-twice", (id) =>
@@ -458,6 +612,35 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       Story.advance("26 minutes"),
       goesOnAndReports(parent, child, "WORK_DONE"),
     );
+  });
+
+  describe("whose cause is still unread", () => {
+    const { resetInMs: _resetInMs, ...undated } = refusedByCodex;
+    it.effect.each([
+      ["stopped", Thread.stop(child), refusedByCodex],
+      ["stopped, with no time given", Thread.stop(child), undated],
+      ["archived", Thread.archive(child), refusedByCodex],
+      ["moved to another model", Thread.setModel(child, another), refusedByCodex],
+    ] as const)("stays as it is when somebody has it %s", ([, ends, failure]) => {
+      let cause: RefusalCause = { by: "unread" };
+      return budgetStory("budget-unread-ended", () => cause)(
+        delegated(parent, child),
+        Story.emit(Provider.turnFailed(child, failure)),
+        Story.advance("1 minute"),
+        isOpenFor(parent),
+        Story.when(ends),
+        Story.turnStarts(parent, /usage limit/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.projection(child, () => {
+          cause = { by: "keyBudget", opensAt: 31 * MINUTE_MS };
+        }),
+        Story.advance("1 minute"),
+        showsStop(child, undefined),
+        Story.advance("40 minutes"),
+        Story.runs(child, ["failed"]),
+        Story.runs(parent, ["completed", "completed"]),
+      );
+    });
   });
 
   it.effect("counts as an ordinary limit when the cause stays unread for ten minutes", () =>
@@ -563,9 +746,8 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
         note(() => {
           for (const builder of builders) assert.isUndefined(heard.get(builder));
           assert.isAtMost(refusedStarts, 1);
-          assert.equal(timesHeard(lead, /(is|are) paused, because/), told ? 3 : 0);
-          assert.equal(timesHeard(lead, /are still paused, because/), told ? 1 : 0);
-          assert.equal(timesHeard(lead, /To take it back: task_cancel/), told ? 6 : 0);
+          assert.equal(timesHeard(lead, /"onlyIfPaused":true/), told ? 14 : 0);
+          assert.equal(timesHeard(lead, /still paused, because/), told ? 1 : 0);
         }),
         minutes(45),
         builders.map((builder) =>

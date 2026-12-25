@@ -37,7 +37,12 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
-import { REFUSED_BEFORE_THE_END_MS, withLimitCause } from "../gatewayBudget/limitCause.ts";
+import {
+  namesOf,
+  REFUSED_BEFORE_THE_END_MS,
+  withBudgetReset,
+  withLimitCause,
+} from "../gatewayBudget/limitCause.ts";
 import * as EventSink from "./EventSink.ts";
 import { asUsageLimit } from "./ModelOutages.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -904,23 +909,22 @@ export const layer: Layer.Layer<
                   (yield* projections.getThread(input.threadId)).modelSelection
                 ).model;
               });
-              const gatewayAccess =
+              const instance =
                 told.class === "usage_limit" && told.outage === undefined
-                  ? yield* Effect.flatMap(
-                      instances.getInstance(input.providerInstanceId),
-                      (instance) => instance?.gatewayAccess ?? Effect.undefined,
-                    )
+                  ? yield* instances.getInstance(input.providerInstanceId)
                   : undefined;
+              const gatewayAccess = yield* instance?.gatewayAccess ?? Effect.undefined;
               const reported =
-                gatewayAccess === undefined
+                gatewayAccess === undefined || instance === undefined
                   ? told
                   : withLimitCause(
                       told,
                       yield* failingModel.pipe(
-                        Effect.flatMap((model) =>
+                        Effect.flatMap((model) => namesOf(instance, model)),
+                        Effect.flatMap((models) =>
                           keyBudget.causeOf(
                             gatewayAccess,
-                            model,
+                            models,
                             DateTime.toEpochMillis(occurredAt) - REFUSED_BEFORE_THE_END_MS,
                           ),
                         ),
@@ -954,7 +958,10 @@ export const layer: Layer.Layer<
                 gatewayOpensIn === undefined
                   ? hubResetAt
                   : DateTime.formatIso(DateTime.addDuration(occurredAt, gatewayOpensIn));
-              const failure = resetAt === null ? reported : asUsageLimit(reported, resetAt);
+              const failure = withBudgetReset(
+                resetAt === null ? reported : asUsageLimit(reported, resetAt),
+                occurredAt,
+              );
               return [
                 ...ended,
                 yield* makeDomainEvent(input, {

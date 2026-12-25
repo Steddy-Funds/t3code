@@ -30,14 +30,17 @@ function refusalOf({ reason, provider, retry_at }: Refused): Refusal | undefined
 
 function refusalSince(
   status: GatewayBudgetStatus,
-  model: string,
+  models: ReadonlyArray<string>,
   agoMs: number,
 ): Refusal | undefined {
   if (!status.enabled) return undefined;
   const { now, keys, you } = status;
   const since = now.epochMilliseconds - agoMs - WHOLE_SECONDS_SLACK_MS;
   const [latest] = (keys.find(({ key }) => key === you.key)?.last_refused ?? [])
-    .filter((entry) => entry.model === model && entry.at.epochMilliseconds >= since)
+    .filter(
+      (entry) =>
+        entry.model !== null && models.includes(entry.model) && entry.at.epochMilliseconds >= since,
+    )
     .toSorted((a, b) => b.at.epochMilliseconds - a.at.epochMilliseconds);
   return latest && refusalOf(latest);
 }
@@ -55,7 +58,7 @@ export class GatewayKeyBudget extends Context.Reference<{
   ) => Effect.Effect<Refusal | undefined>;
   readonly causeOf: (
     gateway: GatewayAccess,
-    model: string,
+    models: ReadonlyArray<string>,
     askedAt: number,
   ) => Effect.Effect<RefusalCause>;
 }>("t3/gatewayBudget/GatewayKeyBudget", {
@@ -71,15 +74,15 @@ export const layer = Layer.effect(
     const client = yield* GatewayBudgetClient.GatewayBudgetClient;
     const read = Effect.fnUntraced(function* (
       gateway: GatewayAccess,
-      model: string,
+      models: ReadonlyArray<string>,
       askedAt: number,
     ) {
       const status = yield* client.status(gateway);
-      return refusalSince(status, model, (yield* Clock.currentTimeMillis) - askedAt);
+      return refusalSince(status, models, (yield* Clock.currentTimeMillis) - askedAt);
     });
     return {
       refusalOf: Effect.fn("GatewayKeyBudget.refusalOf")(
-        read,
+        (gateway: GatewayAccess, model: string, askedAt: number) => read(gateway, [model], askedAt),
         Effect.orElseSucceed(() => undefined),
       ),
       causeOf: Effect.fn("GatewayKeyBudget.causeOf")(

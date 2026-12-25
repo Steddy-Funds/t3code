@@ -1,15 +1,10 @@
-import { requireNativeModule } from "expo";
 import { useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
 import type { ReaderClock } from "@t3tools/contracts";
 import { clockOfLocale } from "@t3tools/shared/quickActions";
 import { createMessageTimeFormatter } from "@t3tools/shared/messageTimestamp";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-
-function systemUses24HourClock() {
-  if (Platform.OS !== "android") return undefined;
-  return requireNativeModule<{ is24HourFormat(): boolean }>("T3NativeControls").is24HourFormat();
-}
+import { systemUses24HourClock } from "../../i18n/timeFormat";
 
 function useSystemUses24HourClock() {
   const [is24Hour, setIs24Hour] = useState(systemUses24HourClock);

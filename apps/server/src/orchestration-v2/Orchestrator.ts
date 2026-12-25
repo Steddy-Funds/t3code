@@ -20636,7 +20636,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            cause._tag === "OrchestratorThreadMovedError"
           ) {
             return yield* cause;
           }

@@ -2540,15 +2540,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           },
         });
 
-        const error = yield* orchestrator
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("async-question-moving-answer"),
-            threadId,
-            requestId,
-            answers: { color: "Blue", sizes: [], note: "" },
-          })
-          .pipe(Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }));
+        const answer = orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("async-question-moving-answer"),
+          threadId,
+          requestId,
+          answers: { color: "Blue", sizes: [], note: "" },
+        });
+        const error = yield* answer.pipe(
+          Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }),
+        );
         const { runs, runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(runs, 0);
         assert.include(error, { _tag: "OrchestratorThreadMovedError", state, label: "Box" });
@@ -2556,6 +2557,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           runtimeRequests.find((request) => request.id === requestId)?.status,
           "pending",
         );
+
+        yield* orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("async-question-moving-stays"),
+          threadId,
+          expected: state,
+          handoff: null,
+        });
+        yield* answer;
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 

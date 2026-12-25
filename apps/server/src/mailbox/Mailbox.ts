@@ -65,7 +65,7 @@ import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
 import {
   agentMessagesOf,
-  hasSomething,
+  draftWithoutClick,
   isPastUndo,
   mailDetailOf,
   type MailRecord,
@@ -362,7 +362,7 @@ const make = Effect.gen(function* () {
     const now = yield* nowIso;
     const record = yield* shown(mailId, now);
     if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) return;
-    yield* store.putDraft(mailId, hasSomething(reply) ? { reply, savedAt: now } : null);
+    yield* store.putDraft(mailId, draftWithoutClick(reply, now));
   }, store.keep("mailbox.saveDraft"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({
@@ -437,7 +437,7 @@ const make = Effect.gen(function* () {
       now,
     );
     if ((yield* store.draft(mailId)) === null) {
-      yield* store.putDraft(mailId, { reply: said.message.reply, savedAt: now });
+      yield* store.putDraft(mailId, draftWithoutClick(said.message.reply, now));
     }
     yield* store.event(mailId, "undone", now, { messageId });
   });

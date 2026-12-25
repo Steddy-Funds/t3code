@@ -112,12 +112,17 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
-export const hasSomething = ({ text, action, answers, comments, files }: MailReply) =>
-  text.trim() !== "" ||
-  action !== undefined ||
-  Object.keys(answers).length > 0 ||
-  comments.length > 0 ||
-  files.length > 0;
+export const draftWithoutClick = (
+  { text, answers, comments, files }: MailReply,
+  savedAt: IsoDateTime,
+): MailReplyDraft | null => {
+  const hasSomething =
+    text.trim() !== "" ||
+    Object.keys(answers).length > 0 ||
+    comments.length > 0 ||
+    files.length > 0;
+  return hasSomething ? { reply: { text, answers, comments, files }, savedAt } : null;
+};
 
 export const rowSummaryOf = (
   record: Pick<MailRecord, "envelope" | "written" | "bundle" | "iconId" | "said">,

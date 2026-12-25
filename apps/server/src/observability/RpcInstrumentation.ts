@@ -13,6 +13,7 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
+  [ORCHESTRATION_V2_WS_METHODS.sendQuickAction]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: "orchestration",
@@ -118,6 +119,9 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverCheckBrowserRun]: "server",
   [WS_METHODS.serverCheckGatewayBudget]: "server",
   [WS_METHODS.serverRemoveThreadRecord]: "server",
+  [WS_METHODS.serverGetThreadArtifacts]: "server",
+  [WS_METHODS.serverReadThreadArtifact]: "server",
+  [WS_METHODS.serverGetThreadArtifactHistory]: "server",
   [WS_METHODS.serverListTextGeneratorModels]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetUsageSummary]: "server",

@@ -244,6 +244,7 @@ function makeRegistry(
       refreshModelCatalog: Effect.void,
       refreshUsageLimits: () => Effect.void,
       setOutages: () => Effect.void,
+      outagesByKey: Effect.succeed(new Map()),
       getProviderMaintenanceCapabilitiesForInstance: (_instanceId, provider) =>
         Effect.succeed(lifecycleFor(provider)),
       setProviderMaintenanceActionState,

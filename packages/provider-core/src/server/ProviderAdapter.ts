@@ -89,8 +89,17 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * login Settings chose for its repository. Secret until the adapter hands them to a process.
    */
   environment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  shellEnvironment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  gatewayKey: Schema.optional(Schema.Redacted(Schema.String)),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
+
+const digestOf = (secret: Redacted.Redacted<string>) =>
+  NodeCrypto.createHash("sha256").update(Redacted.value(secret)).digest("hex");
+
+export const gatewayKeyDigest = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "gatewayKey"> | null | undefined,
+): string => (policy?.gatewayKey === undefined ? "own" : digestOf(policy.gatewayKey));
 
 /** The policy's workspace variables as plain values, for a process's environment. */
 export function runtimePolicyEnvironment(
@@ -101,19 +110,27 @@ export function runtimePolicyEnvironment(
   );
 }
 
+const digestsOf = (variables: ProviderAdapterRuntimePolicy["environment"]) =>
+  JSON.stringify(
+    Object.entries(variables ?? {})
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([name, value]) => [name, digestOf(value)]),
+  );
+
 /** Tells processes started with different workspace variables apart, without holding a secret. */
 export function runtimePolicyEnvironmentKey(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): string {
-  return JSON.stringify(
-    Object.entries(policy?.environment ?? {})
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, value]) => [
-        name,
-        NodeCrypto.createHash("sha256").update(Redacted.value(value)).digest("hex"),
-      ]),
-  );
+  return digestsOf(policy?.environment);
 }
+
+export const shellEnvironmentKey = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "shellEnvironment"> | null | undefined,
+): string => digestsOf(policy?.shellEnvironment);
+
+export const shellEnvironment = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "shellEnvironment"> | null | undefined,
+): Record<string, string> => runtimePolicyEnvironment({ environment: policy?.shellEnvironment });
 
 export const ProviderAdapterTurnMessage = Schema.Struct({
   messageId: MessageId,
@@ -761,6 +778,7 @@ export interface ProviderAdapterRollbackThreadInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly target: ProviderAdapterRollbackTarget;
   readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
 }
 
 export interface ProviderAdapterForkThreadInput {
@@ -862,6 +880,13 @@ export interface ProviderAdapterMcpSignIn {
   }) => Effect.Effect<void, ProviderMcpSignInError | ProviderAdapterError>;
 }
 
+export type ProviderAdapterTakeGatewayKeyInput = Pick<
+  ProviderAdapterTurnInput,
+  "threadId" | "providerThread" | "modelSelection" | "runtimePolicy"
+> & {
+  readonly message: Pick<ProviderAdapterTurnInput["message"], "createdBy" | "creationSource">;
+};
+
 export type ProviderAdapterSubagentOutcome = {
   readonly status: "completed" | "failed" | "cancelled";
   readonly completedAt: NonNullable<OrchestrationV2Subagent["completedAt"]>;
@@ -892,6 +917,12 @@ export interface ProviderAdapterSessionRuntime {
     providerThread: OrchestrationV2ProviderThread,
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
+  readonly hasLiveCommands?: (
+    providerThread: OrchestrationV2ProviderThread,
+  ) => Effect.Effect<boolean>;
+  readonly takeGatewayKey?: (
+    input: ProviderAdapterTakeGatewayKeyInput,
+  ) => Effect.Effect<string, ProviderAdapterError>;
   /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the
    * session then clears its task roster and interrupts its open tool calls; otherwise threads
@@ -1095,6 +1126,8 @@ export class ProviderAdapter extends Context.Service<
     readonly driver: ProviderDriverKind;
     /** Absent unless this adapter can disable native workspace access before startup. */
     readonly computeV1?: true;
+    readonly keepsShellEnvironmentFromItsProcess?: true;
+    readonly ignoresThreadEnvironment?: Effect.Effect<boolean>;
     /** Whether its login on this machine works in a sandbox session. Reads only. */
     readonly computeSignIn?: Effect.Effect<boolean>;
     /** The user's own instructions for every project, which a sandbox session gets in its prompt. */

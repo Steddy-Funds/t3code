@@ -197,6 +197,7 @@ it.effect("knows the address Codex sends its model calls to, unless a set key go
       [table, "", undefined],
       [table, "-c model_provider=gw", "https://gw.example/v1"],
       ["model_provider = oops", "", undefined],
+      [`model_provider = "my.gw"\n${table.replace("gw]", '"my.gw"]')}`, "", undefined],
       [`model_provider = "gw"\n${table}env_key = "OWN_KEY"\n`, "", undefined],
     ] as const) {
       const { fs, homePath } = yield* codexHome(config);

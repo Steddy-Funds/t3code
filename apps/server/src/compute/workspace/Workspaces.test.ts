@@ -35,12 +35,14 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Tar from "tar";
 
+import * as AppKeys from "../../appKeys/AppKeys.ts";
 import { extractedTextPath } from "../../attachmentPaths.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import * as T3ProjectFileLoader from "../../project/T3ProjectFileLoader.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
@@ -192,6 +194,8 @@ const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = [])
         layerRepositories,
         GitVcsDriver.layer,
         ServerSettingsService.layerTest(),
+        AppKeys.layerNone,
+        T3ProjectFileLoader.layer,
       ).pipe(
         Layer.provideMerge(ServerConfig.layerTest(dir, NodePath.join(dir, "main"))),
         Layer.provideMerge(Sqlite.layerMemory),

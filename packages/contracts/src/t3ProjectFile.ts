@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import { ModelEnv } from "./modelEnv.ts";
 import { ProjectScriptIcon } from "./project.ts";
 import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.ts";
 
@@ -140,6 +141,12 @@ export const T3ProjectFile = Schema.Struct({
       },
       T3_PROJECT_FILE_PATH_MAX_LENGTH,
     ),
+  ),
+  modelEnv: Schema.optionalKey(
+    ModelEnv.annotate({
+      description:
+        'Environment variables that every agent\'s shell in this project gets, so an app the agent runs calls models with its thread\'s own gateway key. A value is "{key}" for that key, "{url}" for the gateway\'s address, with a path behind it where the app needs one ("{url}/v1"), or empty to blank the variable. T3 Code leaves out names that steer the shell or T3 Code itself, such as PATH. A project setting in T3 Code replaces the whole list.',
+    }),
   ),
   scripts: Schema.optionalKey(
     Schema.Array(T3ProjectFileScript)

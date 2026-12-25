@@ -1856,6 +1856,7 @@ export const OrchestrationV2Notification = Schema.Struct({
   outcome: OrchestrationV2NotificationOutcome,
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  budget: ForwardCompatibleOptional(ThreadBudgetNotice),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
@@ -4429,6 +4430,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.budget.write"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    basedOn: Schema.NullOr(Schema.Struct({ id: ThreadBudgetId, changedAt: Schema.DateTimeUtc })),
+    budget: Schema.NullOr(ThreadBudget),
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.load-pause.set"),
     commandId: CommandId,

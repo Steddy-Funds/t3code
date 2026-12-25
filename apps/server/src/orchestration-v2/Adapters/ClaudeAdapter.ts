@@ -5623,7 +5623,7 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
 }
 
 function isClaudeProviderContinuationTurn(
-  input: ProviderAdapter.ProviderAdapterTurnInput,
+  input: Pick<ProviderAdapter.ProviderAdapterTakeGatewayKeyInput, "message">,
 ): boolean {
   return input.message.createdBy === "agent" && input.message.creationSource === "provider";
 }
@@ -6230,6 +6230,7 @@ interface ClaudeLiveQueryContext {
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
+  readonly gatewayKey: string;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -16049,6 +16050,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
             queryPolicyKeyWithoutWorkspace,
+            gatewayKey: ProviderAdapter.gatewayKeyDigest(turnInput.runtimePolicy),
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
@@ -17298,6 +17300,26 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           );
         });
 
+        const takeGatewayKey = Effect.fn("ClaudeAdapter.takeGatewayKey")(function* (
+          input: ProviderAdapter.ProviderAdapterTakeGatewayKeyInput,
+        ) {
+          const wanted = ProviderAdapter.gatewayKeyDigest(input.runtimePolicy);
+          const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
+          const live = yield* Ref.get(queryContext);
+          if (
+            nativeThreadId == null ||
+            live === null ||
+            live.stopping ||
+            live.nativeThreadId !== resolveAdoptedNativeThreadId(nativeThreadId)
+          )
+            return wanted;
+          const keepsProcess =
+            isClaudeProviderContinuationTurn(input) ||
+            (yield* liveProcessRunsBackgroundWork(live)) ||
+            (yield* owedWakeTasksForNativeThread(live.nativeThreadId)).length > 0;
+          return keepsProcess ? live.gatewayKey : wanted;
+        });
+
         const readTranscript = Effect.fn("ClaudeAdapter.readTranscript")(function* (
           nativeThreadId: string,
         ) {
@@ -17750,6 +17772,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             return false;
           }),
           hasPendingBackgroundWorkForThread,
+          takeGatewayKey,
           ensureThread: Effect.fn("ClaudeAdapter.ensureThread")(
             function* (threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput) {
               const createdAt = yield* DateTime.now;

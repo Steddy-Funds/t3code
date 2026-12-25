@@ -564,6 +564,27 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const worktreeRestore = yield* ThreadWorktreeRestore;
+    const policyOnUsedKey = Effect.fn("ProviderTurnStartService.policyOnUsedKey")(function* (
+      run: OrchestrationV2Run,
+      policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+      usedKey: string,
+    ) {
+      if (usedKey === ProviderAdapter.gatewayKeyDigest(policy))
+        return { keptGatewayKey: undefined, turnPolicy: policy };
+      const { gatewayKey: _wanted, ...onOwnKey } = policy;
+      for (const name of ["user", "spare"] as const) {
+        const choice = yield* gatewayKeys.choiceOf(
+          run.providerInstanceId,
+          name,
+          policy.cwd ?? undefined,
+        );
+        if (choice.name === "own") continue;
+        const { key: gatewayKey } = choice;
+        if (ProviderAdapter.gatewayKeyDigest({ gatewayKey }) === usedKey)
+          return { keptGatewayKey: name, turnPolicy: { ...onOwnKey, gatewayKey } };
+      }
+      return { keptGatewayKey: "own" as const, turnPolicy: onOwnKey };
+    });
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
     );
@@ -3457,6 +3478,24 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
+      const { keptGatewayKey, turnPolicy } = yield* withinLimit(
+        session.takeGatewayKey?.({
+          threadId,
+          providerThread: loadedProviderThread,
+          modelSelection: run.modelSelection,
+          runtimePolicy: resolvedRuntimePolicy,
+          message,
+        }) ?? Effect.succeed(ProviderAdapter.gatewayKeyDigest(resolvedRuntimePolicy)),
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not tell a turn's gateway key before it starts", {
+            threadId,
+            cause,
+          }).pipe(Effect.as(ProviderAdapter.gatewayKeyDigest(resolvedRuntimePolicy))),
+        ),
+        Effect.flatMap((usedKey) => policyOnUsedKey(run, resolvedRuntimePolicy, usedKey)),
+      );
+      if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const now = yield* DateTime.now;
       const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
       const {
@@ -3531,7 +3570,8 @@ export const layer: Layer.Layer<
         updatedAt: now,
       };
       const runningRun: OrchestrationV2Run = {
-        ...run,
+        ...Struct.omit(run, ["keptGatewayKey"]),
+        ...(keptGatewayKey !== undefined && { gatewayKey: keptGatewayKey, keptGatewayKey: true }),
         ...(rewoundHandoff === undefined ? {} : { contextHandoffId: rewoundHandoff.id }),
         status: "running",
         startedAt: run.startedAt ?? now,
@@ -3937,7 +3977,7 @@ export const layer: Layer.Layer<
             threadId: projection.thread.id,
             title: projection.thread.title,
             modelSelection: run.modelSelection,
-            runtimePolicy: resolvedRuntimePolicy,
+            runtimePolicy: turnPolicy,
             providerSessionId,
             existingProviderThread: { ...providerThread, nativeThreadRef: null },
             forceNewNativeThread: true,
@@ -4091,7 +4131,7 @@ export const layer: Layer.Layer<
           ...(typedLength === undefined ? {} : { typedLength }),
         },
         modelSelection: run.modelSelection,
-        runtimePolicy: resolvedRuntimePolicy,
+        runtimePolicy: turnPolicy,
       });
     });
 

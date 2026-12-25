@@ -29,7 +29,8 @@ import {
   whereItStopsWords,
   type BudgetedThread,
 } from "./threadBudget.ts";
-import { stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { isTopThread, stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
 import {
@@ -158,6 +159,21 @@ describe("where a budget stops", () => {
     expect(stopsWithoutAmount(budget({ dueAt: DUE }), { ...input, isTopThread: false })).toBe(
       false,
     );
+  });
+
+  it("counts a thread as top only when nothing here or on another machine is above it", () => {
+    const from = { environmentId: ELSEWHERE, threadId: MANAGER };
+    const above = { id: ABOVE, from, stopUsd: null, dueAt: null, revision: 1 };
+    const lineage = { ...v2ThreadShell.lineage, parentThreadId: MANAGER };
+    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [] })).toBe(true);
+    expect(isTopThread({ ...v2ThreadShell, lineage })).toBe(false);
+    expect(isTopThread({ ...v2ThreadShell, delegatedFrom: { ...from, title: "Manager" } })).toBe(
+      false,
+    );
+    expect(
+      isTopThread({ ...v2ThreadShell, linkOrigin: { sessionId: "link", label: "studio" } }),
+    ).toBe(false);
+    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [above] })).toBe(false);
   });
 
   it("moves with a thread that went on, and so does its due date", () => {

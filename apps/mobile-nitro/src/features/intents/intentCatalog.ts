@@ -1,4 +1,5 @@
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-list";
+import { hasUnseenBudgetAlert } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
 
@@ -33,7 +34,7 @@ export interface IntentCatalog {
 
 /** Siri and Shortcuts list these; more than this is noise in a picker. */
 const MAX_THREADS = 50;
-const NEEDS_YOU = new Set(["approval", "input", "request", "action"]);
+const NEEDS_YOU = new Set(["approval", "input", "request", "action", "stopped"]);
 const RUNNING = new Set(["working", "preparing"]);
 
 export interface IntentCatalogSource {
@@ -68,7 +69,7 @@ export function buildIntentCatalog(
   let failed = 0;
   for (const thread of live) {
     const status = resolveThreadListRowStatus(thread);
-    if (NEEDS_YOU.has(status)) needYou.push(thread.title);
+    if (NEEDS_YOU.has(status) || hasUnseenBudgetAlert(thread)) needYou.push(thread.title);
     else if (RUNNING.has(status)) running += 1;
     else if (status === "failed") failed += 1;
   }

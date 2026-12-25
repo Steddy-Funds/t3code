@@ -35,6 +35,8 @@ const API_ERROR =
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): (\P{Cc}+)/u;
 // In gateway mode agy writes an answer without a Google status as "request failed (code NNN): body".
 const GATEWAY_ERROR = /\brequest failed \(code (\d{3})\): /;
+// Protobuf writes each string's length right before it, and that byte can be a letter or a digit.
+const GATEWAY_ERROR_START = /(?=request failed\b|stream reading error\b)/g;
 const PRINTABLE_START = /^\P{Cc}+/u;
 const decodeGatewayBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -336,7 +338,7 @@ function turnFailure(
       : undefined;
   // The agent maps only the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
   if (errorText === undefined && stopReason !== "refusal") return undefined;
-  const text = errorText ?? "";
+  const text = gateway ? (errorText ?? "").replace(GATEWAY_ERROR_START, "\n") : (errorText ?? "");
   const apiError = API_ERROR.exec(text) ?? statusError(text);
   const reusable = (failure: OrchestrationV2ProviderFailure) =>
     ({ failure, threadDisposition: "reusable" }) as const;

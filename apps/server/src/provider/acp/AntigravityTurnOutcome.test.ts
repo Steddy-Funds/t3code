@@ -15,6 +15,20 @@ const PLANNER_RESPONSE = 15;
 const TOOL = 8;
 const ERROR_MESSAGE = 17;
 
+const varint = (value: number) => {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    let byte = remaining & 0x7f;
+    remaining >>>= 7;
+    if (remaining > 0) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0);
+  return Buffer.from(bytes);
+};
+const protoField = (field: number, body: Uint8Array) =>
+  Buffer.concat([varint((field << 3) | 2), varint(body.length), body]);
+
 // Error-step payloads trimmed from Antigravity 1.4.5 against a local Gemini endpoint.
 const errorPayload = (error: string) =>
   Buffer.concat([
@@ -563,6 +577,23 @@ describe("watchAntigravityPromptOutcome", () => {
       },
     },
     {
+      name: "a refused key whose text has a digit for its length byte",
+      error: "request failed (code 401): a valid client key is required",
+      expected: {
+        message: "The gateway refused the key (HTTP 401): a valid client key is required",
+        code: "HTTP_401",
+      },
+    },
+    {
+      name: "a dropped connection whose text has a letter for its length byte",
+      error:
+        'request failed: Post "http://127.0.0.1:8317/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse": EOF',
+      expected: {
+        class: "transport_error",
+        message: "Antigravity could not reach the gateway. Retry this turn.",
+      },
+    },
+    {
       name: "a model no login serves",
       error:
         'request failed (code 400): {"error":{"message":"unknown provider for model gemini-3.1-pro-preview","type":"invalid_request_error"}}',
@@ -629,7 +660,10 @@ describe("watchAntigravityPromptOutcome", () => {
         );
         database
           .prepare("INSERT INTO steps VALUES (0, ?, ?)")
-          .run(ERROR_MESSAGE, Buffer.from(`\u0012${error}\u001a`));
+          .run(
+            ERROR_MESSAGE,
+            Buffer.concat([protoField(2, Buffer.from(error)), protoField(3, Buffer.from(error))]),
+          );
       } finally {
         database.close();
       }
@@ -649,19 +683,6 @@ describe("watchAntigravityPromptOutcome", () => {
         const sessionId = "b8c4a0d2-3d17-42b0-9a14-0e7d6c5b4a32";
         const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
         yield* fs.makeDirectory(conversations, { recursive: true });
-        const varint = (value: number) => {
-          const bytes: number[] = [];
-          let remaining = value;
-          do {
-            let byte = remaining & 0x7f;
-            remaining >>>= 7;
-            if (remaining > 0) byte |= 0x80;
-            bytes.push(byte);
-          } while (remaining > 0);
-          return Buffer.from(bytes);
-        };
-        const protoField = (field: number, body: Uint8Array) =>
-          Buffer.concat([varint((field << 3) | 2), varint(body.length), body]);
         const finalPlannerPayload = protoField(20, protoField(1, Buffer.from("All done.")));
         const toolCallPlannerPayload = protoField(
           20,

@@ -53,6 +53,10 @@ const GOOGLE_MESSAGES = {
   cancelled: "Google sign-in was cancelled.",
   cancelledBySignOut: "Google sign-in was cancelled by sign-out.",
   signedOut: "Signed out of Google.",
+  signOutFailed: "Antigravity sign-out failed. Try again.",
+  signOutTimedOut: "Antigravity sign-out timed out.",
+  otherClient: "Sign-in is in progress in another client.",
+  notActive: "This sign-in is no longer active in this client.",
   startAgain: "Start sign-in again.",
   busy: "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
 };
@@ -65,6 +69,10 @@ const GATEWAY_MESSAGES: typeof GOOGLE_MESSAGES = {
   cancelled: "The connection to the gateway was cancelled.",
   cancelledBySignOut: "The connection to the gateway was cancelled.",
   signedOut: "Disconnected from the gateway.",
+  signOutFailed: "Could not disconnect from the gateway. Try again.",
+  signOutTimedOut: "Disconnecting from the gateway timed out.",
+  otherClient: "Another client is connecting to the gateway.",
+  notActive: "This connection is no longer active in this client.",
   startAgain: "Connect again.",
   busy: "Antigravity is connecting to the gateway or disconnecting from it. Try again after it finishes.",
 };
@@ -147,7 +155,11 @@ export interface AntigravityAuthOptions<
   >;
 }
 
-function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): ProviderAuthState {
+function visibleSnapshot(
+  snapshot: AuthSnapshot,
+  ownerSessionId: string,
+  otherClient: string,
+): ProviderAuthState {
   if (snapshot.ownerSessionId === null || snapshot.ownerSessionId === ownerSessionId) {
     return snapshot.state;
   }
@@ -158,7 +170,7 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
     authorizationUrl: null,
     interaction: null,
     expiresAt: null,
-    ...(busy ? { message: "Sign-in is in progress in another client." } : {}),
+    ...(busy ? { message: otherClient } : {}),
   };
 }
 
@@ -237,7 +249,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     new ProviderSetupError({ instanceId: options.instanceId, operation: name, detail });
   const currentState = (ownerSessionId: string) =>
     SubscriptionRef.get(snapshot).pipe(
-      Effect.map((value) => visibleSnapshot(value, ownerSessionId)),
+      Effect.map((value) => visibleSnapshot(value, ownerSessionId, messages.otherClient)),
     );
   const publishFlow = (flow: AuthFlow, state: ProviderAuthState) => {
     flow.state = state;
@@ -465,7 +477,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   ) {
     const flow = activeFlow;
     if (!flow || flow.id !== flowId || flow.ownerSessionId !== ownerSessionId) {
-      return yield* setupError(name, "This sign-in is no longer active in this client.");
+      return yield* setupError(name, messages.notActive);
     }
     const now = yield* Clock.currentTimeMillis;
     if (now >= flow.expiresAtMillis) {
@@ -641,6 +653,8 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           const result = yield* restore(
             Effect.gen(function* () {
               yield* stopSessions.pipe(Effect.ensuring(stopRemaining));
+              // agy holds no gateway sign-in, and its own logout could clear a saved Google one.
+              if (options.gateway) return yield* options.onSignedOut;
               const runtime = yield* options.makeRuntime({});
               const initialized = yield* runtime.initialize();
               if (!initialized.agentCapabilities?.auth?.logout) {
@@ -655,7 +669,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               Effect.scoped,
               Effect.timeoutOrElse({
                 duration: "90 seconds",
-                orElse: () => Effect.fail(setupError("logout", "Antigravity sign-out timed out.")),
+                orElse: () => Effect.fail(setupError("logout", messages.signOutTimedOut)),
               }),
             ),
           ).pipe(Effect.exit);
@@ -667,9 +681,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
                 state: {
                   ...emptyState,
                   phase: Exit.isSuccess(result) ? "idle" : "failed",
-                  message: Exit.isSuccess(result)
-                    ? messages.signedOut
-                    : "Antigravity sign-out failed. Try again.",
+                  message: Exit.isSuccess(result) ? messages.signedOut : messages.signOutFailed,
                 },
               });
             }),
@@ -678,7 +690,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             const failure = Cause.findErrorOption(result.cause);
             return yield* Option.isSome(failure) && isSetupError(failure.value)
               ? failure.value
-              : setupError("logout", "Antigravity sign-out failed. Try again.");
+              : setupError("logout", messages.signOutFailed);
           }
           return yield* currentState("");
         }),
@@ -689,7 +701,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     subscribe: (ownerSessionId) =>
       SubscriptionRef.changes(snapshot).pipe(
         Stream.map((value) => {
-          const state = visibleSnapshot(value, ownerSessionId);
+          const state = visibleSnapshot(value, ownerSessionId, messages.otherClient);
           return {
             ...state,
             credentialOwner: "provider" as const,

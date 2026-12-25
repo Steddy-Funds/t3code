@@ -56,6 +56,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -3543,6 +3544,69 @@ describe("AntigravityAdapter mid-turn restart recovery", () => {
           (e) => e.providerThread.status === "active" && !updatesBeforeWake.has(e),
         );
         assert.deepEqual(wakeUpdate.providerThread.pendingBackgroundTasks ?? [], []);
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "keeps the process of a running command until its wake ends, though the key changes",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-key-");
+        const turn2UsageSent = yield* Deferred.make<void>();
+        const agy = yield* openRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          {
+            profileDirectory: profile.dir,
+            agentVersion: "1.5.29",
+            holdsFirstPrompt: true,
+            skipInitialUsage: true,
+            onFollowUpPrompt: Effect.fn("keyChange.onFollowUpPrompt")(function* ({ send }) {
+              yield* send(u.msg("Answered."));
+              yield* profile.writePlannerStep(1, { status: 3 });
+              yield* send(AGY_USAGE);
+              yield* Deferred.succeed(turn2UsageSent, undefined);
+              return END_TURN;
+            }),
+          },
+        );
+        const withNewKey = { runtimePolicy: { gatewayKey: Redacted.make("new-key") } };
+        const turn1 = yield* agy.thread.startTurn("turn 1");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "assistant_message",
+        );
+        yield* profile.writePlannerStep(0, { status: 3 });
+        yield* agy.send(AGY_USAGE);
+        yield* TestClock.adjust("11 seconds");
+        assert.equal((yield* turn1.awaitTerminal()).status, "completed");
+        assert.isTrue(yield* agy.harness.session.hasPendingBackgroundWork!);
+
+        const turn2 = yield* agy.thread.startTurn("turn 2", withNewKey);
+        assert.equal(agy.spawnCount(), 1);
+        yield* Deferred.await(turn2UsageSent);
+        yield* TestClock.adjust("10 seconds");
+        assert.equal((yield* turn2.awaitTerminal()).status, "completed");
+
+        yield* agy.send(u.cmdDone(agy.command));
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) =>
+            e.turnItem.nativeItemRef?.nativeId === agy.command.toolCallId &&
+            e.turnItem.status === "completed",
+        );
+        yield* agy.offers[0]!.dispatchIfCurrent!(Effect.void);
+        const wake = yield* agy.thread.startTurn("wake", { ...agy.continuation, ...withNewKey });
+        assert.equal(agy.spawnCount(), 1);
+        yield* TestClock.adjust("8 seconds");
+        yield* agy.send(u.msg("The fetch is done."));
+        yield* agy.send(AGY_USAGE);
+        yield* TestClock.adjust("3 seconds");
+        assert.equal((yield* wake.awaitTerminal()).status, "completed");
+        assert.include(agy.harness.assistantText(wake), "The fetch is done.");
+        assert.isFalse(yield* agy.harness.session.hasPendingBackgroundWork!);
+
+        yield* agy.thread.startTurn("turn 3", withNewKey);
+        assert.equal(agy.spawnCount(), 2);
       }).pipe(Effect.provide(layerSession)),
   );
 

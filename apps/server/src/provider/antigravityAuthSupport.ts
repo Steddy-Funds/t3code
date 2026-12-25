@@ -181,7 +181,7 @@ function antigravityProfileSettings(auth: AntigravityAuthConfig): string {
   };
   return `${encodeProfileSettings({
     auth: { type: auth.authMethod },
-    ...(Object.keys(gcp).length > 0 ? { gcp } : {}),
+    ...(auth.authMethod !== "gateway" && Object.keys(gcp).length > 0 ? { gcp } : {}),
   })}\n`;
 }
 

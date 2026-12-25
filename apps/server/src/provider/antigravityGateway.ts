@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 const REQUEST_TIMEOUT = "10 seconds";
 const RETRIES = 3;
@@ -33,6 +33,8 @@ export const checkAntigravityGateway = Effect.fn("checkAntigravityGateway")(
         ),
       )
       .pipe(
+        // A redirect can end on a sign-in page, which answers 200 to any key.
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.timeout(REQUEST_TIMEOUT),
         Effect.mapError(
           (cause) =>
@@ -43,7 +45,7 @@ export const checkAntigravityGateway = Effect.fn("checkAntigravityGateway")(
             }),
         ),
       );
-    if (status < 400) return;
+    if (status >= 200 && status < 300) return;
     return yield* new AntigravityGatewayError({
       detail:
         status === 401 || status === 403

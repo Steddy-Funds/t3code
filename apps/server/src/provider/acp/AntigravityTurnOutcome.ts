@@ -5,6 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { isGatewayText, providerWords } from "@t3tools/provider-core/server/outage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,9 +35,9 @@ const API_ERROR =
 // Antigravity 1.5 with a Google account writes "STATUS (code NNN): message".
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): (\P{Cc}+)/u;
 // In gateway mode agy writes an answer without a Google status as "request failed (code NNN): body".
-const GATEWAY_ERROR = /\brequest failed \(code (\d{3})\): /;
-// Protobuf writes each string's length right before it, and that byte can be a letter or a digit.
-const GATEWAY_ERROR_START = /(?=request failed\b|stream reading error\b)/g;
+const GATEWAY_ERROR = /(request failed|[A-Z_]+) \(code (\d{3})\): /;
+// Protobuf writes a string's tag and length right before it, and the length can be a letter or a digit.
+const LENGTH_BEFORE_ERROR = /(?<=\p{Cc})\w(?=request failed\b|stream reading error\b)/gu;
 const PRINTABLE_START = /^\P{Cc}+/u;
 const decodeGatewayBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -273,11 +274,7 @@ function balancedJsonObject(text: string, start: number): string | undefined {
   return undefined;
 }
 
-function gatewayFailure(
-  text: string,
-  reachedModel: boolean,
-  now: DateTime.Utc | undefined,
-): OrchestrationV2ProviderFailure | undefined {
+function gatewayFailure(text: string, reachedModel: boolean, now: DateTime.Utc | undefined) {
   const match = GATEWAY_ERROR.exec(text);
   if (match === null) return undefined;
   const start = match.index + match[0].length;
@@ -287,23 +284,30 @@ function gatewayFailure(
     "";
   const decoded = Option.getOrUndefined(decodeGatewayBody(body))?.error;
   const message = (typeof decoded === "string" ? decoded : (decoded?.message ?? body)).trim();
-  const httpStatus = Number(match[1]);
+  const httpStatus = Number(match[2]);
+  const transientNotFound = httpStatus === 404 && reachedModel;
   const summary =
-    httpStatus === 401
+    httpStatus === 401 && match[1] === "request failed"
       ? "The gateway refused the key"
       : httpStatus >= 500
         ? "The gateway failed"
         : "The gateway refused this turn";
-  return makeProviderFailure({
+  const { outage, ...failure } = makeProviderFailure({
     class: httpStatus === 429 ? "usage_limit" : "provider_error",
     message: `${summary} (HTTP ${httpStatus})${message ? `: ${message}` : "."}`,
     providerText: body,
     code: `HTTP_${httpStatus}`,
-    // A refused key is no lost sign-in, which is what a 401 means to the outage check.
-    httpStatus: httpStatus === 401 ? null : httpStatus,
-    retryable: httpStatus === 429 || httpStatus >= 500 || (httpStatus === 404 && reachedModel),
+    httpStatus,
+    retryable: httpStatus === 429 || httpStatus >= 500 || transientNotFound,
     resetAt: resetAtFrom(text, now, true) ?? null,
   });
+  // Only the gateway's own words can say that one of its logins needs a sign-in.
+  const isLostSignIn = outage === "sign_in" && !isGatewayText(providerWords(body));
+  return {
+    failure: outage === undefined || isLostSignIn ? failure : { ...failure, outage },
+    threadDisposition: "reusable",
+    ...(transientNotFound ? { resumeWith: "continue" } : {}),
+  } as const;
 }
 
 function verificationErrorInfo(text: string) {
@@ -338,7 +342,7 @@ function turnFailure(
       : undefined;
   // The agent maps only the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
   if (errorText === undefined && stopReason !== "refusal") return undefined;
-  const text = gateway ? (errorText ?? "").replace(GATEWAY_ERROR_START, "\n") : (errorText ?? "");
+  const text = gateway ? (errorText ?? "").replace(LENGTH_BEFORE_ERROR, "\n") : (errorText ?? "");
   const apiError = API_ERROR.exec(text) ?? statusError(text);
   const reusable = (failure: OrchestrationV2ProviderFailure) =>
     ({ failure, threadDisposition: "reusable" }) as const;
@@ -380,7 +384,7 @@ function turnFailure(
     };
   }
   const refusal = gateway ? gatewayFailure(text, step?.reachedModel === true, now) : undefined;
-  if (refusal !== undefined) return reusable(refusal);
+  if (refusal !== undefined) return refusal;
   const verification = gateway ? undefined : verificationErrorInfo(text);
   if (verification !== undefined) {
     return reusable(

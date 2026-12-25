@@ -585,6 +585,26 @@ describe("watchAntigravityPromptOutcome", () => {
       },
     },
     {
+      name: "a refused key in the words of a provider's own sign-in error",
+      error: "request failed (code 401): Invalid API key",
+      expected: { message: "The gateway refused the key (HTTP 401): Invalid API key" },
+    },
+    {
+      name: "a refused key in the shape of a provider's own sign-in error",
+      error:
+        'request failed (code 401): {"error":{"message":"No such key","type":"authentication_error","code":"invalid_api_key"}}',
+      expected: { message: "The gateway refused the key (HTTP 401): No such key" },
+    },
+    {
+      name: "a Google login the gateway has lost",
+      error: "UNAUTHENTICATED (code 401): Request had invalid authentication credentials.",
+      expected: {
+        class: "provider_error",
+        message:
+          "The gateway refused this turn (HTTP 401): Request had invalid authentication credentials.",
+      },
+    },
+    {
       name: "a dropped connection whose text has a letter for its length byte",
       error:
         'request failed: Post "http://127.0.0.1:8317/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse": EOF',
@@ -628,6 +648,12 @@ describe("watchAntigravityPromptOutcome", () => {
         message: "The gateway failed (HTTP 503): no healthy upstream",
         retryable: true,
       },
+    },
+    {
+      name: "a gateway whose own answer says that a request failed",
+      error:
+        'request failed (code 502): {"error":{"message":"upstream request failed: bad gateway"}}',
+      expected: { message: "The gateway failed (HTTP 502): upstream request failed: bad gateway" },
     },
     {
       name: "a gateway that is down",

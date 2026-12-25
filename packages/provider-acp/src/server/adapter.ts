@@ -3268,6 +3268,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ProviderAdapter.gatewayKeyDigest(processRuntimePolicy)
           )
             return;
+          // A new process would end this one's background work; the next idle turn takes the key.
+          if (yield* sessionHasPendingBackgroundWork) return;
           const { gatewayKey: _previousKey, ...unkeyed } = input.runtimePolicy;
           processRuntimePolicy =
             policy.gatewayKey === undefined

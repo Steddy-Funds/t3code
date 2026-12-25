@@ -188,13 +188,13 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
 });
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
 
+export const ThreadGatewayKey = Schema.Literals(["user", "spare"]);
+export type ThreadGatewayKey = typeof ThreadGatewayKey.Type;
+
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
  * the run lives, which is another environment for a step that runs through a link.
  */
-export const ThreadGatewayKey = Schema.Literals(["user", "spare"]);
-export type ThreadGatewayKey = typeof ThreadGatewayKey.Type;
-
 export const OrchestrationV2WorkflowOrigin = Schema.Struct({
   environmentId: EnvironmentId,
   runId: TrimmedNonEmptyString,

@@ -196,23 +196,26 @@ describe("Spec: the gateway key of a thread", () => {
     );
   });
 
-  it.effect("keeps the user's queue whole when the old key's budget is closed behind work", () => {
-    let isBusy = true;
-    return keyStory("keys-busy-queue", { isBusy: () => isBusy })(
-      ...agentsTurn(chat),
-      Story.when(Thread.queue(chat, "First from a person")),
-      Story.when(Thread.queue(chat, "Second from a person")),
-      Story.emit(Provider.turnFailed(chat, refused)),
-      Story.runs(chat, ["failed", "queued", "queued"]),
-      Story.projection(chat, () => {
-        isBusy = false;
-      }),
-      Story.advance("31 minutes"),
-      Story.runTurns((threadId) => [Provider.turnCompleted(threadId)]),
-      keysOfRuns(chat, ["own", "user", "user"]),
-      Story.runs(chat, ["failed", "completed", "completed"]),
-    );
-  });
+  it.effect(
+    "holds the user's queue behind work on a closed key, and starts it when the work ends",
+    () => {
+      let isBusy = true;
+      return keyStory("keys-busy-queue", { isBusy: () => isBusy })(
+        ...agentsTurn(chat),
+        Story.when(Thread.queue(chat, "First from a person")),
+        Story.when(Thread.queue(chat, "Second from a person")),
+        Story.emit(Provider.turnFailed(chat, refused)),
+        Story.runs(chat, ["failed", "queued", "queued"]),
+        Story.projection(chat, () => {
+          isBusy = false;
+        }),
+        Story.advance("6 seconds"),
+        Story.runTurns((threadId) => [Provider.turnCompleted(threadId)]),
+        keysOfRuns(chat, ["own", "user", "user"]),
+        Story.runs(chat, ["failed", "completed", "completed"]),
+      );
+    },
+  );
 
   it.effect("is spare for a child of the managing thread, whoever writes in it", () =>
     keyStory("keys-spare", { managingThreadId: chat })(

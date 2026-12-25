@@ -431,11 +431,6 @@ const layerNamedProjectsRoot = Layer.effect(
   ),
 );
 
-/**
- * The orchestrator and project toolkits on B's real `/mcp`, behind its real
- * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
- * as one that link started.
- */
 const layerKeysHearing = (starters: Array<GatewayKeys.ThreadStarter>) =>
   Layer.effect(
     GatewayKeys.GatewayKeys,
@@ -454,6 +449,11 @@ const layerKeysHearing = (starters: Array<GatewayKeys.ThreadStarter>) =>
     })),
   );
 
+/**
+ * The orchestrator and project toolkits on B's real `/mcp`, behind its real
+ * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
+ * as one that link started.
+ */
 const serveBox = (
   seen: Ref.Ref<Seen>,
   linkSession: Ref.Ref<string>,

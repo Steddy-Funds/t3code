@@ -66,6 +66,7 @@ export function ZoomableImage({
   onPin,
   children,
   overlay,
+  widthShare = 1,
   ref,
 }: {
   src: string;
@@ -78,6 +79,7 @@ export function ZoomableImage({
   children?: ReactNode;
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   overlay?: ReactNode;
+  widthShare?: number;
   ref?: Ref<ZoomableImageHandle>;
 }) {
   const gt = useGT();
@@ -116,7 +118,8 @@ export function ZoomableImage({
   // A vector scales without loss, and an SVG without width and height reports a tiny default size.
   const fit = Math.min(
     mimeType === "image/svg+xml" ? Infinity : 1,
-    (viewerSize.width * 0.92 - (viewerSize.width >= 640 ? 96 : 0)) / (naturalSize.width || 1),
+    ((viewerSize.width * 0.92 - (viewerSize.width >= 640 ? 96 : 0)) * widthShare) /
+      (naturalSize.width || 1),
     maxHeight / (naturalSize.height || 1),
   );
   const width = naturalSize.width * fit * zoom;

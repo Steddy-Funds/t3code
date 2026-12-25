@@ -38,6 +38,7 @@
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "macos-after-pack.ts",
+        "mailbox-gate/gate-agent.ts",
         "mobile-behavior/fake-fx.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",
@@ -76,8 +77,6 @@
       // The generated operations export every selection's class.
       "ignoreIssues": {
         "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
-        // Goes once the mailbox's courier imports it.
-        "src/mailbox/mailReplyMessage.ts": ["files"],
       },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.

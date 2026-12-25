@@ -74,6 +74,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -776,6 +777,13 @@ const boxToolkitLayer = (thread: BoxThread) => {
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer),
+    Layer.provide(
+      Layer.succeed(UsageLeft.UsageLeft, {
+        ofInstances: () => Effect.succeed([]),
+        ofModel: (provider, { model }) =>
+          Effect.succeed(`${provider?.instanceId} ${model}: 12% of the week left.`),
+      }),
+    ),
     Layer.provide(layerBoxThreads),
     Layer.provide(layerBoxLaunches),
     Layer.provide(
@@ -1593,6 +1601,7 @@ it.effect.each([
       expect(held.structuredContent).toMatchObject({
         status: "starting",
         next: expect.stringContaining(waiting),
+        usageLeft: "claude-box claude-sonnet-4-6: 12% of the week left.",
       });
       const { taskId } = held.structuredContent as { readonly taskId: string };
       const later = yield* a.call("task_status", { taskId });

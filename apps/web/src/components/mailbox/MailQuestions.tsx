@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId } from "react";
+import { type ReactNode, useEffect, useId, useSyncExternalStore } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -26,7 +26,12 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import ChatMarkdown from "../ChatMarkdown";
-import { OptionRadio } from "../chat/ComposerPendingUserInputPanel";
+import {
+  answerBoxShortcutDigit,
+  answerBoxShortcutPrefix,
+  OptionRadio,
+  subscribeToDocumentFocus,
+} from "../chat/ComposerPendingUserInputPanel";
 import { CheckboxMark } from "../ui/checkbox";
 import { Kbd } from "../ui/kbd";
 import { Textarea } from "../ui/textarea";
@@ -234,7 +239,17 @@ function choicesOf(
   return [...options, none];
 }
 
-function digitPressed(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">) {
+const isMailComposerFocused = () =>
+  document.activeElement?.matches("[data-mail-composer]") === true;
+
+const useIsMailComposerFocused = () =>
+  useSyncExternalStore(
+    (onChange) => subscribeToDocumentFocus(document, onChange),
+    isMailComposerFocused,
+  );
+
+function digitPressed(event: globalThis.KeyboardEvent): number | null {
+  if (isMailComposerFocused()) return answerBoxShortcutDigit(event) || null;
   if (event.metaKey || event.ctrlKey || event.altKey || isEditableFocused()) return null;
   return /^[1-9]$/.test(event.key) ? Number(event.key) : null;
 }
@@ -258,14 +273,14 @@ function OpenQuestion({
 }) {
   const gt = useGT();
   const choices = choicesOf(question, answer, gt`None of these`);
-  const pickByDigit = (event: globalThis.KeyboardEvent | KeyboardEvent): boolean => {
+  const pickByDigit = (event: globalThis.KeyboardEvent) => {
     const digit = digitPressed(event);
     const choice = digit === null ? undefined : choices[digit - 1];
-    if (disabled || choice === undefined || isPopupOpen()) return false;
+    if (disabled || choice === undefined || isPopupOpen()) return;
     event.preventDefault();
     setAnswer(choice.toggled());
-    return true;
   };
+  const picksFromComposer = useIsMailComposerFocused() && isOnlyOne;
   const pickAnywhere = useStableCallback((event: globalThis.KeyboardEvent) => {
     if (!event.defaultPrevented) pickByDigit(event);
   });
@@ -283,7 +298,7 @@ function OpenQuestion({
           role="group"
           aria-label={question.question}
           className="-mx-2 mt-1.5"
-          onKeyDown={pickByDigit}
+          onKeyDown={({ nativeEvent }) => pickByDigit(nativeEvent)}
         >
           {choices.map(({ key, label, description, preview, isChosen, toggled }, index) => (
             <div key={key}>
@@ -324,7 +339,9 @@ function OpenQuestion({
                       !isOnlyOne && "invisible group-focus-within/mail-question:visible",
                     )}
                   >
-                    <Kbd aria-hidden>{index + 1}</Kbd>
+                    <Kbd aria-hidden>
+                      {`${picksFromComposer ? answerBoxShortcutPrefix() : ""}${index + 1}`}
+                    </Kbd>
                   </span>
                 ) : null}
               </button>

@@ -304,16 +304,18 @@ describe("observability", () => {
             },
           }),
         });
+        const appKey = `sk-t3c-${"5f".repeat(16)}`;
         const url = "/ws?wsTicket=ticket-secret&dpop=proof-secret&clientSurface=web";
 
         yield* Effect.annotateCurrentSpan({
           "url.full": `http://127.0.0.1:3773${url}`,
           "url.query": url.slice(4),
+          "command.output": appKey,
         }).pipe(
           Effect.withSpan("GET", { kind: "server" }),
           Effect.provideService(Tracer.Tracer, tracer),
         );
-        yield* Effect.die(new Error(`RequestParseError (GET ${url})`)).pipe(
+        yield* Effect.die(new Error(`RequestParseError (GET ${url}) ${appKey}`)).pipe(
           Effect.tapCause((cause) => Effect.logError(cause)),
           Effect.withSpan("DeviceHubProxy.proxyWebSocket"),
           Effect.provideService(Tracer.Tracer, tracer),
@@ -336,6 +338,7 @@ describe("observability", () => {
         for (const text of [written, ...exported]) {
           assert.notInclude(text, "ticket-secret");
           assert.notInclude(text, "proof-secret");
+          assert.notInclude(text, appKey);
         }
         assert.include(written, "wsTicket=<redacted>&dpop=<redacted>&clientSurface=web");
         assert.include(exported.join("\n"), "effect.cause");

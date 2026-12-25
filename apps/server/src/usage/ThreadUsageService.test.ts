@@ -10,6 +10,7 @@ import {
   EnvironmentId,
   OrchestratorMcpFailure,
   ThreadId,
+  ThreadUsageRead,
   type TurnTokenUsage,
   type UsageReadError,
   type UsageTokenTotals,
@@ -25,6 +26,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as KeyUse from "../appKeys/KeyUse.ts";
 import * as ThreadUsageHandlers from "../mcp/toolkits/threadUsage/handlers.ts";
 import { ThreadUsageToolkit } from "../mcp/toolkits/threadUsage/tools.ts";
 import {
@@ -364,11 +366,21 @@ describe("a thread's tree", () => {
     readonly remoteThreads?: ReadonlyArray<Linked>;
     readonly callPeer: ThreadUsageSources["callPeer"];
     readonly corrections?: ReadonlyMap<string, TurnUsageCorrection>;
+    readonly apps?: Readonly<Record<string, readonly [label: string, usd: number]>>;
   }) =>
     ThreadUsageService.make({
       environmentId: input.environmentId,
       callPeer: input.callPeer,
       corrections: () => Effect.succeed(input.corrections ?? new Map()),
+      appCalls: () =>
+        Effect.succeed(
+          new Map(
+            Object.entries(input.apps ?? {}).map(([threadId, [label, usd]]) => [
+              id(threadId),
+              [{ label, usd, calls: 1, unpricedModels: [`${label}-model`] }],
+            ]),
+          ),
+        ),
       pricer: Effect.succeed({
         pricing: { status: "fresh", source: "openrouter", fetchedAt: null, knownModels: 1 },
         price: (_, totals) => totals.outputTokens,
@@ -440,6 +452,9 @@ describe("a thread's tree", () => {
         ]),
       });
       expect((yield* service.read({ threadId: id("root") })).lineage.costUsd).toBe(510);
+      const turnsUsd = (since: string) => service.turnsUsd({ threadIds: [id("cell")], since });
+      expect(yield* turnsUsd("2026-11-01T10:00:59.000Z")).toBe(10);
+      expect(yield* turnsUsd("2026-11-01T10:01:00.000Z")).toBe(0);
     }),
   );
 
@@ -477,6 +492,7 @@ describe("a thread's tree", () => {
             [child("scout-cell", "scout", "scout"), 20_000],
             [usageThread("neighbour"), 7_000_000],
           ],
+          apps: { "scout-cell": ["shell", 2_000_000], neighbour: ["shell", 9_000_000] },
           remoteThreads: [
             remote("scout-cell", "lost-there", offline),
             remote("scout-cell", "moved-there", attic, "moved"),
@@ -499,6 +515,12 @@ describe("a thread's tree", () => {
           Layer.provide(
             Layer.succeed(ThreadManagementService, {} as ThreadManagementService["Service"]),
           ),
+          Layer.provide(
+            Layer.succeed(KeyUse.KeyUse, {
+              here: ({ keyHash }) => Effect.succeed(keyHash === "hash" ? 12 : 0),
+              everywhere: () => Effect.die("A linked machine asks about this one alone."),
+            }),
+          ),
         );
         const peer = yield* servePeer(box, layerBoxTool);
 
@@ -511,6 +533,7 @@ describe("a thread's tree", () => {
             [usageThread("root"), 1],
             [child("cell", "root", "root"), 10],
           ],
+          apps: { root: ["eval", 3_000_000], cell: ["shell", 4_000_000] },
           remoteThreads: [
             remote("cell", "scout", box.environmentId),
             // Only messaged from here, so its work is another thread's.
@@ -521,21 +544,36 @@ describe("a thread's tree", () => {
 
         const [root] = yield* service.readTrees({ threadIds: [id("root")] });
         expect(root).toMatchObject({
-          thread: { costUsd: 1 },
-          tree: { costUsd: 521_011, threads: 10 },
+          thread: { costUsd: 3_000_001 },
+          tree: {
+            costUsd: 9_521_011,
+            threads: 10,
+            apps: [
+              { label: "shell", usd: 6_000_000, calls: 2, unpricedModels: ["shell-model"] },
+              { label: "eval", usd: 3_000_000, calls: 1, unpricedModels: ["eval-model"] },
+            ],
+          },
           launched: null,
           uncounted: [{ environmentId: offline, label: "Offline", threads: 2 }],
         });
         // The link is below full access, so the attic's threads count but stay unnamed.
         expect(root?.largest.map((row) => [row.environmentId, row.threadId])).toEqual([
-          [box.environmentId, "scout-cell"],
-          [box.environmentId, "scout"],
           [here.environmentId, "cell"],
           [here.environmentId, "root"],
+          [box.environmentId, "scout-cell"],
+          [box.environmentId, "scout"],
         ]);
         // Another view of the same tree shares the linked machine's answer.
         yield* service.read({ threadId: id("root") });
         expect(yield* Ref.get(reads)).toBe(1);
+        const onKey = yield* Context.get(context, PeerMcpClient.PeerMcpClient).call({
+          environmentId: box.environmentId,
+          tool: "t3_thread_usage",
+          arguments: { threadIds: [], since: "2026-11-01T00:00:00.000Z", keyHash: "hash" },
+          limits: { runtimeMode: "approval-required", interactionMode: "plan" },
+          success: ThreadUsageRead,
+        });
+        expect(onKey).toEqual({ threads: [], onKeyUsd: 12 });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );

@@ -1099,6 +1099,7 @@ function makeLocalCommandHarness(input: {
           ? Layer.succeed(GatewayKeys.GatewayKeys, {
               areSet: Effect.succeed(true),
               nameForStart: () => Effect.succeed("own"),
+              spareAccess: Effect.undefined,
               changes: Stream.empty,
               ...input.gatewayKeys,
             })

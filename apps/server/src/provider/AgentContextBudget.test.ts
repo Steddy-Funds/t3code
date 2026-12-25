@@ -16,7 +16,9 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as AppKeys from "../appKeys/AppKeys.ts";
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import * as KeyUse from "../appKeys/KeyUse.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -362,6 +364,12 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerMachineTools),
   Layer.provide(
+    Layer.succeed(KeyUse.KeyUse, {
+      here: () => Effect.succeed(0),
+      everywhere: () => Effect.succeed({ usd: 0, partial: false }),
+    }),
+  ),
+  Layer.provide(
     Layer.effect(
       ThreadUsageService.ThreadUsageService,
       ThreadUsageService.make({
@@ -374,6 +382,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
             remoteThreads: [],
           }),
         corrections: () => Effect.succeed(new Map()),
+        appCalls: () => Effect.succeed(new Map()),
         pricer: Effect.never,
         callPeer: () => Effect.never,
       }),
@@ -394,6 +403,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerUnbound),
+  Layer.provide(AppKeys.layerNone),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

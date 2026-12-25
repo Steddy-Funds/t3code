@@ -3454,6 +3454,14 @@
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
   "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
   "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "6ab220a47fc9da98": "Shells and other programs use this name themselves. Choose another.",
+  "7ca8872969111be0": "T3 Code or an agent uses this name itself. Choose another.",
+  "abbcb5a546445722": "Enter a path that starts with / and has only letters, digits and . _ ~ / -",
+  "d9cd1defd2829680": "The thread’s own key",
+  "05f2a29daf51d07e": "The gateway’s address",
+  "d8ba83559e598953": "An empty value",
+  "2ba71d4b421cd138": "T3 Code doesn’t set this value. Use the key, the address or nothing.",
+  "ce0698ebfef7e6fb": ["The gateway’s address, then ", ["path"]],
   "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
   "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "919ef6f81dd41eb6": "Asleep",
@@ -5927,6 +5935,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread no longer available",
   "fa3ff3772d3cb1ba": "Thread on another machine",
+  "2e1faaa18f472048": "App calls",
+  "a4fe0feb7507cc1c": ["App calls: ", ["label"]],
+  "cb112b6c3c6326b8": "Other app calls",
   "2a69e5a7c987613a": "Computer use",
   "cade4b3919fbf44c": "Run JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -18063,6 +18074,9 @@
   "cd2acbace965052d": "One or two letters or numbers.",
   "fc10b8da35c8560e": "Or paste any emoji",
   "4051af9bdf152942": "Save icon",
+  "1adf67467381f999": "Variables for apps",
+  "7ac188b474401a46": "Could not save the variables",
+  "a8436e3ceab80365": ["Change ", ["name"]],
   "b752d257b98e76e8": "Git repository",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Missing",
@@ -18091,6 +18105,25 @@
   "745ae24b44c20aea": ["Replace the value of ", ["name"]],
   "81ab183754e08ba1": ["Let agents use ", ["name"]],
   "9ae3279ec45de26c": ["This project already has ", ["name"], "."],
+  "fd7771222f22f843": "Change",
+  "a59881f41996f82a": "Remove",
+  "18b571e9c92a129a": [
+    "The variables in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " are off for this project."
+  ],
+  "87ffe02f81c711d3": "Add a variable",
+  "1a7279d9b40bef27": [
+    "Change ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Threads get it the next time their agent starts.",
   "c978eb836bac1834": "Paste the login or key",
   "9a8be057d0a6aea3": "Add value",
   "b7088cd1c566d9c9": "Replace",
@@ -18107,6 +18140,8 @@
   "e178160e3f691fbf": "These settings never show it again. Agents can use it as soon as it is saved, for anything the key allows. If a command writes it to a file, people who can open the thread’s files see it there.",
   "d42a5963d29c7bdf": "Also revoke the old key where it came from, since a sandbox can still hold a copy.",
   "5e30f0a44711f04a": "Name",
+  "8927bbb505465027": "Value",
+  "5a26ff6ca8c32058": "Path after the address (optional)",
   "1c7e271fa4073c8d": "Value",
   "0aed6e958d5fffcd": "Could not save grouping rule",
   "15acc9e2fc4d0919": ["Grouping rule for ", ["path"], " on ", ["environment"]],
@@ -21491,6 +21526,7 @@
   "2188f8c4a49df39f": "pull request pr guided review guide preferences taste prompt custom",
   "461a015c5a76d153": "commands scripts setup run dev server checkout worktree t3.json import",
   "fa837fdbe5649031": "tracked folders multi repo workspace code-workspace rescan add folder",
+  "d80a2a9cd65693f8": "model gateway key address environment variable eval script cost thread t3.json modelEnv",
   "d842bbb512f50220": "sandbox secret login key token password environment variable npm private registry",
   "56530cce23d87a06": "Environment icon",
   "1101a5eddb2993e3": "machine glyph sidebar mac mini studio laptop desktop server cloud vm",
@@ -24073,6 +24109,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Made ", ["count"], " app key"],
+        "other": ["Made ", ["count"], " app keys"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to make ", ["count"], " app key"],
+        "other": ["Tried to make ", ["count"], " app keys"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24157,6 +24213,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "For an app that calls models itself, such as an eval or a script. An agent’s shell gets these variables, with a gateway key of the thread’s own, so the app’s calls count on that thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24435,6 +24492,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["App calls to ", ["model"], " have no price"],
   "0701b4cb498eba8a": "Most expensive threads",
   "6c9aa89730dc32f3": "By model",
   "354ea2435a38c9a8": "unpriced",

@@ -6806,6 +6806,33 @@ describe("CodexAdapter gateway key", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("puts the app's variables in the shell policy only, and reloads when they change", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openWithKeys({});
+      const withApp = (value: string) => ({
+        runtimePolicy: { shellEnvironment: { OPENAI_API_KEY: Redacted.make(value) } },
+      });
+      yield* thread.turn("without");
+      yield* thread.turn("with", withApp("app-1"));
+      yield* thread.turn("same", withApp("app-1"));
+      yield* thread.turn("changed", withApp("app-2"));
+      yield* thread.turn("gone", { runtimePolicy: {} });
+      const loads = controller
+        .requests()
+        .filter(({ method }) => method === "thread/start" || method === "thread/resume");
+      assert.deepEqual(
+        loads.map(({ params }) => configOf(params, "shell_environment_policy.set.OPENAI_API_KEY")),
+        [undefined, "app-1", "app-2", undefined],
+      );
+      for (const { params } of loads) {
+        const { "shell_environment_policy.set.OPENAI_API_KEY": _shell, ...rest } = (
+          params as { readonly config: Record<string, unknown> }
+        ).config;
+        assert.notMatch(JSON.stringify(rest), /app-[12]/);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("waits for a command that a refused turn left running", () =>
     Effect.gen(function* () {
       const { harness, thread, askedWith, setRunning, hasPendingBackgroundWork } =

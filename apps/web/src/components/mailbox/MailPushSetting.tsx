@@ -25,7 +25,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/settingsLayout";
 import { Switch } from "../ui/switch";
 
-function unavailableMessage(reason: MailPushUnavailableReason, gt: ReturnType<typeof useGT>): string {
+function unavailableMessage(
+  reason: MailPushUnavailableReason,
+  gt: ReturnType<typeof useGT>,
+): string {
   switch (reason) {
     case "no_https":
       return gt`Open T3 Code over HTTPS to turn on notifications.`;
@@ -67,9 +70,10 @@ export function MailPushSetting({
   const [loading, setLoading] = useState(availability.available);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const cachedKeyRef = useRef<{ readonly environmentId: EnvironmentId; readonly key: string } | null>(
-    null,
-  );
+  const cachedKeyRef = useRef<{
+    readonly environmentId: EnvironmentId;
+    readonly key: string;
+  } | null>(null);
 
   const canOperate = environmentId !== null && canSubscribe && canUnsubscribe;
 
@@ -136,9 +140,7 @@ export function MailPushSetting({
       setBusy(false);
       if (outcome._tag === "Failure") {
         setAvailability(getMailPushAvailability());
-        setErrorMessage(
-          outcome.error instanceof Error ? outcome.error.message : turnOnFallback,
-        );
+        setErrorMessage(outcome.error instanceof Error ? outcome.error.message : turnOnFallback);
         return;
       }
       if (outcome.value.status === "subscribed") {
@@ -167,9 +169,7 @@ export function MailPushSetting({
     );
     setBusy(false);
     if (outcome._tag === "Failure") {
-      setErrorMessage(
-        outcome.error instanceof Error ? outcome.error.message : turnOffFallback,
-      );
+      setErrorMessage(outcome.error instanceof Error ? outcome.error.message : turnOffFallback);
       return;
     }
     setSubscribed(false);
@@ -187,7 +187,7 @@ export function MailPushSetting({
         {errorMessage}
       </span>
     ) : (
-      blockerMessage ?? undefined
+      (blockerMessage ?? undefined)
     );
 
   return (

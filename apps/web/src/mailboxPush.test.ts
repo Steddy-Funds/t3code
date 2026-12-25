@@ -277,7 +277,11 @@ describe("web app manifest for Home Screen push", () => {
       readonly start_url: string;
       readonly scope: string;
       readonly display: string;
-      readonly icons: ReadonlyArray<{ readonly src: string; readonly sizes: string; readonly type: string }>;
+      readonly icons: ReadonlyArray<{
+        readonly src: string;
+        readonly sizes: string;
+        readonly type: string;
+      }>;
     };
 
     expect(manifest.display).toBe("standalone");

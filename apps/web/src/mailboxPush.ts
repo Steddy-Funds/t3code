@@ -162,7 +162,8 @@ export function getMailPushAvailability(
 
 /** @public */
 export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const padded =
+    value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   const decoded = atob(padded);
   const buffer = new ArrayBuffer(decoded.length);
   const bytes = new Uint8Array(buffer);

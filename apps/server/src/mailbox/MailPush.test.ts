@@ -28,7 +28,11 @@ import {
   encryptWebPushPayload,
   verifyVapidAuthorization,
 } from "./mailPushCrypto.ts";
-import { isAllowedPushServiceHost, makePushTransport, parsePushEndpoint } from "./mailPushEndpoint.ts";
+import {
+  isAllowedPushServiceHost,
+  makePushTransport,
+  parsePushEndpoint,
+} from "./mailPushEndpoint.ts";
 
 const FIXTURES_DIR = NodePath.resolve(import.meta.dirname, "../peer/fixtures");
 const LOCALHOST_CERT = NodeFS.readFileSync(NodePath.join(FIXTURES_DIR, "localhost-cert.pem"));
@@ -468,59 +472,61 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
       }).pipe(Effect.scoped),
   );
 
-  it.effect("removes 404 and 410 subscriptions immediately without retrying and refuses redirects", () =>
-    Effect.gen(function* () {
-      const hits = new Map<string, number>();
-      let serverPort = 0;
-      const server = yield* startLocalPushService((req) => {
-        hits.set(req.path, (hits.get(req.path) ?? 0) + 1);
-        if (req.path === "/gone-404") return { status: 404 };
-        if (req.path === "/gone-410") return { status: 410 };
-        if (req.path === "/redirect") {
-          return {
-            status: 302,
-            headers: { location: `https://127.0.0.1:${serverPort}/redirect-target` },
-          };
-        }
-        return { status: 201 };
-      });
-      serverPort = server.port;
-
-      const deps = yield* Layer.build(layerPushDeps());
-      const push = Context.get(
-        yield* Layer.build(
-          MailPush.layerWithOptions({
-            transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
-          }).pipe(Layer.provide(Layer.succeedContext(deps))),
-        ),
-        MailPush.MailPush,
-      );
-
-      for (const path of ["/gone-404", "/gone-410", "/redirect", "/healthy"]) {
-        const sub = makeSubscriber();
-        yield* push.subscribe({
-          endpoint: `https://127.0.0.1:${server.port}${path}`,
-          origin: "https://box.tail1234.ts.net",
-          keys: { p256dh: sub.p256dh, auth: Redacted.make(sub.auth) },
+  it.effect(
+    "removes 404 and 410 subscriptions immediately without retrying and refuses redirects",
+    () =>
+      Effect.gen(function* () {
+        const hits = new Map<string, number>();
+        let serverPort = 0;
+        const server = yield* startLocalPushService((req) => {
+          hits.set(req.path, (hits.get(req.path) ?? 0) + 1);
+          if (req.path === "/gone-404") return { status: 404 };
+          if (req.path === "/gone-410") return { status: 410 };
+          if (req.path === "/redirect") {
+            return {
+              status: 302,
+              headers: { location: `https://127.0.0.1:${serverPort}/redirect-target` },
+            };
+          }
+          return { status: 201 };
         });
-      }
+        serverPort = server.port;
 
-      expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
-      expect(hits.get("/gone-404")).toBe(1);
-      expect(hits.get("/gone-410")).toBe(1);
-      expect(hits.get("/redirect")).toBe(1);
-      expect(hits.get("/redirect-target")).toBeUndefined();
-      expect(hits.get("/healthy")).toBe(1);
+        const deps = yield* Layer.build(layerPushDeps());
+        const push = Context.get(
+          yield* Layer.build(
+            MailPush.layerWithOptions({
+              transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
+            }).pipe(Layer.provide(Layer.succeedContext(deps))),
+          ),
+          MailPush.MailPush,
+        );
 
-      const sql = Context.get(deps, SqlClient.SqlClient);
-      const remaining = yield* sql<{ endpoint: string }>`
+        for (const path of ["/gone-404", "/gone-410", "/redirect", "/healthy"]) {
+          const sub = makeSubscriber();
+          yield* push.subscribe({
+            endpoint: `https://127.0.0.1:${server.port}${path}`,
+            origin: "https://box.tail1234.ts.net",
+            keys: { p256dh: sub.p256dh, auth: Redacted.make(sub.auth) },
+          });
+        }
+
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
+        expect(hits.get("/gone-404")).toBe(1);
+        expect(hits.get("/gone-410")).toBe(1);
+        expect(hits.get("/redirect")).toBe(1);
+        expect(hits.get("/redirect-target")).toBeUndefined();
+        expect(hits.get("/healthy")).toBe(1);
+
+        const sql = Context.get(deps, SqlClient.SqlClient);
+        const remaining = yield* sql<{ endpoint: string }>`
         SELECT endpoint FROM mailbox_push ORDER BY endpoint
       `;
-      expect(remaining.map((row) => new URL(row.endpoint).pathname)).toEqual([
-        "/healthy",
-        "/redirect",
-      ]);
-    }).pipe(Effect.scoped),
+        expect(remaining.map((row) => new URL(row.endpoint).pathname)).toEqual([
+          "/healthy",
+          "/redirect",
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("retries transient failures with growing pauses and never throws when all fail", () =>

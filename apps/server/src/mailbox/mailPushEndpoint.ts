@@ -1,6 +1,4 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Push endpoint guards resolve hostnames at the socket boundary.
 import * as NodeDns from "node:dns";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Push endpoint guards inspect IP literals and install a Node lookup callback.
 import * as NodeNet from "node:net";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
@@ -44,12 +42,7 @@ const normalizedHostOf = (url: URL): string =>
 
 export function isAllowedPushServiceHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
-  if (
-    host.length === 0 ||
-    host.length > 253 ||
-    host.endsWith(".") ||
-    NodeNet.isIP(host) !== 0
-  ) {
+  if (host.length === 0 || host.length > 253 || host.endsWith(".") || NodeNet.isIP(host) !== 0) {
     return false;
   }
   const labels = host.split(".");
@@ -64,10 +57,7 @@ export function isAllowedPushServiceHost(hostname: string): boolean {
   );
 }
 
-export function parsePushEndpoint(
-  raw: string,
-  allowedTestHosts?: ReadonlySet<string>,
-): URL | null {
+export function parsePushEndpoint(raw: string, allowedTestHosts?: ReadonlySet<string>): URL | null {
   if (!URL.canParse(raw)) return null;
   const url = new URL(raw);
   if (url.protocol !== "https:") return null;
@@ -91,9 +81,7 @@ export function parsePushOrigin(raw: string): string | null {
   ) {
     return null;
   }
-  return raw === url.origin || (url.port === "" && raw === `${url.origin}:443`)
-    ? url.origin
-    : null;
+  return raw === url.origin || (url.port === "" && raw === `${url.origin}:443`) ? url.origin : null;
 }
 
 const resolveAll = (host: string) =>

@@ -21,7 +21,7 @@ const WEBPUSH_INFO_PREFIX = Buffer.from("WebPush: info\0", "ascii");
 const CEK_INFO = Buffer.from("Content-Encoding: aes128gcm\0", "ascii");
 const NONCE_INFO = Buffer.from("Content-Encoding: nonce\0", "ascii");
 
-export const VAPID_SUBJECT = "https://t3.codes";
+const VAPID_SUBJECT = "https://t3.codes";
 
 const VapidPrivateKeyJwk = Schema.Struct({
   kty: Schema.Literal("EC"),
@@ -39,7 +39,7 @@ export type VapidKeyPair = typeof VapidKeyPair.Type;
 
 export const VapidKeyPairJson = Schema.fromJsonString(VapidKeyPair);
 
-export function decodeBase64UrlStrict(value: string): Uint8Array | null {
+function decodeBase64UrlStrict(value: string): Uint8Array | null {
   if (value.length === 0 || value.length % 4 === 1 || !BASE64URL_PATTERN.test(value)) {
     return null;
   }
@@ -50,7 +50,7 @@ export function decodeBase64UrlStrict(value: string): Uint8Array | null {
   return new Uint8Array(bytes);
 }
 
-export function isValidP256PublicKey(bytes: Uint8Array): boolean {
+function isValidP256PublicKey(bytes: Uint8Array): boolean {
   if (bytes.byteLength !== P256_UNCOMPRESSED_KEY_BYTES || bytes[0] !== 0x04) {
     return false;
   }
@@ -146,9 +146,10 @@ export function verifyVapidAuthorization(authorization: string): {
   readonly subject: string;
   readonly expiresAt: number;
 } | null {
-  const match = /^vapid\s+t=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+),\s*k=([A-Za-z0-9_-]+)$/.exec(
-    authorization.trim(),
-  );
+  const match =
+    /^vapid\s+t=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+),\s*k=([A-Za-z0-9_-]+)$/.exec(
+      authorization.trim(),
+    );
   if (match === null) return null;
   const [, rawHeader, rawPayload, rawSignature, publicKey] = match;
   if (
@@ -238,9 +239,7 @@ export function encryptWebPushPayload(input: {
   const ecdhSecret = ecdh.computeSecret(input.userPublicKey);
   const salt = input.salt ?? NodeCrypto.randomBytes(SALT_BYTES);
   const keyInfo = Buffer.concat([WEBPUSH_INFO_PREFIX, input.userPublicKey, asPublicKey]);
-  const ikm = Buffer.from(
-    NodeCrypto.hkdfSync("sha256", ecdhSecret, input.authSecret, keyInfo, 32),
-  );
+  const ikm = Buffer.from(NodeCrypto.hkdfSync("sha256", ecdhSecret, input.authSecret, keyInfo, 32));
   const cek = Buffer.from(NodeCrypto.hkdfSync("sha256", ikm, salt, CEK_INFO, 16));
   const nonce = Buffer.from(NodeCrypto.hkdfSync("sha256", ikm, salt, NONCE_INFO, 12));
   const record = Buffer.concat([input.plaintext, Buffer.from([0x02])]);
@@ -275,9 +274,7 @@ export function decryptWebPushPayload(input: {
   ecdh.setPrivateKey(input.userPrivateKey);
   const ecdhSecret = ecdh.computeSecret(asPublicKey);
   const keyInfo = Buffer.concat([WEBPUSH_INFO_PREFIX, input.userPublicKey, asPublicKey]);
-  const ikm = Buffer.from(
-    NodeCrypto.hkdfSync("sha256", ecdhSecret, input.authSecret, keyInfo, 32),
-  );
+  const ikm = Buffer.from(NodeCrypto.hkdfSync("sha256", ecdhSecret, input.authSecret, keyInfo, 32));
   const cek = Buffer.from(NodeCrypto.hkdfSync("sha256", ikm, salt, CEK_INFO, 16));
   const nonce = Buffer.from(NodeCrypto.hkdfSync("sha256", ikm, salt, NONCE_INFO, 12));
   const ciphertext = input.body.subarray(

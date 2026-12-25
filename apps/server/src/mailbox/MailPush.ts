@@ -7,7 +7,6 @@ import {
   type MailPushSubscription,
   type MailPushUnsubscribeInput,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -134,226 +133,221 @@ const getOrCreateVapidKeyPair = Effect.fn("MailPush.getOrCreateVapidKeyPair")(fu
   );
 });
 
-const make = (
+const make = Effect.fn("MailPush.make")(function* (
   transport: ReturnType<typeof makePushTransport>,
   retryDelays: ReadonlyArray<Duration.Input>,
   sleep: (duration: Duration.Duration) => Effect.Effect<void>,
-) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const http = yield* HttpClient.HttpClient;
-    const keyLock = yield* Semaphore.make(1);
-    let cachedKeyPair: VapidKeyPair | null = null;
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const http = yield* HttpClient.HttpClient;
+  const keyLock = yield* Semaphore.make(1);
+  let cachedKeyPair: VapidKeyPair | null = null;
 
-    yield* sql`
-      CREATE TABLE IF NOT EXISTS mailbox_push (
-        endpoint TEXT PRIMARY KEY,
-        p256dh TEXT NOT NULL,
-        auth TEXT NOT NULL,
-        origin TEXT NOT NULL,
-        label TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )
-    `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_push (
+      endpoint TEXT PRIMARY KEY,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      label TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `;
 
-    const ensureKeyPair = keyLock.withPermits(1)(
-      Effect.suspend(() => {
-        if (cachedKeyPair !== null) return Effect.succeed(cachedKeyPair);
-        return getOrCreateVapidKeyPair(secrets).pipe(
-          Effect.tap((pair) =>
-            Effect.sync(() => {
-              cachedKeyPair = pair;
-            }),
-          ),
-        );
-      }),
-    );
+  const ensureKeyPair = keyLock.withPermits(1)(
+    Effect.suspend(() => {
+      if (cachedKeyPair !== null) return Effect.succeed(cachedKeyPair);
+      return getOrCreateVapidKeyPair(secrets).pipe(
+        Effect.tap((pair) =>
+          Effect.sync(() => {
+            cachedKeyPair = pair;
+          }),
+        ),
+      );
+    }),
+  );
 
-    const removeEndpoint = Effect.fn("MailPush.removeEndpoint")(function* (endpoint: string) {
-      yield* sql`DELETE FROM mailbox_push WHERE endpoint = ${endpoint}`;
+  const removeEndpoint = Effect.fn("MailPush.removeEndpoint")(function* (endpoint: string) {
+    yield* sql`DELETE FROM mailbox_push WHERE endpoint = ${endpoint}`;
+  });
+
+  const deliverOne = Effect.fn("MailPush.deliverOne")(function* (
+    row: typeof PushRow.Type,
+    notice: MailNotice,
+    keyPair: VapidKeyPair,
+  ) {
+    const endpointUrl = transport.parse(row.endpoint);
+    const origin = parsePushOrigin(row.origin);
+    const keys = decodeSubscriptionKeys({ p256dh: row.p256dh, auth: row.auth });
+    if (endpointUrl === null || origin === null || keys === null) {
+      return false;
+    }
+    const plaintext = buildDeclarativePushPayload(notice, origin);
+    const body = encryptWebPushPayload({
+      plaintext,
+      userPublicKey: keys.p256dh,
+      authSecret: keys.auth,
     });
 
-    const deliverOne = Effect.fn("MailPush.deliverOne")(function* (
-      row: typeof PushRow.Type,
-      notice: MailNotice,
-      keyPair: VapidKeyPair,
-    ) {
-      const endpointUrl = transport.parse(row.endpoint);
-      const origin = parsePushOrigin(row.origin);
-      const keys = decodeSubscriptionKeys({ p256dh: row.p256dh, auth: row.auth });
-      if (endpointUrl === null || origin === null || keys === null) {
-        return false;
-      }
-      const plaintext = buildDeclarativePushPayload(notice, origin);
-      const body = encryptWebPushPayload({
-        plaintext,
-        userPublicKey: keys.p256dh,
-        authSecret: keys.auth,
+    const sendOnce = Effect.fnUntraced(function* () {
+      const nowSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const authorization = signVapidAuthorization({
+        audience: endpointUrl.origin,
+        keyPair,
+        nowSeconds,
       });
+      const request = HttpClientRequest.post(endpointUrl.href).pipe(
+        HttpClientRequest.setHeaders({
+          authorization,
+          "content-encoding": "aes128gcm",
+          "content-type": "application/octet-stream",
+          ttl: PUSH_TTL_SECONDS,
+          urgency: "high",
+        }),
+        HttpClientRequest.bodyUint8Array(body),
+      );
+      const response = yield* http.execute(request).pipe(
+        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+        Effect.timeout(PUSH_REQUEST_TIMEOUT),
+      );
+      yield* discardBody(response.stream);
+      return response.status;
+    });
 
-      const sendOnce = Effect.fnUntraced(function* () {
-        const nowSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-        const authorization = signVapidAuthorization({
-          audience: endpointUrl.origin,
-          keyPair,
-          nowSeconds,
-        });
-        const request = HttpClientRequest.post(endpointUrl.href).pipe(
-          HttpClientRequest.setHeaders({
-            authorization,
-            "content-encoding": "aes128gcm",
-            "content-type": "application/octet-stream",
-            ttl: PUSH_TTL_SECONDS,
-            urgency: "high",
-          }),
-          HttpClientRequest.bodyUint8Array(body),
-        );
-        const response = yield* http.execute(request).pipe(
-          Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-          Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.timeout(PUSH_REQUEST_TIMEOUT),
-        );
-        yield* discardBody(response.stream);
-        return response.status;
-      });
-
-      for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
-        const outcome = yield* sendOnce().pipe(
-          Effect.map((status) => ({ ok: true as const, status })),
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.failCause(cause)
-              : Effect.succeed({ ok: false as const, cause }),
-          ),
-        );
-        if (outcome.ok) {
-          if (outcome.status >= 200 && outcome.status < 300) {
-            return true;
-          }
-          if (outcome.status === 404 || outcome.status === 410) {
-            yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
-            return false;
-          }
-          if (outcome.status >= 300 && outcome.status < 400) {
-            yield* Effect.logWarning("Mailbox push redirect refused.", {
-              host: endpointUrl.hostname,
-              status: outcome.status,
-            });
-            return false;
-          }
-          if (attempt === retryDelays.length) {
-            yield* Effect.logWarning("Mailbox push delivery failed.", {
-              host: endpointUrl.hostname,
-              status: outcome.status,
-              attempts: attempt + 1,
-            });
-            return false;
-          }
-        } else if (attempt === retryDelays.length) {
+    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+      const outcome = yield* sendOnce().pipe(
+        Effect.map((status) => ({ ok: true as const, status })),
+        Effect.catch(() => Effect.succeed({ ok: false as const })),
+        Effect.catchDefect(() => Effect.succeed({ ok: false as const })),
+      );
+      if (outcome.ok) {
+        if (outcome.status >= 200 && outcome.status < 300) {
+          return true;
+        }
+        if (outcome.status === 404 || outcome.status === 410) {
+          yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
+          return false;
+        }
+        if (outcome.status >= 300 && outcome.status < 400) {
+          yield* Effect.logWarning("Mailbox push redirect refused.", {
+            host: endpointUrl.hostname,
+            status: outcome.status,
+          });
+          return false;
+        }
+        if (attempt === retryDelays.length) {
           yield* Effect.logWarning("Mailbox push delivery failed.", {
             host: endpointUrl.hostname,
+            status: outcome.status,
             attempts: attempt + 1,
           });
           return false;
         }
-        const pause = retryDelays[attempt];
-        if (pause !== undefined) {
-          yield* sleep(Duration.fromInputUnsafe(pause));
-        }
+      } else if (attempt === retryDelays.length) {
+        yield* Effect.logWarning("Mailbox push delivery failed.", {
+          host: endpointUrl.hostname,
+          attempts: attempt + 1,
+        });
+        return false;
       }
-      return false;
-    });
-
-    const key: MailPush["Service"]["key"] = Effect.fn("MailPush.key")(function* () {
-      const pair = yield* ensureKeyPair.pipe(Effect.mapError(storageError("push.key")));
-      return { publicKey: pair.publicKey };
-    })();
-
-    const subscribe: MailPush["Service"]["subscribe"] = Effect.fn("MailPush.subscribe")(
-      function* (input) {
-        const origin = parsePushOrigin(input.origin);
-        if (origin === null) {
-          return yield* new MailboxStorageError({ operation: "push.subscribe" });
-        }
-        const auth = Redacted.value(input.keys.auth);
-        const decodedKeys = decodeSubscriptionKeys({ p256dh: input.keys.p256dh, auth });
-        if (decodedKeys === null) {
-          return yield* new MailboxStorageError({ operation: "push.subscribe" });
-        }
-        yield* transport
-          .checkEndpoint(input.endpoint)
-          .pipe(Effect.mapError(storageError("push.subscribe")));
-        const now = DateTime.formatIso(yield* DateTime.now);
-        yield* sql`
-          INSERT INTO mailbox_push (endpoint, p256dh, auth, origin, label, created_at, updated_at)
-          VALUES (
-            ${input.endpoint},
-            ${input.keys.p256dh},
-            ${auth},
-            ${origin},
-            ${input.label ?? null},
-            ${now},
-            ${now}
-          )
-          ON CONFLICT (endpoint) DO UPDATE SET
-            p256dh = excluded.p256dh,
-            auth = excluded.auth,
-            origin = excluded.origin,
-            label = excluded.label,
-            updated_at = excluded.updated_at
-        `.pipe(Effect.mapError(storageError("push.subscribe")));
-      },
-    );
-
-    const unsubscribe: MailPush["Service"]["unsubscribe"] = Effect.fn("MailPush.unsubscribe")(
-      function* (input) {
-        yield* removeEndpoint(input.endpoint).pipe(
-          Effect.mapError(storageError("push.unsubscribe")),
-        );
-      },
-    );
-
-    const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (notice) {
-      return yield* Effect.gen(function* () {
-        const rawRows = yield* sql`
-          SELECT endpoint, p256dh, auth, origin, label
-          FROM mailbox_push
-          ORDER BY created_at
-        `;
-        const rows = yield* decodePushRows(rawRows);
-        if (rows.length === 0) {
-          return { reached: 0 };
-        }
-        const keyPair = yield* ensureKeyPair;
-        const results = yield* Effect.forEach(
-          rows,
-          (row) =>
-            deliverOne(row, notice, keyPair).pipe(
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.succeed(false),
-              ),
-            ),
-          { concurrency: NOTIFY_CONCURRENCY },
-        );
-        return { reached: results.filter(Boolean).length };
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning("Mailbox push notify failed.").pipe(Effect.as({ reached: 0 })),
-        ),
-      );
-    });
-
-    return MailPush.of({
-      notify,
-      key,
-      subscribe,
-      unsubscribe,
-    });
+      const pause = retryDelays[attempt];
+      if (pause !== undefined) {
+        yield* sleep(Duration.fromInputUnsafe(pause));
+      }
+    }
+    return false;
   });
+
+  const key: MailPush["Service"]["key"] = ensureKeyPair.pipe(
+    Effect.map((pair) => ({ publicKey: pair.publicKey })),
+    Effect.mapError(storageError("push.key")),
+    Effect.withSpan("MailPush.key"),
+  );
+
+  const subscribe: MailPush["Service"]["subscribe"] = Effect.fn("MailPush.subscribe")(
+    function* (input) {
+      const origin = parsePushOrigin(input.origin);
+      if (origin === null) {
+        return yield* new MailboxStorageError({ operation: "push.subscribe" });
+      }
+      const auth = Redacted.value(input.keys.auth);
+      const decodedKeys = decodeSubscriptionKeys({ p256dh: input.keys.p256dh, auth });
+      if (decodedKeys === null) {
+        return yield* new MailboxStorageError({ operation: "push.subscribe" });
+      }
+      yield* transport
+        .checkEndpoint(input.endpoint)
+        .pipe(Effect.mapError(storageError("push.subscribe")));
+      const now = DateTime.formatIso(yield* DateTime.now);
+      yield* sql`
+        INSERT INTO mailbox_push (endpoint, p256dh, auth, origin, label, created_at, updated_at)
+        VALUES (
+          ${input.endpoint},
+          ${input.keys.p256dh},
+          ${auth},
+          ${origin},
+          ${input.label ?? null},
+          ${now},
+          ${now}
+        )
+        ON CONFLICT (endpoint) DO UPDATE SET
+          p256dh = excluded.p256dh,
+          auth = excluded.auth,
+          origin = excluded.origin,
+          label = excluded.label,
+          updated_at = excluded.updated_at
+      `.pipe(Effect.mapError(storageError("push.subscribe")));
+    },
+  );
+
+  const unsubscribe: MailPush["Service"]["unsubscribe"] = Effect.fn("MailPush.unsubscribe")(
+    function* (input) {
+      yield* removeEndpoint(input.endpoint).pipe(Effect.mapError(storageError("push.unsubscribe")));
+    },
+  );
+
+  const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (notice) {
+    return yield* Effect.gen(function* () {
+      const rawRows = yield* sql`
+        SELECT endpoint, p256dh, auth, origin, label
+        FROM mailbox_push
+        ORDER BY created_at
+      `;
+      const rows = yield* decodePushRows(rawRows);
+      if (rows.length === 0) {
+        return { reached: 0 };
+      }
+      const keyPair = yield* ensureKeyPair;
+      const results = yield* Effect.forEach(
+        rows,
+        (row) =>
+          deliverOne(row, notice, keyPair).pipe(
+            Effect.catch(() => Effect.succeed(false)),
+            Effect.catchDefect(() => Effect.succeed(false)),
+          ),
+        { concurrency: NOTIFY_CONCURRENCY },
+      );
+      return { reached: results.filter(Boolean).length };
+    }).pipe(
+      Effect.catch(() =>
+        Effect.logWarning("Mailbox push notify failed.").pipe(Effect.as({ reached: 0 })),
+      ),
+      Effect.catchDefect(() =>
+        Effect.logWarning("Mailbox push notify failed.").pipe(Effect.as({ reached: 0 })),
+      ),
+    );
+  });
+
+  return MailPush.of({
+    notify,
+    key,
+    subscribe,
+    unsubscribe,
+  });
+});
 
 export const layerWithOptions = (options?: MailPushOptions) => {
   const transport = makePushTransport(options?.transport);

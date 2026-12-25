@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
+  IdentityError,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -17,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Clock from "effect/Clock";
+import * as TestClock from "effect/testing/TestClock";
 import * as Queue from "effect/Queue";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -25,10 +28,11 @@ import * as Registry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Roster from "./IdentityRoster.ts";
 import * as Check from "./SignatureCheck.ts";
-import { layer } from "./index.ts";
+import { layer, watchRoster } from "./index.ts";
 import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 
 const services = Check.layer.pipe(
+  Layer.provideMerge(Check.layerAttachBridge),
   Layer.provideMerge(Roster.layer),
   Layer.provideMerge(Sqlite.layerMemory),
 );
@@ -162,83 +166,163 @@ const real = Layer.merge(
     { databaseLayer: Sqlite.layerMemory, runEffectWorker: false },
   ),
 );
+it.layer(real)("signature updates", (it) => {
+  it.effect(
+    "rechecks unknown_key in the thread on a peer add, then retracts trust on a late removal",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* OrchestratorV2;
+        const check = yield* Check.SignatureCheck;
+        const roster = yield* Roster.IdentityRoster;
+        const bridge = yield* Check.SignatureAttachBridge;
+        const attached = yield* Queue.unbounded<MessageId>();
+        yield* bridge.bind((command) =>
+          orchestrator
+            .dispatch(command)
+            .pipe(
+              Effect.orDie,
+              Effect.andThen(Queue.offer(attached, command.messageId)),
+              Effect.asVoid,
+            ),
+        );
+        yield* watchRoster;
+        const a = yield* key("ash");
+        const b = yield* key("brook");
+        const c = yield* key("clay");
+        const time = yield* TestClock.make();
+        yield* time.setTime(Date.parse(at(15)));
+        yield* roster.pinFirst(a);
+
+        yield* roster.append(yield* entry(a, b, 11)).pipe(Effect.provideService(Clock.Clock, time));
+        const sig = yield* signed(c);
+        const {
+          id: messageId,
+          to: { threadId },
+        } = sig.statement;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:create"),
+          threadId,
+          projectId: ProjectId.make("project:test"),
+          title: "Recheck",
+          modelSelection: { instanceId, model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:send"),
+          threadId,
+          messageId,
+          text,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const signature = yield* check.check(sig, text, {
+          expectedMessageId: messageId,
+          expectedTo: sig.statement.to,
+        });
+        expect(signature.verdict.is).toBe("unknown_key");
+        yield* orchestrator.dispatch({
+          type: "message.signature.attach",
+          commandId: CommandId.make("command:initial"),
+          threadId,
+          messageId,
+          signature,
+        });
+        const verdict = orchestrator
+          .getThreadProjection(threadId)
+          .pipe(
+            Effect.map((t) => t.messages.find((m) => m.id === messageId)?.signature?.verdict.is),
+          );
+        expect(yield* verdict).toBe("unknown_key");
+        expect(
+          (yield* roster
+            .sync([yield* entry(b, c, 13)])
+            .pipe(Effect.provideService(Clock.Clock, time))).added,
+        ).toBe(1);
+        expect(yield* Queue.take(attached)).toBe(messageId);
+        expect(yield* verdict).toBe("valid");
+
+        yield* roster
+          .sync([yield* entry(a, b, 12, "key-remove")])
+          .pipe(Effect.provideService(Clock.Clock, time));
+        expect(yield* Queue.take(attached)).toBe(messageId);
+        expect(yield* verdict).toBe("unknown_key");
+      }),
+  );
+});
+it.effect("a misaddressed unknown signature never claims the real sender's id", () =>
+  Effect.gen(function* () {
+    const check = yield* Check.SignatureCheck;
+    const sig = yield* signed(yield* key("ash"));
+    expect((yield* check.check(sig, text, { expectedMessageId: other })).verdict).toEqual({
+      is: "bad",
+      why: "wrong_address",
+    });
+    expect((yield* check.check(sig, text)).verdict.is).toBe("unknown_key");
+    expect(
+      (yield* check.check(sig, text, {
+        expectedTo: { ...sig.statement.to, threadId: ThreadId.make("thread:another") },
+      })).verdict,
+    ).toEqual({ is: "bad", why: "reused" });
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect(
-  "rechecks unknown_key in the thread on a peer add, then retracts trust on a late removal",
+  "the latest unknown retry replaces altered statement, text and context before recheck",
   () =>
     Effect.gen(function* () {
-      const orchestrator = yield* OrchestratorV2;
-      const check = yield* Check.SignatureCheck;
-      const roster = yield* Roster.IdentityRoster;
-      const bridge = yield* Check.SignatureAttachBridge;
-      const attached = yield* Queue.unbounded<MessageId>();
-      yield* bridge.bind((command) =>
-        orchestrator
-          .dispatch(command)
-          .pipe(
-            Effect.orDie,
-            Effect.andThen(Queue.offer(attached, command.messageId)),
-            Effect.asVoid,
-          ),
-      );
       const a = yield* key("ash");
-      const b = yield* key("brook");
-      const c = yield* key("clay");
+      const sig = yield* signed(a);
+      const check = yield* Check.SignatureCheck;
+      const bridge = yield* Check.SignatureAttachBridge;
+      const roster = yield* Roster.IdentityRoster;
       yield* clock(10);
+      yield* check.check(
+        { ...sig, statement: { ...sig.statement, signers: ["github:changed"] } },
+        "altered",
+        { contextSha256: "b".repeat(64) },
+      );
+      yield* check.check(sig, text, { expectedMessageId: sig.statement.id });
+      const seen: string[] = [];
+      yield* bridge.bind((command) =>
+        Effect.sync(() => {
+          seen.push(command.signature.verdict.is);
+        }),
+      );
       yield* roster.pinFirst(a);
-      yield* clock(15);
-      yield* roster.append(yield* entry(a, b, 11));
-      const sig = yield* signed(c);
-      const {
-        id: messageId,
-        to: { threadId },
-      } = sig.statement;
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:create"),
-        threadId,
-        projectId: ProjectId.make("project:test"),
-        title: "Recheck",
-        modelSelection: { instanceId, model: "gpt-5.4" },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:send"),
-        threadId,
-        messageId,
-        text,
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-      });
-      const signature = yield* check.check(sig, text, {
-        expectedMessageId: messageId,
-        expectedTo: sig.statement.to,
-      });
-      expect(signature.verdict.is).toBe("unknown_key");
-      yield* orchestrator.dispatch({
-        type: "message.signature.attach",
-        commandId: CommandId.make("command:initial"),
-        threadId,
-        messageId,
-        signature,
-      });
-      const verdict = orchestrator
-        .getThreadProjection(threadId)
-        .pipe(Effect.map((t) => t.messages.find((m) => m.id === messageId)?.signature?.verdict.is));
-      expect(yield* verdict).toBe("unknown_key");
-      yield* roster.sync([yield* entry(b, c, 13)]);
-      expect(yield* Queue.take(attached)).toBe(messageId);
-      expect(yield* verdict).toBe("valid");
-      yield* clock(16);
-      yield* roster.sync([yield* entry(a, b, 12, "key-remove")]);
-      expect(yield* Queue.take(attached)).toBe(messageId);
-      expect(yield* verdict).toBe("unknown_key");
-    }).pipe(Effect.provide(real)),
+      yield* check.recheckUnknown(a.fingerprint);
+      expect(seen).toEqual(["valid"]);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("a missing or failing attachment leaves the row pending for the next recheck", () =>
+  Effect.gen(function* () {
+    const a = yield* key("ash");
+    const check = yield* Check.SignatureCheck;
+    const bridge = yield* Check.SignatureAttachBridge;
+    const roster = yield* Roster.IdentityRoster;
+    yield* clock(10);
+    yield* check.check(yield* signed(a), text);
+    yield* roster.pinFirst(a);
+    const sql = yield* SqlClient.SqlClient;
+    const row = sql`SELECT verdict_is FROM signed_messages`;
+    yield* check.recheckUnknown(a.fingerprint).pipe(Effect.result);
+    expect(yield* row).toEqual([{ verdict_is: "unknown_key" }]);
+    yield* bridge.bind(() =>
+      Effect.fail(new IdentityError({ code: "storage_error", message: "still sending" })),
+    );
+    yield* check.recheckUnknown(a.fingerprint).pipe(Effect.result);
+    expect(yield* row).toEqual([{ verdict_is: "unknown_key" }]);
+    yield* bridge.bind(() => Effect.void);
+    expect(yield* check.recheckUnknown(a.fingerprint)).toBe(1);
+    expect(yield* row).toEqual([{ verdict_is: "valid" }]);
+  }).pipe(Effect.provide(services)),
 );

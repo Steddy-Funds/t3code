@@ -6,9 +6,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Roster from "./IdentityRoster.ts";
 import * as Check from "./SignatureCheck.ts";
-import { at, clock, entry, key } from "./signing.testkit.ts";
+import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 
-const services = Check.layer.pipe(Layer.provideMerge(Roster.layer));
+const services = Check.layer.pipe(
+  Layer.provideMerge(Roster.layer),
+  Layer.provide(Check.layerAttachBridge),
+);
 const fresh = Roster.layer.pipe(Layer.provide(Sqlite.layerMemory), Layer.fresh);
 const refuse = (roster: Roster.IdentityRoster["Service"], change: SignedRosterEntry) =>
   Effect.gen(function* () {
@@ -106,4 +109,27 @@ it.effect(
         }).pipe(Effect.provide(fresh));
       }
     }),
+);
+
+it.effect("an unreadable removal disables trust, not server startup", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const a = yield* key("ash");
+    const b = yield* key("brook");
+    yield* Effect.gen(function* () {
+      const roster = yield* Roster.IdentityRoster;
+      yield* clock(10);
+      yield* roster.pinFirst(a);
+      yield* clock(15);
+      yield* roster.append(yield* entry(a, b, 11));
+      yield* roster.append(yield* entry(a, b, 14, "key-remove"));
+    }).pipe(Effect.provide(services));
+    yield* sql`UPDATE identity_log SET entry_json='{' WHERE created_at=${at(14)}`;
+    yield* Effect.gen(function* () {
+      const roster = yield* Roster.IdentityRoster;
+      expect((yield* Effect.flip(roster.current)).code).toBe("storage_error");
+      const check = yield* Check.SignatureCheck;
+      expect((yield* Effect.flip(check.check(yield* signed(b), text))).code).toBe("storage_error");
+    }).pipe(Effect.provide(services));
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

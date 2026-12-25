@@ -54,6 +54,8 @@ export const withLockedSettings = <S extends object>(settings: S) => ({
 
 const isOff = (value: unknown) => ["", "0", "false"].includes(String(value ?? "").toLowerCase());
 
+const ownKeys = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+
 /** The instance's environment with the sign-in its Claude settings add; later settings win. */
 export function signInEnvironment(
   environment: NodeJS.ProcessEnv,
@@ -66,7 +68,8 @@ export function signInEnvironment(
       if (typeof value === "string") merged[name] = value;
   }
   const elsewhere =
-    settings.some((entry) => Boolean(entry?.apiKeyHelper)) ||
+    (settings.some((entry) => Boolean(entry?.apiKeyHelper)) &&
+      !ownKeys.some((name) => merged[name])) ||
     Object.entries(merged).some(
       ([name, value]) => name.startsWith("CLAUDE_CODE_USE_") && !isOff(value),
     );

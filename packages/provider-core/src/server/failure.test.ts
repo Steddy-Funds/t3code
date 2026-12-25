@@ -132,6 +132,7 @@ it("reads a gateway's text behind its error code, and not where another text quo
     `unexpected status 503 Service Unavailable: ${text}, url: https://gateway.example/v1/responses`,
     `API Error: 503 ${text}`,
     `API Error: Request rejected (429) · ${text}`,
+    `API Error: 503 ${text.replace(/\.$/u, "")}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (gateway.example).`,
     `Failed to authenticate. API Error: 403 ${text}`,
     `API Error: 503 {"error":{"type":"server_error","message":"${text}"}}`,
   ];

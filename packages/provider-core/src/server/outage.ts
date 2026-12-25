@@ -11,7 +11,7 @@ const STATUS_PREFIXES = [
 ];
 
 const CLI_ADVICE = [
-  /\s*This is a server-side issue, usually temporary — try again in a moment[\s\S]*$/u,
+  /(?:(?<=\))\.)?\s*This is a server-side issue, usually temporary — try again in a moment[\s\S]*$/u,
   /, url: https?:\/\/\S+[\s\S]*$/u,
 ];
 

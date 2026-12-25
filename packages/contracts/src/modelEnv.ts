@@ -6,7 +6,7 @@ export const MODEL_ENV_URL = "{url}";
 export const MODEL_ENV_NAME_PATTERN = "^[A-Za-z_][A-Za-z0-9_]{0,127}$";
 export const MODEL_ENV_VALUE_PATTERN =
   "^(?!.*/\\.\\.(?:/|$))(?:\\{key\\}|\\{url\\}(?:/[A-Za-z0-9._~/-]*)?)?$";
-export const MODEL_ENV_MAX_NAMES = 50;
+const MODEL_ENV_MAX_NAMES = 50;
 
 export const ModelEnv = Schema.Record(Schema.String, Schema.String).check(
   Schema.isMaxProperties(MODEL_ENV_MAX_NAMES),

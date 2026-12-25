@@ -1283,6 +1283,10 @@ export const layer: Layer.Layer<
             ),
           ),
         );
+        const runKey = {
+          gatewayKey: input.run.gatewayKey,
+          cwd: input.runtimePolicy.cwd ?? undefined,
+        };
         const failedProviderTurnId =
           input.attempt.providerTurnId ??
           idAllocator.derive.providerTurn({
@@ -2081,6 +2085,7 @@ export const layer: Layer.Layer<
                     (event.type === "turn_item.updated" && event.retryModel) ||
                     input.run.modelSelection.model,
                   options: input.run.modelSelection.options,
+                  runKey,
                   isDelegated: isAgentsStart,
                   isProviderSubagent:
                     event.type === "turn_item.updated" &&
@@ -2351,6 +2356,7 @@ export const layer: Layer.Layer<
                     startedAt: nativeStart
                       ? Math.min(turnRequestedAt, DateTime.toEpochMillis(nativeStart))
                       : turnRequestedAt,
+                    runKey,
                     isDelegated: isAgentsStart,
                   }
                 : undefined,
@@ -2800,6 +2806,7 @@ export const layer: Layer.Layer<
                       threadId: input.run.threadId,
                       model: input.run.modelSelection.model,
                       options: input.run.modelSelection.options,
+                      runKey,
                       failure,
                     })
                   : Effect.void,

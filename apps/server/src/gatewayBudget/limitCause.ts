@@ -1,9 +1,14 @@
-import type { OrchestrationV2ProviderFailure, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  GatewayKeyName,
+  OrchestrationV2ProviderFailure,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
 import type { GatewayKeyBudget, RefusalCause } from "./GatewayKeyBudget.ts";
+import { accessOnKey, type GatewayKeys } from "./GatewayKeys.ts";
 
 const REFUSED_BEFORE_THE_END_MS = 60_000;
 const SOONEST_MS = 5_000;
@@ -12,14 +17,20 @@ const UNDATED_MS = 60_000;
 export const limitCauseOf = Effect.fn("GatewayBudget.limitCauseOf")(function* (
   instances: ProviderInstanceRegistry["Service"],
   keyBudget: Pick<Effect.Success<typeof GatewayKeyBudget>, "causeOf">,
-  run: { readonly providerInstanceId: ProviderInstanceId; readonly model: string },
+  gatewayKeys: Pick<Effect.Success<typeof GatewayKeys>, "choiceOf">,
+  run: {
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly model: string;
+    readonly gatewayKey?: GatewayKeyName | undefined;
+  },
   failedAtMs: number,
 ) {
-  const { providerInstanceId, model } = run;
+  const { providerInstanceId, model, gatewayKey = "own" } = run;
   const instance = yield* instances.getInstance(providerInstanceId);
-  const access = yield* instance?.gatewayAccess ?? Effect.undefined;
-  if (instance === undefined || access === undefined)
-    return { by: "unknown" } satisfies RefusalCause;
+  if (instance === undefined) return { by: "unknown" } satisfies RefusalCause;
+  const choice = yield* gatewayKeys.choiceOf(providerInstanceId, gatewayKey);
+  const access = yield* accessOnKey(instance, choice);
+  if (access === undefined) return { by: "unknown" } satisfies RefusalCause;
   const { models } = yield* instance.snapshot.getSnapshot;
   const slug = models.find(({ aliases }) => aliases?.includes(model))?.slug ?? model;
   const names = [...new Set([model, slug])];

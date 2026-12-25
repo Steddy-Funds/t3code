@@ -28,6 +28,7 @@ const makeProviderRegistryMock = (
     Effect.succeed(makeManualOnlyProviderMaintenanceCapabilities({ provider, packageName: null })),
   setProviderMaintenanceActionState: () => Effect.succeed(providers),
   setOutages: () => Effect.void,
+  outagesByKey: Effect.succeed(new Map()),
   streamChanges: Stream.empty,
 });
 

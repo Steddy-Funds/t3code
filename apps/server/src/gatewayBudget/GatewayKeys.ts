@@ -5,6 +5,7 @@ import {
   type GatewayBudgetSettings,
   type ThreadId,
 } from "@t3tools/contracts";
+import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import * as Cache from "effect/Cache";
@@ -60,6 +61,12 @@ export const withoutOwnClaudeKey = <Settings extends { readonly env?: Record<str
 };
 
 const OWN = { name: "own" } as const satisfies GatewayKeyChoice;
+
+export const accessOnKey = (
+  { gatewayAccess }: Pick<ProviderInstance, "gatewayAccess">,
+  choice: GatewayKeyChoice,
+): Effect.Effect<GatewayAccess | undefined> =>
+  choice.name === "own" ? (gatewayAccess ?? Effect.undefined) : Effect.succeed(choice);
 
 export class GatewayKeys extends Context.Reference<{
   readonly nameFor: (threadId: ThreadId) => Effect.Effect<GatewayKeyName>;

@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
+import { GatewayKeys } from "./GatewayKeys.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
@@ -55,6 +56,7 @@ const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const gatewayKeys = yield* GatewayKeys;
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = DueHint.make();
   yield* forkParked(
@@ -78,8 +80,9 @@ const makeSweep = Effect.gen(function* () {
     )
       return false;
     const { instanceId, model, options } = parent.modelSelection;
-    if (yield* launches.isBudgetClosed(instanceId, model)) return false;
-    return (yield* launches.check(instanceId, model, options)) === undefined;
+    const runKey = { gatewayKey: yield* gatewayKeys.nameFor(parentThreadId) };
+    if (yield* launches.isBudgetClosed(instanceId, model, runKey)) return false;
+    return (yield* launches.check(instanceId, model, options, runKey)) === undefined;
   });
 
   const lookAt = Effect.fn("BudgetPauseNotices.lookAt")(function* (

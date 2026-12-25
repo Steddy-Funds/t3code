@@ -33,6 +33,8 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
+import { GatewayKeys } from "../../../gatewayBudget/GatewayKeys.ts";
+import { providersOnKey } from "../../../provider/outagesOnKey.ts";
 import { refuseStartOnOutage } from "../../StartRefusal.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -770,6 +772,10 @@ const launchesThread = McpToolAccess.startsThreads(
       const delegatedFrom =
         input.delegatedFrom && Struct.omit(input.delegatedFrom, ["waitForLimit"]);
       const isRemoteDelegate = linkOrigin !== undefined && delegatedFrom !== undefined;
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      const gatewayKey = yield* (yield* GatewayKeys).nameForStart(
+        caller ? { threadId: caller.id } : "server",
+      );
       const heldBy =
         replaying ||
         initialMessage === undefined ||
@@ -779,11 +785,14 @@ const launchesThread = McpToolAccess.startsThreads(
               {
                 launches: yield* DelegateLaunches.DelegateLaunches,
                 threads: context.threads,
-                getProviders: (yield* ProviderRegistry.ProviderRegistry).getProviders,
+                getProviders: Effect.flatMap(registry.getProviders, (providers) =>
+                  providersOnKey(registry, providers, gatewayKey),
+                ),
               },
               {
                 projectId,
                 modelSelection,
+                gatewayKey,
                 limitWait: !isRemoteDelegate
                   ? "never"
                   : input.delegatedFrom?.waitForLimit

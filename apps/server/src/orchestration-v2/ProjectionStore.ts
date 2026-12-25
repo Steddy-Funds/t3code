@@ -1,5 +1,6 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
+  GatewayKeyName,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
@@ -283,7 +284,10 @@ export interface UnreadLimitCause {
   readonly run: OrchestrationV2Run;
 }
 
-type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
+type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & {
+  readonly latestRunModel: string;
+  readonly latestRunGatewayKey: GatewayKeyName | undefined;
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -2035,6 +2039,7 @@ const decodeContextTransferPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ContextTransferJsonSchema),
 );
 
+const isGatewayKeyName = Schema.is(GatewayKeyName);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 const isProjectionStoreReadError = Schema.is(ProjectionStoreReadError);
 
@@ -6936,11 +6941,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
           readonly run_model: string;
+          readonly run_gateway_key: string | null;
           readonly is_our_budget: number | null;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
+            json_extract(r.payload_json, '$.gatewayKey') AS run_gateway_key,
             json_extract(item.payload_json, '$.failure.outage') = 'key_budget' AS is_our_budget,
             item.payload_json AS failure_payload_json,
             (
@@ -7065,6 +7072,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
+            latestRunGatewayKey: isGatewayKeyName(row.run_gateway_key)
+              ? row.run_gateway_key
+              : undefined,
             ...(row.is_our_budget === 1 && {
               isOurBudget: true,
               hasMovedModel: thread.modelSelection.model !== row.run_model,

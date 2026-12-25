@@ -1314,6 +1314,7 @@ export const layer: Layer.Layer<
               threadId: run.threadId,
               model: run.modelSelection.model,
               options: run.modelSelection.options,
+              runKey: { gatewayKey: run.gatewayKey },
               failure,
             });
         },
@@ -4218,6 +4219,13 @@ export const layer: Layer.Layer<
           let admission;
           const isDelegated = isDelegatedAppThread(thread);
           const [starting] = runs;
+          const cwd = sandboxed
+            ? undefined
+            : (thread.worktreePath ??
+              (yield* projects
+                .get(thread.projectId, { includeDeleted: true })
+                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
+          const runKey = { gatewayKey: starting?.gatewayKey, cwd };
           if (
             input.launchSlot &&
             (isDelegated ||
@@ -4225,6 +4233,7 @@ export const layer: Layer.Layer<
                 (yield* launches.isBudgetClosed(
                   starting.providerInstanceId,
                   starting.modelSelection.model,
+                  runKey,
                 ))))
           ) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
@@ -4272,6 +4281,7 @@ export const layer: Layer.Layer<
                     (yield* launches.isBudgetClosed(
                       run.providerInstanceId,
                       run.modelSelection.model,
+                      runKey,
                     ));
                   const occurredAt = yield* DateTime.now;
                   yield* eventSink.writeIfRunCurrent({
@@ -4304,7 +4314,7 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated },
+                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated, runKey },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined
@@ -4313,12 +4323,6 @@ export const layer: Layer.Layer<
               );
             }
           }
-          const cwd = sandboxed
-            ? undefined
-            : (thread.worktreePath ??
-              (yield* projects
-                .get(thread.projectId, { includeDeleted: true })
-                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
           const startAttempt = start(input, captureStartingRun, admission?.valid);

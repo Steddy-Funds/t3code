@@ -79,7 +79,9 @@ const saidParameters = {
         path: TrimmedNonEmptyString,
         name: Schema.optional(MailFile.fields.name),
         caption: MailFile.fields.caption,
-        group: MailFile.fields.group.annotate({ description: "Heading it stands under." }),
+        group: Schema.optional(MailFile.fields.group.schema).annotate({
+          description: "Heading it stands under.",
+        }),
       }),
     ),
   ).annotate({ description: "Pictures and other files of any size." }),
@@ -95,14 +97,16 @@ const MailSendParameters = Schema.Struct({
   about: Schema.optional(Schema.Array(MailThread)).annotate({
     description: "Other threads it is about.",
   }),
-  risk: draftFields.risk.annotate({ description: "What goes wrong if the user picks badly." }),
-  amount: draftFields.amount.annotate({ description: "The money asked for." }),
+  risk: Schema.optional(draftFields.risk.schema).annotate({
+    description: "What a bad pick breaks.",
+  }),
+  amount: Schema.optional(draftFields.amount.schema).annotate({ description: "Money asked for." }),
   userAskedIn: Schema.optional(MailThread).annotate({
     description: "The thread where the user asked for this. An `update` is refused without it.",
   }),
-  deliverAt: draftFields.deliverAt.annotate({
+  deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
     description:
-      "ISO time with offset. Send ahead of time: the mail then arrives even if this machine sleeps.",
+      "ISO time with offset. For a time this machine may sleep through, send it now with this.",
   }),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
@@ -164,13 +168,15 @@ const MailSendTool = Tool.make("t3_mail_send", {
 
 export const MAIL_READ_ACTIONS = ["list", "read"] as const;
 
+const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
+
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
     "The mail this thread sent the user. reply: write back in it. Answer the user there and not only in this thread: they read the mail. `questions`, `combined` and `actions` stay as they were when omitted, `[]` takes them away. list: newest first. read: one with the user's answers: `picked: []` means none of the options, no entry means left blank. withdraw: one that no longer needs the user.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
-    mailId: Schema.optional(MailId),
+    mailId: Schema.optional(NamedMailId),
     body: Schema.optional(draftFields.body),
     ...saidParameters,
   }),

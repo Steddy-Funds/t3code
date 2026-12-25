@@ -576,6 +576,31 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import {
+  MailAddFileInput,
+  MailAlreadyClosedError,
+  MailAttachmentNotFoundError,
+  MailClosedInput,
+  MailClosedPage,
+  MailDetail,
+  MailDoneInput,
+  MailFile,
+  MailGuidelines,
+  MailHasQuestionsError,
+  MailHeldResult,
+  MailInput,
+  MailMovedOnError,
+  MailNotFoundError,
+  MailPushKey,
+  MailPushSubscription,
+  MailPushUnsubscribeInput,
+  MailSeenInput,
+  MailUndoInput,
+  MailUndoNotNewestError,
+  MailUndoTooLateError,
+  MailboxError,
+  MailboxSnapshot,
+} from "./mailbox.ts";
+import {
   HostedSiteTakeDownInput,
   ServedSiteDismissInput,
   ServedSiteError,
@@ -755,6 +780,19 @@ export const WS_METHODS = {
   servedSitesStop: "servedSites.stop",
   servedSitesDismiss: "servedSites.dismiss",
   servedSitesTakeDown: "servedSites.takeDown",
+
+  mailboxSubscribe: "mailbox.subscribe",
+  mailboxGet: "mailbox.get",
+  mailboxClosed: "mailbox.closed",
+  mailboxDone: "mailbox.done",
+  mailboxUndo: "mailbox.undo",
+  mailboxAddFile: "mailbox.addFile",
+  mailboxOpened: "mailbox.opened",
+  mailboxLeft: "mailbox.left",
+  mailboxGuidelines: "mailbox.guidelines",
+  mailboxPushKey: "mailbox.pushKey",
+  mailboxPushSubscribe: "mailbox.pushSubscribe",
+  mailboxPushUnsubscribe: "mailbox.pushUnsubscribe",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2611,6 +2649,92 @@ const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, 
   error: Schema.Union([PreviewStopLocalServerError, EnvironmentAuthorizationError]),
 });
 
+const WsMailboxSubscribeRpc = Rpc.make(WS_METHODS.mailboxSubscribe, {
+  payload: Schema.Struct({}),
+  success: MailboxSnapshot,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsMailboxGetRpc = Rpc.make(WS_METHODS.mailboxGet, {
+  payload: MailInput,
+  success: MailDetail,
+  error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxClosedRpc = Rpc.make(WS_METHODS.mailboxClosed, {
+  payload: MailClosedInput,
+  success: MailClosedPage,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxDoneRpc = Rpc.make(WS_METHODS.mailboxDone, {
+  payload: MailDoneInput,
+  success: MailHeldResult,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailAlreadyClosedError,
+    MailMovedOnError,
+    MailHasQuestionsError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsMailboxUndoRpc = Rpc.make(WS_METHODS.mailboxUndo, {
+  payload: MailUndoInput,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailUndoNotNewestError,
+    MailUndoTooLateError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsMailboxAddFileRpc = Rpc.make(WS_METHODS.mailboxAddFile, {
+  payload: MailAddFileInput,
+  success: MailFile,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailAttachmentNotFoundError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsMailboxOpenedRpc = Rpc.make(WS_METHODS.mailboxOpened, {
+  payload: MailSeenInput,
+  error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxLeftRpc = Rpc.make(WS_METHODS.mailboxLeft, {
+  payload: MailSeenInput,
+  error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxGuidelinesRpc = Rpc.make(WS_METHODS.mailboxGuidelines, {
+  payload: Schema.Struct({}),
+  success: MailGuidelines,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxPushKeyRpc = Rpc.make(WS_METHODS.mailboxPushKey, {
+  payload: Schema.Struct({}),
+  success: MailPushKey,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxPushSubscribeRpc = Rpc.make(WS_METHODS.mailboxPushSubscribe, {
+  payload: MailPushSubscription,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxPushUnsubscribeRpc = Rpc.make(WS_METHODS.mailboxPushUnsubscribe, {
+  payload: MailPushUnsubscribeInput,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
 const WsServedSitesSubscribeRpc = Rpc.make(WS_METHODS.servedSitesSubscribe, {
   payload: Schema.Struct({}),
   success: ServedSitesSnapshot,
@@ -3459,6 +3583,18 @@ export const WsRpcGroup = RpcGroup.make(
   WsServedSitesStopRpc,
   WsServedSitesDismissRpc,
   WsServedSitesTakeDownRpc,
+  WsMailboxSubscribeRpc,
+  WsMailboxGetRpc,
+  WsMailboxClosedRpc,
+  WsMailboxDoneRpc,
+  WsMailboxUndoRpc,
+  WsMailboxAddFileRpc,
+  WsMailboxOpenedRpc,
+  WsMailboxLeftRpc,
+  WsMailboxGuidelinesRpc,
+  WsMailboxPushKeyRpc,
+  WsMailboxPushSubscribeRpc,
+  WsMailboxPushUnsubscribeRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

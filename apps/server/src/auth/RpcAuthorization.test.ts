@@ -199,6 +199,23 @@ describe("RPC authorization scopes", () => {
     expect(mcpClientScopes("full-access")).not.toContain(AuthTerminalOperateScope);
   });
 
+  it("lets readers see the mailbox but takes operate scope to act in it as the user", () => {
+    const methods = Object.values(WS_METHODS).filter((method) => method.startsWith("mailbox."));
+    const forReaders = methods.filter(
+      (method) => RPC_REQUIRED_SCOPES[method] === AuthOrchestrationReadScope,
+    );
+    expect(forReaders.toSorted()).toEqual([
+      WS_METHODS.mailboxClosed,
+      WS_METHODS.mailboxGet,
+      WS_METHODS.mailboxGuidelines,
+      WS_METHODS.mailboxPushKey,
+      WS_METHODS.mailboxSubscribe,
+    ]);
+    for (const method of methods.filter((candidate) => !forReaders.includes(candidate))) {
+      expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
   it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
     for (const method of [

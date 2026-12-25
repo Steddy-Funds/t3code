@@ -1,6 +1,7 @@
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
@@ -1538,6 +1539,25 @@ export const ServedSitesSettings = Schema.Struct({
   hostedCommand: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServedSitesSettings = typeof ServedSitesSettings.Type;
+
+const mailboxSettingsFields = {
+  environmentId: Schema.NullOr(EnvironmentId),
+  screenerThreadId: Schema.NullOr(ThreadId),
+  spendGuidelinesPath: Schema.NullOr(TrimmedNonEmptyString),
+};
+export const MailboxSettings = Schema.Struct({
+  environmentId: mailboxSettingsFields.environmentId.pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  screenerThreadId: mailboxSettingsFields.screenerThreadId.pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  spendGuidelinesPath: mailboxSettingsFields.spendGuidelinesPath.pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+});
+export type MailboxSettings = typeof MailboxSettings.Type;
+
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
 const WorkflowSkippedRunsKept = Schema.Int.check(
@@ -1939,6 +1959,7 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Edit in settings.json: it names a command this server runs. */
   servedSites: ServedSitesSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  mailbox: MailboxSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2465,6 +2486,13 @@ export const ServerSettingsPatch = Schema.Struct({
       providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
     }),
   ),
+  mailbox: Schema.optionalKey(
+    Schema.Struct({
+      environmentId: Schema.optionalKey(mailboxSettingsFields.environmentId),
+      screenerThreadId: Schema.optionalKey(mailboxSettingsFields.screenerThreadId),
+      spendGuidelinesPath: Schema.optionalKey(mailboxSettingsFields.spendGuidelinesPath),
+    }),
+  ),
   worktreeCleanup: Schema.optionalKey(
     Schema.NullOr(
       Schema.Union([
@@ -2755,6 +2783,16 @@ function carriesProjectScripts(patch: ServerSettingsPatch): boolean {
   );
 }
 
+function mailboxPatchScopes({ mailbox }: ServerSettingsPatch): ReadonlyArray<AuthEnvironmentScope> {
+  const choosesWhoAnswers =
+    mailbox?.environmentId !== undefined || mailbox?.screenerThreadId !== undefined;
+  const choosesServerFile = mailbox?.spendGuidelinesPath !== undefined;
+  return [
+    ...(choosesWhoAnswers ? [AuthOrchestrationOperateScope] : []),
+    ...(choosesServerFile ? [AuthFilesystemReadScope] : []),
+  ];
+}
+
 export function requiredScopesForServerSettingsPatch(
   patch: ServerSettingsPatch,
 ): ReadonlyArray<AuthEnvironmentScope> {
@@ -2805,11 +2843,14 @@ export function requiredScopesForServerSettingsPatch(
     changesProviders = true;
   }
   return [
-    ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
-    ...(changesProviders ? [AuthProvidersManageScope] : []),
-    ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...new Set([
+      ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
+      ...(changesProviders ? [AuthProvidersManageScope] : []),
+      ...(changesAccess ? [AuthAccessWriteScope] : []),
+      // Saving a script is choosing a command for the host to run, wherever the patch carries it.
+      ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+      ...mailboxPatchScopes(patch),
+    ]),
   ];
 }
 

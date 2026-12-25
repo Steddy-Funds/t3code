@@ -19,6 +19,7 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -560,6 +561,18 @@ describe("requiredScopesForProjectMutation", () => {
         scripts: [],
       }),
     ).toEqual(["orchestration:operate", "settings:write"]);
+  });
+});
+
+describe("mailbox settings", () => {
+  it("ask for more than settings:write to choose who holds the user's answers or which file is read", () => {
+    expect(requiredScopesForServerSettingsPatch({ mailbox: { environmentId: null } })).toEqual([
+      "settings:write",
+      "orchestration:operate",
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({ mailbox: { spendGuidelinesPath: "/rules.md" } }),
+    ).toEqual(["settings:write", "filesystem:read"]);
   });
 });
 

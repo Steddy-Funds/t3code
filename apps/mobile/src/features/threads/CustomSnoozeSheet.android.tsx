@@ -43,6 +43,7 @@ import {
 } from "./customSnoozeDate";
 
 type Props = {
+  readonly subject?: "mail" | "thread" | undefined;
   readonly onClose: () => void;
   readonly onSnooze: (snoozedUntil: string) => void;
 };
@@ -153,7 +154,9 @@ export function CustomSnoozeSheet(props: Props) {
                 verticalArrangement={{ spacedBy: 16 }}
                 modifiers={[fillMaxWidth(), padding(24, 24, 24, 16)]}
               >
-                <Text style={titleTypography}>{gt`Custom snooze`}</Text>
+                <Text style={titleTypography}>
+                  {props.subject === "mail" ? gt`Put off until` : gt`Custom snooze`}
+                </Text>
                 <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
                   <SegmentedControl
                     variant="card"
@@ -264,7 +267,9 @@ export function CustomSnoozeSheet(props: Props) {
                     colors={{ contentColor: colors["--color-foreground"] }}
                   >
                     <Text style={bodyTypography}>
-                      {gt({ context: "verb, confirm button" })`Snooze`}
+                      {props.subject === "mail"
+                        ? gt`Put off`
+                        : gt({ context: "verb, confirm button" })`Snooze`}
                     </Text>
                   </TextButton>
                 </Row>

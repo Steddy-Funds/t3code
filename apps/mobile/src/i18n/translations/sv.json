@@ -12086,13 +12086,23 @@
   "b38afbf590682e5b": "Klar",
   "2e32bfb2980fd31a": [
     "Tog bort ",
-    ["count", "plural", { "one": [["count"], " kommentar"], "other": [["count"], " kommentarer"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommentar"],
+        "other": [["count"], " kommentarer"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " kommentar klar"], "other": [["count"], " kommentarer klara"] }
+      {
+        "one": [["count"], " kommentar klar"],
+        "other": [["count"], " kommentarer klara"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Rensa",
@@ -12117,6 +12127,13 @@
   "ae71490018d87d78": "Gick till trådens nya plats",
   "b71e29e3014e6d88": "Det nådde ingen: tråden är borttagen",
   "0635f8341438f70c": ["Väntar här tills ", ["agent"], " tittar"],
+  "841005f07ce84d4d": ["”", ["mail"], "”: inte uppskjutet"],
+  "1656d4d1c5ec967b": "Skjut upp",
+  "9af34eeec7d2d597": "Kunde inte skjuta upp brevet",
+  "6899b043726cca2a": "Den tiden har passerat. Välj en annan tid.",
+  "2fb0add55a14ceb7": ["”", ["mail"], "”: inte tillbakahämtat"],
+  "fc35791eed12ce22": "Hämta tillbaka nu",
+  "2f88b1fcd84a0c17": ["Uppskjutet till ", ["when"]],
   "b54f1f020eab0cbe": "Detaljer om förfrågan",
   "1f8c245f834657d8": "Stäng förfrågningsdetaljer",
   "7f8c6929439f7ed5": "Extern",
@@ -13181,6 +13198,7 @@
   "3cf5edff32d8b019": "Stäng användningsgränser",
   "3b83ac2c1d6ca9ae": "Användningsgränser",
   "bf0454a93bc145ac": "Välj ett datum och en tid i framtiden.",
+  "7fa8f0b7ebc57296": "Skjut upp till",
   "77c421d90fa5745b": "Snooze-läge",
   "66f7a4348b77956c": "Varaktighet",
   "409315b93a11c682": "Tidsenhet",
@@ -13545,10 +13563,24 @@
   "bd1803359fc85c16": "Bilagan kunde inte öppnas.",
   "61a3d1ef248832b0": ["Ladda ned ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " bild"], "other": [["count"], " bilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bild"],
+        "other": [["count"], " bilder"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupp"], "other": [["count"], " grupper"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupp"],
+        "other": [["count"], " grupper"]
+      }
+    ]
   ],
   "edc466b402d35029": "Kom inte fram",
   "8ff27aa69c646f8b": "Kunde inte läsas in",
@@ -13754,7 +13786,14 @@
   "dc39128e395b598d": "Post som väntar på dig",
   "e258bd4d3514b68d": "Skrivs…",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " skärmbild"], "other": [["count"], " skärmbilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skärmbild"],
+        "other": [["count"], " skärmbilder"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " frågor"],
   "3e6762f90d586d60": "Läser in post",
@@ -14272,7 +14311,10 @@
     [
       "count",
       "plural",
-      { "one": ["Post, ", ["count"], " väntar"], "other": ["Post, ", ["count"], " väntar"] }
+      {
+        "one": ["Post, ", ["count"], " väntar"],
+        "other": ["Post, ", ["count"], " väntar"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "Alla avsnitt är dolda",

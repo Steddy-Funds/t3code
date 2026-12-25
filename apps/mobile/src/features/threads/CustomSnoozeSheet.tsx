@@ -47,6 +47,7 @@ const units = [
 ] as const;
 
 export function CustomSnoozeSheet(props: {
+  readonly subject?: "mail" | "thread" | undefined;
   readonly onClose: () => void;
   readonly onSnooze: (snoozedUntil: string) => void;
 }) {
@@ -103,6 +104,7 @@ export function CustomSnoozeSheet(props: {
         </Popover.Trigger>
         <Popover.Content>
           <SnoozePopoverNavigation
+            subject={props.subject}
             width={popoverWidth}
             height={popoverHeight}
             onClose={props.onClose}
@@ -118,7 +120,7 @@ export function CustomSnoozeSheet(props: {
                 modifiers={[padding({ all: 16 }), foregroundStyle(colors["--color-foreground"])]}
               >
                 <Picker
-                  label={gt`Snooze mode`}
+                  label={props.subject === "mail" ? gt`Put off until` : gt`Snooze mode`}
                   selection={mode}
                   onSelectionChange={(value: CustomSnoozeInput["mode"]) => {
                     setMode(value);
@@ -134,7 +136,7 @@ export function CustomSnoozeSheet(props: {
                 </Picker>
                 {mode === "date" ? (
                   <DatePicker
-                    title={gt`Snooze until`}
+                    title={props.subject === "mail" ? gt`Put off until` : gt`Snooze until`}
                     selection={date}
                     displayedComponents={["date", "hourAndMinute"]}
                     onDateChange={updateDate}
@@ -219,6 +221,7 @@ export function CustomSnoozeSheet(props: {
 function SnoozePopoverNavigation(props: {
   readonly width: number;
   readonly height: number;
+  readonly subject?: "mail" | "thread" | undefined;
   readonly onClose: () => void;
   readonly onSubmit: () => void;
   readonly children: ReactNode;
@@ -230,11 +233,14 @@ function SnoozePopoverNavigation(props: {
         <View style={{ width: props.width, height: props.height }}>
           <StandaloneStack>
             <SheetHeader
-              title={gt`Custom snooze`}
+              title={props.subject === "mail" ? gt`Put off until` : gt`Custom snooze`}
               onCancel={props.onClose}
-              accessibilityLabel={gt`Cancel custom snooze`}
+              accessibilityLabel={props.subject === "mail" ? gt`Cancel` : gt`Cancel custom snooze`}
               confirm={{
-                label: gt({ context: "verb, confirm button" })`Snooze`,
+                label:
+                  props.subject === "mail"
+                    ? gt`Put off`
+                    : gt({ context: "verb, confirm button" })`Snooze`,
                 onPress: props.onSubmit,
               }}
             />

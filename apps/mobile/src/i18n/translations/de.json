@@ -12234,14 +12234,24 @@
   "13efc633951ba973": "In der Web-App beantwortet",
   "b38afbf590682e5b": "Erledigt",
   "2e32bfb2980fd31a": [
-    ["count", "plural", { "one": [["count"], " Kommentar"], "other": [["count"], " Kommentare"] }],
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar"],
+        "other": [["count"], " Kommentare"]
+      }
+    ],
     " entfernt"
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " Kommentar bereit"], "other": [["count"], " Kommentare bereit"] }
+      {
+        "one": [["count"], " Kommentar bereit"],
+        "other": [["count"], " Kommentare bereit"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Löschen",
@@ -12266,6 +12276,13 @@
   "ae71490018d87d78": "Ging an den neuen Ort des Threads",
   "b71e29e3014e6d88": "Das hat niemanden erreicht: Der Thread wurde gelöscht",
   "0635f8341438f70c": ["Wartet hier, bis ", ["agent"], " nachsieht"],
+  "841005f07ce84d4d": ["„", ["mail"], "“: nicht zurückgestellt"],
+  "1656d4d1c5ec967b": "Zurückstellen",
+  "9af34eeec7d2d597": "Mail konnte nicht zurückgestellt werden",
+  "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
+  "2fb0add55a14ceb7": ["„", ["mail"], "“: nicht zurückgeholt"],
+  "fc35791eed12ce22": "Jetzt zurückholen",
+  "2f88b1fcd84a0c17": ["Zurückgestellt bis ", ["when"]],
   "b54f1f020eab0cbe": "Details zur Anfrage",
   "1f8c245f834657d8": "Anfragedetails schließen",
   "7f8c6929439f7ed5": "Extern",
@@ -13344,6 +13361,7 @@
   "3cf5edff32d8b019": "Nutzungslimits ausblenden",
   "3b83ac2c1d6ca9ae": "Nutzungslimits",
   "bf0454a93bc145ac": "Wähle ein Datum und eine Uhrzeit in der Zukunft.",
+  "7fa8f0b7ebc57296": "Zurückstellen bis",
   "77c421d90fa5745b": "Art des Zurückstellens",
   "66f7a4348b77956c": "Dauer",
   "409315b93a11c682": "Einheit der Dauer",
@@ -13727,10 +13745,24 @@
   "bd1803359fc85c16": "Der Anhang konnte nicht geöffnet werden.",
   "61a3d1ef248832b0": [["name"], " herunterladen"],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " Bild"], "other": [["count"], " Bilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Bild"],
+        "other": [["count"], " Bilder"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " Gruppe"], "other": [["count"], " Gruppen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gruppe"],
+        "other": [["count"], " Gruppen"]
+      }
+    ]
   ],
   "edc466b402d35029": "Nicht angekommen",
   "8ff27aa69c646f8b": "Konnte nicht geladen werden",
@@ -13939,7 +13971,14 @@
   "dc39128e395b598d": "Mails, die auf dich warten",
   "e258bd4d3514b68d": "Wird geschrieben…",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " Screenshot"], "other": [["count"], " Screenshots"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Screenshot"],
+        "other": [["count"], " Screenshots"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " Fragen"],
   "3e6762f90d586d60": "Mail wird geladen",
@@ -14486,7 +14525,10 @@
     [
       "count",
       "plural",
-      { "one": ["Mail, ", ["count"], " wartet"], "other": ["Mail, ", ["count"], " warten"] }
+      {
+        "one": ["Mail, ", ["count"], " wartet"],
+        "other": ["Mail, ", ["count"], " warten"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "Alle Bereiche sind ausgeblendet",

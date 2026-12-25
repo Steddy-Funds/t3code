@@ -6,7 +6,9 @@ import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Toast } from "../../components/ui/Toast";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { type HeldMail, undoMail, useNewestHeldMail } from "./mailSend";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { mailReturnTime } from "./MailDelay";
+import { type UndoableMail, undoMail, useNewestHeldMail } from "./mailSend";
 
 export function useUndoMail() {
   const gt = useGT();
@@ -14,7 +16,7 @@ export function useUndoMail() {
   const selectDetail = useSelectWorkspaceDetail();
   const [undoing, setUndoing] = useState(false);
 
-  const undo = async (held: Omit<HeldMail, "undoUntil">) => {
+  const undo = async (held: UndoableMail) => {
     if (undoing) return;
     setUndoing(true);
     const problem = await undoMail(held);
@@ -34,23 +36,30 @@ export function useUndoMail() {
 
 export function MailUndoNotice(props: { readonly bottom?: number }) {
   const gt = useGT();
+  const locale = useFormattingLocale();
   const held = useNewestHeldMail();
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
-  const label = held.reply?.action?.label;
+  const label = held.kind === "reply" ? held.reply.action?.label : undefined;
   const message =
-    held.messageId === null
-      ? gt({ context: "the mail was closed" })`Done`
-      : label === undefined
-        ? gt({ context: "the reply went" })`Sent`
-        : gt`Sent "${{ label }}"`;
+    held.kind === "delay"
+      ? gt`Put off until ${{ when: mailReturnTime(held.until, locale) }}`
+      : held.kind === "done"
+        ? gt({ context: "the mail was closed" })`Done`
+        : label === undefined
+          ? gt({ context: "the reply went" })`Sent`
+          : gt`Sent "${{ label }}"`;
   const toast = (
     <Toast
       message={message}
-      singleLine
+      singleLine={held.kind !== "delay"}
       busy={undoing}
       leading={
-        <SymbolView name="arrow.uturn.backward" size={16} tintColorClassName="accent-icon-muted" />
+        <SymbolView
+          name={held.kind === "delay" ? "clock" : "arrow.uturn.backward"}
+          size={16}
+          tintColorClassName="accent-icon-muted"
+        />
       }
       action={{
         label: gt`Undo`,

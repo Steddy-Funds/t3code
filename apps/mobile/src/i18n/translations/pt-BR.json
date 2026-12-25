@@ -12184,14 +12184,20 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " comentário removido"], "other": [["count"], " comentários removidos"] }
+      {
+        "one": [["count"], " comentário removido"],
+        "other": [["count"], " comentários removidos"]
+      }
     ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comentário pronto"], "other": [["count"], " comentários prontos"] }
+      {
+        "one": [["count"], " comentário pronto"],
+        "other": [["count"], " comentários prontos"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Limpar",
@@ -12216,6 +12222,13 @@
   "ae71490018d87d78": "Foi para o novo local da thread",
   "b71e29e3014e6d88": "Não chegou a ninguém: a thread foi excluída",
   "0635f8341438f70c": ["Aguarda aqui até ", ["agent"], " olhar"],
+  "841005f07ce84d4d": ["\"", ["mail"], "\": não adiada"],
+  "1656d4d1c5ec967b": "Adiar",
+  "9af34eeec7d2d597": "Não foi possível adiar a mensagem",
+  "6899b043726cca2a": "Esse horário já passou. Escolha outro.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": não trazida de volta"],
+  "fc35791eed12ce22": "Trazer agora",
+  "2f88b1fcd84a0c17": ["Adiada até ", ["when"]],
   "b54f1f020eab0cbe": "Detalhes da solicitação",
   "1f8c245f834657d8": "Fechar detalhes da solicitação",
   "7f8c6929439f7ed5": "Externo",
@@ -13299,6 +13312,7 @@
   "3cf5edff32d8b019": "Dispensar limites de uso",
   "3b83ac2c1d6ca9ae": "Limites de uso",
   "bf0454a93bc145ac": "Escolha uma data e hora no futuro.",
+  "7fa8f0b7ebc57296": "Adiar até",
   "77c421d90fa5745b": "Modo de adiamento",
   "66f7a4348b77956c": "Quantidade da duração",
   "409315b93a11c682": "Unidade da duração",
@@ -13674,10 +13688,24 @@
   "bd1803359fc85c16": "Não foi possível abrir o anexo.",
   "61a3d1ef248832b0": ["Baixar ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " imagem"], "other": [["count"], " imagens"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem"],
+        "other": [["count"], " imagens"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
   ],
   "edc466b402d35029": "Não chegou",
   "8ff27aa69c646f8b": "Não foi possível carregar",
@@ -13883,7 +13911,14 @@
   "dc39128e395b598d": "Mensagens à sua espera",
   "e258bd4d3514b68d": "Escrevendo…",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " perguntas"],
   "3e6762f90d586d60": "Carregando mensagens",

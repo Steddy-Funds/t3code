@@ -154,6 +154,7 @@ function UserMessage(props: {
           onPress={() =>
             void undo({
               ...mailRef,
+              kind: "reply",
               messageId: message.id,
               reply: withoutMarkedCopies(
                 messages.filter(({ id }) => id !== message.id),

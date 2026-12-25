@@ -12192,13 +12192,23 @@
   "b38afbf590682e5b": "Listo",
   "2e32bfb2980fd31a": [
     "Se eliminaron ",
-    ["count", "plural", { "one": [["count"], " comentario"], "other": [["count"], " comentarios"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario"],
+        "other": [["count"], " comentarios"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comentario listo"], "other": [["count"], " comentarios listos"] }
+      {
+        "one": [["count"], " comentario listo"],
+        "other": [["count"], " comentarios listos"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Borrar",
@@ -12223,6 +12233,13 @@
   "ae71490018d87d78": "Fue al nuevo lugar del hilo",
   "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
   "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
+  "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
+  "1656d4d1c5ec967b": "Posponer",
+  "9af34eeec7d2d597": "No se pudo posponer el mensaje",
+  "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
+  "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
+  "fc35791eed12ce22": "Traer ahora",
+  "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
   "b54f1f020eab0cbe": "Detalles de la solicitud",
   "1f8c245f834657d8": "Cerrar detalles de la solicitud",
   "7f8c6929439f7ed5": "Externo",
@@ -13310,6 +13327,7 @@
   "3cf5edff32d8b019": "Descartar límites de uso",
   "3b83ac2c1d6ca9ae": "Límites de uso",
   "bf0454a93bc145ac": "Elige una fecha y una hora futuras.",
+  "7fa8f0b7ebc57296": "Posponer hasta",
   "77c421d90fa5745b": "Modo de posposición",
   "66f7a4348b77956c": "Cantidad de tiempo",
   "409315b93a11c682": "Unidad de tiempo",
@@ -13673,10 +13691,24 @@
   "bd1803359fc85c16": "No se pudo abrir el adjunto.",
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " imagen"], "other": [["count"], " imágenes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
   ],
   "edc466b402d35029": "No llegó",
   "8ff27aa69c646f8b": "No se pudo cargar",
@@ -13886,7 +13918,14 @@
   "dc39128e395b598d": "Correo que te espera",
   "e258bd4d3514b68d": "Redactando…",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " preguntas"],
   "3e6762f90d586d60": "Cargando correo",

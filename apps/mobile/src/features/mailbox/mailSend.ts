@@ -18,12 +18,13 @@ import {
   doneId,
   type HeldMail,
   type MailCommandOutcome,
+  type UndoableMail,
   type MailSendResult,
   UnclearSendSchema,
 } from "./mailSendCore";
 import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStorage";
 
-export { doneId, type HeldMail, type MailSendResult };
+export { doneId, type HeldMail, type MailSendResult, type UndoableMail };
 
 export const MAIL_SURFACE: MailSurface = "mobile";
 
@@ -67,6 +68,15 @@ const sender = createMailSender({
           environmentId: ref.environmentId,
           input: { mails: [{ mailId: ref.mailId, lastSeen }], surface: MAIL_SURFACE },
         },
+        { reportFailure: false },
+      ),
+    ),
+  postDelay: async ({ environmentId, mailId }, until) =>
+    toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.delay,
+        { environmentId, input: { mailIds: [mailId], until } },
         { reportFailure: false },
       ),
     ),
@@ -123,5 +133,6 @@ export const sendMailReply = (
 export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
   sender.finishMail(ref, lastSeen);
 
-export const undoMail = (held: Omit<HeldMail, "undoUntil">): Promise<Marked | null> =>
-  sender.undoMail(held);
+export const delayMail = sender.delayMail;
+
+export const undoMail = (held: UndoableMail): Promise<Marked | null> => sender.undoMail(held);

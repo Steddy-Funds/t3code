@@ -1,10 +1,10 @@
 import {
-  isMailWaiting,
   mailAgentName,
   mailMachine,
   mailQueue,
   mailToOpenNext,
 } from "@t3tools/client-runtime/state/mailbox";
+import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -43,6 +43,7 @@ import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
+import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
 import { changeMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
@@ -199,6 +200,7 @@ function MailPage(props: {
       }
     },
   });
+  const delay = useMailDelayMenu(control, goOn);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
@@ -216,6 +218,7 @@ function MailPage(props: {
       <AppBar
         title={mail.title}
         onBackToList={returnToList}
+        menus={delay.menus}
         actions={[
           {
             accessibilityLabel: gt`Request details`,
@@ -224,6 +227,7 @@ function MailPage(props: {
           },
         ]}
       />
+      {delay.customSheet}
       <Inspector
         content={{
           active: "details",
@@ -276,6 +280,9 @@ function MailPage(props: {
               className="w-full self-center"
               style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
             >
+              {mail.status.state === "delayed" ? (
+                <MailDelayedNotice mailRef={mailRef} title={mail.title} until={mail.status.until} />
+              ) : null}
               {closed ? (
                 <View className="mb-4">
                   <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
@@ -412,7 +419,7 @@ function SenderAway(props: { readonly mail: MailDetail; readonly machine: string
   );
   const phase = connection?.phase;
   const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
-  if (!isAway || !isMailWaiting(mail)) return null;
+  if (!isAway || !isUsersTurn(mail)) return null;
 
   return (
     <QuietLine icon="wifi.slash">

@@ -11965,13 +11965,23 @@
   "b38afbf590682e5b": "Done",
   "2e32bfb2980fd31a": [
     "Removed ",
-    ["count", "plural", { "one": [["count"], " comment"], "other": [["count"], " comments"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment"],
+        "other": [["count"], " comments"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comment ready"], "other": [["count"], " comments ready"] }
+      {
+        "one": [["count"], " comment ready"],
+        "other": [["count"], " comments ready"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Clear",
@@ -11996,6 +12006,13 @@
   "ae71490018d87d78": "Went to the thread's new place",
   "b71e29e3014e6d88": "This reached nobody: its thread was deleted",
   "0635f8341438f70c": ["Waits here until ", ["agent"], " looks"],
+  "841005f07ce84d4d": ["\"", ["mail"], "\": not put off"],
+  "1656d4d1c5ec967b": "Put off",
+  "9af34eeec7d2d597": "Could not put mail off",
+  "6899b043726cca2a": "That time has passed. Choose another time.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": not brought back"],
+  "fc35791eed12ce22": "Bring back now",
+  "2f88b1fcd84a0c17": ["Put off until ", ["when"]],
   "b54f1f020eab0cbe": "Request details",
   "1f8c245f834657d8": "Close request details",
   "7f8c6929439f7ed5": "External",
@@ -13070,6 +13087,7 @@
   "3cf5edff32d8b019": "Dismiss usage limits",
   "3b83ac2c1d6ca9ae": "Usage limits",
   "bf0454a93bc145ac": "Choose a date and time in the future.",
+  "7fa8f0b7ebc57296": "Put off until",
   "77c421d90fa5745b": "Snooze mode",
   "66f7a4348b77956c": "Duration amount",
   "409315b93a11c682": "Duration unit",
@@ -13432,10 +13450,24 @@
   "bd1803359fc85c16": "The attachment could not be opened.",
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " picture"], "other": [["count"], " pictures"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picture"],
+        "other": [["count"], " pictures"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " group"], "other": [["count"], " groups"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " group"],
+        "other": [["count"], " groups"]
+      }
+    ]
   ],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
@@ -13638,7 +13670,16 @@
   "75231e5de78863d0": [["count"], " from ", ["agent"]],
   "dc39128e395b598d": "Mail waiting for you",
   "e258bd4d3514b68d": "Writing…",
-  "877ca58843c48db2": [["count", "plural", { "=1": "1 shot", "other": [["count"], " shots"] }]],
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 shot",
+        "other": [["count"], " shots"]
+      }
+    ]
+  ],
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
@@ -14155,7 +14196,10 @@
     [
       "count",
       "plural",
-      { "one": ["Mail, ", ["count"], " waiting"], "other": ["Mail, ", ["count"], " waiting"] }
+      {
+        "one": ["Mail, ", ["count"], " waiting"],
+        "other": ["Mail, ", ["count"], " waiting"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "All sections are hidden",

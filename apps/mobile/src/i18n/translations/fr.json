@@ -12272,7 +12272,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " commentaire prêt"], "other": [["count"], " commentaires prêts"] }
+      {
+        "one": [["count"], " commentaire prêt"],
+        "other": [["count"], " commentaires prêts"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Effacer",
@@ -12297,6 +12300,13 @@
   "ae71490018d87d78": "Envoyé au nouvel emplacement du fil",
   "b71e29e3014e6d88": "Personne ne l’a reçu : son fil a été supprimé",
   "0635f8341438f70c": ["Attend ici que ", ["agent"], " regarde"],
+  "841005f07ce84d4d": ["« ", ["mail"], " » : non reporté"],
+  "1656d4d1c5ec967b": "Reporter",
+  "9af34eeec7d2d597": "Impossible de reporter ce message",
+  "6899b043726cca2a": "Cette heure est passée. Choisissez-en une autre.",
+  "2fb0add55a14ceb7": ["« ", ["mail"], " » : non ramené"],
+  "fc35791eed12ce22": "Ramener maintenant",
+  "2f88b1fcd84a0c17": ["Reporté jusqu’à ", ["when"]],
   "b54f1f020eab0cbe": "Détails de la demande",
   "1f8c245f834657d8": "Fermer les détails de la demande",
   "7f8c6929439f7ed5": "Externe",
@@ -13380,6 +13390,7 @@
   "3cf5edff32d8b019": "Masquer les limites d’utilisation",
   "3b83ac2c1d6ca9ae": "Limites d’utilisation",
   "bf0454a93bc145ac": "Choisissez une date et une heure dans le futur.",
+  "7fa8f0b7ebc57296": "Reporter jusqu’à",
   "77c421d90fa5745b": "Mode de report",
   "66f7a4348b77956c": "Durée",
   "409315b93a11c682": "Unité de durée",
@@ -13744,10 +13755,24 @@
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
   "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " image"], "other": [["count"], " images"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " groupe"], "other": [["count"], " groupes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " groupe"],
+        "other": [["count"], " groupes"]
+      }
+    ]
   ],
   "edc466b402d35029": "Non reçu",
   "8ff27aa69c646f8b": "Chargement impossible",
@@ -13953,7 +13978,14 @@
   "dc39128e395b598d": "Courrier en attente",
   "e258bd4d3514b68d": "Rédaction…",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " capture"], "other": [["count"], " captures"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " capture"],
+        "other": [["count"], " captures"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " questions"],
   "3e6762f90d586d60": "Chargement du courrier",

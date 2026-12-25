@@ -78,6 +78,7 @@ import {
   idleCompactionOf,
   isProviderNativeSubagentThread,
   isQueuedProviderThreadPlaceholder,
+  MessageSignature as MessageSignatureSchema,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
   OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
   OrchestrationV2CheckpointScopeJson as OrchestrationV2CheckpointScopeJsonSchema,
@@ -1715,6 +1716,29 @@ export function applyToProjection(
         ...base,
         messages: upsertById(base.messages, event.payload),
       };
+    case "message.signature-attached":
+      return {
+        ...projection,
+        messages: projection.messages.map((message) =>
+          message.id === event.payload.messageId
+            ? { ...message, signature: event.payload.signature }
+            : message,
+        ),
+        turnItems: projection.turnItems.map((item) =>
+          item.type === "user_message" && item.messageId === event.payload.messageId
+            ? { ...item, signature: event.payload.signature }
+            : item,
+        ),
+        visibleTurnItems: projection.visibleTurnItems.map((projected) =>
+          projected.item.type === "user_message" &&
+          projected.item.messageId === event.payload.messageId
+            ? {
+                ...projected,
+                item: { ...projected.item, signature: event.payload.signature },
+              }
+            : projected,
+        ),
+      };
     case "turn-item.updated":
       return withLocalVisibleTurnItems({
         ...base,
@@ -1932,6 +1956,7 @@ const encodeRuntimeRequestPayload = Schema.encodeEffect(
 const encodeMessagePayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
 );
+const encodeMessageSignature = Schema.encodeEffect(Schema.fromJsonString(MessageSignatureSchema));
 const encodePlanPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
 );
@@ -4037,6 +4062,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               }
               break;
             }
+            case "message.signature-attached": {
+              const signatureJson = yield* encodeMessageSignature(event.payload.signature);
+              writes.push(
+                sql`
+                UPDATE orchestration_v2_projection_messages
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE message_id = ${event.payload.messageId}
+                  AND thread_id = ${event.threadId}
+              `,
+                sql`
+                UPDATE orchestration_v2_projection_turn_items
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE thread_id = ${event.threadId}
+                  AND type = 'user_message'
+                  AND json_extract(payload_json, '$.messageId') = ${event.payload.messageId}
+              `,
+              );
+              break;
+            }
             case "plan.updated": {
               const payloadJson = encoded ?? (yield* encodePlanPayload(event.payload));
               writes.push(sql`
@@ -4347,7 +4391,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.guest-share-updated" &&
             event.type !== "provider-session.attached" &&
             event.type !== "provider-session.updated" &&
-            event.type !== "provider-session.detached"
+            event.type !== "provider-session.detached" &&
+            event.type !== "message.signature-attached"
           ) {
             const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
             if (batch !== undefined) batch.threadTouches.set(event.threadId, updatedAt);

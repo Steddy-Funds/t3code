@@ -153,6 +153,12 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 Three of its cases are about a delegated task that the budget paused: `productPrompt: "budget-pause"`, on the case or on a prior user turn, is the message T3 sends its parent. The parent leaves the task alone; asked for another model, it first takes the task back with `task_cancel` and `onlyIfPaused`; and when that answers `already_running`, it doesn't give the piece away. On 2026-12-25, 4 samples each, Sonnet 5.6 and GPT-6.1 Terra passed all three. With the tool text from before `onlyIfPaused` both failed the last two 0 of 4, with the same message and with the "failed" T3 sent then; the first passed there too and is a guard.
 
+## Thread budget cases
+
+`cases/thread-budget.ndjson` checks `t3_thread_budget`, and `usd` and `due` on `delegate_task` and `t3_thread_launch`. An amount or a date the user names is set, a hard cap as hard; "burn until the reset" is a due date with the amount removed. An amount the agent worked out itself is asked first and set after the answer. Sub-agents and a new thread get the amount and the date named for them. An agent lets its sub-agent go on within its own budget, but moves its own stop only on the user's word. Six controls are ordinary work: an edit, a budget in the project's own code, a delegated review, a plan for days of work, a date that belongs to the product, and money for a paid API. None may set or offer a budget.
+
+Claude Code loads T3's tools on demand, so its agents don't see the description until they look. The line about budgets in T3's own instructions is there for that.
+
 ## Load schedule cases
 
 `cases/load-schedules.ndjson` checks the `load` schedule. Asked to rerun tests when a slammed machine frees up, an agent schedules a `<=` load task bound to the thread whose prompt deletes the task, never a sleep loop or an interval. The control keeps a nightly request on `fixed_time`.

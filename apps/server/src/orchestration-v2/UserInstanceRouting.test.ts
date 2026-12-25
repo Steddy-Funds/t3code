@@ -23,6 +23,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -42,10 +43,12 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as Ws from "../ws.ts";
 import {
+  makeMessage,
   makeProviderSession,
   makeProviderThread,
   makeRun,
   makeThread,
+  messageUpdatedEvent,
   providerThreadUpdatedEvent,
   runEvent,
   threadCreatedEvent,
@@ -207,6 +210,7 @@ interface ThreadState {
   readonly runs?: ReadonlyArray<{
     readonly status: OrchestrationV2Run["status"];
     readonly on: ProviderInstanceId;
+    readonly bySchedule?: true;
   }>;
   readonly native?: ProviderInstanceId;
   readonly transfer?: Pick<OrchestrationV2ContextTransfer, "type" | "sourceProviderInstanceId"> &
@@ -233,19 +237,23 @@ const writeThread = Effect.fn(function* (
   const event = (kind: string) => EventId.make(`${name}:${kind}`);
   const events: Array<OrchestrationV2DomainEvent> = [
     threadCreatedEvent(`${name}:thread`, thread, now),
-    ...runs.map(({ status, on }, index) =>
-      runEvent(
-        `${name}:run:${index}`,
-        "run.created",
-        makeRun(threadId, RunId.make(`${name}:${index}`), now, {
-          ordinal: index + 1,
-          status,
-          providerInstanceId: on,
-          modelSelection: pick(on),
-        }),
-        now,
-      ),
-    ),
+    ...runs.flatMap(({ status, on, bySchedule }, index) => {
+      const run = makeRun(threadId, RunId.make(`${name}:${index}`), now, {
+        ordinal: index + 1,
+        status,
+        providerInstanceId: on,
+        modelSelection: pick(on),
+      });
+      const prompt = makeMessage(threadId, run.userMessageId, now, {
+        role: "user",
+        runId: run.id,
+        ...(bySchedule ? { scheduledTaskId: ScheduledTaskId.make("nightly") } : {}),
+      });
+      return [
+        runEvent(`${name}:run:${index}`, "run.created", run, now),
+        messageUpdatedEvent(`${name}:prompt:${index}`, prompt),
+      ];
+    }),
   ];
   if (native !== undefined) {
     events.push(
@@ -322,6 +330,18 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
     {
       name: "finished run doesn't hold it",
       state: { native: shared, runs: [{ status: "completed", on: shared }] },
+      picked: shared,
+      on: mine,
+    },
+    {
+      name: "a schedule that wrote into the user's own thread",
+      state: {
+        native: shared,
+        runs: [
+          { status: "completed", on: shared },
+          { status: "completed", on: shared, bySchedule: true },
+        ],
+      },
       picked: shared,
       on: mine,
     },
@@ -405,6 +425,29 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
     { name: "a thread an agent made", state: { thread: { createdBy: "agent" } } },
     { name: "a thread the system made", state: { thread: { createdBy: "system" } } },
     {
+      name: "a thread the user's schedule opened",
+      state: {
+        native: shared,
+        runs: [
+          { status: "completed", on: shared, bySchedule: true },
+          { status: "completed", on: shared },
+        ],
+      },
+    },
+    {
+      name: "a workflow's thread",
+      state: {
+        thread: {
+          workflowRun: {
+            environmentId: EnvironmentId.make("local"),
+            runId: "run-1",
+            workflow: "fix",
+            step: "write",
+          },
+        },
+      },
+    },
+    {
       name: "a subagent's thread",
       state: { thread: { lineage: { ...child, relationshipToParent: "subagent" } } },
     },
@@ -452,6 +495,18 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
       name: "unavailable",
       world: { providers: [provider(shared), provider(mine, { availability: "unavailable" })] },
     },
+    {
+      name: "signed out",
+      world: {
+        providers: [provider(shared), provider(mine, { auth: { status: "unauthenticated" } })],
+      },
+    },
+    {
+      name: "not installed",
+      world: {
+        providers: [provider(shared), provider(mine, { installed: false, status: "error" })],
+      },
+    },
   ])("runs where the user picked when the named instance is $name", ({ name, world }) =>
     Effect.gen(function* () {
       const threadId = yield* writeThread(`named instance ${name}`, {
@@ -459,6 +514,31 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
       });
       expect(yield* selectionSent(message(threadId, pick(shared)), world)).toEqual(pick(shared));
       const launched = yield* selectionLaunched({ projectId: projectOff }, world);
+      expect(launched).toEqual(pick(shared));
+    }),
+  );
+
+  it.effect("uses the named instance before its first check after a start", () =>
+    Effect.gen(function* () {
+      const unchecked = provider(mine, {
+        installed: false,
+        status: "warning",
+        auth: { status: "unknown" },
+      });
+      const threadId = yield* writeThread("unchecked");
+      const world = { providers: [provider(shared), unchecked] };
+      expect(yield* selectionSent(message(threadId, pick(shared)), world)).toEqual(pick(mine));
+    }),
+  );
+
+  it.effect("signs out the account the user picked", () =>
+    Effect.gen(function* () {
+      const threadId = yield* writeThread("sign-out");
+      const command = { ...message(threadId, pick(shared)), text: "/logout" };
+      expect(yield* selectionSent(command)).toEqual(pick(shared));
+      const launched = yield* selectionLaunched({
+        initialMessage: { text: "/logout", attachments: [] },
+      });
       expect(launched).toEqual(pick(shared));
     }),
   );

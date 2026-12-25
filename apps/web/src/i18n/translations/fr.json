@@ -16476,6 +16476,12 @@
     "."
   ],
   "fe1032eecf7fed72": "Les agents lancés ici s’exécutent sur",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " n’est pas installé ou connecté, vos messages restent donc sur ",
+    ["own"],
+    "."
+  ],
   "7201881e716c4bea": [
     ["provider"],
     " est désactivé, vos messages restent donc sur ",

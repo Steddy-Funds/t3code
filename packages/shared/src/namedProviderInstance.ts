@@ -1,4 +1,5 @@
 import {
+  isProviderAvailable,
   type ModelSelection,
   type OrchestrationV2ThreadShell,
   type ProjectId,
@@ -67,6 +68,11 @@ export const namedInstanceProblem = (
   return modelOfferedOnlyByOwn ? `that instance does not offer model ${inheritedModel}` : undefined;
 };
 
+export const providerCannotRun = (provider: ServerProvider) =>
+  !isProviderAvailable(provider) ||
+  provider.auth.status === "unauthenticated" ||
+  (!provider.installed && provider.status === "error");
+
 export const userModelSelection = ({
   selection,
   ...input
@@ -76,10 +82,10 @@ export const userModelSelection = ({
   const { instanceId } = selection;
   const userInstanceId = userInstanceIdOf(input.settings, instanceId);
   if (userInstanceId === instanceId) return selection;
-  const unavailable = input.providers.some(
-    (provider) => provider.instanceId === userInstanceId && provider.availability === "unavailable",
+  const cannotRun = input.providers.some(
+    (provider) => provider.instanceId === userInstanceId && providerCannotRun(provider),
   );
-  return unavailable ||
+  return cannotRun ||
     namedInstanceProblem(
       { ...input, instanceId, inheritedModel: selection.model },
       userInstanceId,

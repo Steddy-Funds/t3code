@@ -1,5 +1,5 @@
 import type { ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
-import { advertisedModel } from "@t3tools/shared/namedProviderInstance";
+import { advertisedModel, providerCannotRun } from "@t3tools/shared/namedProviderInstance";
 import { useGT } from "gt-react";
 import { AlertTriangleIcon } from "lucide-react";
 
@@ -50,7 +50,12 @@ export function NamedInstanceRow({
   const title = forUser ? gt`Your messages here run on` : gt`Agents started here run on`;
 
   const unusable = () => {
-    if (value === instanceId || selected?.enabled) return null;
+    if (value === instanceId) return null;
+    if (selected?.enabled) {
+      return forUser && selected.provider && providerCannotRun(selected.provider)
+        ? gt`${{ provider: selectedLabel }} isn't installed or signed in, so your messages stay on ${{ own: ownLabel }}.`
+        : null;
+    }
     if (selected) {
       return forUser
         ? gt`${{ provider: selectedLabel }} is disabled, so your messages stay on ${{ own: ownLabel }}.`

@@ -16431,6 +16431,12 @@
     "."
   ],
   "fe1032eecf7fed72": "Agentes iniciados aqui são executados em",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " não está instalado ou conectado, então suas mensagens ficam em ",
+    ["own"],
+    "."
+  ],
   "7201881e716c4bea": [
     ["provider"],
     " está desativado, então suas mensagens ficam em ",

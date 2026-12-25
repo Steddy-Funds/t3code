@@ -16310,6 +16310,12 @@
     "."
   ],
   "fe1032eecf7fed72": "Agenter som startas här körs på",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " är inte installerad eller inloggad, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
   "7201881e716c4bea": [
     ["provider"],
     " är inaktiverad, så dina meddelanden stannar på ",

@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
   type ProviderInstanceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   threadStartedByUser,
@@ -17,6 +18,7 @@ import * as Option from "effect/Option";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import type * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -74,6 +76,25 @@ const canMove = Effect.fn("UserInstanceRouting.canMove")(function* (
   return true;
 });
 
+const openedBySchedule = Effect.fn("UserInstanceRouting.openedBySchedule")(function* (
+  threadId: ThreadId,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+  const [first] = runs.toSorted((a, b) => a.ordinal - b.ordinal);
+  if (first === undefined) return false;
+  const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
+    messageIds: [first.userMessageId],
+  });
+  return messages.some((message) => message.scheduledTaskId !== undefined);
+});
+
+const someInstanceNamesTheUsers = Effect.gen(function* () {
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { providerInstances } = yield* serverSettings.getSettings;
+  return Object.values(providerInstances).some((config) => config.userInstanceId !== undefined);
+});
+
 const mappedSelection = Effect.fn("UserInstanceRouting.mappedSelection")(function* (
   projectId: OrchestrationV2AppThread["projectId"],
   selection: ModelSelection,
@@ -106,16 +127,25 @@ type RoutedCommand = Extract<
   { readonly type: "message.dispatch" | "queued-run.edit" | "runtime-request.respond" }
 >;
 
-const routed = (command: OrchestrationV2Command): command is RoutedCommand =>
-  command.type === "message.dispatch" || command.type === "runtime-request.respond"
-    ? command.createdBy === "user"
-    : command.type === "queued-run.edit" && command.modelSelection !== undefined;
+const routed = (command: OrchestrationV2Command): command is RoutedCommand => {
+  switch (command.type) {
+    case "message.dispatch":
+      return command.createdBy === "user" && !isProviderSignOutPrompt(command);
+    case "runtime-request.respond":
+      return command.createdBy === "user";
+    case "queued-run.edit":
+      return command.modelSelection !== undefined;
+    default:
+      return false;
+  }
+};
 
 export const routeUserCommand = Effect.fn("UserInstanceRouting.routeUserCommand")(function* (
   command: OrchestrationV2Command,
 ) {
   if (!routed(command)) return command;
   return yield* Effect.gen(function* () {
+    if (!(yield* someInstanceNamesTheUsers)) return command;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const records = yield* threads.getThreadRecords(
       command.threadId,
@@ -130,7 +160,8 @@ export const routeUserCommand = Effect.fn("UserInstanceRouting.routeUserCommand"
     const picked = command.modelSelection ?? thread.modelSelection;
     const modelSelection = yield* mappedSelection(thread.projectId, picked);
     return modelSelection.instanceId !== picked.instanceId &&
-      (yield* canMove(records, picked.instanceId, modelSelection.instanceId))
+      (yield* canMove(records, picked.instanceId, modelSelection.instanceId)) &&
+      !(yield* openedBySchedule(command.threadId))
       ? { ...command, modelSelection }
       : command;
   }).pipe(keepPickOnFailure(command));
@@ -139,7 +170,9 @@ export const routeUserCommand = Effect.fn("UserInstanceRouting.routeUserCommand"
 export const routeUserLaunch = Effect.fn("UserInstanceRouting.routeUserLaunch")(function* (
   input: ThreadLaunch.ThreadLaunchInput,
 ) {
-  if (!threadStartedByUser(input)) return input;
+  const { initialMessage } = input;
+  const signsOut = initialMessage !== undefined && isProviderSignOutPrompt(initialMessage);
+  if (!threadStartedByUser(input) || signsOut) return input;
   return yield* Effect.gen(function* () {
     if (input.reuseExistingThread === true && input.threadId !== undefined) {
       const threads = yield* ThreadManagement.ThreadManagementService;

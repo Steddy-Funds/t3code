@@ -17808,6 +17808,12 @@
     "."
   ],
   "fe1032eecf7fed72": "Agenci uruchomieni tutaj działają na",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " nie jest zainstalowane lub zalogowane, więc Twoje wiadomości pozostają na ",
+    ["own"],
+    "."
+  ],
   "7201881e716c4bea": [
     ["provider"],
     " jest wyłączone, więc Twoje wiadomości pozostają na ",

@@ -645,6 +645,26 @@ describe("the instance the user's messages here run on", () => {
     await expect.element(warning(text)).toBeVisible();
   });
 
+  it.each([
+    { name: "signed out", state: { auth: { status: "unauthenticated" } } },
+    { name: "not installed", state: { installed: false, status: "error" } },
+  ] as const)("warns when the named instance is $name", async ({ state: mineState }) => {
+    await setup();
+    instances({ userInstanceId: mineId });
+    setProviders([
+      { ...provider(), instanceId: sharedId },
+      { ...provider(), instanceId: mineId, ...mineState },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: sharedId }));
+    await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
+    await userEvent.hover(picker());
+    await expect
+      .element(
+        warning("Mine isn't installed or signed in, so your messages stay on Shared."),
+      )
+      .toBeVisible();
+  });
+
   it("names the models the named instance doesn't offer", async () => {
     await setup();
     instances({ userInstanceId: mineId });

@@ -159,6 +159,10 @@ Three of its cases are about a delegated task that the budget paused: `productPr
 
 Claude Code loads T3's tools on demand, so its agents don't see the description until they look. The line about budgets in T3's own instructions is there for that.
 
+## Paused thread cases
+
+`cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.
+
 ## Load schedule cases
 
 `cases/load-schedules.ndjson` checks the `load` schedule. Asked to rerun tests when a slammed machine frees up, an agent schedules a `<=` load task bound to the thread whose prompt deletes the task, never a sleep loop or an interval. The control keeps a nightly request on `fixed_time`.

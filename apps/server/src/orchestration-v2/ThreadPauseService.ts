@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer";
 
 import * as Orchestrator from "./Orchestrator.ts";
 
-/** Pauses a thread for a cause. The thread goes on by itself once its last cause is dropped. */
 export class ThreadPauseService extends Context.Service<
   ThreadPauseService,
   {
@@ -21,7 +20,7 @@ export class ThreadPauseService extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadPauseService") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   return ThreadPauseService.of({
     add: Effect.fn("ThreadPauseService.add")(function* (threadId, cause) {

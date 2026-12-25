@@ -986,7 +986,7 @@ const launchesThread = McpToolAccess.startsThreads(
 
 const handlers = {
   t3_thread_launch: McpToolAccess.afterForwarding(
-    launchesThread,
+    McpToolAccess.unlessPaused(launchesThread),
     (input, environmentId, launched) =>
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();

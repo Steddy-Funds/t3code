@@ -329,7 +329,7 @@ import { useNewThreadPlace, useOpenThreadSandboxed, useStartMachines } from "../
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import {
   primaryServerKeybindingsAtom,
   providersIgnoringCheckedAtAtom,
@@ -341,7 +341,10 @@ import {
   FORK_UNAVAILABLE,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
-import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
+import {
+  offeredQuickActions,
+  quickActionReading,
+} from "@t3tools/client-runtime/state/quick-actions";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import {
   resolveProviderMentionSkillsForCwd,
@@ -652,6 +655,7 @@ export default function ChatView(props: ChatViewProps) {
     selectShellWorktreePath,
   );
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const operateDenied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
@@ -3925,14 +3929,24 @@ export default function ChatView(props: ChatViewProps) {
               : worktreeSetupBlocksSend
                 ? gt`Preparing worktree`
                 : projectCloneSendBlockReason));
-  const quickActions = canOperateThread ? offeredQuickActions(serverProjection) : null;
-  const quickActionsDisabled =
-    sendDisabledReason !== null ||
-    activeEnvironmentUnavailable ||
-    isSendBusy ||
-    queuedRunEdit.isEditing ||
-    pendingApprovals.length > 0 ||
-    pendingUserInputs.length > 0;
+  const quickActions =
+    !operateDenied && (canOperateThread || activeEnvironmentUnavailable)
+      ? offeredQuickActions(serverProjection)
+      : null;
+  const quickActionsDisabledReason = activeEnvironmentUnavailable
+    ? gt`Environment disconnected`
+    : pendingUserInputs.length > 0
+      ? gt`Answer the agent's question first.`
+      : pendingApprovals.length > 0
+        ? gt`Answer the pending approval first.`
+        : queuedRunEdit.isEditing
+          ? gt`Finish editing the queued message first.`
+          : (sendDisabledReason ??
+            (selectedProviderEntry === undefined
+              ? gt`The selected model can't take a message right now.`
+              : isSendBusy
+                ? gt`Submitting message`
+                : null));
   const onQuickAction = useStableCallback((action: ComposerAction) => {
     if (quickActions === null) return;
     const dispatchMode = resolveComposerDispatchMode({
@@ -3945,6 +3959,7 @@ export default function ChatView(props: ChatViewProps) {
       kind: "quick-action",
       offer: quickActions,
       action,
+      reading: quickActionReading(),
     });
     if (!isCoarsePointer) focusComposerStable();
   });
@@ -4717,7 +4732,7 @@ export default function ChatView(props: ChatViewProps) {
                         <ComposerActionRow
                           actions={quickActions.actions}
                           onAction={onQuickAction}
-                          disabled={quickActionsDisabled}
+                          disabledReason={quickActionsDisabledReason}
                         />
                       ) : null}
                     </div>

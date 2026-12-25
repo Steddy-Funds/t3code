@@ -3,6 +3,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { quickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -707,7 +708,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
   const quickActions =
-    props.canOperateThread || props.connectionState !== "connected"
+    !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
       ? (props.quickActions ?? null)
       : null;
   const canTapSend = isRecordingDictation
@@ -1101,7 +1102,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <View className="gap-2 pb-2">
             <ComposerActionRow
               actions={quickActions.actions}
-              onAction={(action) => void handleSend(undefined, { offer: quickActions, action })}
+              onAction={(action) =>
+                void handleSend(undefined, {
+                  offer: quickActions,
+                  action,
+                  reading: quickActionReading(),
+                })
+              }
               disabled={
                 props.connectionState !== "connected" ||
                 !canSendAfterDictation ||

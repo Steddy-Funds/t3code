@@ -11,7 +11,15 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
   input: OrchestrationV2SendQuickActionInput,
   sender: { readonly managesProviders: boolean },
 ) {
-  const { offer, actionId, typed, context, timeZone: _timeZone, ...message } = input;
+  const {
+    offer,
+    actionId,
+    typed,
+    context,
+    readAt: _readAt,
+    timeZone: _timeZone,
+    ...message
+  } = input;
   const action = offer.actions.find((candidate) => candidate.id === actionId);
   if (action === undefined) return STALE;
   const command: MessageDispatchCommand = {

@@ -5,6 +5,7 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import {
   confirmThreadOutboxMessageQueued,
+  sentMessageContent,
   threadOutboxRevision,
   type QueuedThreadMessage,
 } from "./thread-outbox";
@@ -54,7 +55,7 @@ export async function editPendingThreadMessage(message: QueuedThreadMessage): Pr
       );
     }
     try {
-      await mergeComposerDraftContent(draftKey, message);
+      await mergeComposerDraftContent(draftKey, { ...message, ...sentMessageContent(message) });
     } finally {
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }

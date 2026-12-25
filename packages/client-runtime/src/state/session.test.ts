@@ -1,5 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type AuthSessionState } from "@t3tools/contracts";
+import {
+  type AuthSessionState,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2SendQuickActionInput,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,8 +28,10 @@ import {
 } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { requestGuarded } from "../rpc/client.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import { createEnvironmentCommand } from "./runtime.ts";
 import { createEnvironmentSessionAtoms, sessionDeniesScope } from "./session.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -47,7 +59,20 @@ const SESSION = {
   scopes: ["orchestration:read"],
 } satisfies AuthSessionState;
 
-const rpcSession = (): RpcSession => ({ closed: Effect.never }) as unknown as RpcSession;
+const CLICK: OrchestrationV2SendQuickActionInput = {
+  commandId: CommandId.make("click"),
+  threadId: ThreadId.make("thread"),
+  messageId: MessageId.make("message"),
+  creationSource: "web",
+  offer: { runId: RunId.make("run"), actions: [{ id: "merge", label: "Merge it" }] },
+  actionId: "merge",
+  typed: "",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" },
+};
+
+const rpcSession = (client: object = {}): RpcSession =>
+  ({ client, closed: Effect.never }) as unknown as RpcSession;
 
 const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
   reply: (requestNumber: number) => Promise<Response>,
@@ -100,7 +125,7 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
       if (!result.waiting && result._tag !== "Initial") return result;
     }
   });
-  return { transport, originChecks, nextSettled };
+  return { runtime, registry, transport, originChecks, nextSettled };
 });
 
 const unreachable = () => Promise.reject(new TypeError("Network request failed"));
@@ -161,6 +186,45 @@ describe("environment session state", () => {
       yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
       expect(sessionDeniesScope(yield* harness.nextSettled(), "orchestration:read")).toBe(true);
       expect(yield* Ref.get(harness.originChecks)).toBe(1);
+    }),
+  );
+
+  it.effect.each([
+    { scopes: ["orchestration:read"], sent: 0 },
+    { scopes: ["orchestration:read", "orchestration:operate"], sent: 1 },
+  ])("a command that makes its own requests with $scopes sends $sent", ({ scopes, sent }) =>
+    Effect.gen(function* () {
+      const { runtime, registry, transport, nextSettled } = yield* makeHarness(() =>
+        Promise.resolve(Response.json({ ...SESSION, scopes })),
+      );
+      let requests = 0;
+      const method = ORCHESTRATION_V2_WS_METHODS.sendQuickAction;
+      yield* SubscriptionRef.set(
+        transport,
+        Option.some(
+          rpcSession({
+            [method]: () =>
+              Effect.sync(() => {
+                requests += 1;
+                return { type: "stale" };
+              }),
+          }),
+        ),
+      );
+      yield* nextSettled();
+      const command = createEnvironmentCommand(runtime, {
+        label: "test:click",
+        execute: (click: OrchestrationV2SendQuickActionInput) => requestGuarded(method, click),
+      });
+      const result = yield* Effect.promise(() =>
+        command.run(registry, { environmentId: TARGET.environmentId, input: CLICK }),
+      );
+      expect(requests).toBe(sent);
+      if (sent === 0)
+        expect(AsyncResult.isFailure(result) && Cause.squash(result.cause)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: "orchestration:operate",
+        });
     }),
   );
 });

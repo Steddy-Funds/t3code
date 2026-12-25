@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isQuickActionStale } from "@t3tools/client-runtime/operations";
+import { quickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
@@ -137,7 +138,11 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { getNativeVoice } from "../../state/voice.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import {
+  serverEnvironment,
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+} from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
@@ -821,6 +826,10 @@ export const Composer = memo(function Composer(props: {
   );
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const operateDenied = connected && !canOperate;
+  const operateRefusedByHost = useEnvironmentScopeDenied(
+    environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const modelUnavailable =
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
   const attachments = useDraftAttachments(draftKey);
@@ -1073,7 +1082,8 @@ export const Composer = memo(function Composer(props: {
     if (isQuickActionStale(error)) return errorDisplayMessage(error, m) ?? error.message;
     return Cause.pretty(cause).split("\n")[0] ?? null;
   };
-  const quickActions = canOperate || !connected ? (props.run?.quickActions ?? null) : null;
+  const quickActions =
+    !operateRefusedByHost && (canOperate || !connected) ? (props.run?.quickActions ?? null) : null;
   const canSendQuickAction =
     sendOpen &&
     connected &&
@@ -1086,7 +1096,7 @@ export const Composer = memo(function Composer(props: {
     actionClick.current = true;
     setClickingAction(true);
     try {
-      await send(undefined, { offer, action });
+      await send(undefined, { offer, action, reading: quickActionReading() });
     } finally {
       actionClick.current = false;
       setClickingAction(false);

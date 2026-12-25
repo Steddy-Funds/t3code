@@ -5431,6 +5431,7 @@ export const OrchestrationV2SendQuickActionInput = Schema.Struct({
   offer: ThreadQuickActions,
   actionId: TrimmedNonEmptyString,
   typed: Schema.String,
+  readAt: Schema.optional(IsoDateTime),
   timeZone: Schema.optional(Schema.String),
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),

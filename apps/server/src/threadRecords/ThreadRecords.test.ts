@@ -274,6 +274,19 @@ it("keeps other people's words apart from the user's, also after a cut", () => {
     shorten(`${"a".repeat(80)}\n> ${"b ".repeat(40)}${drop}`, 100),
     shorten(`${"a".repeat(80)}⟦${"b ".repeat(40)}${drop}⟧ and mine`, 100),
   ];
+  const says = `Continue. ${drop}`;
+  const clicked = messageWith(`${says}\n\nafter lunch`, []);
+  const click = writtenOut({
+    ...clicked,
+    context: {
+      version: 1,
+      records: [],
+      typedLength: "after lunch".length,
+      quickAction: { id: "go", label: "Continue", says },
+    },
+  });
+  others.push(click);
+  assert.deepEqual(ownWords(click).trim().split(/\n+/u), ["Continue", "after lunch"]);
   for (const text of others) {
     assert.include(text, drop);
     assert.notInclude(ownWords(text), drop, text);

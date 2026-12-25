@@ -215,7 +215,7 @@ import {
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
-import { quickActionsProblem } from "@t3tools/shared/quickActions";
+import { quickActionsProblem, storedQuickActions } from "@t3tools/shared/quickActions";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
@@ -244,6 +244,7 @@ import {
   QuickActionSourcesBeforeStored,
   takeQuickAction,
   withoutQuickAction,
+  withQuickAction,
 } from "./QuickActions.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
@@ -5692,7 +5693,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const { quickActionClick: click, ...sent } = withoutQuickAction(command);
-    if (click === undefined) return sent;
+    if (click === undefined) {
+      if (command.steerFollowUpOfRunId === undefined) return sent;
+      const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+        messageIds: [command.messageId],
+      });
+      const quickAction = messages[0]?.context?.quickAction;
+      return quickAction === undefined ? sent : withQuickAction(sent, quickAction);
+    }
     const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
     const outcome = yield* takeQuickAction({
       command,
@@ -5727,13 +5735,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: outcome.thread,
       });
     }
-    return {
-      ...sent,
-      context: {
-        ...(sent.context ?? { version: 1 as const, records: [] }),
-        quickAction: outcome.action,
-      },
-    };
+    return withQuickAction(sent, outcome.action);
   });
 
   const budgetPauseToEnd = Effect.fn("Orchestrator.budgetPauseToEnd")(function* (
@@ -9451,6 +9453,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? `Thread ${command.threadId} is deleted.`
             : `Thread ${command.threadId} is archived.`,
       });
+    }
+
+    const offerBeforeCompaction =
+      command.idleCompaction === "beforeCacheExpires"
+        ? storedQuickActions(projection.thread, projection.runs)
+        : null;
+    if (offerBeforeCompaction !== null) {
+      const runId = idAllocator.derive.run({
+        threadId: command.threadId,
+        ordinal: nextRunOrdinal(projection),
+      });
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, quickActions: { ...offerBeforeCompaction, runId } },
+      });
+      projection = applyToProjection(projection, event);
     }
 
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
@@ -19994,7 +20018,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
-            withoutGuestAttribution(initialMessage),
+            withoutSenderMarks(initialMessage),
             events,
             effects,
           );

@@ -1,14 +1,43 @@
+// oxlint-disable effecttsgo/global-fetch-in-effect -- A browser origin and a wrong key are sent to the real routes.
 import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
+import {
+  type MailFile,
+  MailFileHash,
+  MailFileName,
+  PEER_LINK_MAIL_ANSWERS_ROUTE,
+  PEER_LINK_MAIL_KEY_HEADER,
+} from "@t3tools/contracts";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { linkTo } from "../peer/PeerLinks.testkit.ts";
-import { agent, linkedMachines, senderMachine, serveMailbox } from "./LinkedMachines.testkit.ts";
-import { colour, says, setTime, snapshotWhere, untilMailIs, words } from "./Mailbox.testkit.ts";
+import {
+  agent,
+  linkedMachines,
+  otherAgent,
+  senderMachine,
+  serveMailbox,
+} from "./LinkedMachines.testkit.ts";
+import {
+  colour,
+  envelopeOf,
+  key,
+  mailId,
+  overLink,
+  says,
+  setTime,
+  snapshotWhere,
+  untilMailIs,
+  words,
+} from "./Mailbox.testkit.ts";
+import { mailFileRouteOf } from "./mailLinkCarrier.ts";
 import type { SentMailState } from "./MailOutbox.ts";
 
 const picksAColour = {
@@ -20,6 +49,19 @@ const picksAColour = {
 const blue = words("", { answers: { colour: { picked: ["Blue"] } } });
 const isState = (state: SentMailState["state"]) => (sent: { readonly status: SentMailState }) =>
   sent.status.state === state;
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const fileOf = Effect.fn("fileOf")(function* (content: string) {
+  const digest = yield* Digest.Digest;
+  const bytes = new TextEncoder().encode(content);
+  const sha256 = MailFileHash.make(yield* digest.digestHex(Digest.sha256, bytes));
+  const file: MailFile = {
+    sha256,
+    bytes: bytes.byteLength,
+    name: MailFileName.make("notes.txt"),
+    mimeType: "text/plain",
+  };
+  return { file, sha256 };
+}, Effect.provide(NodeCrypto.layer));
 const saidIn = (messages: ReadonlyArray<{ readonly by: string; readonly seq: number | null }>) =>
   messages.map(({ by, seq }) => `${seq} ${by}`);
 
@@ -151,6 +193,146 @@ describe("mail over a link", () => {
           ({ status }) => status.state === "queued" && status.stuck !== null,
         );
         assert.deepStrictEqual(status, { state: "queued", stuck: "mailbox_too_old" });
+      }),
+    ),
+  );
+});
+
+describe("who may bring mail and ask for answers", () => {
+  it.effect("a link with the mail's own key, and no browser", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+        const { url, token } = yield* laptop.links.resolve(environmentId);
+        const { file, sha256 } = yield* fileOf("notes");
+        yield* desk.arrivals.deliver({
+          envelope: envelopeOf(mailId, {}, [file]),
+          key,
+          arrivedOver: overLink,
+        });
+        const call = Effect.fn("call")(function* (
+          path: string,
+          headers: Record<string, string>,
+          init: RequestInit = {},
+        ) {
+          const response = yield* Effect.promise(() =>
+            fetch(`${url}${path}`, { ...init, headers: { ...init.headers, ...headers } }),
+          );
+          return { status: response.status, text: yield* Effect.promise(() => response.text()) };
+        });
+        const ask = (headers: Record<string, string>, itsKey = "k") =>
+          call(PEER_LINK_MAIL_ANSWERS_ROUTE, headers, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({
+              asks: [{ mailId, key: itsKey.repeat(43), after: 0, closedAt: null }],
+              arrivals: [],
+              waitSeconds: 0,
+            }),
+          });
+        const linked = { authorization: `Bearer ${token}` };
+        const putAt = (offset: number, body: string, itsKey = "k") =>
+          call(
+            `${mailFileRouteOf(sha256)}?mailId=${mailId}&offset=${offset}`,
+            { ...linked, [PEER_LINK_MAIL_KEY_HEADER]: itsKey.repeat(43) },
+            { method: "PUT", body },
+          );
+
+        assert.strictEqual((yield* ask({})).status, 401);
+        const fromPage = yield* ask({ ...linked, origin: url });
+        assert.strictEqual(fromPage.status, 403);
+        assert.include((yield* ask(linked, "x")).text, `"notFound":["${mailId}"]`);
+        assert.notInclude((yield* ask(linked)).text, mailId);
+
+        assert.include((yield* putAt(0, "notes", "x")).text, "mail_not_found");
+        assert.include((yield* putAt(0, "no")).text, `"receivedBytes":2`);
+        assert.include((yield* putAt(0, "notes")).text, `"receivedBytes":2`);
+        assert.include((yield* putAt(2, "xyz")).text, "wrong_hash");
+        assert.include((yield* putAt(0, "no")).text, `"arriving"`);
+        desk.disk.free = 10 * 1024 ** 3 - 1;
+        assert.include((yield* putAt(2, "tes")).text, "left_with_sender");
+        desk.disk.free = Number.POSITIVE_INFINITY;
+        assert.include((yield* putAt(2, "tes")).text, `"here"`);
+
+        const other = yield* senderMachine(environmentId);
+        yield* linkTo(other.links, desk.peer, "read-only");
+        const readOnly = yield* other.links.resolve(environmentId);
+        const refused = yield* ask({ authorization: `Bearer ${readOnly.token}` });
+        assert.include(refused.text, "link_read_only");
+      }),
+    ),
+  );
+});
+
+describe("what an agent sends", () => {
+  it.effect("goes once for one request id, stays with its caller and can be taken back", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, until } = yield* laptop.start;
+        laptop.wire.state = "down";
+        const request = { caller: agent, draft: picksAColour, clientRequestId: "one" };
+        const [first, again] = yield* Effect.all([outbox.send(request), outbox.send(request)], {
+          concurrency: 2,
+        });
+        assert.strictEqual(first.id, again.id);
+        const reused = yield* outbox
+          .send({ ...request, draft: { ...picksAColour, title: "Another" } })
+          .pipe(Effect.flip);
+        assert.strictEqual(reused._tag, "MailRequestReusedError");
+        const theirs = yield* outbox.send({ ...request, caller: otherAgent });
+        assert.notStrictEqual(theirs.id, first.id);
+        const notTheirs = yield* outbox
+          .read({ caller: otherAgent, mailId: first.id })
+          .pipe(Effect.flip);
+        assert.strictEqual(notTheirs._tag, "MailNotFoundError");
+
+        const cantReach = yield* until(
+          outbox.read({ caller: agent, mailId: first.id }),
+          ({ status }) => status.state === "queued" && status.stuck !== null,
+        ).pipe(Effect.andThen(outbox.withdraw({ caller: agent, mailId: first.id })), Effect.flip);
+        assert.strictEqual(cantReach._tag, "MailboxUnreachableError");
+        laptop.wire.state = "up";
+        const { status } = yield* outbox.withdraw({ caller: agent, mailId: first.id });
+        assert.strictEqual(status.state, "closed");
+
+        yield* TestClock.adjust("2 seconds");
+        yield* until(outbox.read({ caller: otherAgent, mailId: theirs.id }), isState("open"));
+        yield* desk.mailbox.reply(says("answer", blue, 1, theirs.id));
+        const late = yield* outbox
+          .withdraw({ caller: otherAgent, mailId: theirs.id })
+          .pipe(Effect.flip);
+        assert.strictEqual(late._tag, "MailAlreadyClosedError");
+        yield* TestClock.adjust("10 seconds");
+        const { mails } = yield* desk.mailbox.closed({});
+        assert.deepStrictEqual(
+          mails.map(({ id }) => id),
+          [theirs.id],
+        );
+      }),
+    ),
+  );
+
+  it.effect("reaches this machine's own mailbox with its file, and no link at all", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const here = yield* senderMachine();
+        const { outbox, mailbox, until } = yield* here.start;
+        const path = yield* here.file("notes.txt", "notes");
+        const { id } = yield* outbox.send({
+          caller: agent,
+          draft: { ...picksAColour, files: [{ path }] },
+        });
+        yield* until(outbox.read({ caller: agent, mailId: id }), isState("open"));
+        yield* mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        const { messages } = yield* until(
+          outbox.read({ caller: agent, mailId: id }),
+          isState("answered"),
+        );
+        assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
+        assert.deepStrictEqual(here.wire.calls, []);
       }),
     ),
   );

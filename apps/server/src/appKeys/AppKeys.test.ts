@@ -619,6 +619,8 @@ describe("AppKeys", () => {
       yield* TICK;
       assert.strictEqual(yield* usdOf(server), 3);
       assert.isNull(yield* server.appKeys.forThread(THREAD, atGateway));
+      const second = yield* Effect.flip(server.appKeys.make({ threadId: THREAD, label: "eval" }));
+      assert.strictEqual(second.reason, "thread_ended");
       yield* server.stop;
       yield* TestClock.adjust("40 days");
       server = yield* startServer(gateway);

@@ -1442,6 +1442,8 @@
   "6783923ca6581fcb": "Intentó leer TalkTo",
   "75d7bfffbbe16453": "Salió de TalkTo",
   "519f58bd17a2e607": "Intentó salir de TalkTo",
+  "e4a7f1518d581cbb": "Ofreció acciones rápidas",
+  "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3060,6 +3062,7 @@
   "65dacd78e64ee408": "Este navegador no puede decodificar la transmisión de este dispositivo (WebCodecs no disponible).",
   "d3136d981487784d": "Puede que tu DNS o tu firewall estén bloqueando T3 Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",
+  "8926458a96d123cb": "Esa acción rápida ya no se ofrece. No se ha enviado nada.",
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
@@ -3537,6 +3540,14 @@
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
   "706d2488c425d873": "Credenciales y claves para los comandos en los sandboxes de este proyecto. Un agente indica la que necesita un comando, y el comando la recibe como variable de entorno.",
   "2839fda8f264bc95": "Usa letras, dígitos y guiones bajos, y no empieces por un dígito.",
+  "6ab220a47fc9da98": "Los shells y otros programas usan este nombre. Elige otro.",
+  "7ca8872969111be0": "T3 Code o un agente usa este nombre. Elige otro.",
+  "abbcb5a546445722": "Introduce una ruta que empiece por / y solo tenga letras, dígitos y . _ ~ / -",
+  "d9cd1defd2829680": "La clave propia del hilo",
+  "05f2a29daf51d07e": "La dirección del gateway",
+  "d8ba83559e598953": "Un valor vacío",
+  "2ba71d4b421cd138": "T3 Code no define este valor. Usa la clave, la dirección o nada.",
+  "ce0698ebfef7e6fb": ["La dirección del gateway, seguida de ", ["path"]],
   "a25bd35d23a77e9a": "Un comando ya usa este nombre. Elige otro.",
   "9be7fe1b4a4908ea": ["Introduce entre ", ["min"], " y ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "En reposo",
@@ -18304,6 +18315,9 @@
   "cd2acbace965052d": "Una o dos letras o números.",
   "fc10b8da35c8560e": "O pega cualquier emoji",
   "4051af9bdf152942": "Guardar icono",
+  "1adf67467381f999": "Variables para apps",
+  "7ac188b474401a46": "No se pudieron guardar las variables",
+  "a8436e3ceab80365": ["Cambiar ", ["name"]],
   "b752d257b98e76e8": "Repositorio Git",
   "bf3283f05a785a2d": "Carpeta",
   "e9e59cea46148bff": "No encontrada",
@@ -18332,6 +18346,25 @@
   "745ae24b44c20aea": ["Reemplazar el valor de ", ["name"]],
   "81ab183754e08ba1": ["Permitir que los agentes usen ", ["name"]],
   "9ae3279ec45de26c": ["Este proyecto ya tiene ", ["name"], "."],
+  "fd7771222f22f843": "Cambiar",
+  "a59881f41996f82a": "Quitar",
+  "18b571e9c92a129a": [
+    "Las variables de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " están desactivadas en este proyecto."
+  ],
+  "87ffe02f81c711d3": "Añadir una variable",
+  "1a7279d9b40bef27": [
+    "Cambiar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Los hilos la reciben la próxima vez que se inicie su agente.",
   "c978eb836bac1834": "Pega la credencial o la clave",
   "9a8be057d0a6aea3": "Añadir valor",
   "b7088cd1c566d9c9": "Reemplazar",
@@ -18348,6 +18381,8 @@
   "e178160e3f691fbf": "Estos ajustes no volverán a mostrarlo. Los agentes pueden usarlo en cuanto se guarde, para todo lo que permita la clave. Si un comando lo escribe en un archivo, quienes puedan abrir los archivos del hilo lo verán allí.",
   "d42a5963d29c7bdf": "Revoca también la clave anterior donde se creó, ya que un sandbox aún puede tener una copia.",
   "5e30f0a44711f04a": "Nombre",
+  "8927bbb505465027": "Valor",
+  "5a26ff6ca8c32058": "Ruta después de la dirección (opcional)",
   "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "No se pudo guardar la regla de agrupación",
   "15acc9e2fc4d0919": ["Regla de agrupación de ", ["path"], " en ", ["environment"]],
@@ -21766,6 +21801,7 @@
   "2188f8c4a49df39f": "pull request pr revisión guiada guía preferencias gusto prompt personalizado",
   "461a015c5a76d153": "comandos scripts configuración ejecutar servidor de desarrollo checkout worktree t3.json importar",
   "fa837fdbe5649031": "carpetas seguidas multi repo espacio de trabajo code-workspace volver a escanear añadir carpeta",
+  "d80a2a9cd65693f8": "modelo gateway clave dirección variable de entorno eval script coste hilo t3.json modelEnv",
   "d842bbb512f50220": "sandbox secreto credencial clave token contraseña variable de entorno npm registro privado",
   "56530cce23d87a06": "Icono del entorno",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio portátil escritorio servidor nube vm",
@@ -24405,6 +24441,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Creó ", ["count"], " clave de app"],
+        "other": ["Creó ", ["count"], " claves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó crear ", ["count"], " clave de app"],
+        "other": ["Intentó crear ", ["count"], " claves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24489,6 +24545,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para una app que llama a modelos por su cuenta, como una eval o un script. El shell de un agente recibe estas variables con una clave del gateway propia del hilo, así que las llamadas de la app cuentan en ese hilo.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24830,10 +24887,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Responde primero a la pregunta del agente.",
+  "7fea305c127e112d": "Responde primero a la aprobación pendiente.",
+  "dd363128300f4cb9": "El modelo seleccionado no puede recibir mensajes ahora mismo.",
+  "916e8f2b3e934b62": "Termina primero de editar el mensaje en cola.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

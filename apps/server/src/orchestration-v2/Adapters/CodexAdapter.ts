@@ -1867,16 +1867,25 @@ function codexMcpServerNames(config: {
   };
 }
 
+const CODEX_SHELL_VARIABLE = "shell_environment_policy.set.";
+
 type CodexKeyConfig = Readonly<Record<string, string>>;
 
-const keyConfigIn = (config: Readonly<Record<string, Schema.Json>>): CodexKeyConfig =>
+const shellKeyConfig = (
+  policy: Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "shellEnvironment">,
+): CodexKeyConfig =>
   Object.fromEntries(
-    Object.entries(config).flatMap(([name, value]) =>
-      name.endsWith(".experimental_bearer_token") && typeof value === "string"
-        ? [[name, value]]
-        : [],
-    ),
+    Object.entries(ProviderAdapter.shellEnvironment(policy))
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([name, value]) => [`${CODEX_SHELL_VARIABLE}${name}`, value]),
   );
+
+const keyConfigDigest = (config: CodexKeyConfig) => {
+  const [key] = Object.values(config);
+  return ProviderAdapter.gatewayKeyDigest(
+    key === undefined ? undefined : { gatewayKey: Redacted.make(key) },
+  );
+};
 
 const isSameKeyConfig = (left: CodexKeyConfig, right: CodexKeyConfig) =>
   JSON.stringify(left) === JSON.stringify(right);
@@ -2110,7 +2119,7 @@ function readCodexProtocolPath(value: unknown, ...path: ReadonlyArray<string>): 
 
 /** Codex sets this on every command it starts, to that command's item id. */
 const CODEX_COMMAND_ITEM_ENV = "CODEX_TOOL_CALL_ID";
-const CODEX_THREAD_ENV_CONFIG_KEY = `shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`;
+const CODEX_THREAD_ENV_CONFIG_KEY = `${CODEX_SHELL_VARIABLE}${PortScanner.AGENT_THREAD_ENV}`;
 
 /**
  * One app-server serves every Codex thread on an instance, so each frame is routed to the
@@ -2230,7 +2239,7 @@ function redactCodexProtocolValue(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, nested]) => [
       key,
-      isSensitiveCodexProtocolKey(key)
+      isSensitiveCodexProtocolKey(key) || key.startsWith(CODEX_SHELL_VARIABLE)
         ? "[REDACTED]"
         : isVariableMap(key, nested)
           ? Object.fromEntries(Object.keys(nested).map((name) => [name, "[REDACTED]"]))
@@ -2517,6 +2526,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     computeV1: true,
+    keepsShellEnvironmentFromItsProcess: true,
     computeSignIn: Effect.gen(function* () {
       const { source, settings } = yield* computeRuntime;
       const route = yield* codexRoute(fileSystem, source, settings);
@@ -2880,17 +2890,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const wantedKeyConfig = (nativeThreadId: string) =>
           wantedKeyConfigs.get(nativeThreadId) ?? {};
         const keyConfigOf = Effect.fnUntraced(function* (
-          policy: Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "gatewayKey"> | undefined,
+          policy:
+            | Pick<ProviderAdapter.ProviderAdapterRuntimePolicy, "gatewayKey" | "shellEnvironment">
+            | undefined,
           loadedBefore?: string,
         ) {
           if (policy === undefined) return wantedKeyConfig(loadedBefore ?? "");
-          if (policy.gatewayKey === undefined) return {};
+          const shell = shellKeyConfig(policy);
+          if (policy.gatewayKey === undefined) return shell;
           const provider = yield* adapterOptions.keyProvider ?? Effect.undefined;
           if (provider === undefined)
             return yield* toProtocolError(
               "T3 Code couldn't read the model provider in Codex's config.toml, so the turn did not start.",
             );
           return {
+            ...shell,
             [`model_providers.${provider}.experimental_bearer_token`]: Redacted.value(
               policy.gatewayKey,
             ),
@@ -9200,6 +9214,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const resumeNativeThread = Effect.fn("CodexAdapter.resumeNativeThread")(function* (
           threadId: string,
           mcpServerNames: CodexMcpServerNames,
+          keyConfig: CodexKeyConfig,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
           const resume = client.raw.request("thread/resume", { threadId, ...params });
@@ -9232,7 +9247,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   mcpServerNames,
                   Object.hasOwn(params.config, "features.async_compaction"),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
-                  keyConfigIn(params.config),
+                  keyConfig,
                 );
               }),
             ),
@@ -9326,7 +9341,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         const loadOnKey = Effect.fn("CodexAdapter.loadOnKey")(function* (
           nativeThreadId: string,
-          turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+          turnInput: Omit<ProviderAdapter.ProviderAdapterTakeGatewayKeyInput, "message">,
         ) {
           const loaded = loadedConfig.get(nativeThreadId);
           if (loaded === undefined) return;
@@ -9348,7 +9363,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             yield* Effect.logWarning("Codex kept a thread loaded, so it keeps its key", {
               threadId,
             });
-          yield* resumeNativeThread(nativeThreadId, mcpServerNames, {
+          yield* resumeNativeThread(nativeThreadId, mcpServerNames, keyConfig, {
             excludeTurns: true,
             ...codexThreadRuntimeParams({
               guardEnv: guardEnvironment.env(),
@@ -9420,7 +9435,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
-              yield* resumeNativeThread(threadId, mcpServerNames, {
+              yield* resumeNativeThread(threadId, mcpServerNames, pinned.keyConfig, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   guardEnv: guardEnvironment.env(),
@@ -9893,7 +9908,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 backgroundCompactionEnabled,
               ]).pipe(
                 Effect.flatMap(([mcpSession, mcpServerNames, backgroundCompaction]) =>
-                  resumeNativeThread(threadId, mcpServerNames, {
+                  resumeNativeThread(threadId, mcpServerNames, wantedKeyConfig(threadId), {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       guardEnv: guardEnvironment.env(),
@@ -10062,6 +10077,31 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return false;
           }),
           hasLiveCommands,
+          takeGatewayKey: Effect.fn("CodexAdapter.takeGatewayKey")(
+            function* (input) {
+              const nativeThreadId = yield* getNativeThreadId(input.providerThread);
+              yield* loadOnKey(nativeThreadId, input).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Couldn't load a Codex thread on another key", {
+                    threadId: input.threadId,
+                    cause,
+                  }),
+                ),
+              );
+              const loaded = loadedConfig.get(nativeThreadId);
+              return loaded === undefined
+                ? ProviderAdapter.gatewayKeyDigest(input.runtimePolicy)
+                : keyConfigDigest(loaded.keyConfig);
+            },
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Failed to load a thread on its gateway key",
+                  cause,
+                }),
+            ),
+          ),
           // Untraced: the run's event stream calls this once per provider event.
           hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
             const contexts = [
@@ -10180,7 +10220,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const asyncCompaction = yield* backgroundCompactionEnabled;
-              const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
+              const keyConfig = yield* keyConfigOf(threadInput.runtimePolicy, nativeThreadId);
+              const resume = resumeNativeThread(nativeThreadId, mcpServerNames, keyConfig, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   guardEnv: guardEnvironment.env(),
@@ -10189,7 +10230,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   mcpServerNames,
-                  keyConfig: yield* keyConfigOf(threadInput.runtimePolicy, nativeThreadId),
+                  keyConfig,
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -11541,7 +11582,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (!loaded) {
                 const mcpServerNames = yield* readMcpServerNames(cwd);
                 const asyncCompaction = yield* backgroundCompactionEnabled;
-                yield* resumeNativeThread(threadId, mcpServerNames, {
+                const keyConfig = yield* keyConfigOf(threadInput.runtimePolicy, threadId);
+                yield* resumeNativeThread(threadId, mcpServerNames, keyConfig, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     guardEnv: guardEnvironment.env(),
@@ -11550,7 +11592,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     mcpServerNames,
-                    keyConfig: yield* keyConfigOf(threadInput.runtimePolicy, threadId),
+                    keyConfig,
                   }),
                 });
               }

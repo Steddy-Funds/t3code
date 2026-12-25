@@ -1636,6 +1636,8 @@
   "6783923ca6581fcb": "Próbowano odczytać TalkTo",
   "75d7bfffbbe16453": "Opuszczono TalkTo",
   "519f58bd17a2e607": "Próbowano opuścić TalkTo",
+  "e4a7f1518d581cbb": "Zaproponowano szybkie działania",
+  "bc2470c18eff3d91": "Próbowano zaproponować szybkie działania",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3713,6 +3715,7 @@
   "65dacd78e64ee408": "Ta przeglądarka nie może dekodować strumienia tego urządzenia (WebCodecs niedostępne).",
   "d3136d981487784d": "Twoje DNS lub zapora sieciowa może blokować T3 Connect. Spróbuj innej sieci, na przykład innego Wi-Fi lub danych komórkowych.",
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
+  "8926458a96d123cb": "To szybkie działanie nie jest już proponowane. Nic nie wysłano.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Adres URL gita",
   "6e7f53f8debf9323": "URL",
@@ -4209,6 +4212,14 @@
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
   "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
   "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "6ab220a47fc9da98": "Powłoki i inne programy same używają tej nazwy. Wybierz inną.",
+  "7ca8872969111be0": "T3 Code lub agent sam używa tej nazwy. Wybierz inną.",
+  "abbcb5a546445722": "Podaj ścieżkę, która zaczyna się od / i zawiera tylko litery, cyfry oraz . _ ~ / -",
+  "d9cd1defd2829680": "Własny klucz wątku",
+  "05f2a29daf51d07e": "Adres bramy",
+  "d8ba83559e598953": "Pusta wartość",
+  "2ba71d4b421cd138": "T3 Code nie ustawia tej wartości. Użyj klucza, adresu albo pustej wartości.",
+  "ce0698ebfef7e6fb": ["Adres bramy, a po nim ", ["path"]],
   "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
   "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "919ef6f81dd41eb6": "Uśpiony",
@@ -19785,6 +19796,9 @@
   "cd2acbace965052d": "Jedna lub dwie litery albo cyfry.",
   "fc10b8da35c8560e": "Albo wklej dowolny emoji",
   "4051af9bdf152942": "Zapisz ikonę",
+  "1adf67467381f999": "Zmienne dla aplikacji",
+  "7ac188b474401a46": "Nie udało się zapisać zmiennych",
+  "a8436e3ceab80365": ["Zmień ", ["name"]],
   "b752d257b98e76e8": "Repozytorium gita",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Brak",
@@ -19813,6 +19827,25 @@
   "745ae24b44c20aea": ["Zastąp wartość ", ["name"]],
   "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
   "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "fd7771222f22f843": "Zmień",
+  "a59881f41996f82a": "Usuń",
+  "18b571e9c92a129a": [
+    "Zmienne z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " są wyłączone w tym projekcie."
+  ],
+  "87ffe02f81c711d3": "Dodaj zmienną",
+  "1a7279d9b40bef27": [
+    "Zmień ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Wątki otrzymają ją przy następnym uruchomieniu agenta.",
   "c978eb836bac1834": "Wklej dane logowania lub klucz",
   "9a8be057d0a6aea3": "Dodaj wartość",
   "b7088cd1c566d9c9": "Zastąp",
@@ -19829,6 +19862,8 @@
   "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
   "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
   "5e30f0a44711f04a": "Nazwa",
+  "8927bbb505465027": "Wartość",
+  "5a26ff6ca8c32058": "Ścieżka po adresie (opcjonalnie)",
   "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
   "15acc9e2fc4d0919": ["Reguła grupowania dla ", ["path"], " na ", ["environment"]],
@@ -23338,6 +23373,7 @@
   "2188f8c4a49df39f": "pull request pr prowadzony przegląd przewodnik preferencje gust prompt własne",
   "461a015c5a76d153": "komendy skrypty konfiguracja uruchom serwer dev checkout worktree t3.json import",
   "fa837fdbe5649031": "śledzone foldery multi repo obszar roboczy code-workspace przeskanuj ponownie dodaj folder",
+  "d80a2a9cd65693f8": "model brama klucz adres zmienna środowiskowa eval skrypt koszt wątek t3.json modelEnv",
   "d842bbb512f50220": "piaskownica sekret logowanie klucz token hasło zmienna środowiskowa npm prywatny rejestr",
   "56530cce23d87a06": "Ikona środowiska",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
@@ -26131,6 +26167,30 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Utworzono ", ["count"], " klucze aplikacji"],
+        "many": ["Utworzono ", ["count"], " kluczy aplikacji"],
+        "one": ["Utworzono ", ["count"], " klucz aplikacji"],
+        "other": ["Utworzono ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano utworzyć ", ["count"], " klucze aplikacji"],
+        "many": ["Próbowano utworzyć ", ["count"], " kluczy aplikacji"],
+        "one": ["Próbowano utworzyć ", ["count"], " klucz aplikacji"],
+        "other": ["Próbowano utworzyć ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -26215,6 +26275,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Dla aplikacji, która sama wywołuje modele, na przykład evala lub skryptu. Powłoka agenta otrzymuje te zmienne z własnym kluczem bramy danego wątku, więc wywołania aplikacji liczą się w tym wątku.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -26566,10 +26627,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Najpierw odpowiedz na pytanie agenta.",
+  "7fea305c127e112d": "Najpierw odpowiedz na oczekującą prośbę o zatwierdzenie.",
+  "dd363128300f4cb9": "Wybrany model nie może teraz przyjąć wiadomości.",
+  "916e8f2b3e934b62": "Najpierw dokończ edycję wiadomości w kolejce.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

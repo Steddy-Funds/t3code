@@ -14,6 +14,7 @@ import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
 import { runsWithDetails, withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -558,6 +559,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   const projection = thread?.projection ?? null;
   const promptSuggestion = usePromptSuggestion(environmentId, shell, projection?.runs ?? []);
+  const quickActions = offeredQuickActions(projection);
   const isProviderSubagent = shell !== null && isProviderNativeSubagentThread(shell.source);
   const handoffClosesComposer = shell !== null && threadHandoffClosesComposer(shell.handoff);
   const canMoveThreads = useCanMoveThreads(environmentId);
@@ -1281,6 +1283,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       userInput: approval === null ? userInput : null,
       approvals: composerApprovals,
       promptSuggestion: approval === null && userInput === null ? promptSuggestion : null,
+      quickActions,
+      requestOpen: approval !== null || userInput !== null,
       onStop: stableStop,
       onResume: stableResume,
     }),
@@ -1288,6 +1292,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       approval,
       composerApprovals,
       promptSuggestion,
+      quickActions,
       runControls,
       stableResume,
       stableStop,

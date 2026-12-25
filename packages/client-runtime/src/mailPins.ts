@@ -10,15 +10,9 @@ import {
 } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
 
-const SHOWN_AS_TITLE_CHARS = 48;
+import { mailFilesToShow, phoneVersions } from "./state/mailFiles.ts";
 
-const SHOWN_PICTURE_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "image/avif",
-]);
+const SHOWN_AS_TITLE_CHARS = 48;
 
 type MailMessages = ReadonlyArray<MailMessageView>;
 
@@ -73,33 +67,11 @@ const highestPin = (pins: ReadonlyArray<MailPin>) => Math.max(0, ...pins.map(({ 
 export function mailPictures<File extends MailFile>(
   files: ReadonlyArray<File>,
 ): ReadonlyArray<MailPicture<File>> {
-  const pictures = new Map(
-    files
-      .filter(({ mimeType }) => SHOWN_PICTURE_TYPES.has(mimeType))
-      .map((file) => [file.name, file]),
-  );
-  const mobileOf = new Map<string, File>();
-  const shownBeside = new Set<string>();
-  for (const { name, mobile: mobileName } of pictures.values()) {
-    const mobile = mobileName === undefined ? undefined : pictures.get(mobileName);
-    if (
-      mobile === undefined ||
-      mobile.name === name ||
-      shownBeside.has(name) ||
-      shownBeside.has(mobile.name) ||
-      mobileOf.has(mobile.name)
-    ) {
-      continue;
-    }
-    mobileOf.set(name, mobile);
-    shownBeside.add(mobile.name);
-  }
-  return [...pictures.values()]
-    .filter(({ name }) => !shownBeside.has(name))
-    .map((file) => {
-      const mobile = mobileOf.get(file.name);
-      return mobile === undefined ? { file } : { file, mobile };
-    });
+  const phoneOf = phoneVersions(files);
+  return mailFilesToShow(files, new Set()).pictures.map((file) => {
+    const mobile = phoneOf.get(file.name);
+    return mobile === undefined ? { file } : { file, mobile };
+  });
 }
 
 export const mailPicturesOf = (messages: MailMessages, seq: number): ReadonlyArray<MailPicture> =>

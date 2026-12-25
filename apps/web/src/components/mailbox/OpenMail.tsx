@@ -30,11 +30,12 @@ import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
+import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
-import { MailPicturePreview } from "./MailPictures";
+import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
 import { MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
@@ -154,6 +155,7 @@ function MailPage({
 }) {
   const dockWidth = useComposerDockWidthStore(({ width }) => width);
   const isSidebarVisible = useSidebarVisibility();
+  const { isMobile } = useSidebarMobile();
   const [isDropping, setIsDropping] = useState(false);
   const goOn = useGoOn(mail, queue);
   const mailRef = { environmentId, mailId: mail.id };
@@ -177,7 +179,14 @@ function MailPage({
         />
       }
     >
-      <MailPicturePreview mailRef={mailRef} machine={machine}>
+      <MailPinsProvider
+        mailRef={mailRef}
+        machine={machine}
+        messages={mail.messages}
+        comments={control.reply.comments}
+        canComment={control.canReply && !control.sending}
+        onChange={(update) => changeMailDraft(mailRef, update)}
+      >
         <div
           className="@container/mail min-h-0 flex-1"
           onDragOver={(event) => {
@@ -207,7 +216,7 @@ function MailPage({
           >
             <div
               tabIndex={-1}
-              data-workspace-focus-default
+              data-workspace-focus-default={isMobile ? "" : undefined}
               className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
             >
               <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
@@ -245,7 +254,7 @@ function MailPage({
             </aside>
           </div>
         </div>
-      </MailPicturePreview>
+      </MailPinsProvider>
     </MailboxShell>
   );
 }

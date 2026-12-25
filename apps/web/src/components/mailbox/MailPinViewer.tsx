@@ -5,6 +5,7 @@ import {
   type MailPin,
   mailPinsOn,
 } from "@t3tools/client-runtime/mail-pins";
+import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import {
   MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_COMMENTS,
@@ -30,6 +31,7 @@ import { textDirection } from "~/textDirection";
 
 import { PinCardBeside, PinMarker } from "../chat/imageComments/ImagePinLayer";
 import { ZoomableImage, type ZoomableImageHandle } from "../chat/ZoomableImage";
+import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -89,10 +91,11 @@ export function MailPinViewer({
   const [layout, setLayout] = useState<"single" | "side-by-side">("side-by-side");
   const [current, setCurrent] = useState(at.file);
   const [card, setCard] = useState<PinCard | null>(() => {
-    const pin = mailPinsOn(pins.messages, pins.comments, at).waiting.find(
-      ({ id }) => id === at.pinId,
-    );
-    return pin === undefined ? null : { ...pin, kind: "waiting", file: at.file };
+    const { sent, waiting } = mailPinsOn(pins.messages, pins.comments, at);
+    const isAsked = ({ id }: MailPin) => id === at.pinId;
+    const pin = waiting.find(isAsked) ?? sent.find(isAsked);
+    if (pin === undefined) return null;
+    return { ...pin, file: at.file, kind: waiting.includes(pin) ? "waiting" : "sent" };
   });
   const stageRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<ZoomableImageHandle>(null);
@@ -148,6 +151,7 @@ export function MailPinViewer({
     setCard({ kind: "new", id: randomUUID(), file, ...point, text: "" });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLVideoElement) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const panned = firstRef.current?.pan(event.key) || secondRef.current?.pan(event.key);
     if (!panned) {
@@ -334,14 +338,13 @@ function ViewerPicture({
 }) {
   const gt = useGT();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const { environmentId, mailId } = pins.mailRef;
   const resource =
-    file.state === "here"
-      ? ({ _tag: "mail-file", mailId: pins.mailId, sha256: file.sha256 } as const)
-      : null;
+    file.state === "here" ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const) : null;
   const asset = useShownImageAssetUrlState(
-    pins.environmentId,
+    environmentId,
     resource,
-    useAssetUrlState(pins.environmentId, resource),
+    useAssetUrlState(environmentId, resource),
   );
   const src = asset._tag === "Success" ? asset.url : null;
   const problem =
@@ -376,6 +379,15 @@ function ViewerPicture({
           aria-busy="true"
           className="h-48 w-(--media-width) max-w-lg rounded-lg border border-white/10"
         />
+      ) : mailFileShows(file) === "video" ? (
+        <MediaVideoPlayer
+          src={src}
+          label={title}
+          autoPlay
+          preload="metadata"
+          className="max-w-(--media-width)"
+          videoClassName="aspect-auto max-h-[calc(100dvh-10rem)] w-auto max-w-(--media-width) rounded-lg"
+        />
       ) : (
         <ZoomableImage
           key={src}
@@ -385,7 +397,7 @@ function ViewerPicture({
           mimeType={file.mimeType}
           widthShare={widthShare}
           onError={() => setFailedSrc(src)}
-          onPin={onPin}
+          onPin={pins.canComment ? onPin : undefined}
         >
           <MailPinLayer
             pins={pins}
@@ -470,7 +482,7 @@ function MailPinLayer({
         >
           <div className="flex min-h-9 items-center justify-between gap-2 px-3 pt-1 text-xs font-medium text-muted-foreground">
             <span className="min-w-0 wrap-anywhere">{heading}</span>
-            {card.kind === "waiting" ? (
+            {card.kind === "waiting" && pins.canComment ? (
               <Button
                 variant="ghost-muted"
                 size="icon-xs"
@@ -484,7 +496,7 @@ function MailPinLayer({
               </Button>
             ) : null}
           </div>
-          {card.kind === "sent" ? (
+          {card.kind === "sent" || !pins.canComment ? (
             <p
               className="max-h-[min(24rem,60vh)] overflow-y-auto px-3 pb-3 text-sm whitespace-pre-wrap wrap-anywhere"
               dir={textDirection(card.text)}

@@ -36,13 +36,13 @@ describe("pictures named in the text", () => {
   });
 });
 
-it("lists each picture once, by group, without phone versions and those in the text", () => {
+it("lists each picture once, by group, numbered with those in the text that it leaves out", () => {
   const files = [
     picture("cart.png", { mobile: "cart-phone.png", group: "Checkout" }),
     picture("home.png", { group: "Home" }),
     picture("cart-phone.png", { group: "Checkout" }),
+    picture("named.png", { group: "Checkout" }),
     picture("pay.png", { group: "Checkout" }),
-    picture("named.png"),
     { name: "report.html", mimeType: "text/html" },
     { name: "logo.svg", mimeType: "image/svg+xml" },
   ];
@@ -53,8 +53,8 @@ it("lists each picture once, by group, without phone versions and those in the t
       ...inGroup.map(({ file, place }) => `${place} ${file.name}`),
     ]),
   ).toEqual([
-    ["Checkout", "1 cart.png", "2 pay.png"],
-    ["Home", "3 home.png"],
+    ["Checkout", "1 cart.png", "3 pay.png"],
+    ["Home", "4 home.png"],
   ]);
   expect(pictures.map(({ name }) => name)).toEqual(["cart.png", "pay.png", "home.png"]);
   expect(downloads.map(({ name }) => name)).toEqual(["report.html", "logo.svg"]);

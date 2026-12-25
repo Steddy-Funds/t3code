@@ -180,6 +180,7 @@ import {
   startSideChat,
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
+import { ComposerActionRow, type ComposerActionRowProps } from "./ComposerActionRow.tsx";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
@@ -592,6 +593,7 @@ export const Composer = memo(function Composer(props: {
   readonly workspaceMissing?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
+  readonly actionRow?: ComposerActionRowProps | undefined;
   readonly onFocusChange?: (focused: boolean) => void;
   /** An existing thread's run: Stop, Resume, the send-mode menu and approvals a send declines. */
   readonly run?: {
@@ -1748,6 +1750,11 @@ export const Composer = memo(function Composer(props: {
           {message}
         </Text>
       )}
+      {props.actionRow && props.actionRow.actions.length > 0 ? (
+        <View layout={{ gap: 8, paddingBottom: 2 }}>
+          <ComposerActionRow {...props.actionRow} />
+        </View>
+      ) : null}
       <ComposerSurface radius={pillRadius}>
         {showAttachmentStrip ? (
           <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>

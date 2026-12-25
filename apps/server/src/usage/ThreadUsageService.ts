@@ -408,6 +408,7 @@ export interface ThreadUsageTreesInput {
   /** Names no thread of another environment; the totals still hold their use. */
   readonly ownNamesOnly?: boolean | undefined;
   readonly treeOnly?: boolean | undefined;
+  readonly costOnly?: boolean | undefined;
 }
 
 export interface ThreadUsageLinkInput extends ThreadUsageTreesInput {
@@ -486,7 +487,7 @@ const withoutAnswers = <
   Given extends { readonly firstAt: string } | { readonly row: { readonly firstAt: string } },
 >(
   given: ReadonlyArray<Given>,
-  answers: ReadonlyArray<ThreadOrders.ThreadOrder>,
+  answers: ReadonlyArray<Omit<ThreadOrders.ThreadOrder, "runIds">>,
   pairOf: (one: Given) => { readonly sender: ThreadId; readonly receiver: ThreadId },
 ) => {
   const wroteAt = new Map(
@@ -660,7 +661,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
   /** The threads' records, each turn with what the provider's logs corrected of its usage. */
   const correctedRecords = Effect.fnUntraced(function* (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone?: boolean },
+    options?: { readonly alone?: boolean; readonly costOnly?: boolean },
   ) {
     const records = yield* sources.records(threadIds, options);
     const corrections = yield* sources.corrections([...records.threads.keys()]);
@@ -681,7 +682,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
 
   const readRecords = Effect.fnUntraced(function* (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone?: boolean },
+    options?: { readonly alone?: boolean; readonly costOnly?: boolean },
   ) {
     return yield* Effect.all(
       [correctedRecords(threadIds, options).pipe(Effect.mapError(scanFailed)), sources.pricer],
@@ -699,6 +700,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
 
   const loadRecords = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
     const { startedBy: asked } = input as Partial<ThreadUsageLinkInput>;
+    const options = { costOnly: input.costOnly === true };
     const askedOrders =
       asked === undefined
         ? []
@@ -710,12 +712,15 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           });
     const [first, pricer] = yield* Effect.all(
       [
-        correctedRecords([
-          ...new Set([
-            ...input.threads.map(({ threadId }) => threadId),
-            ...askedOrders.map(({ threadId }) => threadId),
-          ]),
-        ]),
+        correctedRecords(
+          [
+            ...new Set([
+              ...input.threads.map(({ threadId }) => threadId),
+              ...askedOrders.map(({ threadId }) => threadId),
+            ]),
+          ],
+          options,
+        ),
         sources.pricer,
       ],
       { concurrency: 2 },
@@ -761,7 +766,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     const records =
       outside.length === 0
         ? first
-        : mergeRecords(first, yield* correctedRecords([...new Set(outside)]));
+        : mergeRecords(first, yield* correctedRecords([...new Set(outside)], options));
     const turnsOfRun = yield* sources.orders.turnsOf([
       ...new Set([...orders, ...askedTurns].flatMap(({ runIds }) => runIds)),
     ]);
@@ -792,7 +797,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     });
     return withoutAnswers(
       given,
-      yield* sources.orders.read({
+      yield* sources.orders.timesOf({
         threadIds: senders,
         from: { environmentId: null, threadIds: receivers },
       }),
@@ -959,7 +964,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     const answered = yield* Effect.forEach(
       Map.groupBy(linkedRows, ({ row }) => row.environmentId),
       ([environmentId, rows]) =>
-        sources.orders.read({
+        sources.orders.timesOf({
           threadIds: [...new Set(rows.map(({ row }) => row.startedBy))],
           from: { environmentId, threadIds: [...new Set(rows.map(({ row }) => row.threadId))] },
         }),
@@ -1213,7 +1218,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     readonly since: string;
   }) {
     if (threadIds.length === 0) return 0;
-    const [records, pricer] = yield* readRecords(threadIds, { alone: true });
+    const [records, pricer] = yield* readRecords(threadIds, { alone: true, costOnly: true });
     const turns = { ...records, providerTurns: endedAfter(records.providerTurns, since) };
     return summarizeThreadUsage(turns, new Set(threadIds), pricer).costUsd;
   });

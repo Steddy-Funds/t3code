@@ -391,25 +391,27 @@ describe("a thread's tree", () => {
         ({ from, fromMachine }) =>
           senders.threadIds.includes(id(from)) && (fromMachine ?? null) === senders.environmentId,
       );
+    const read: ThreadUsageSources["orders"]["read"] = ({ threadIds, from: senders }) =>
+      Effect.succeed(
+        [
+          ...Map.groupBy(
+            sentBy(senders).filter(({ to }) => threadIds.includes(id(to))),
+            ({ from, to }) => `${from} ${to}`,
+          ).values(),
+        ].map((all) => ({
+          from: { environmentId: senders.environmentId, threadId: id(all[0]!.from) },
+          threadId: id(all[0]!.to),
+          firstAt: minute(Math.min(...all.map(({ at }) => at))),
+          startedThread: all.some(({ startsThread }) => startsThread === true),
+          runIds: all.flatMap(({ turns }) => (turns ?? []).map((turn) => RunId.make(turn))),
+        })),
+      );
     return {
+      read,
+      timesOf: read,
       placesOf: (senders) =>
         Effect.succeed(
           sentBy(senders).map(({ from, to }) => ({ from: id(from), threadId: id(to) })),
-        ),
-      read: ({ threadIds, from: senders }) =>
-        Effect.succeed(
-          [
-            ...Map.groupBy(
-              sentBy(senders).filter(({ to }) => threadIds.includes(id(to))),
-              ({ from, to }) => `${from} ${to}`,
-            ).values(),
-          ].map((all) => ({
-            from: { environmentId: senders.environmentId, threadId: id(all[0]!.from) },
-            threadId: id(all[0]!.to),
-            firstAt: minute(Math.min(...all.map(({ at }) => at))),
-            startedThread: all.some(({ startsThread }) => startsThread === true),
-            runIds: all.flatMap(({ turns }) => (turns ?? []).map((turn) => RunId.make(turn))),
-          })),
         ),
       turnsOf: (runIds) => Effect.succeed(new Map(runIds.map((runId) => [runId, [runId]]))),
       managersOf: (threadIds) =>

@@ -407,10 +407,17 @@ export interface ThreadUsageMachine {
   readonly costUsd: number;
 }
 
+export interface ThreadUsageRoot {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly costUsd: number;
+}
+
 export interface ThreadUsageTree extends Omit<ThreadUsageEntry, "elsewhere"> {
   readonly counted: ReadonlyArray<ThreadUsageCounted>;
   readonly elsewhere: ReadonlyArray<Omit<ThreadUsageCounted, "isSettled">>;
   readonly machines: ReadonlyArray<ThreadUsageMachine>;
+  readonly roots: ReadonlyArray<ThreadUsageRoot>;
   readonly missing: ReadonlyArray<ThreadUsageMissing>;
   readonly all: ThreadUsageScope;
 }
@@ -965,6 +972,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           isSettled: records.threads.get(threadId)?.isSettled === true,
         });
       const machines: ThreadUsageMachine[] = [];
+      const roots: ThreadUsageRoot[] = [];
       const orderRows: Array<{
         readonly row: ThreadUsageElsewhere;
         readonly machines: ReadonlyArray<ThreadUsageMachine>;
@@ -982,10 +990,12 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         launchedScope = launchedScope === null ? scope : addThreadUsageScopes(launchedScope, scope);
       };
       const addEntry = (environmentId: EnvironmentId, label: string, entry: ThreadUsageEntry) => {
-        machines.push({
+        const costUsd = entry.tree.costUsd + (entry.launched?.costUsd ?? 0);
+        machines.push({ environmentId, label, costUsd });
+        roots.push({
           environmentId,
-          label,
-          costUsd: entry.tree.costUsd + (entry.launched?.costUsd ?? 0),
+          threadId: entry.threadId,
+          costUsd: (entry.elsewhere ?? []).reduce((sum, row) => sum + row.usage.costUsd, costUsd),
         });
         for (const row of entry.counted ?? [headOf(environmentId, entry)]) count(row);
         for (const row of entry.elsewhere ?? []) addOrder(environmentId, label, row);
@@ -1115,6 +1125,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
                     ],
             ),
             machines: mergeMachines(machines),
+            roots,
             all,
           } satisfies ThreadUsageTree,
         },

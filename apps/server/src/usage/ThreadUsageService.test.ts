@@ -937,6 +937,12 @@ describe("a thread's tree", () => {
       expect(root.machines).toEqual([
         { environmentId: box.environmentId, label: "Box", costUsd: 2_438_100 },
       ]);
+      expect(root.roots).toEqual([
+        { environmentId: box.environmentId, threadId: "scout", costUsd: 100 },
+        { environmentId: box.environmentId, threadId: "far", costUsd: 38_000 },
+      ]);
+      const itself = yield* readOne(box.environmentId, "far");
+      expect(itself.all.costUsd).toBe(38_000);
 
       // Neither a report to a thread above its launcher nor an answer is billed to the sender.
       const far = yield* readOne(box.environmentId, "far");

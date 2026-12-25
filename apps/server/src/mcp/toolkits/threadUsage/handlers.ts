@@ -55,7 +55,7 @@ export const layer = McpToolAccess.toLayer(
             .pipe(Effect.mapError(usageFailed));
           return {
             threads: threads.map(
-              ({ counted, elsewhere: _, machines: __, missing, all: ___, ...entry }) =>
+              ({ counted, elsewhere: _, machines: __, roots: ___, missing, all: ____, ...entry }) =>
                 isLinkedRead ? { ...entry, counted, missing } : entry,
             ),
           };

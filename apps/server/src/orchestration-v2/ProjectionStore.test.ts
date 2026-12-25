@@ -10516,7 +10516,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           type: "run.updated",
           threadId,
           occurredAt: now,
-          payload: { ...original, rootNodeId, status },
+          payload: { ...original, rootNodeId, status, gatewayKey: "user" },
         });
       const assertSummary = Effect.fnUntraced(function* (
         lastError: string | null,
@@ -10550,6 +10550,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             usageLimitResetAt: sqlShell.usageLimitResetAt,
             latestRunId: sqlShell.latestRunId,
             latestRunModel: original.modelSelection.model,
+            latestRunGatewayKey: "user",
             latestRunCompletedAt: sqlShell.latestRunCompletedAt,
             updatedAt: sqlShell.updatedAt,
             archivedAt: sqlShell.archivedAt,

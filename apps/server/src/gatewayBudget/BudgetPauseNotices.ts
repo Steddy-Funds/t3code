@@ -5,11 +5,14 @@ import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
+import { GatewayKeys } from "./GatewayKeys.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -55,6 +58,8 @@ const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const gatewayKeys = yield* GatewayKeys;
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = DueHint.make();
   yield* forkParked(
@@ -78,8 +83,14 @@ const makeSweep = Effect.gen(function* () {
     )
       return false;
     const { instanceId, model, options } = parent.modelSelection;
-    if (yield* launches.isBudgetClosed(instanceId, model)) return false;
-    return (yield* launches.check(instanceId, model, options)) === undefined;
+    const project = yield* projects.get(parent.projectId, { includeDeleted: true });
+    const { name: gatewayKey } = yield* gatewayKeys.choiceOf(
+      instanceId,
+      yield* gatewayKeys.nameFor(parentThreadId),
+      parent.worktreePath ?? Option.getOrUndefined(project)?.workspaceRoot,
+    );
+    if (yield* launches.isBudgetClosed(instanceId, model, gatewayKey)) return false;
+    return (yield* launches.check(instanceId, model, options, gatewayKey)) === undefined;
   });
 
   const lookAt = Effect.fn("BudgetPauseNotices.lookAt")(function* (

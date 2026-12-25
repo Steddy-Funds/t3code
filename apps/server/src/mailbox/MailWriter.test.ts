@@ -540,7 +540,7 @@ describe("MailWriter", () => {
           },
           full: {
             preset: "results",
-            rows: [{ name: "Schema check", status: "pass" }],
+            rows: [{ id: "schema", title: "Schema check", state: "passed" }],
           },
         },
       };

@@ -561,6 +561,27 @@ it.effect("while one model of an endpoint is out, its others are asked before th
   }),
 );
 
+it.effect("a model of an endpoint never takes the end of another model's limit", () =>
+  Effect.gen(function* () {
+    const { layer, words, nextNews, outages, fail, check } = yield* makeLogin(uncheckedEndpoint);
+    yield* Effect.gen(function* () {
+      words.set("one", usedUp);
+      words.set("two", "exceeded retry limit, last status: 429 Too Many Requests");
+      yield* fail("one", usedUp);
+      yield* nextNews;
+      yield* check("two");
+      yield* nextNews;
+      assert.deepEqual(
+        outages().map(({ model, kind, resetsAt }) => [model, kind, resetsAt?.slice(0, 16)]),
+        [
+          ["one", "usage_limit", "1970-01-01T02:00"],
+          ["two", "usage_limit", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("a refusal rests on a look that is less than a minute old", () =>
   Effect.gen(function* () {
     const { layer, asked, serves, silent, words, outages, fail, check } =

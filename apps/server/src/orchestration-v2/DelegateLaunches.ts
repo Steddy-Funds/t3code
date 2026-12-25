@@ -1056,7 +1056,8 @@ const make = Effect.gen(function* () {
     if (account.outs.get(other)?.kind !== answer.kind) account.outs.delete(other);
     const isSame = previous?.kind === answer.kind;
     const known = isSame ? previous.resetsAt : undefined;
-    const held = answer.kind === "usage_limit" ? quotaDeadline(account.quota) : 0;
+    const held =
+      answer.kind === "usage_limit" && scope === EVERY_MODEL ? quotaDeadline(account.quota) : 0;
     account.outs.set(scope, {
       kind: answer.kind,
       message: answer.message,

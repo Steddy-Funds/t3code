@@ -17,7 +17,22 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ChatAttachmentId } from "./chatAttachment.ts";
+import { ComposerAction } from "./composerAction.ts";
+import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
+import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
+import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
+import {
+  type MailAnswer,
+  MAIL_COMMENT_MAX_CHARS,
+  MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_COMMENTS,
+  MAIL_REPLY_MAX_FILES,
+  type MailComment,
+  MailQuestionId,
+  MailReply,
+  MailReplyDraft,
+} from "./mailReply.ts";
 import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 import { ProjectIconOverride } from "./project.ts";
 
@@ -27,6 +42,8 @@ export const MAIL_ICON_MAX_BYTES = 32 * 1024;
 /** @public */
 export const MAIL_ANSWERS_WAIT_MAX_SECONDS = 25;
 const MAIL_TITLE_MAX_CHARS = 300;
+const MAIL_ACTION_LABEL_MAX_CHARS = 120;
+const MAIL_ACTION_SAYS_MAX_CHARS = 2_000;
 const MAIL_BATCH_MAX = 100;
 const MAIL_ANSWERS_ASK_MAX = 500;
 
@@ -47,15 +64,27 @@ export type MailKind = typeof MailKind.Type;
 export const MailSurface = Schema.Literals(["web", "desktop", "mobile"]);
 export type MailSurface = typeof MailSurface.Type;
 
-const MailQuestionId = OrchestrationV2UserInputQuestion.fields.id;
-
 const MailChoice = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 
 const { description: optionDescription, ...optionFields } =
   OrchestrationV2UserInputQuestion.fields.options.value.fields;
 
+const MailQuestionIcon = Schema.Union([
+  Schema.Struct({
+    logo: Schema.String.check(
+      Schema.isMaxLength(253),
+      Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
+        expected: "a domain, such as example.com",
+      }),
+    ),
+  }),
+  Schema.Struct({ picture: MailFileName }),
+]);
+
 const mailQuestionFields = {
   ...OrchestrationV2UserInputQuestion.fields,
+  card: Schema.optionalKey(MailCardId),
+  icon: Schema.optionalKey(MailQuestionIcon),
   options: Schema.Array(
     Schema.Struct({ ...optionFields, description: Schema.optionalKey(optionDescription) }),
   ),
@@ -70,14 +99,12 @@ export type MailQuestion = typeof MailQuestion.Type;
 export const OpenMailQuestion = Schema.Struct({
   ...mailQuestionFields,
   predicted: Schema.optionalKey(Schema.Never),
+  askedBy: Schema.optionalKey(Schema.Literal("policy_agent")),
 });
 export type OpenMailQuestion = typeof OpenMailQuestion.Type;
 
 export const withoutPrediction = (question: MailQuestion): OpenMailQuestion =>
   Struct.omit(question, ["predicted"]);
-
-export const MailReply = Schema.Json;
-export type MailReply = typeof MailReply.Type;
 
 export const MailCombinedAnswer = Schema.Struct({
   label: ShortText,
@@ -93,27 +120,6 @@ export const MailThreadRef = Schema.Struct({
 });
 export type MailThreadRef = typeof MailThreadRef.Type;
 
-const isFileName = Schema.makeFilter(
-  (value: string) =>
-    value !== "." &&
-    value !== ".." &&
-    ![...value].some((char) => char === "/" || char === "\\" || char < " " || char === "\u007f"),
-  { expected: "a file name without a folder" },
-);
-
-const MailFileName = TrimmedNonEmptyString.check(Schema.isMaxLength(255), isFileName);
-const MailFileCaption = Schema.String.check(Schema.isMaxLength(2_000));
-
-export const MailDraftFile = Schema.Union([
-  Schema.Struct({
-    path: TrimmedNonEmptyString,
-    name: Schema.optionalKey(MailFileName),
-    caption: Schema.optionalKey(MailFileCaption),
-  }),
-  Schema.Struct({ html: Schema.NonEmptyString, title: ShortText, height: PositiveInt }),
-]);
-export type MailDraftFile = typeof MailDraftFile.Type;
-
 const utcOf = (time: string) => DateTime.formatIso(DateTime.makeUnsafe(time));
 
 const isInstantWithOffset = Schema.makeFilter(
@@ -127,12 +133,44 @@ const isInstantWithOffset = Schema.makeFilter(
   { expected: "an ISO time that exists, with its offset, such as 2026-12-27T08:00:00-05:00" },
 );
 
-const MailDeliverAt = Schema.String.check(isInstantWithOffset).pipe(
+const MailInstant = Schema.String.check(isInstantWithOffset).pipe(
   Schema.decodeTo(
     IsoDateTime,
     SchemaTransformation.transform({ decode: utcOf, encode: (time) => time }),
   ),
 );
+
+const MailPanel = Schema.Struct({
+  ...ComposerPanel.fields,
+  page: Schema.Struct({ file: MailFileName }),
+});
+export type MailPanel = typeof MailPanel.Type;
+
+const MailDraftAction = Schema.Struct({
+  id: ComposerAction.fields.id.check(Schema.isMaxLength(100)),
+  label: ComposerAction.fields.label.check(Schema.isMaxLength(MAIL_ACTION_LABEL_MAX_CHARS)),
+  says: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(MAIL_ACTION_SAYS_MAX_CHARS)),
+  ),
+});
+
+const offered = {
+  actions: Schema.optionalKey(Schema.Array(ComposerAction)),
+  panel: Schema.optionalKey(Schema.NullOr(MailPanel)),
+};
+
+const attached = {
+  documents: Schema.optionalKey(Schema.Array(MailDocument)),
+  cards: ForwardCompatibleOptional(MailCards),
+};
+
+const draftParts = {
+  actions: Schema.optionalKey(Schema.Array(MailDraftAction)),
+  panel: Schema.optionalKey(Schema.NullOr(ComposerPanelInput)),
+  documents: attached.documents,
+  cards: Schema.optionalKey(MailCards),
+  files: Schema.optionalKey(Schema.Array(MailDraftFile)),
+};
 
 const mailContentFields = {
   title: ShortText,
@@ -144,14 +182,36 @@ const mailContentFields = {
   risk: Schema.optionalKey(ShortText),
   amount: Schema.optionalKey(ShortText),
   userAskedIn: Schema.optionalKey(MailThreadRef),
-  deliverAt: Schema.optionalKey(MailDeliverAt),
+  deliverAt: Schema.optionalKey(MailInstant),
 };
 
-const MailContentFields = Schema.Struct(mailContentFields);
+const MailContentFields = Schema.Struct({ ...mailContentFields, ...offered, ...attached });
 export type MailContent = typeof MailContentFields.Type;
 
 const repeated = (values: ReadonlyArray<string>) =>
   values.find((value, index) => values.indexOf(value) !== index);
+
+const pickedProblem = (
+  question: Pick<MailQuestion, "options" | "multiSelect" | "minSelections">,
+  picked: ReadonlyArray<string>,
+): string | null => {
+  const values = question.options.map(optionValue);
+  const unknown = picked.find((value) => !values.includes(value));
+  if (unknown !== undefined) {
+    return `picks "${unknown}", which isn't one of its options: pass an option's \`value\`, or its \`label\` when it has no value`;
+  }
+  const twice = repeated(picked);
+  if (twice !== undefined) return `picks "${twice}" twice`;
+  if (question.multiSelect !== true) {
+    return picked.length === 1 ? null : "has to pick exactly one option";
+  }
+  return picked.length > 0 && picked.length < (question.minSelections ?? 1)
+    ? `has to pick at least ${question.minSelections} options, or none`
+    : null;
+};
+
+const picksOf = (choice: typeof MailChoice.Type) =>
+  typeof choice === "string" ? [choice] : choice;
 
 const combinedProblem = (
   { label, answers }: MailCombinedAnswer,
@@ -164,24 +224,22 @@ const combinedProblem = (
     if (question === undefined) {
       return `The combined answer "${label}" names question "${questionId}", which the mail doesn't ask.`;
     }
-    const picked = typeof choice === "string" ? [choice] : choice;
-    const offered = question.options.map(optionValue);
-    const problem = (what: string) =>
-      `The combined answer "${label}" ${what} for question "${questionId}"`;
-    const unknown = picked.find((value) => !offered.includes(value));
-    if (unknown !== undefined) {
-      return `${problem(`picks "${unknown}"`)}, which isn't one of its options: pass an option's \`value\`, or its \`label\` when it has no value.`;
-    }
-    const twice = repeated(picked);
-    if (twice !== undefined) return `${problem(`picks "${twice}" twice`)}.`;
-    if (question.multiSelect !== true) {
-      if (picked.length !== 1) return `${problem("has to pick exactly one option")}.`;
-    } else if (picked.length > 0 && picked.length < (question.minSelections ?? 1)) {
-      return `${problem(`has to pick at least ${question.minSelections} options, or none,`)}.`;
+    const problem = pickedProblem(question, picksOf(choice));
+    if (problem !== null) {
+      return `For question "${questionId}", the combined answer "${label}" ${problem}.`;
     }
   }
   return null;
 };
+
+/** @public */
+export const mailCombinedAnswers = ({ answers }: MailCombinedAnswer): MailReply["answers"] =>
+  Object.fromEntries(
+    Object.entries(answers).map(([questionId, choice]) => [
+      questionId,
+      { picked: picksOf(choice) },
+    ]),
+  );
 
 const questionsProblem = (
   questions: ReadonlyArray<MailQuestion>,
@@ -205,32 +263,94 @@ const questionsProblem = (
   return null;
 };
 
-const mailContentProblem = (content: MailContent): string | null =>
-  content.kind === "update" && content.userAskedIn === undefined
-    ? "An update is only for what the user asked to hear about: pass `userAskedIn`, the thread they asked in."
-    : questionsProblem(content.questions, content.combined ?? []);
-
 const isSendable = Schema.makeFilter(
-  (content: MailContent) => mailContentProblem(content) ?? undefined,
+  ({
+    kind,
+    userAskedIn,
+    questions,
+    combined,
+  }: Pick<MailContent, "kind" | "userAskedIn" | "questions" | "combined">) =>
+    (kind === "update" && userAskedIn === undefined
+      ? "An update is only for what the user asked to hear about: pass `userAskedIn`, the thread they asked in."
+      : questionsProblem(questions, combined ?? [])) ?? undefined,
 );
 
 export const MailContent = MailContentFields.check(isSendable);
 
-export const MailDraft = Schema.Struct({
-  ...mailContentFields,
-  files: Schema.optionalKey(Schema.Array(MailDraftFile)),
-}).check(isSendable);
-export type MailDraft = typeof MailDraft.Type;
+interface NamedFile {
+  readonly by: string;
+  readonly file: string;
+}
 
-export const MailFile = Schema.Struct({
-  sha256: MailFileHash,
-  name: MailFileName,
-  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
-  bytes: NonNegativeInt,
-  caption: Schema.optionalKey(MailFileCaption),
-  page: Schema.optionalKey(Schema.Struct({ title: ShortText, height: PositiveInt })),
-});
-export type MailFile = typeof MailFile.Type;
+const namedFiles = ({
+  files = [],
+  documents = [],
+  cards = {},
+  questions = [],
+}: Parameters<typeof draftPartsProblem>[0]): ReadonlyArray<NamedFile> => [
+  ...files.flatMap((file) =>
+    "path" in file && file.mobile !== undefined
+      ? [{ by: `The file "${mailDraftFileName(file)}"`, file: file.mobile }]
+      : [],
+  ),
+  ...documents.map(({ title, file }) => ({ by: `The document "${title}"`, file })),
+  ...Object.entries(cards).flatMap(([id, card]) =>
+    mailCardFiles(card).map((file) => ({ by: `The card "${id}"`, file })),
+  ),
+  ...questions.flatMap(({ id, icon }) =>
+    icon !== undefined && "picture" in icon
+      ? [{ by: `The question "${id}"`, file: icon.picture }]
+      : [],
+  ),
+];
+
+const draftPartsProblem = (draft: {
+  readonly files?: ReadonlyArray<MailDraftFile>;
+  readonly documents?: ReadonlyArray<MailDocument>;
+  readonly cards?: MailCards;
+  readonly questions?: ReadonlyArray<MailQuestion>;
+  readonly actions?: ReadonlyArray<ComposerAction>;
+}): string | null => {
+  const { files = [], cards = {}, questions = [], actions = [] } = draft;
+  const names = files.map(mailDraftFileName);
+  const sameName = repeated(names.filter((name) => name !== undefined));
+  if (sameName !== undefined) {
+    return `Two files are called "${sameName}": give each a \`name\` of its own.`;
+  }
+  const ownVersion = files.find(
+    (file) =>
+      "path" in file && file.mobile !== undefined && file.mobile === mailDraftFileName(file),
+  );
+  if (ownVersion !== undefined) {
+    return `The file "${mailDraftFileName(ownVersion)}" names itself as its phone version.`;
+  }
+  const missing = namedFiles(draft).find(({ file }) => !names.includes(file));
+  if (missing !== undefined) {
+    return `${missing.by} names the file "${missing.file}", which this message doesn't have.`;
+  }
+  const lost = questions.find(({ card }) => card !== undefined && !mailCardOf(cards, card));
+  if (lost !== undefined) {
+    return `The question "${lost.id}" names the card "${lost.card}", which this message doesn't have.`;
+  }
+  const sameAction = repeated(actions.map(({ id }) => id));
+  if (sameAction !== undefined) return `Two actions share the id "${sameAction}".`;
+  for (const [id, { full }] of Object.entries(cards)) {
+    const sameRow =
+      full.preset === "results" ? repeated(full.rows.map((row) => row.id)) : undefined;
+    if (sameRow !== undefined) return `Two rows of the card "${id}" share the id "${sameRow}".`;
+  }
+  return null;
+};
+
+const namesWhatItHas = Schema.makeFilter(
+  (draft: Parameters<typeof draftPartsProblem>[0]) => draftPartsProblem(draft) ?? undefined,
+);
+
+export const MailDraft = Schema.Struct({ ...mailContentFields, ...draftParts }).check(
+  isSendable,
+  namesWhatItHas,
+);
+export type MailDraft = typeof MailDraft.Type;
 
 const saidFields = {
   body: MailBody,
@@ -248,26 +368,40 @@ const isAnswerable = Schema.makeFilter(
   }) => (questions && questionsProblem(questions, combined ?? [])) ?? undefined,
 );
 
+const saidOnTheWire = { ...saidFields, ...offered, ...attached };
+
 export const MailSaid = Schema.Struct({
-  ...saidFields,
+  ...saidOnTheWire,
   files: Schema.Array(MailFile),
 }).check(isAnswerable);
 export type MailSaid = typeof MailSaid.Type;
 
-export const MailSaidDraft = Schema.Struct({
-  ...saidFields,
-  files: Schema.optionalKey(Schema.Array(MailDraftFile)),
-}).check(isAnswerable);
+export const MailSaidDraft = Schema.Struct({ ...saidFields, ...draftParts }).check(
+  isAnswerable,
+  namesWhatItHas,
+);
 export type MailSaidDraft = typeof MailSaidDraft.Type;
 
-export interface MailAsks {
-  readonly questions: ReadonlyArray<MailQuestion>;
-  readonly combined: ReadonlyArray<MailCombinedAnswer>;
+type AskedQuestion = Omit<MailQuestion, "predicted">;
+
+interface Asking<Question extends AskedQuestion> {
+  readonly questions?: ReadonlyArray<Question>;
+  readonly combined?: ReadonlyArray<MailCombinedAnswer>;
 }
 
-type MaybeAsks = Pick<MailSaid, "questions" | "combined">;
+interface Offering<Question extends AskedQuestion> extends Asking<Question> {
+  readonly actions?: ReadonlyArray<ComposerAction>;
+  readonly panel?: MailPanel | null;
+}
 
-export const mailAsks = (said: ReadonlyArray<MaybeAsks>): MailAsks => {
+export interface MailAsks<Question extends AskedQuestion = MailQuestion> {
+  readonly questions: ReadonlyArray<Question>;
+  readonly combined: ReadonlyArray<MailCombinedAnswer>;
+  readonly actions: ReadonlyArray<ComposerAction>;
+  readonly panel: MailPanel | null;
+}
+
+const asked = <Question extends AskedQuestion>(said: ReadonlyArray<Asking<Question>>) => {
   const lastAsked = said.findLastIndex(({ questions }) => questions !== undefined);
   const sinceThen = said.slice(Math.max(lastAsked, 0));
   return {
@@ -276,16 +410,24 @@ export const mailAsks = (said: ReadonlyArray<MaybeAsks>): MailAsks => {
   };
 };
 
+export const mailAsks = <Question extends AskedQuestion>(
+  said: ReadonlyArray<Offering<Question>>,
+): MailAsks<Question> => ({
+  ...asked(said),
+  actions: said.findLast(({ actions }) => actions !== undefined)?.actions ?? [],
+  panel: said.findLast(({ panel }) => panel !== undefined)?.panel ?? null,
+});
+
 export const mailWriteBackProblem = (
-  earlier: ReadonlyArray<MaybeAsks>,
-  said: MaybeAsks,
+  earlier: ReadonlyArray<Asking<MailQuestion>>,
+  said: Asking<MailQuestion>,
 ): string | null => {
   const used = new Set(earlier.flatMap(({ questions = [] }) => questions.map(({ id }) => id)));
   const reused = said.questions?.find(({ id }) => used.has(id));
   if (reused !== undefined) {
     return `This mail already has a question "${reused.id}": give the new one an id the mail hasn't used.`;
   }
-  const { questions, combined } = mailAsks([...earlier, said]);
+  const { questions, combined } = asked([...earlier, said]);
   return questionsProblem(questions, combined);
 };
 
@@ -315,7 +457,7 @@ export type MailProjectIcon = typeof MailProjectIcon.Type;
 const mailSenderFields = {
   environmentId: EnvironmentId,
   machine: Schema.String,
-  origin: Schema.Literals(["internal", "external"]),
+  origin: Schema.Literals(["internal", "external", "t3"]),
   thread: Schema.optionalKey(
     Schema.Struct({ threadId: ThreadId, title: Schema.optionalKey(Schema.String) }),
   ),
@@ -399,16 +541,155 @@ export const MailAgentMessage = Schema.Struct({
 }).check(isAnswerable);
 export type MailAgentMessage = typeof MailAgentMessage.Type;
 
+export const MailBundlePlace = Schema.Struct({ mails: PositiveInt, row: PositiveInt }).check(
+  Schema.makeFilter(
+    ({ mails, row }) => (mails > 1 && row <= mails) || "a bundle is two mails or more",
+  ),
+);
+export type MailBundlePlace = typeof MailBundlePlace.Type;
+
 const userMessageFields = {
   ...messageFields,
   by: Schema.Literal("user"),
   lastSeen: MailSeq,
   surface: MailSurface,
+  bundle: Schema.optionalKey(MailBundlePlace),
   reply: MailReply,
 };
 
 export const MailUserMessage = Schema.Struct(userMessageFields);
 export type MailUserMessage = typeof MailUserMessage.Type;
+
+type SaidInMail<Question extends AskedQuestion> =
+  | (Offering<Question> &
+      Pick<MailAgentMessage, "by" | "seq" | "cards"> & {
+        readonly files: ReadonlyArray<Pick<MailFile, "name">>;
+      })
+  | Pick<MailUserMessage, "by" | "reply">;
+
+type MailTalk<Question extends AskedQuestion> = ReadonlyArray<SaidInMail<Question>>;
+
+/** @public */
+export const mailAnsweredQuestions = (
+  messages: ReadonlyArray<{ readonly by: "agent" } | Pick<MailUserMessage, "by" | "reply">>,
+): ReadonlySet<string> =>
+  new Set(messages.flatMap((said) => (said.by === "user" ? Object.keys(said.reply.answers) : [])));
+
+export const mailOpenAsks = <Question extends AskedQuestion>(
+  messages: MailTalk<Question>,
+): MailAsks<Question> => {
+  const answered = mailAnsweredQuestions(messages);
+  const asks = mailAsks(messages.filter((said) => said.by === "agent"));
+  return {
+    ...asks,
+    questions: asks.questions.filter(({ id }) => !answered.has(id)),
+    combined: asks.combined.filter(({ answers }) =>
+      Object.keys(answers).every((questionId) => !answered.has(questionId)),
+    ),
+  };
+};
+
+/** @public */
+export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
+  action !== undefined || Object.keys(answers).length > 0;
+
+const answerProblem = (question: AskedQuestion, answer: MailAnswer): string | null => {
+  if ("picked" in answer) return pickedProblem(question, answer.picked);
+  if (question.allowCustomAnswer !== true)
+    return "is typed, and the question takes only its options";
+  return answer.typed.trim() === "" ? "is blank" : null;
+};
+
+const commentProblem = (
+  messages: MailTalk<AskedQuestion>,
+  { seq, on }: MailComment,
+): string | null => {
+  const said = messages.filter((each) => each.by === "agent").find((each) => each.seq === seq);
+  if (said === undefined) return `is on message ${seq}, which isn't one from the agent`;
+  const lacksFile = (name: string) =>
+    said.files.some((file) => file.name === name)
+      ? null
+      : `is on the file "${name}", which that message doesn't have`;
+  switch (on.what) {
+    case "picture":
+      return lacksFile(on.file);
+    case "text":
+      return on.file === null ? null : lacksFile(on.file);
+    case "result": {
+      const full = mailCardOf(said.cards, on.card)?.full;
+      return full?.preset === "results" && full.rows.some(({ id }) => id === on.row)
+        ? null
+        : `is on row "${on.row}" of the card "${on.card}", which that message doesn't have`;
+    }
+    case "html":
+      return mailCardOf(said.cards, on.card)?.full.preset === "html"
+        ? null
+        : `is on the page of the card "${on.card}", which that message doesn't have`;
+    case "question":
+      return messages.some(
+        (each) => each.by === "agent" && each.questions?.some(({ id }) => id === on.question),
+      )
+        ? null
+        : `is on question "${on.question}", which the mail never asked`;
+  }
+};
+
+export const mailReplyProblem = (
+  messages: MailTalk<AskedQuestion>,
+  reply: MailReply,
+): string | null => {
+  const { text, action, answers, comments, files } = reply;
+  if (
+    text.trim() === "" &&
+    !mailReplyTakesTurn(reply) &&
+    comments.length === 0 &&
+    files.length === 0
+  ) {
+    return "there is nothing in it";
+  }
+  if (comments.length > MAIL_REPLY_MAX_COMMENTS) {
+    return `it has ${comments.length} comments, and ${MAIL_REPLY_MAX_COMMENTS} is the most: send it in two`;
+  }
+  if (files.length > MAIL_REPLY_MAX_FILES) {
+    return `it has ${files.length} files, and ${MAIL_REPLY_MAX_FILES} is the most: send it in two`;
+  }
+  const typed = Object.values(answers).map((answer) => ("typed" in answer ? answer.typed : ""));
+  const single = [...typed, ...comments.map((comment) => comment.text)];
+  if (single.some(({ length }) => length > MAIL_COMMENT_MAX_CHARS)) {
+    return `a comment or an answer has more than ${MAIL_COMMENT_MAX_CHARS} characters, the most for one`;
+  }
+  const words = [text, ...single].join("");
+  if (words.length > MAIL_REPLY_MAX_CHARS) {
+    return `it has ${words.length} characters, and ${MAIL_REPLY_MAX_CHARS} is the most: send it in two`;
+  }
+  const open = mailOpenAsks(messages);
+  if (
+    action !== undefined &&
+    !open.actions.some(({ id, label }) => id === action.id && label === action.label)
+  ) {
+    return `the action "${action.label}" isn't offered`;
+  }
+  for (const [questionId, answer] of Object.entries(answers)) {
+    const question = open.questions.find(({ id }) => id === questionId);
+    if (question === undefined) return `question "${questionId}" isn't open`;
+    const problem = answerProblem(question, answer);
+    if (problem !== null) return `the answer to question "${questionId}" ${problem}`;
+  }
+  const names = files.map(({ name }) => name);
+  const sameName = repeated(names);
+  if (sameName !== undefined) return `two files are called "${sameName}"`;
+  const sameComment = repeated(comments.map(({ id }) => id));
+  if (sameComment !== undefined) return `two comments share the id "${sameComment}"`;
+  for (const comment of comments) {
+    const problem = commentProblem(messages, comment);
+    if (problem !== null) return `the comment "${comment.id}" ${problem}`;
+    const { on } = comment;
+    if (on.what === "picture" && on.marked !== undefined && !names.includes(on.marked)) {
+      return `the comment "${comment.id}" names the marked copy "${on.marked}", which isn't in it`;
+    }
+  }
+  return null;
+};
 
 export const MailOrigin = Schema.Struct({
   arrivedOver: Schema.Union([
@@ -481,6 +762,7 @@ export type MailFileView = typeof MailFileView.Type;
 export const MailWritten = Schema.Struct({
   title: ShortText,
   message: Schema.String,
+  previews: Schema.optionalKey(Schema.Record(MailCardId, Schema.Array(Schema.String))),
   writtenBy: Schema.String,
 });
 export type MailWritten = typeof MailWritten.Type;
@@ -492,6 +774,8 @@ export const MailMessageView = Schema.Union([
     body: MailBody,
     questions: Schema.optionalKey(Schema.Array(OpenMailQuestion)),
     combined: MailSaid.fields.combined,
+    ...offered,
+    ...attached,
     files: Schema.Array(MailFileView),
   }),
   Schema.Struct({
@@ -509,7 +793,10 @@ export const MailDetail = Schema.Struct({
   written: Schema.NullOr(MailWritten),
   questions: Schema.Array(OpenMailQuestion),
   combined: Schema.Array(MailCombinedAnswer),
+  actions: Schema.Array(ComposerAction),
+  panel: Schema.NullOr(Schema.Struct({ ...MailPanel.fields, seq: MailSeq })),
   predictions: Schema.Record(MailQuestionId, MailChoice),
+  draft: Schema.NullOr(MailReplyDraft),
   messages: Schema.NonEmptyArray(MailMessageView),
   about: Schema.Array(MailThreadRef),
   userAskedIn: Schema.optionalKey(MailThreadRef),
@@ -593,6 +880,37 @@ export type MailDoneInput = typeof MailDoneInput.Type;
 export const MailHeldResult = Schema.Struct({ now: IsoDateTime, undoUntil: IsoDateTime });
 export type MailHeldResult = typeof MailHeldResult.Type;
 
+export const MailReplyInput = Schema.Struct({
+  mails: oneBatch(
+    Schema.Struct({
+      mailId: MailId,
+      messageId: MailMessageId,
+      lastSeen: MailSeq,
+      reply: MailReply,
+    }),
+  ).check(
+    Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {
+      const twice = repeated(mails.map(({ mailId }) => mailId));
+      return twice === undefined || `mail ${twice} is in here twice`;
+    }),
+  ),
+  surface: MailSurface,
+});
+export type MailReplyInput = typeof MailReplyInput.Type;
+
+export const MailSaveDraftInput = Schema.Struct({
+  mailId: MailId,
+  newest: MailSeq,
+  reply: MailReply,
+});
+export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
+
+export const MailDelayInput = Schema.Struct({
+  mailIds: oneBatch(MailId),
+  until: Schema.NullOr(MailInstant),
+});
+export type MailDelayInput = typeof MailDelayInput.Type;
+
 export const MailUndoInput = Schema.Struct({
   mails: oneBatch(Schema.Struct({ mailId: MailId, messageId: Schema.NullOr(MailMessageId) })),
 });
@@ -667,6 +985,15 @@ export class MailNotYourTurnError extends Schema.TaggedError<MailNotYourTurnErro
 ) {
   override get message() {
     return "This mail was already answered. You can still send words and comments.";
+  }
+}
+
+export class MailReplyRefusedError extends Schema.TaggedError<MailReplyRefusedError>()(
+  "MailReplyRefusedError",
+  { mailId: MailId, problem: Schema.String },
+) {
+  override get message() {
+    return `This reply wasn't sent: ${this.problem}.`;
   }
 }
 
@@ -755,6 +1082,8 @@ export const PEER_LINK_MAIL_ROUTE = PEER_LINK_MAIL_ROUTE_PREFIX;
 /** @public */
 export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:sha256` as const;
 /** @public */
+export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
+/** @public */
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 /** @public */
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
@@ -786,6 +1115,24 @@ export type MailFileProgress = typeof MailFileProgress.Type;
 
 export const MailDeliverResponse = Schema.Struct({ files: Schema.Array(MailFileProgress) });
 export type MailDeliverResponse = typeof MailDeliverResponse.Type;
+
+export const MailWriteBackRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  message: Schema.Struct({ id: MailMessageId, at: IsoDateTime, ...saidOnTheWire }).check(
+    isAnswerable,
+  ),
+  files: Schema.Array(MailFile),
+});
+export type MailWriteBackRequest = typeof MailWriteBackRequest.Type;
+
+export const MailWriteBackResponse = Schema.Struct({
+  seq: MailSeq,
+  files: Schema.Array(MailFileProgress),
+});
+export type MailWriteBackResponse = typeof MailWriteBackResponse.Type;
+
+export const MailReplyFileQuery = Schema.Struct({ mailId: MailId });
+export type MailReplyFileQuery = typeof MailReplyFileQuery.Type;
 
 export const MailFileQuery = Schema.Struct({
   mailId: MailId,
@@ -831,6 +1178,9 @@ export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
 export const MailRouteRefusal = Schema.Struct({
   refused: Schema.Literals([
     "mail_not_found",
+    "mail_closed",
+    "message_id_reused",
+    "file_not_found",
     "invalid_mail",
     "wrong_offset",
     "wrong_hash",

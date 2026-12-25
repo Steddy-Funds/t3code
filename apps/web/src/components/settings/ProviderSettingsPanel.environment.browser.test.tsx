@@ -5,6 +5,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderAuthState,
+  type ProviderInstanceConfig,
   type ServerProvider,
   type UnifiedSettings,
 } from "@t3tools/contracts";
@@ -483,5 +484,101 @@ describe("EnvironmentProviderSettings instance removal", () => {
         () => appAtomRegistry.get(providerManualRefreshStampAtom(environmentId))?.serverCheckedAt,
       )
       .toBe(concurrentCheckedAt);
+  });
+});
+
+describe("the instance agents started here run on", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const mineId = ProviderInstanceId.make("codex_mine");
+  const agentsId = ProviderInstanceId.make("codex_agents");
+  const instances = (
+    mine: Partial<ProviderInstanceConfig>,
+    agents: Partial<ProviderInstanceConfig> = {},
+  ) => {
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [mineId]: { driver: codex, enabled: true, displayName: "Mine", ...mine },
+        [agentsId]: { driver: codex, enabled: true, displayName: "Agents", ...agents },
+        [ProviderInstanceId.make("claude_work")]: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          displayName: "Another driver",
+        },
+      },
+    };
+  };
+  const picker = () => page.getByRole("combobox", { name: "Agents started here run on" });
+
+  it("offers the driver's other instances and saves the one picked", async () => {
+    await setup();
+    instances({});
+    await using _screen = await render(panel({ targetInstanceId: mineId }));
+    await expect.element(picker()).toHaveTextContent("Mine");
+    await userEvent.click(picker());
+    await expect.element(page.getByRole("option", { name: "Agents" })).toBeVisible();
+    expect(page.getByRole("option", { name: "Another driver" }).elements()).toEqual([]);
+    await userEvent.click(page.getByRole("option", { name: "Agents" }));
+
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      {
+        operation: "upsert",
+        instanceId: mineId,
+        instance: {
+          driver: codex,
+          enabled: true,
+          displayName: "Mine",
+          childrenInstanceId: agentsId,
+        },
+      },
+      {},
+    );
+  });
+
+  it("sends the instance's own id when it is picked", async () => {
+    await setup();
+    instances({ childrenInstanceId: agentsId });
+    await using _screen = await render(panel({ targetInstanceId: mineId }));
+    await expect.element(picker()).toHaveTextContent("Agents");
+    await userEvent.click(picker());
+    await userEvent.click(page.getByRole("option", { name: "Mine" }));
+
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      {
+        operation: "upsert",
+        instanceId: mineId,
+        instance: {
+          driver: codex,
+          enabled: true,
+          displayName: "Mine",
+          childrenInstanceId: mineId,
+        },
+      },
+      {},
+    );
+  });
+
+  it("marks a named instance that is disabled or gone", async () => {
+    await setup();
+    instances({ childrenInstanceId: agentsId }, { enabled: false });
+    {
+      await using _screen = await render(panel({ targetInstanceId: mineId }));
+      await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
+      await userEvent.click(picker());
+      await expect
+        .element(page.getByRole("option", { name: /Agents/ }))
+        .toHaveAttribute("aria-disabled", "true");
+    }
+    instances({ childrenInstanceId: ProviderInstanceId.make("codex_gone") });
+    await using _screen = await render(panel({ targetInstanceId: mineId }));
+    await expect.element(picker()).toHaveTextContent("codex_gone");
+    await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("is not shown for a driver's only instance", async () => {
+    await setup();
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await expect.element(page.getByText("Display name").first()).toBeVisible();
+    expect(picker().elements()).toEqual([]);
   });
 });

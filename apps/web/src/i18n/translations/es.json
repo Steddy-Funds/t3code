@@ -16368,6 +16368,15 @@
       "v": "v"
     }
   ],
+  "59671f49b1cc2992": [
+    ["provider"],
+    " está desactivado, así que los agentes de aquí no pueden iniciar otros."
+  ],
+  "268ed73bc16ebaa6": [
+    ["provider"],
+    " ya no existe, así que los agentes de aquí no pueden iniciar otros."
+  ],
+  "fe1032eecf7fed72": "Los agentes iniciados aquí se ejecutan en",
   "e2965944edd98775": "No se pudo instalar t3",
   "53d25c6a8148e181": "No se pudo quitar t3",
   "c5e4d388ae5d901d": "No se pudo añadir t3 al PATH",

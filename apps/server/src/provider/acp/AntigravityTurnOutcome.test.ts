@@ -546,6 +546,99 @@ describe("watchAntigravityPromptOutcome", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  // Error steps of agy 1.6.4 in gateway mode, against a CLIProxyAPI server.
+  it.effect.each<{
+    readonly name: string;
+    readonly error: string;
+    readonly expected: Partial<OrchestrationV2ProviderFailure>;
+  }>([
+    {
+      name: "a refused key, which is no lost sign-in",
+      error: 'request failed (code 401): {"error":"Invalid API key"}',
+      expected: {
+        class: "provider_error",
+        message: "The gateway refused the key (HTTP 401): Invalid API key",
+        code: "HTTP_401",
+        retryable: false,
+      },
+    },
+    {
+      name: "a model no login serves",
+      error:
+        'request failed (code 400): {"error":{"message":"unknown provider for model gemini-3.1-pro-preview","type":"invalid_request_error"}}',
+      expected: {
+        class: "provider_error",
+        message:
+          "The gateway refused this turn (HTTP 400): unknown provider for model gemini-3.1-pro-preview",
+        retryable: false,
+      },
+    },
+    {
+      name: "logins that cool down",
+      error:
+        'request failed (code 429): {"error":{"code":"model_cooldown","message":"All credentials for model gemini-4-neon are cooling down via provider antigravity","model":"gemini-4-neon","reset_seconds":7380,"reset_time":"2h3m"}}',
+      expected: {
+        class: "usage_limit",
+        retryable: true,
+        resetAt: "1970-01-01T02:03:00.000Z",
+      },
+    },
+    {
+      name: "a quota Google has closed",
+      error:
+        "RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 2h3m.",
+      expected: { class: "usage_limit", retryable: true, resetAt: "1970-01-01T02:03:00.000Z" },
+    },
+    {
+      name: "a gateway that fails",
+      error: "request failed (code 503): no healthy upstream",
+      expected: {
+        class: "provider_error",
+        message: "The gateway failed (HTTP 503): no healthy upstream",
+        retryable: true,
+      },
+    },
+    {
+      name: "a gateway that is down",
+      error:
+        'There was a network issue connecting to the server, please try again.\u0012request failed: Post "http://127.0.0.1:8317/v1beta/models/gemini-4-neon-high:streamGenerateContent?alt=sse": dial tcp 127.0.0.1:8317: connect: connection refused',
+      expected: {
+        class: "transport_error",
+        message: "Antigravity could not reach the gateway. Retry this turn.",
+        retryable: true,
+      },
+    },
+  ])("names in gateway mode $name", ({ error, expected }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fs.makeTempDirectoryScoped();
+      const sessionId = "0b64977c-3d17-42b0-9a14-0e7d6c5b4a32";
+      const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+      yield* fs.makeDirectory(conversations, { recursive: true });
+      const check = yield* watchAntigravityPromptOutcome(
+        profileDirectory,
+        sessionId,
+        undefined,
+        true,
+      );
+      const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
+      try {
+        database.exec(
+          "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+        );
+        database
+          .prepare("INSERT INTO steps VALUES (0, ?, ?)")
+          .run(ERROR_MESSAGE, Buffer.from(`\u0012${error}\u001a`));
+      } finally {
+        database.close();
+      }
+      const failure = failureOf(yield* check({ stopReason: "end_turn" }))?.failure;
+      assert.deepInclude(failure, expected);
+      assert.notEqual(failure?.outage, "sign_in");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "marks a retired prompt completed only for a final DONE planner response without tool calls",
     () =>

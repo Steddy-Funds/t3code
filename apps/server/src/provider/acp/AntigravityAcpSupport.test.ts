@@ -335,6 +335,24 @@ describe("applyAntigravityAcpModelSelection", () => {
         expect(selections).toEqual([]);
       }),
   );
+
+  it.effect("says that a gateway does not offer a thread's saved model", () =>
+    Effect.gen(function* () {
+      const { runtime, selections } = makeModelRuntime();
+      const error = yield* applyAntigravityAcpModelSelection({
+        runtime,
+        model: "gemini-pro-orchestrator-carbon",
+        gateway: true,
+        mapError: (cause) => cause,
+      }).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        errorMessage:
+          "The gateway does not offer the Antigravity model 'gemini-pro-orchestrator-carbon'. Select an available model.",
+      });
+      expect(selections).toEqual([]);
+    }),
+  );
 });
 
 const imageAttachment = {

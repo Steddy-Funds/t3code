@@ -28,7 +28,8 @@ import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
-import { resolveThreadListStatus } from "./threadStatus.ts";
+import { hasUnseenCompletion, resolveThreadListStatus } from "./threadStatus.ts";
+import { observeThreadForNotification } from "./threadNotifications.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
@@ -1683,6 +1684,48 @@ describe("presentThreadShell for a thread stopped by its budget", () => {
     expect(goingOn.runtime?.status).toBe("idle");
     expect(goingOn.pendingBackgroundTasks).toHaveLength(2);
     expect(goingOn.runningSubagentCount).toBe(1);
+  });
+
+  it("is not done when its own run had ended before the stop", () => {
+    const outcome = (state: Partial<OrchestrationV2ThreadShell>) => {
+      const shell = presentThreadShell(environmentId, {
+        ...source,
+        status: "completed",
+        lastVisitedAt: v2Now,
+        latestRunCompletedAt: DateTime.makeUnsafe(at),
+        ...state,
+      });
+      return [hasUnseenCompletion(shell), observeThreadForNotification(shell).settled];
+    };
+    const pause = { cutRunId: null, causes: [budget] };
+    expect(outcome({ pause })).toEqual([false, false]);
+    expect(outcome({ pause, pendingBackgroundTasks: [] })).toEqual([true, true]);
+  });
+
+  it("doesn't read as working while its agent on another machine still runs", () => {
+    const { registry, snapshotAtom, threads } = makeHarness([environmentId, remoteEnvironmentId]);
+    const parent = { ...source, pendingBackgroundTasks: [], runningSubagentCount: 0 };
+    const statusOf = (thread: OrchestrationV2ThreadShell) => {
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [thread] });
+      const shell = registry.get(threads.threadShellAtom({ environmentId, threadId: thread.id }));
+      return shell && resolveThreadListStatus(shell);
+    };
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        {
+          ...v2ThreadShell,
+          id: ThreadId.make("agent-there"),
+          status: "running",
+          activeRunId: RunId.make("run-there"),
+          activityRunStatus: "running",
+          delegatedFrom: { environmentId, threadId: parent.id, title: "Here" },
+        },
+      ],
+    });
+    expect(statusOf(parent)).toBe("working");
+    expect(statusOf({ ...parent, pause: { cutRunId: null, causes: [budget] } })).toBe("ready");
+    registry.dispose();
   });
 
   it("still waits for its agent through a pause for load", () => {

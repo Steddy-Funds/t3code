@@ -1850,9 +1850,23 @@ function Subagents({
   const { threadRef, toggleGroup } = useActions();
   const openAgentThread = useOpenAgentThread();
   const toggle = entry.agentToggle;
-  const agents = entry.activities.flatMap(({ projectedItem }) =>
-    projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
-  );
+  const shownAgents = useAtomValue(
+    environmentThreadDetails.subagentsSourceAtom(threadRef),
+  )?.subagents;
+  const agents = entry.activities.flatMap(({ projectedItem: { item } }) => {
+    if (item.type !== "subagent") return [];
+    const shown = shownAgents?.find((agent) => agent.id === item.subagentId);
+    return [
+      {
+        ...item,
+        status: shown?.status ?? item.status,
+        startedAt: shown?.startedAt ?? item.startedAt,
+        completedAt: shown?.completedAt ?? item.completedAt,
+        result: shown?.result ?? item.result,
+        progress: shown?.progress ?? item.progress,
+      },
+    ];
+  });
   const reach = useLinkedThreadReach(threadRef.environmentId, agents);
   return (
     <View layout={ACTIVITY_GROUP_END}>

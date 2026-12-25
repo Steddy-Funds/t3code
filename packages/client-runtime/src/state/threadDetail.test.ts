@@ -9,6 +9,7 @@ import {
   ProviderDriverKind,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ConversationMessage,
@@ -22,12 +23,16 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import { v2Now, v2Projection, v2ThreadId, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
 } from "./orchestrationV2Projection.ts";
-import type { ThreadStructureVisibleTurnItem } from "./models.ts";
+import {
+  presentThreadShell,
+  type EnvironmentThreadShell,
+  type ThreadStructureVisibleTurnItem,
+} from "./models.ts";
 import {
   createEnvironmentThreadDetailAtoms,
   deriveWorkspaceMutationId,
@@ -188,15 +193,22 @@ describe("lastVisitedAtAtom", () => {
 describe("quietThreadAtom", () => {
   const ref = { environmentId: EnvironmentId.make("environment-1"), threadId: v2ThreadId };
 
-  function setup(initial: OrchestrationV2ThreadProjection) {
+  function setup(
+    initial: OrchestrationV2ThreadProjection,
+    threadShellAtom?: Parameters<typeof createEnvironmentThreadDetailAtoms>[1],
+  ) {
     const stateAtom = Atom.make(
       AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(initial) }),
     );
-    const quietAtom = createEnvironmentThreadDetailAtoms(() => stateAtom).quietThreadAtom(ref);
+    const quietAtom = createEnvironmentThreadDetailAtoms(
+      () => stateAtom,
+      threadShellAtom,
+    ).quietThreadAtom(ref);
     const registry = AtomRegistry.make();
     registry.mount(quietAtom);
     return {
       read: () => registry.get(quietAtom),
+      registry,
       [Symbol.dispose]: () => registry.dispose(),
       push: (projection: OrchestrationV2ThreadProjection | null) =>
         registry.set(
@@ -239,12 +251,31 @@ describe("quietThreadAtom", () => {
       completedAt: null,
       updatedAt: v2Now,
     });
+    const there = {
+      environmentId: EnvironmentId.make("environment-2"),
+      threadId: ThreadId.make("agent-there"),
+      label: "There",
+    };
     const working: OrchestrationV2ThreadProjection = {
       ...v2Projection,
       runs: [{ id: RunId.make("run-2"), status: "running" } as OrchestrationV2Run],
-      subagents: [agent("cut", "run-1"), agent("of-the-users-turn", "run-2")],
+      subagents: [
+        agent("cut", "run-1"),
+        agent("of-the-users-turn", "run-2"),
+        { ...agent("elsewhere", "run-1"), remoteChild: there },
+      ],
     };
-    const thread = setup(working);
+    const shellThere = (status: "running" | "interrupted") => ({
+      ...presentThreadShell(there.environmentId, {
+        ...v2ThreadShell,
+        id: there.threadId,
+        status,
+        activityRunStatus: status === "running" ? status : null,
+      }),
+      connectionPhase: "connected" as const,
+    });
+    const childAtom = Atom.make<EnvironmentThreadShell | null>(shellThere("running"));
+    const thread = setup(working, () => childAtom);
     expect(thread.read()?.projection.subagents).toBe(working.subagents);
 
     const stopped: OrchestrationV2ThreadProjection = {
@@ -262,9 +293,17 @@ describe("quietThreadAtom", () => {
     expect(first?.projection.subagents).toEqual([
       { ...working.subagents[0], status: "interrupted", completedAt: later },
       working.subagents[1],
+      working.subagents[2],
     ]);
     thread.push({ ...stopped, updatedAt: later });
     expect(thread.read()).toBe(first);
+
+    thread.registry.set(childAtom, shellThere("interrupted"));
+    expect(thread.read()?.projection.subagents.map((shown) => shown.status)).toEqual([
+      "interrupted",
+      "running",
+      "interrupted",
+    ]);
 
     thread.push(working);
     expect(thread.read()?.projection.subagents).toBe(working.subagents);

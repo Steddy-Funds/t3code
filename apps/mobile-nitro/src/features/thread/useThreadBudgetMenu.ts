@@ -118,6 +118,11 @@ function readView(thread: ScopedThreadRef) {
       );
 }
 
+function isSetAgain(thread: ScopedThreadRef, usd: number): boolean {
+  const budget = readShell(thread)?.source.budget;
+  return budget?.usd === usd && budget.wentOnTo.usd !== undefined;
+}
+
 async function changeUsd(thread: ScopedThreadRef, m: MessageResolver): Promise<void> {
   const saveText = m(msg({ context: "verb, confirm button" })`Save`);
   const opened = readView(thread);
@@ -136,14 +141,15 @@ async function changeUsd(thread: ScopedThreadRef, m: MessageResolver): Promise<v
       initialValue: typed ?? openedWith,
       confirmText: saveText,
     });
-    if (text === undefined || text === openedWith) return;
-    typed = text;
+    if (text === undefined) return;
     const read = readTypedUsd(text);
+    if (text === openedWith && !(read.type === "usd" && isSetAgain(thread, read.usd))) return;
+    typed = text;
     if (read.type === "unreadable") continue;
     if (read.type === "empty") return takeUsdOff(thread, m);
     const latest = readView(thread);
     const spent =
-      latest === null || latest.money?.limitUsd === read.usd
+      latest === null || (latest.money?.limitUsd === read.usd && !isSetAgain(thread, read.usd))
         ? null
         : spentAlreadyWords(latest, read.usd, { overPercent: readOverPercent(thread) }, m);
     const isSure =

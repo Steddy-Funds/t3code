@@ -64,7 +64,10 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenBudgetAlert,
+  shouldRecedeThreadListRow,
+} from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -1727,6 +1730,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     isWoke: showsWoke,
     isActive: false,
     isSelected: selected,
+    hasUnseenAlert: hasUnseenBudgetAlert(thread),
   });
   const fadeCard = budgetMark?.kind !== "near" && shouldFadeThreadRow({ status, selected });
   const livePendingSync = useAtomValue(

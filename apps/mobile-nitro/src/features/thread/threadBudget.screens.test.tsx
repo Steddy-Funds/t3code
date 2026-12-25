@@ -1,4 +1,4 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomMount } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionCatalogEntry,
@@ -37,8 +37,10 @@ import { preferencesLoadedAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
 import { threadBudgets } from "../../state/threadBudgets.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads.ts";
+import { threadVisitTracker } from "../../state/threadVisits.ts";
 import { ThreadListRow } from "../home/ThreadListRow.tsx";
+import { buildIntentCatalog } from "../intents/intentCatalog.ts";
 import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
 
 const environmentId = EnvironmentId.make("studio");
@@ -66,13 +68,14 @@ const budgetOf = (fields: Partial<ThreadBudget>): ThreadBudget => ({
 
 type Phone = {
   readonly budget: Partial<ThreadBudget>;
+  readonly updatedAt?: DateTime.Utc;
   readonly usedUsd?: number;
   readonly stoppedBy?: string;
   readonly mayChange?: boolean;
   readonly serverHasBudgets?: boolean;
 };
 
-const shellOf = ({ budget, stoppedBy }: Phone): EnvironmentThreadShell => {
+const shellOf = ({ budget, stoppedBy, updatedAt = START }: Phone): EnvironmentThreadShell => {
   const instanceId = ProviderInstanceId.make("codex");
   const raw: OrchestrationV2ThreadShell = {
     id: threadId,
@@ -99,7 +102,8 @@ const shellOf = ({ budget, stoppedBy }: Phone): EnvironmentThreadShell => {
     itemCount: 0,
     visibleItemCount: 0,
     createdAt: START,
-    updatedAt: START,
+    updatedAt,
+    lastVisitedAt: START,
     archivedAt: null,
     settledOverride: null,
     settledAt: null,
@@ -196,6 +200,12 @@ async function open(phone: Phone, screen: (shell: EnvironmentThreadShell) => Rea
   );
   return {
     sent,
+    shellChanges: (next: Phone) =>
+      act(async () =>
+        appAtomRegistry
+          .ensureNode(environmentThreadShells.threadShellAtom(thread))
+          .setInitialValue(shellOf(next)),
+      ),
     text: () => container.textContent,
     press: (id: string) => act(async () => container.querySelector<HTMLElement>(`#${id}`)!.click()),
     [Symbol.asyncDispose]: async () => {
@@ -266,6 +276,14 @@ it("sends the amount typed for this thread, and asks again before one that is sp
   expect(screen.sent).toHaveLength(2);
 });
 
+it("sets the first amount again after the thread was let go on, and warns that it stops", async () => {
+  await using screen = await open({ budget: { usd: 500, wentOnTo: { usd: 700 } } }, menu);
+  const { confirm } = answers(["500"]);
+  await screen.press("budget-usd");
+  expect(confirm.mock.lastCall![1]).toContain("$552 is spent.");
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, usd: 500 } }]);
+});
+
 it("takes off only the amount when it is left empty, or the budget when that was all", async () => {
   answers(["", ""]);
   {
@@ -318,6 +336,25 @@ it("shows the amount to someone who may not change it, and says so on a tap", as
   expect(alert.mock.lastCall![1]).toBe("You can't change this budget.");
 });
 
+it("reads an open thread's budget alert at once, and only once", async () => {
+  const visits: unknown[] = [];
+  using _visit = vi
+    .spyOn(threadEnvironment.visit, "run")
+    .mockImplementation((_, { input }) => Effect.sync(() => void visits.push(input)) as never);
+  function Reader() {
+    useAtomMount(threadVisitTracker(thread));
+    return null;
+  }
+  await using screen = await open({ budget: {} }, () => <Reader />);
+  expect(visits).toEqual([expect.objectContaining({ threadId, opened: true })]);
+
+  const at = DateTime.makeUnsafe(NOW + 1000);
+  const alerted = { budget: { alerts: { over: { key: "over", at } } }, updatedAt: at };
+  await screen.shellChanges(alerted);
+  await screen.shellChanges(alerted);
+  expect(visits.slice(1)).toEqual([{ threadId, visitedAt: DateTime.formatIso(at) }]);
+});
+
 it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {
   const marks = ["$48 left", "Out of budget", "Past due"];
   const shown = async (phone: Phone) => {
@@ -334,4 +371,22 @@ it("marks the thread in the list by what is left, or by the budget that stopped 
   ]);
   expect(await shown({ budget: {}, stoppedBy: "budget-above" })).toEqual([]);
   expect(await shown({ budget: {}, serverHasBudgets: false })).toEqual([]);
+});
+
+it("tells Siri and Shortcuts that a thread its own budget stopped, or a new alert, needs the user", () => {
+  const needYou = (phone: Phone) =>
+    buildIntentCatalog(
+      {
+        labels: new Map([[environmentId, "studio"]]),
+        threads: [shellOf(phone)],
+        projects: [],
+        scheduledTasks: [],
+      },
+      new Date(NOW),
+    ).agents.needYou.length;
+  const over = { key: "over", at: inHours(-1) };
+  expect(needYou({ budget: {}, stoppedBy: "budget" })).toBe(1);
+  expect(needYou({ budget: { alerts: { over } } })).toBe(1);
+  expect(needYou({ budget: {}, stoppedBy: "budget-above" })).toBe(0);
+  expect(needYou({ budget: {} })).toBe(0);
 });

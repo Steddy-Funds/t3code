@@ -44,7 +44,10 @@ import {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { stopReason, stopReasonWords } from "@t3tools/client-runtime/state/threadBudget";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenBudgetAlert,
+  shouldRecedeThreadListRow,
+} from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   isDefaultSidebarRowLayout,
@@ -610,6 +613,7 @@ function threadCardStatus(
     isWoke: showsWoke,
     isActive: false,
     isSelected: selected,
+    hasUnseenAlert: hasUnseenBudgetAlert(thread),
   });
   const { budget } = thread.source;
   return {

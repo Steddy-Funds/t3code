@@ -436,6 +436,11 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
         );
   };
 
+  const isSetAgain = (usd: number) => {
+    const budget = readBudget();
+    return budget?.usd === usd && budget.wentOnTo.usd !== undefined;
+  };
+
   const readOverPercent = () =>
     registry.get(environmentServerConfigsAtom).get(environmentId)?.settings.budgets.overPercent ??
     0;
@@ -467,7 +472,7 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
   const saveUsd = (usd: number, typed: string, openedWith: string) => {
     const view = readView();
     const spent =
-      view === null || view.money?.limitUsd === usd
+      view === null || (view.money?.limitUsd === usd && !isSetAgain(usd))
         ? null
         : spentAlreadyWords(view, usd, { overPercent: readOverPercent() }, m);
     if (spent === null) {
@@ -520,8 +525,8 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
       keyboardType: "decimal-pad",
       confirmText: gt({ context: "verb, confirm button" })`Save`,
       onConfirm: (text) => {
-        if (text === openedWith) return;
         const read = readTypedUsd(text);
+        if (text === openedWith && !(read.type === "usd" && isSetAgain(read.usd))) return;
         if (read.type === "unreadable") editUsd({ typed: text, openedWith });
         else if (read.type === "empty") takeUsdOff();
         else saveUsd(read.usd, text, openedWith);

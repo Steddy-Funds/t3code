@@ -262,6 +262,16 @@ it("sends one change for a double tap, and none for an amount left as it was", a
   expect(screen.sent).toHaveLength(1);
 });
 
+it("sets the first amount again after the thread was let go on, and warns that it stops", async () => {
+  await using screen = await open({ budget: { usd: 500, wentOnTo: { usd: 700 } } }, lines);
+  await screen.press("$552 of $500");
+  await screen.type("500");
+  expect(screen.sent).toEqual([]);
+  expect(screen.alert.mock.lastCall![1]).toContain("$552 is spent.");
+  await act(async () => screen.alert.mock.lastCall![2]![1]!.onPress!());
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, usd: 500 } }]);
+});
+
 it("takes off only the amount when it is left empty, or the budget when that was all", async () => {
   {
     await using screen = await open({ budget: { dueAt: inHours(2) } }, lines);

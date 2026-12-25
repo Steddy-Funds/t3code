@@ -30,9 +30,9 @@ the number alone is enough.
 
 ## Comment on a picture
 
-Click a picture in a mail to open it, click the spot you mean, write your comment and choose **Post**.
-A picture that also has a mobile version opens with both side by side. Go on to the next picture with
-the arrow keys.
+Click a picture in a mail to open it, click the spot you mean, write your comment and choose
+**Save comment**. A picture that also has a mobile version opens with both side by side. Go on to the
+next picture with the arrow keys.
 
 Your comments wait above the composer, and the grid shows how many each picture has. They go to the
 agent together, in one reply, when you send it. The agent gets every comment with its spot, and a copy

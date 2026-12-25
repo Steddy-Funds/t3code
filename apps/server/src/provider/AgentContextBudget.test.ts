@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as AppKeys from "../appKeys/AppKeys.ts";
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -394,6 +395,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerUnbound),
+  Layer.provide(AppKeys.layerNone),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

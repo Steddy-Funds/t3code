@@ -744,6 +744,8 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
+const layerAppKeys = AppKeys.layerNone;
+
 const layerCompute = ComputeLayer.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -757,6 +759,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ),
       layerMachineStatus,
       GitVcsDriver.layer,
+      T3ProjectFileLoader.layer,
     ),
   ),
   Layer.provide(layerServerSettings),
@@ -824,7 +827,6 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
-  Layer.provide(AppKeys.layerNone),
   Layer.provide(GatewayKeyBudget.layer),
   Layer.provideMerge(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provide(layerTaskFolders),
@@ -1051,7 +1053,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(
+      Layer.provideMerge(layerCompute),
+      Layer.provideMerge(layerAppKeys),
+    ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

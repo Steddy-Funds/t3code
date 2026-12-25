@@ -34,6 +34,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
+import { maskAppKeys } from "../observability/maskAppKeys.ts";
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
@@ -582,7 +583,7 @@ const layerBase: Layer.Layer<
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const event = yield* keepNewerContextUsage(
-              yield* keepRecordedAnswer(input),
+              yield* keepRecordedAnswer(maskAppKeys(input)),
               keepStoredContextUsage,
             );
             if (event.type !== "turn-item.updated") return event;
@@ -776,7 +777,7 @@ const layerBase: Layer.Layer<
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
-      const event = input.events[0];
+      const event = maskAppKeys(input.events[0]);
       const prepareInsert = eventStore.prepareProgressInsert;
       if (
         batch === undefined &&

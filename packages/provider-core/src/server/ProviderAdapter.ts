@@ -89,6 +89,7 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * login Settings chose for its repository. Secret until the adapter hands them to a process.
    */
   environment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  shellEnvironment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
   gatewayKey: Schema.optional(Schema.Redacted(Schema.String)),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
@@ -109,16 +110,27 @@ export function runtimePolicyEnvironment(
   );
 }
 
+const digestsOf = (variables: ProviderAdapterRuntimePolicy["environment"]) =>
+  JSON.stringify(
+    Object.entries(variables ?? {})
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([name, value]) => [name, digestOf(value)]),
+  );
+
 /** Tells processes started with different workspace variables apart, without holding a secret. */
 export function runtimePolicyEnvironmentKey(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): string {
-  return JSON.stringify(
-    Object.entries(policy?.environment ?? {})
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, value]) => [name, digestOf(value)]),
-  );
+  return digestsOf(policy?.environment);
 }
+
+export const shellEnvironmentKey = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "shellEnvironment"> | null | undefined,
+): string => digestsOf(policy?.shellEnvironment);
+
+export const shellEnvironment = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "shellEnvironment"> | null | undefined,
+): Record<string, string> => runtimePolicyEnvironment({ environment: policy?.shellEnvironment });
 
 export const ProviderAdapterTurnMessage = Schema.Struct({
   messageId: MessageId,
@@ -1104,6 +1116,7 @@ export class ProviderAdapter extends Context.Service<
     readonly driver: ProviderDriverKind;
     /** Absent unless this adapter can disable native workspace access before startup. */
     readonly computeV1?: true;
+    readonly keepsShellEnvironmentFromItsProcess?: true;
     /** Whether its login on this machine works in a sandbox session. Reads only. */
     readonly computeSignIn?: Effect.Effect<boolean>;
     /** The user's own instructions for every project, which a sandbox session gets in its prompt. */

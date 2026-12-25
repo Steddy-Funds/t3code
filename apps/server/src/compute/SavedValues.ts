@@ -8,6 +8,7 @@ import {
   type ComputeOperation,
 } from "@t3tools/contracts";
 
+import { maskAppKeysIn } from "../observability/maskAppKeys.ts";
 import type { UndoneChanges } from "./workspace/Commits.ts";
 
 export interface ComputeSavedValue {
@@ -134,7 +135,7 @@ export function hideSavedValues(values: Values) {
       : [whole, ...lines.filter((line) => line.length >= MIN_LINE && !/^-----.*-----$/.test(line))];
   });
   const hide = (text: string, cut: Cut = {}) =>
-    secrets.length ? hideParts(text, secrets, cut) : text;
+    maskAppKeysIn(secrets.length ? hideParts(text, secrets, cut) : text);
   // Bytes as characters, since a page can also cut one of several bytes.
   const latin1 = secrets.map((secret) => Buffer.from(secret, "utf8").toString("latin1"));
   const base64 = (content: string, cut: Cut) => {
@@ -161,7 +162,7 @@ export function hideSavedValues(values: Values) {
     found: ComputeDispatchResult,
     operation: ComputeOperation,
   ): ComputeDispatchResult => {
-    if (!secrets.length) return found;
+    if (!secrets.length && found.kind !== "job") return found;
     switch (found.kind) {
       case "job":
         return found.output ? { ...found, output: output(found.output, found.job) } : found;

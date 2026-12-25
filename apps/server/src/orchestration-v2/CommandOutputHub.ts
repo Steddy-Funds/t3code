@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
+import * as MaskAppKeys from "../observability/maskAppKeys.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -118,6 +119,7 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const tails = new Map<string, TerminalOutputScreenState>();
+  const outputs = new Map<string, MaskAppKeys.OutputSoFar>();
   const finished = new Map<string, TerminalOutputScreenState>();
   const subscribers = new Map<string, Set<Subscriber>>();
 
@@ -142,10 +144,16 @@ export const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const append: CommandOutputHubShape["append"] = ({ chunk, replace, ...target }) =>
+  const append: CommandOutputHubShape["append"] = ({ chunk: written, replace, ...target }) =>
     Effect.suspend(() => {
-      if (chunk.length === 0) return Effect.void;
+      if (written.length === 0) return Effect.void;
       const key = commandKey(target);
+      const { text: chunk, soFar } = MaskAppKeys.maskAppKeysInChunk(
+        (replace === true ? undefined : outputs.get(key)) ?? MaskAppKeys.NO_OUTPUT,
+        written,
+      );
+      outputs.set(key, soFar);
+      if (chunk === "" && replace !== true) return Effect.void;
       const tail = appendTerminalOutputScreen(
         replace === true
           ? EMPTY_TERMINAL_OUTPUT_SCREEN
@@ -153,6 +161,7 @@ export const make = Effect.gen(function* () {
         chunk,
       );
       setBounded(tails, key, tail, MAX_LIVE_COMMANDS, (oldest) => {
+        outputs.delete(oldest);
         // Eviction invalidates viewers' state; resync on their next frame.
         for (const subscriber of subscribers.get(oldest) ?? []) {
           subscriber.needsReplace = true;
@@ -165,8 +174,11 @@ export const make = Effect.gen(function* () {
   const finish: CommandOutputHubShape["finish"] = (target) =>
     Effect.sync(() => {
       const key = commandKey(target);
-      const tail = tails.get(key);
-      if (tail === undefined) return;
+      const rest = MaskAppKeys.maskedRest(outputs.get(key) ?? MaskAppKeys.NO_OUTPUT);
+      outputs.delete(key);
+      const shown = tails.get(key);
+      if (shown === undefined && rest === "") return;
+      const tail = appendTerminalOutputScreen(shown ?? EMPTY_TERMINAL_OUTPUT_SCREEN, rest);
       tails.delete(key);
       setBounded(finished, key, tail, MAX_FINISHED_COMMANDS);
     });

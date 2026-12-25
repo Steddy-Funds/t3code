@@ -61,6 +61,7 @@ export type T3McpToolSummaryAction =
   | "machine-buckets"
   | "gateway-budget"
   | "gateway-budget-change"
+  | "app-key"
   | "resource-claims"
   | "site-publish"
   | "site-list"
@@ -471,6 +472,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_thread_usage: tool(["Read", "Reading", "Read", "thread usage"], "thread-read"),
   t3_gateway_budget: tool(["Check", "Checking", "Checked", "the gateway budget"], "gateway-budget"),
+  t3_app_key: tool(["Make", "Making", "Made", "a key for an app's run"], "app-key"),
   t3_gateway_budget_change: tool(
     ["Change", "Changing", "Changed", "the gateway budget"],
     "gateway-budget-change",

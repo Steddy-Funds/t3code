@@ -333,6 +333,7 @@ export const make = Effect.gen(function* () {
       machineResources: true,
       computeV1: true,
       savedValues: true,
+      modelEnv: true,
       computeAdapterV1: true,
       computeDeployV1: true,
       computeDeployGrantV1: true,

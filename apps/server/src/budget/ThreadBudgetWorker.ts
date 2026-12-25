@@ -39,7 +39,14 @@ import {
   warningOf,
 } from "./budgetPolicy.ts";
 import { oversOf } from "./budgetSets.ts";
-import { type BudgetStop, lineStopsOf, lineThreadsOf, pairKey, stopsOf } from "./budgetStops.ts";
+import {
+  type BudgetStop,
+  lineStopsOf,
+  lineThreadsOf,
+  pairKey,
+  stopsOf,
+  stoppedThreadsByLink,
+} from "./budgetStops.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 import {
   changedText,
@@ -379,6 +386,7 @@ export const make = Effect.gen(function* () {
     if (budgetIds.length + linedIds.length + stopped.length === 0) {
       yield* figures.keep([]);
       yield* here.keepManaged([]);
+      yield* here.keepStopped(new Map());
       yield* links.sync([]);
       return yield* keys.sync([]);
     }
@@ -428,17 +436,22 @@ export const make = Effect.gen(function* () {
         lineThreadsOf(one).map(({ id }) => pairKey({ threadId: id, budgetId: one.line.id })),
       ),
     );
+    const stops = [
+      ...recorded
+        .filter(isOut)
+        .flatMap((one) => stopsOf(hereId, { ...one, parts: stopParts(one) })),
+      ...lineStopsOf(held),
+    ];
     yield* stopAll(
-      [
-        ...recorded
-          .filter(isOut)
-          .flatMap((one) => stopsOf(hereId, { ...one, parts: stopParts(one) })),
-        ...lineStopsOf(held),
-      ],
+      stops,
       (at) => budgetsOut.has(at.budgetId) || heldPairs.has(pairKey(at)),
       stopped,
       isStopped,
     );
+    const heldByLoad = new Set(
+      stopped.filter(({ isHeldByLoad }) => isHeldByLoad).map(({ threadId }) => threadId),
+    );
+    yield* here.keepStopped(stoppedThreadsByLink(stops, (id) => heldByLoad.has(id)));
     const overs = oversOf(hereId, tree, all, held);
     yield* here.keepManaged(managed.flatMap((one) => one ?? []));
     yield* keys.sync(overs);

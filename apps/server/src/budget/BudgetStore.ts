@@ -25,7 +25,7 @@ import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
 import { GO_ON_ACTION } from "./budgetGoOn.ts";
-import type { BudgetStoppedThread } from "./BudgetPauses.ts";
+import type { BudgetPausedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
   type BudgetTree,
@@ -38,7 +38,7 @@ export class BudgetStore extends Context.Service<
   BudgetStore,
   {
     readonly withBudget: Effect.Effect<ReadonlyArray<ThreadId>, ThreadBudgetError>;
-    readonly stopped: Effect.Effect<ReadonlyArray<BudgetStoppedThread>, ThreadBudgetError>;
+    readonly stopped: Effect.Effect<ReadonlyArray<BudgetPausedThread>, ThreadBudgetError>;
     readonly treeOf: (
       threadIds: ReadonlyArray<ThreadId>,
     ) => Effect.Effect<BudgetTree, ThreadBudgetError>;
@@ -246,17 +246,26 @@ const make = Effect.gen(function* () {
     WHERE ${field("$.budget.id")} IS NOT NULL
   `.pipe(Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id))));
 
-  const stopped = sql<{ readonly thread_id: string; readonly budget_id: string }>`
-    SELECT t.thread_id, json_extract(cause.value, '$.id') AS budget_id
+  const stopped = sql<{
+    readonly thread_id: string;
+    readonly budget_id: string;
+    readonly held_by_load: number;
+  }>`
+    SELECT t.thread_id, json_extract(cause.value, '$.id') AS budget_id,
+      EXISTS (
+        SELECT 1 FROM json_each(${field("$.pause.causes")}) other
+        WHERE json_extract(other.value, '$.type') = 'load'
+      ) AS held_by_load
     FROM orchestration_v2_projection_threads t, json_each(${field("$.pause.causes")}) cause
     WHERE ${field("$.pause.causes")} IS NOT NULL
       AND t.deleted_at IS NULL
       AND json_extract(cause.value, '$.type') = 'budget'
   `.pipe(
     Effect.map((rows) =>
-      rows.map(({ thread_id, budget_id }) => ({
+      rows.map(({ thread_id, budget_id, held_by_load }) => ({
         threadId: ThreadId.make(thread_id),
         budgetId: ThreadBudgetId.make(budget_id),
+        isHeldByLoad: held_by_load === 1,
       })),
     ),
   );

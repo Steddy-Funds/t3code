@@ -44,6 +44,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as LinkStops from "../auth/LinkStops.ts";
 import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import { breakdownOf } from "./budgetBreakdown.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
@@ -254,7 +255,11 @@ const startServer = (world: World) =>
       return yield* Effect.gen(function* () {
         const worker = yield* ThreadBudgetWorker.make.pipe(
           Effect.provide(
-            Layer.mergeAll(BudgetLinesHere.layer, BudgetLinks.layerNone, BudgetAppKeys.layerNone),
+            Layer.mergeAll(
+              BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+              BudgetLinks.layerNone,
+              BudgetAppKeys.layerNone,
+            ),
           ),
         );
         const budgets = yield* ThreadBudgetsLive.make.pipe(

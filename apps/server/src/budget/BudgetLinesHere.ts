@@ -31,6 +31,7 @@ import {
   peerLinkSessions,
   setHoldsBudgetLines,
 } from "../auth/peerLinkSessions.ts";
+import * as LinkStops from "../auth/LinkStops.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
@@ -81,6 +82,7 @@ export class BudgetLinesHere extends Context.Service<
       now: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<HeldLine>, ThreadBudgetError>;
     readonly keepManaged: (managed: ReadonlyArray<ManagedElsewhere>) => Effect.Effect<void>;
+    readonly keepStopped: (counts: ReadonlyMap<AuthSessionId, number>) => Effect.Effect<void>;
   }
 >()("t3/budget/BudgetLinesHere") {}
 
@@ -147,6 +149,7 @@ export const make = Effect.gen(function* () {
   const { dispatch } = yield* Orchestrator.OrchestratorV2;
   const counting = yield* BudgetCounting.BudgetCounting;
   const figures = yield* BudgetFigures.BudgetFigures;
+  const linkStops = yield* LinkStops.LinkStops;
   const oneAtATime = yield* Semaphore.make(1);
   yield* ensureTables(sql).pipe(Effect.orDie);
 
@@ -455,6 +458,7 @@ export const make = Effect.gen(function* () {
         managedElsewhere = managed;
       }),
     ),
+    keepStopped: linkStops.keep,
   });
 });
 

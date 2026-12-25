@@ -10793,6 +10793,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "12d674532011b38f": [
     [
       "threads",
@@ -10823,6 +10826,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -12651,8 +12655,15 @@
   "fa38c677c3af4f00": "Projektet har ingen utcheckning i de valda anslutna miljöerna. Ändra filtret ovan.",
   "4614a422f1430cd7": "Namn",
   "89c5ab924f851b78": "Ta bort utcheckning",
+  "923433741e1c10a2": "Ansluten",
   "e127a4080352792f": "Anslut för att läsa in modeller",
   "4a5edce8eacf5f5a": "Ta bort ofullständig anslutning",
+  "df97f92a03d0354e": "Koppla från?",
+  "d9713e074eda1c8e": [
+    "Pågående trådar som använder den här anslutningen på ",
+    ["environment"],
+    " stoppas. Trådhistoriken behålls."
+  ],
   "76a590ec14e574b9": "Kunde inte öppna leverantörens dokumentation.",
   "59c47b8b26ebf553": ["Kontoalternativ för ", ["provider"]],
   "0f76020eb2fe072e": ["Logga in på ", ["provider"]],

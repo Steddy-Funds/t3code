@@ -31,6 +31,9 @@ const ThreadUsageTool = Tool.make("t3_thread_usage", {
     withinMs: Schema.optional(
       NonNegativeInt.annotate({ description: "Set by linked machines only." }),
     ),
+    keyHash: Schema.optional(
+      Schema.String.annotate({ description: "Set by linked machines only." }),
+    ),
   }),
   success: ThreadUsageRead,
 })

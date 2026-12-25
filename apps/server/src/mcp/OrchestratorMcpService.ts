@@ -24,6 +24,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  pauseOf,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -74,6 +75,7 @@ import {
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
+  loadPauseCauseOf,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
@@ -146,7 +148,8 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
-import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import { cancelIfPausedCall, pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -1199,7 +1202,7 @@ function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
 
 function threadLoadState(shell: OrchestrationV2ThreadShell) {
   return {
-    ...(shell.loadPause == null ? {} : { loadPaused: true as const }),
+    ...(loadPauseCauseOf(shell) === undefined ? {} : { loadPaused: true as const }),
     effectivePriority: effectiveThreadPriority(shell),
   };
 }
@@ -2461,8 +2464,14 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
       : undefined;
     const paused = goesOnByItself(budgetStop) ? budgetStop : undefined;
+    const pause =
+      task.result === null &&
+      task.cancelledRunId === undefined &&
+      ThreadManagementService.latestActiveRun(childControls) === undefined
+        ? pauseOf(childControls.thread)
+        : null;
     const status =
-      paused !== undefined
+      paused !== undefined || pause !== null
         ? "paused"
         : task.result !== null
           ? taskStatusForRun(
@@ -2608,11 +2617,13 @@ const make = Effect.gen(function* () {
         ? result
         : {
             ...result,
-            next: paused
-              ? pausedTaskNext(task.id, paused)
-              : executionRun?.status === "starting" && executionRun.limitedUntil
-                ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
-                : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+            next: pause
+              ? ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(task.id))
+              : paused
+                ? pausedTaskNext(task.id, paused)
+                : executionRun?.status === "starting" && executionRun.limitedUntil
+                  ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
+                  : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
           };
     if (
       acknowledgeTerminal &&

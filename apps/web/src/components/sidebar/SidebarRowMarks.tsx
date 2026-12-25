@@ -1,5 +1,5 @@
 import { lineageParentRef } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { loadPauseCauseOf, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CornerLeftUpIcon, PauseIcon } from "lucide-react";
 import type { ComponentType } from "react";
@@ -41,7 +41,7 @@ export function ParentThreadLink(props: {
 
 const LoadPauseMark: RowMark = ({ thread }) => {
   const gt = useGT();
-  if (!thread.loadPause) return null;
+  if (loadPauseCauseOf(thread) === undefined) return null;
   return (
     <SharedTooltipTrigger
       render={

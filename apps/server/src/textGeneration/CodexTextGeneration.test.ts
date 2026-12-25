@@ -379,6 +379,30 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("a check on another gateway key never falls back to Codex's own", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Hello" }),
+        codexConfigToml: 'model_provider = "gate.way"\n',
+      },
+      (textGeneration) =>
+        textGeneration
+          .generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Hello",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            isAvailabilityCheck: true,
+            gatewayKey: Redacted.make("thread-key"),
+          })
+          .pipe(
+            Effect.flip,
+            Effect.map(({ detail }) =>
+              expect(detail).toContain("couldn't read the model provider"),
+            ),
+          ),
+    ),
+  );
+
   it.effect("preserves custom PR instructions while allowing checkout inspection", () =>
     withFakeCodexEnv(
       {

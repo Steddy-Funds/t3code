@@ -347,7 +347,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               ),
             }
           : {}),
-        ...(gatewayKey && { [GATEWAY_KEY_ENV]: Redacted.value(gatewayKey) }),
       };
       const isReviewGuide = operation === "generateReviewGuide";
       // Codex opens AGENTS.md, skills and settings of its folder by itself, links included, so a
@@ -373,9 +372,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
-      const configuredProvider = isAvailabilityCheck
-        ? yield* codexConfiguredProvider(fileSystem, env, effectiveConfig)
-        : undefined;
+      const configuredProvider =
+        isAvailabilityCheck || gatewayKey
+          ? yield* codexConfiguredProvider(fileSystem, env, effectiveConfig)
+          : undefined;
+      if (gatewayKey && configuredProvider === undefined)
+        return yield* new TextGenerationError({
+          operation,
+          detail: "T3 Code couldn't read the model provider in Codex's config.toml.",
+        });
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -458,7 +463,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         { env: effectiveEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env,
+        env: { ...env, ...(gatewayKey && { [GATEWAY_KEY_ENV]: Redacted.value(gatewayKey) }) },
         cwd,
         shell: spawnCommand.shell,
         stdin: {

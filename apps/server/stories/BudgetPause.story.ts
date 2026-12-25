@@ -1,7 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2BudgetStop,
+  ProviderInstanceId,
+  type ThreadId,
+} from "@t3tools/contracts";
 
 import type { RefusalCause } from "../src/gatewayBudget/GatewayKeyBudget.ts";
+import { threadShellFromProjection } from "../src/orchestration-v2/ProjectionStore.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 const MINUTE_MS = 60_000;
@@ -31,6 +36,17 @@ const isOpenFor = (parent: ThreadId, index = 0) =>
     assert.isNull(p.subagents[index].completedAt);
   });
 
+const showsStop = (threadId: ThreadId, state: OrchestrationV2BudgetStop["state"] | undefined) => {
+  let live: OrchestrationV2BudgetStop | undefined;
+  return [
+    Story.projection(threadId, (p) => {
+      live = threadShellFromProjection(p).budgetStop;
+      assert.equal(live?.state, state);
+    }),
+    Story.shell(threadId, ({ budgetStop }) => assert.deepEqual(budgetStop, live)),
+  ];
+};
+
 const goesOnAndReports = (parent: ThreadId, child: ThreadId, result: string) => [
   ...Story.turnStarts(child, "Continue where you left off."),
   Story.emit(Provider.assistantMessage(child, result)),
@@ -53,6 +69,7 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
         assert.isTrue(p.thread.limitRecovery?.autoResume);
       }),
       isOpenFor(parent),
+      showsStop(child, "paused"),
       Story.advance("29 minutes"),
       Story.runs(child, ["failed"]),
       Story.advance("2 minutes"),
@@ -185,12 +202,43 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
         isOpenFor(parent),
         ...away,
         Story.turnStarts(parent, /usage limit/),
+        showsStop(child, "stopped"),
         Story.emit(Provider.turnCompleted(parent)),
         Story.advance("1 hour"),
         Story.runs(child, ["failed"]),
         Story.runs(parent, ["completed", "completed"]),
       ),
   );
+
+  it.effect("answers a person at once, and goes on alone after the budget opens", () => {
+    let isOpen = false;
+    return budgetStory("budget-person", () => (isOpen ? open : ourBudget))(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.send(parent, "From an agent", { createdBy: "agent", creationSource: "mcp" }),
+      ),
+      Story.advance("1 minute"),
+      Story.runs(parent, ["completed", "starting"]),
+      showsStop(parent, "paused"),
+      Story.when(Thread.send(child, "From a person")),
+      Story.turnStarts(child, "From a person"),
+      Story.projection(child, () => {
+        isOpen = true;
+      }),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.advance("2 minutes"),
+      Story.turnStarts(parent, /From an agent/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.turnStarts(parent, /WORK_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("31 minutes"),
+      Story.runs(child, ["failed", "completed"]),
+      Story.runs(parent, ["completed", "completed", "completed"]),
+    );
+  });
 
   it.effect("is told as failed once somebody stops it", () =>
     budgetStory("budget-stopped")(
@@ -199,6 +247,7 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       isOpenFor(parent),
       Story.when(Thread.stop(child)),
       Story.turnStarts(parent, /usage limit/),
+      showsStop(child, undefined),
       Story.emit(Provider.turnCompleted(parent)),
       Story.advance("31 minutes"),
       Story.runs(child, ["failed"]),
@@ -398,6 +447,7 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       Story.emit(Provider.turnFailed(child, refusedByCodex)),
       Story.advance("4 minutes"),
       isOpenFor(parent),
+      showsStop(child, "checking"),
       Story.projection(child, (p) => {
         assert.notEqual(p.thread.limitRecovery?.autoResume, true);
         cause = ourBudget;

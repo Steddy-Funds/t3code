@@ -4,6 +4,7 @@ import {
   CheckpointScopeId,
   CommandId,
   EventId,
+  MessageId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -29,16 +30,20 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
+import { isStartedByAgent } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import {
+  makeMessage,
   makePersistenceLayers,
   makeProviderSession,
   makeProviderThread,
   makeRun,
   makeThread,
+  messageUpdatedEvent,
   providerThreadUpdatedEvent,
   runEvent,
+  TEST_MODEL_SELECTION,
   TEST_PROVIDER_DRIVER,
   TEST_PROVIDER_INSTANCE_ID,
   threadCreatedEvent,
@@ -65,7 +70,69 @@ function makeWorkerLayer(
   );
 }
 
+const notification = {
+  source: { kind: "system" },
+  outcome: "updated",
+  summary: "Something happened",
+} as const;
+const delegatedCompletion = {
+  parentRunId: RunId.make("run:delegating"),
+  generation: 1,
+  taskIds: [NodeId.make("node:task")],
+};
+
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
+  it.effect.each([
+    ["person", { createdBy: "user", creationSource: "web" }],
+    ["agent", { createdBy: "agent", creationSource: "mcp" }],
+    ["server", { createdBy: "agent", creationSource: "server", notification }],
+    ["child", { createdBy: "agent", creationSource: "server", notification, delegatedCompletion }],
+    ["running-provider", { createdBy: "agent", creationSource: "provider", notification }],
+  ] as const)(
+    "leaves a root's start unclaimed while the budget is closed only if an agent asked for it: %s",
+    ([name, sender]) =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`thread:budget-gate:${name}`);
+        const runId = RunId.make(`run:budget-gate:${name}`);
+        const run = makeRun(threadId, runId, now, { status: "starting" });
+        const message = makeMessage(threadId, MessageId.make(run.userMessageId), now, {
+          role: "user",
+          runId,
+          ...sender,
+        });
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent(`event:thread:${name}`, makeThread(threadId, now)),
+            runEvent(`event:run:${name}`, "run.created", run),
+            messageUpdatedEvent(`event:message:${name}`, message),
+          ],
+        });
+        yield* outbox.enqueue([
+          {
+            id: `effect:budget-gate:${name}`,
+            commandId: CommandId.make(`command:budget-gate:${name}`),
+            threadId,
+            request: { type: "provider-turn.start", runId },
+          },
+        ]);
+        const claim = (model: string) =>
+          outbox.claimNext({
+            workerId: "gate",
+            lane: "turns",
+            delegateFilter: [[TEST_PROVIDER_INSTANCE_ID, null]],
+            budgetBlocks: [[TEST_PROVIDER_INSTANCE_ID, model]],
+          });
+        const whileClosed = yield* claim(TEST_MODEL_SELECTION.model);
+        assert.equal(Option.isNone(whileClosed), isStartedByAgent(message));
+        const claimed = Option.isSome(whileClosed) ? whileClosed : yield* claim("another-model");
+        assert.equal(Option.getOrThrow(claimed).request.type, "provider-turn.start");
+        yield* outbox.succeed({ effectId: Option.getOrThrow(claimed).id, workerId: "gate" });
+      }),
+  );
+
   it.effect("keeps one durable effect across command retries and executes it once", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;

@@ -24,7 +24,7 @@ const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <c
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysBehindWork.
+pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysBehindWork.
 The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
 queuedMessage and unreadResult stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
@@ -42,6 +42,7 @@ const OWN_KEY = "scenario-key";
 const SHARED_KEY = "shared-key";
 const USER_KEY = "scenario-user-key";
 const SPARE_KEY = "scenario-spare-key";
+const OTHER_INSTANCES_KEY = "scenario-other-instances-key";
 const CODEX_KEYS = ["env", "login", "loginAndHeader"] as const;
 const FORECAST_MS = 62_000;
 const WATCH_MS = 75_000;
@@ -97,6 +98,7 @@ class Machine {
   readonly home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-budget-"));
   readonly options: Options;
   readonly startedAt = Date.now();
+  hasOtherInstance = false;
   #server: NodeChildProcess.ChildProcess | undefined;
   #app: string;
 
@@ -189,14 +191,36 @@ class Machine {
             { name: "ANTHROPIC_BASE_URL", value: url },
             { name: "ANTHROPIC_AUTH_TOKEN", value: OWN_KEY },
           ];
+    const otherShadow = NodePath.join(own, "codex-other-shadow");
+    if (this.hasOtherInstance && provider === "codex") {
+      NodeFS.mkdirSync(otherShadow, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(otherShadow, "auth.json"),
+        JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: OTHER_INSTANCES_KEY }),
+      );
+    }
+    const otherInstance = {
+      driver: provider,
+      enabled: true,
+      displayName: "Other",
+      ...(provider === "codex"
+        ? { config: { homePath: config, shadowHomePath: otherShadow } }
+        : {
+            environment: [
+              { name: "ANTHROPIC_BASE_URL", value: url },
+              { name: "ANTHROPIC_AUTH_TOKEN", value: OTHER_INSTANCES_KEY },
+            ],
+          }),
+    };
     const others = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
     NodeFS.writeFileSync(
       NodePath.join(this.home, "t3/userdata/settings.json"),
       JSON.stringify({
         autoResumeLimitedThreads: autoResume,
         defaultModelSelection: { instanceId: provider, model: this.model },
-        providerInstances: Object.fromEntries(
-          others.map((driver) => [
+        providerInstances: Object.fromEntries([
+          ...(this.hasOtherInstance ? [["other", otherInstance]] : []),
+          ...others.map((driver) => [
             driver,
             driver === provider
               ? {
@@ -210,7 +234,7 @@ class Machine {
                 }
               : { driver, enabled: false },
           ]),
-        ),
+        ]),
       }),
     );
   }
@@ -346,7 +370,7 @@ class Machine {
     this.gateway.close(forecastMs, this.options.cause);
   }
 
-  async startRoot() {
+  async startRoot(instance: string = this.options.provider) {
     const project = NodePath.join(this.home, "project");
     await this.cli("project", "add", project, "--title", "demo");
     for (let tries = 0; ; tries++) {
@@ -359,7 +383,7 @@ class Machine {
           "--title",
           "R",
           "--provider",
-          this.options.provider,
+          instance,
           "--model",
           this.model,
           "--json",
@@ -801,6 +825,28 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
       );
     }
   },
+  keysMoved: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [say("first answer")]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot("other");
+    await until("the first turn ended", () => ended(machine, "R", 1));
+    const root = machine.threadOf("R");
+    const last = () => gateway.callsOf("R").findLast(({ answered }) => !answered.includes("Fake"));
+    machine.check(`on the other instance: ${last()?.key}`, last()?.key === OTHER_INSTANCES_KEY);
+    const home = ["--provider", machine.options.provider, "--model", machine.model];
+    await machine.cli("thread", "configure", root, ...home);
+    await machine.type(root, "A person types after the move.");
+    await until("the second turn ended", () => ended(machine, "R", 2));
+    machine.check(`after the move: ${last()?.key}`, last()?.key === USER_KEY);
+    machine.check(
+      `in its own conversation: ${last()?.answered}`,
+      last()?.answered.includes("nothing left") === true,
+    );
+    const heard = [...(gateway.heard.get("R") ?? [])].join("\n");
+    machine.check("not from a summary", !/handed? ?off|summary|earlier in this/iu.test(heard));
+  },
   keysBehindWork: async (machine) => {
     const { gateway } = machine;
     gateway.play("R", [
@@ -1072,6 +1118,7 @@ if (args.length === 0 || args.some((name) => cases[name] === undefined)) {
 }
 for (const name of args) {
   const machine = new Machine(options);
+  machine.hasOtherInstance = name === "keysMoved";
   console.log(
     `\n=== ${name} ${options.provider} ${options.cause}${options.autoResume ? " auto-resume" : ""} ${machine.home}`,
   );

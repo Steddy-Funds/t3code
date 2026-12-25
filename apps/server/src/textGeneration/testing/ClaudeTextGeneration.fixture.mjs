@@ -103,6 +103,11 @@ if (configDirMustBe && process.env.CLAUDE_CONFIG_DIR !== configDirMustBe) {
   fail("CLAUDE_CONFIG_DIR was " + (process.env.CLAUDE_CONFIG_DIR ?? ""), 5);
 }
 
+const retriesMustBe = process.env.T3_FAKE_CLAUDE_RETRIES_MUST_BE;
+if (retriesMustBe && (process.env.CLAUDE_CODE_MAX_RETRIES ?? "unset") !== retriesMustBe) {
+  fail("CLAUDE_CODE_MAX_RETRIES was " + (process.env.CLAUDE_CODE_MAX_RETRIES ?? "unset"), 14);
+}
+
 const stderrText = process.env.T3_FAKE_CLAUDE_STDERR;
 if (stderrText) {
   process.stderr.write(stderrText + "\n");

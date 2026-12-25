@@ -25,6 +25,7 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import { codexConfiguredProvider } from "../compute/CodexRoute.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -274,6 +275,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
+    isAvailabilityCheck,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -305,13 +307,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const listed = models.filter((candidate) => !candidate.isCustom);
       // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
       const requestedFamily = codexModelFamily(requestedModel);
-      const matchedModel =
-        models.find((candidate) => candidate.slug === requestedModel)?.slug ??
-        // Managed snapshots omit configured custom models; send those as requested.
-        readCustomModelEntries(codexConfig.customModels).find(
-          (entry) => entry.slug === requestedModel,
-        )?.slug ??
-        listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
+      const matchedModel = isAvailabilityCheck
+        ? requestedModel
+        : (models.find((candidate) => candidate.slug === requestedModel)?.slug ??
+          // Managed snapshots omit configured custom models; send those as requested.
+          readCustomModelEntries(codexConfig.customModels).find(
+            (entry) => entry.slug === requestedModel,
+          )?.slug ??
+          listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug);
       const model =
         matchedModel ??
         listed.find((candidate) => candidate.isDefault)?.slug ??
@@ -364,6 +367,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+      const configuredProvider = isAvailabilityCheck
+        ? yield* codexConfiguredProvider(fileSystem, env, effectiveConfig)
+        : undefined;
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -426,6 +432,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...(isReviewGuide ? ["--config", 'web_search="disabled"'] : []),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
+          ...(configuredProvider === undefined
+            ? []
+            : ["request_max_retries", "stream_max_retries"].flatMap((setting) => [
+                "--config",
+                `model_providers.${configuredProvider}.${setting}=0`,
+              ])),
           "--output-schema",
           schemaPath,
           "--output-last-message",

@@ -4388,7 +4388,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const late = yield* service
           .delegateTask(scope, { ...task, target: named, due: "1970-01-01T07:00:00Z" })
           .pipe(Effect.flip);
-        assert.include(late.message, "1:00 AM America/New_York, so this can't be due later.");
+        assert.include(
+          late.message,
+          "is due Thu, Jan 1, 1970, 1:00 AM America/New_York, so this can't be due",
+        );
         assert.equal(yield* threadsMade, 0);
         const { childThreadId } = yield* service.delegateTask(scope, {
           ...task,

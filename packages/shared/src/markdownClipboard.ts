@@ -142,16 +142,15 @@ function tableSeparatorFor(headerCells: Array<Element | undefined>): string {
   return `| ${markers.join(" | ")} |`;
 }
 
-function serializeTable(table: Element): string {
-  // Lay cells onto the rendered grid, so values after a merged cell stay under their headers.
-  const rows = tableGrid(table);
+function serializeTableRows(
+  rows: ReadonlyArray<ReadonlyArray<{ text: string; cell: Element }>>,
+): string {
   if (rows.length === 0) return "";
   const columns = rows.reduce((max, row) => Math.max(max, row.length), 0);
   const seen = new Set<Element>();
   const lines = rows.map((row) => {
     const cells = Array.from({ length: columns }, (_, column) => {
       const cell = row[column]?.cell;
-      // A merged cell's content goes in its first slot; the slots it also covers stay empty.
       if (!cell || seen.has(cell)) return "";
       seen.add(cell);
       return serializeTableCell(cell);
@@ -164,6 +163,10 @@ function serializeTable(table: Element): string {
     tableSeparatorFor(Array.from({ length: columns }, (_, c) => rows[0]![c]?.cell)),
   );
   return `${BLOCK_GUARD}${lines.join(`\n${BLOCK_GUARD}`)}\n\n`;
+}
+
+function serializeTable(table: Element): string {
+  return serializeTableRows(tableGrid(table));
 }
 
 function serializeListItem(
@@ -768,8 +771,29 @@ function soleItemList(item: Element, list: Element): Element {
   return copy;
 }
 
-/** One rendered block as Markdown. Unlike a copied fragment, a lone code block keeps its fence. */
+function enclosingTable(row: Element): Element | null {
+  const parent = row.parentElement;
+  if (!parent) return null;
+  if (parent.tagName === "TABLE") return parent;
+  if (TABLE_SECTION_TAGS.has(parent.tagName) && parent.parentElement?.tagName === "TABLE") {
+    return parent.parentElement;
+  }
+  return null;
+}
+
+function serializeTableRowBlock(row: Element, table: Element): string {
+  const rows = tableGridRows(table);
+  const index = rows.findIndex((entry) => entry.row === row);
+  if (index === -1) return "";
+  const picked = index === 0 ? [rows[0]!.slots] : [rows[0]!.slots, rows[index]!.slots];
+  return tidyMarkdown(serializeTableRows(picked));
+}
+
 export function serializeRenderedMarkdownBlock(block: Element): string {
+  if (block.tagName === "TR") {
+    const table = enclosingTable(block);
+    if (table) return serializeTableRowBlock(block, table);
+  }
   const list = block.parentElement;
   const fragment = block.ownerDocument.createDocumentFragment();
   fragment.append(
@@ -840,12 +864,12 @@ function padToWidth(text: string, width: number, align: string): string {
   return text + " ".repeat(gap);
 }
 
-/** Each rendered row's cells by column; a spanned slot repeats its cell with empty text. */
-function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>> {
-  // Lay cells onto the grid the table renders, so values after a span stay under their headers.
-  // As in the HTML table model, a row group bounds every rowspan and an empty row still takes a row.
-  // Row groups in document order, with footers last as rendered; consecutive rows directly in
-  // the table form one group.
+interface TableGridRow {
+  row: Element;
+  slots: Array<{ text: string; cell: Element }>;
+}
+
+function tableGridRows(table: Element): TableGridRow[] {
   const groups: Element[][] = [];
   const footers: Element[][] = [];
   let looseRows: Element[] | undefined;
@@ -862,10 +886,10 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
     }
   }
   for (const footer of footers) groups.push(footer);
-  const grid: Array<{ slots: Array<{ text: string; cell: Element }>; hasCells: boolean }> = [];
+  const grid: Array<TableGridRow & { hasCells: boolean }> = [];
   for (const groupRows of groups) {
     const start = grid.length;
-    for (const _ of groupRows) grid.push({ slots: [], hasCells: false });
+    for (const row of groupRows) grid.push({ row, slots: [], hasCells: false });
     groupRows.forEach((row, offset) => {
       const gridRow = grid[start + offset]!;
       let column = 0;
@@ -873,7 +897,6 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
         if (cell.tagName !== "TH" && cell.tagName !== "TD") continue;
         gridRow.hasCells = true;
         while (gridRow.slots[column]) column++;
-        // Collapse prose, then restore code's verbatim spacing, which collection kept as nonbreaking spaces.
         const text = csvCellText(cell)
           .replaceAll(CELL_NBSP, " ")
           .replace(COLLAPSIBLE_WHITESPACE, " ")
@@ -881,7 +904,6 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
           .replaceAll("\u00a0", " ");
         const colSpan = Math.max(1, tableCellSpan(cell, "colSpan", "colspan"));
         const remaining = groupRows.length - offset;
-        // rowspan="0" runs to the end of its row group.
         const rowSpan = Math.min(tableCellSpan(cell, "rowSpan", "rowspan") || remaining, remaining);
         for (let down = 0; down < rowSpan; down++) {
           for (let across = 0; across < colSpan; across++) {
@@ -895,7 +917,11 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
       }
     });
   }
-  return grid.filter((gridRow) => gridRow.hasCells).map((gridRow) => gridRow.slots);
+  return grid.filter((gridRow) => gridRow.hasCells).map(({ row, slots }) => ({ row, slots }));
+}
+
+function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>> {
+  return tableGridRows(table).map((entry) => entry.slots);
 }
 
 /**

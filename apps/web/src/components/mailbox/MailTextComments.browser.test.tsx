@@ -1,0 +1,436 @@
+import {
+  EnvironmentId,
+  MailFile,
+  MailId,
+  type MailMessageView,
+  type MailReply,
+  mailReplyProblem,
+} from "@t3tools/contracts";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { act, fakeTimers, render } from "../../../test/render";
+import ChatMarkdown from "../ChatMarkdown";
+import {
+  SWIPE_REPLY_COOLDOWN_MS,
+  SWIPE_REPLY_RELEASE_IDLE_MS,
+} from "../chat/messageSwipeReply.logic";
+import {
+  MailCommentableText,
+  MailTextCommentsProvider,
+  MailTextCommentViewport,
+} from "./MailTextComments";
+
+const environmentId = EnvironmentId.make("mail-env");
+const mailId = MailId.make("3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f");
+const docHash = MailFile.fields.sha256.make("b".repeat(64));
+
+const MESSAGE_MARKDOWN = [
+  "## 1. Context & Failure Mode",
+  "",
+  "Batch webhook bursts saturated `jobs_pending` with lock contention on `SELECT ... FOR UPDATE SKIP LOCKED`.",
+  "",
+  "## 2. Benchmark Comparison",
+  "",
+  "Each candidate ran against a replayed 2-hour trace:",
+  "",
+  "| Strategy | P99 enqueue | Rebalance |",
+  "| --- | ---: | --- |",
+  "| **Hash by tenant** | 11 ms | Zero downtime |",
+  "| **Range by region** | 14 ms | Manual split |",
+  "| **Keep single queue** | 184 ms | None |",
+  "",
+  "## 3. Dual-Write Rollout Checklist",
+  "",
+  "- Verify shadow-consumer parity",
+  "- Run 45-minute live backfill",
+].join("\n");
+
+const DOC_MARKDOWN = [
+  "## Rollout Plan",
+  "",
+  "Start dual-write behind a tenant feature flag before draining old queues.",
+].join("\n");
+
+const messages = [
+  {
+    id: "agent-1",
+    seq: 1,
+    at: "2026-12-25T20:00:00.000Z",
+    by: "agent",
+    body: MESSAGE_MARKDOWN,
+    files: [
+      {
+        sha256: docHash,
+        name: "partitioning.md",
+        mimeType: "text/markdown",
+        bytes: 120,
+        state: "here",
+      },
+    ],
+  },
+] as unknown as ReadonlyArray<MailMessageView>;
+
+const initialReply: MailReply = {
+  text: "",
+  answers: {},
+  comments: [
+    {
+      id: "pin-existing",
+      seq: 1,
+      text: "Existing pin",
+      on: { what: "picture", file: "partitioning.md", x: 0.3, y: 0.3, pin: 1 },
+    },
+  ],
+  files: [],
+};
+
+function MailSurface({
+  messageText = MESSAGE_MARKDOWN,
+  docText = DOC_MARKDOWN,
+  startReply = initialReply,
+  onReply,
+}: {
+  readonly messageText?: string;
+  readonly docText?: string;
+  readonly startReply?: MailReply;
+  readonly onReply: (reply: MailReply) => void;
+}) {
+  const [reply, setReply] = useState<MailReply>(startReply);
+  onReply(reply);
+  return (
+    <MailTextCommentsProvider
+      environmentId={environmentId}
+      mailId={mailId}
+      messages={messages}
+      comments={reply.comments}
+      onChange={setReply}
+    >
+      <MailTextCommentViewport className="h-[720px] w-[760px] overflow-y-auto p-6">
+        <MailCommentableText seq={1} file={null}>
+          <ChatMarkdown text={messageText} cwd={undefined} />
+        </MailCommentableText>
+        <div className="mt-6 border-t border-border pt-4">
+          <MailCommentableText seq={1} file="partitioning.md">
+            <ChatMarkdown text={docText} cwd={undefined} />
+          </MailCommentableText>
+        </div>
+      </MailTextCommentViewport>
+    </MailTextCommentsProvider>
+  );
+}
+
+async function swipeRight(target: Element) {
+  using _timers = fakeTimers();
+  await act(() => {
+    for (let i = 0; i < 8; i += 1) {
+      target.dispatchEvent(new WheelEvent("wheel", { deltaX: -10, deltaY: 0, bubbles: true }));
+    }
+  });
+  await act(() => {
+    vi.advanceTimersByTime(SWIPE_REPLY_RELEASE_IDLE_MS);
+  });
+  await act(() => {
+    vi.advanceTimersByTime(SWIPE_REPLY_COOLDOWN_MS);
+  });
+}
+
+function selectTextIn(node: Text, start: number, end: number) {
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+}
+
+function findTextNode(root: Element, needle: string, occurrence = 0): Text {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let seen = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if ((node.textContent ?? "").includes(needle)) {
+      if (seen === occurrence) return node as Text;
+      seen += 1;
+    }
+  }
+  throw new Error(`Text node containing "${needle}" (#${occurrence}) not found`);
+}
+
+describe("MailTextComments", () => {
+  it("creates section, table-row, and document comments in the reply draft via swipe, and edits or removes them", async () => {
+    await page.viewport(1280, 900);
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(<MailSurface onReply={onReply} />);
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    const docSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-file="partitioning.md"]',
+    )!;
+    await vi.waitFor(() => expect(messageSource.querySelector("tbody > tr")).not.toBeNull());
+
+    const benchmarkHeading = [...messageSource.querySelectorAll("h2")].find((h) =>
+      h.textContent?.includes("2. Benchmark Comparison"),
+    )!;
+    await swipeRight(benchmarkHeading);
+
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Double-check Redwood shard collision.{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const rangeRow = [...messageSource.querySelectorAll<HTMLElement>("tbody > tr")].find((tr) =>
+      tr.textContent?.includes("Range by region"),
+    )!;
+    await swipeRight(rangeRow);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Keep region routing out of Q1.{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const docParagraph = docSource.querySelector("p")!;
+    await swipeRight(docParagraph);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Add flag name here.{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const latest = onReply.mock.lastCall![0];
+    expect(mailReplyProblem(messages, latest)).toBeNull();
+    expect(latest.comments).toHaveLength(4);
+    expect(latest.comments[0]?.id).toBe("pin-existing");
+
+    const sectionComment = latest.comments[1]!;
+    expect(sectionComment).toMatchObject({
+      seq: 1,
+      text: "Double-check Redwood shard collision.",
+      on: {
+        what: "text",
+        file: null,
+        heading: "2. Benchmark Comparison",
+        quote: "2. Benchmark Comparison",
+      },
+    });
+
+    const rowComment = latest.comments[2]!;
+    expect(rowComment).toMatchObject({
+      seq: 1,
+      text: "Keep region routing out of Q1.",
+      on: {
+        what: "text",
+        file: null,
+        heading: "2. Benchmark Comparison",
+        quote:
+          "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Range by region** | 14 ms | Manual split |",
+      },
+    });
+    expect(rangeRow.hasAttribute("data-mail-commented-row")).toBe(true);
+
+    const docComment = latest.comments[3]!;
+    expect(docComment).toMatchObject({
+      seq: 1,
+      text: "Add flag name here.",
+      on: {
+        what: "text",
+        file: "partitioning.md",
+        heading: "Rollout Plan",
+        quote: "Start dual-write behind a tenant feature flag before draining old queues.",
+      },
+    });
+
+    await expect.element(page.getByText("Row: Range by region")).toBeVisible();
+    await expect.element(page.getByText("Double-check Redwood shard collision.")).toBeVisible();
+
+    await page.getByText("Keep region routing out of Q1.").click();
+    await expect.element(editor).toHaveValue("Keep region routing out of Q1.");
+    await editor.fill("Drop region routing from Q1.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    expect(onReply.mock.lastCall![0].comments.find((c) => c.id === rowComment.id)?.text).toBe(
+      "Drop region routing from Q1.",
+    );
+
+    await page.getByRole("button", { name: "Remove comment on Row: Range by region" }).click();
+    expect(onReply.mock.lastCall![0].comments.some((c) => c.id === rowComment.id)).toBe(false);
+    expect(rangeRow.hasAttribute("data-mail-commented-row")).toBe(false);
+  });
+
+  it("supports mouse selection, mouse hover on a table row, and keyboard commenting", async () => {
+    await page.viewport(1280, 900);
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => expect(messageSource.querySelector("tbody > tr")).not.toBeNull());
+
+    const lockText = findTextNode(messageSource, "SELECT ... FOR UPDATE SKIP LOCKED");
+    await act(() => {
+      selectTextIn(lockText, 0, lockText.data.length);
+    });
+    const commentAction = page.getByRole("button", { name: "Comment on selected text" });
+    await expect.element(commentAction).toBeVisible();
+    await commentAction.click();
+
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Can we add a lock timeout?{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(1);
+    expect(onReply.mock.lastCall![0].comments[0]).toMatchObject({
+      seq: 1,
+      text: "Can we add a lock timeout?",
+      on: {
+        what: "text",
+        file: null,
+        heading: "1. Context & Failure Mode",
+        quote: "SELECT ... FOR UPDATE SKIP LOCKED",
+      },
+    });
+
+    const hashRow = [...messageSource.querySelectorAll<HTMLElement>("tbody > tr")].find((tr) =>
+      tr.textContent?.includes("Hash by tenant"),
+    )!;
+    const hashRect = hashRow.getBoundingClientRect();
+    await act(() => {
+      hashRow.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: hashRect.left + 20,
+          clientY: hashRect.top + 8,
+        }),
+      );
+    });
+    const hoverButton = page.getByRole("button", { name: "Comment on table row" });
+    await expect.element(hoverButton).toBeVisible();
+    await hoverButton.click();
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Verify 16 shards is enough.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(2);
+    expect(onReply.mock.lastCall![0].comments[1]).toMatchObject({
+      on: {
+        what: "text",
+        quote:
+          "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Hash by tenant** | 11 ms | Zero downtime |",
+      },
+    });
+
+    const parityText = findTextNode(messageSource, "Verify shadow-consumer parity");
+    await act(() => {
+      selectTextIn(parityText, 0, "Verify shadow-consumer parity".length);
+    });
+    await expect.element(commentAction).toBeVisible();
+    await userEvent.keyboard("{Tab}{Enter}");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Keyboard selection comment{Enter}");
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(3);
+
+    const picker = messageSource.querySelector<HTMLButtonElement>("[data-mail-section-picker]")!;
+    picker.focus();
+    await userEvent.keyboard("{Enter}");
+    for (let step = 0; step < 12; step += 1) {
+      const highlighted = messageSource.querySelector<HTMLElement>("[data-swipe-reply-section]");
+      if (highlighted?.tagName === "TR" && highlighted.textContent?.includes("Keep single queue")) {
+        break;
+      }
+      await userEvent.keyboard("{ArrowDown}");
+    }
+    const pickedRow = messageSource.querySelector<HTMLElement>("[data-swipe-reply-section]");
+    expect(pickedRow?.tagName).toBe("TR");
+    expect(pickedRow?.textContent).toContain("Keep single queue");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Keyboard row comment{Enter}");
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(4);
+    expect(onReply.mock.lastCall![0].comments[3]).toMatchObject({
+      text: "Keyboard row comment",
+      on: {
+        what: "text",
+        quote:
+          "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Keep single queue** | 184 ms | None |",
+      },
+    });
+  });
+
+  it("re-resolves passages and duplicate table rows by quote and surrounding context when text is redrawn", async () => {
+    await page.viewport(1280, 900);
+    const original = [
+      "## Notes",
+      "",
+      "Alpha dual-write first pass.",
+      "",
+      "Beta dual-write second pass.",
+      "",
+      "| Mode | Latency |",
+      "| --- | --- |",
+      "| Range | 14 ms |",
+      "| Hash | 11 ms |",
+      "| Range | 14 ms |",
+      "| Final | 5 ms |",
+    ].join("\n");
+
+    const redrawn = `Prepended context banner shifting every character offset forward.\n\n${original}`;
+
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        messageText={original}
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => expect(messageSource.querySelectorAll("tbody > tr")).toHaveLength(4));
+
+    const secondDualWrite = findTextNode(messageSource, "dual-write", 1);
+    const offset = secondDualWrite.data.indexOf("dual-write");
+    await act(() => {
+      selectTextIn(secondDualWrite, offset, offset + "dual-write".length);
+    });
+    await page.getByRole("button", { name: "Comment on selected text" }).click();
+    await userEvent.type(page.getByRole("textbox"), "Keep second dual-write{Enter}");
+
+    const rowsBefore = messageSource.querySelectorAll<HTMLElement>("tbody > tr");
+    await swipeRight(rowsBefore[2]!);
+    await userEvent.type(page.getByRole("textbox"), "Second Range row{Enter}");
+
+    const savedReply = onReply.mock.lastCall![0];
+    expect(savedReply.comments).toHaveLength(2);
+
+    await screen.rerender(
+      <MailSurface
+        key="remounted"
+        messageText={redrawn}
+        startReply={savedReply}
+        onReply={onReply}
+      />,
+    );
+
+    const remountedSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => {
+      const rows = remountedSource.querySelectorAll<HTMLElement>("tbody > tr");
+      expect(rows).toHaveLength(4);
+      expect(rows[0]!.hasAttribute("data-mail-commented-row")).toBe(false);
+      expect(rows[2]!.hasAttribute("data-mail-commented-row")).toBe(true);
+    });
+
+    await expect.element(page.getByText("Keep second dual-write")).toBeVisible();
+    await expect.element(page.getByText("Second Range row")).toBeVisible();
+    expect(remountedSource.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+  });
+});

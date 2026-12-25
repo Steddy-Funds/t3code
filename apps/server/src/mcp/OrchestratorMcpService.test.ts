@@ -19,6 +19,7 @@ import {
   type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpDelegateTaskInput,
+  type OrchestratorMcpFailure,
   type OrchestratorMcpThreadListResult,
   type Project,
   OrchestratorMcpTarget,
@@ -4839,9 +4840,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
       {
+        saved: savedTask = existing,
         storedSelection,
         ...overrides
       }: Pick<McpServiceOverrides, "settings" | "providers"> & {
+        readonly saved?: ScheduledTask;
         readonly storedSelection?: ScheduledTask["modelSelection"];
       } = {},
     ) =>
@@ -4874,7 +4877,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               (inputs === undefined ? Effect.succeed([]) : Ref.get(inputs)).pipe(
                 Effect.map((all) => ({
                   tasks: [
-                    existing,
+                    savedTask,
                     ...all.flatMap(({ commandId, modelSelection }) =>
                       commandId === undefined
                         ? []
@@ -4944,61 +4947,93 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect(
-      "runs a new-thread task where the default sends children, and a retry where it is",
-      () =>
-        Effect.gen(function* () {
-          const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-          const strategies = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-          const mine = ProviderInstanceId.make("codex_mine");
-          const codex = existing.modelSelection.instanceId;
-          const storedSelection = { ...existing.modelSelection, model: "gpt-5.5" };
-          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-            Effect.provide(
-              service(
-                masterRepository,
-                strategies,
-                inputs,
-                { project: { instanceId: mine, model: "gpt-5" } },
-                {
-                  storedSelection,
-                  settings: {
-                    providerInstances: {
-                      [mine]: { driver: "codex", enabled: true, childrenInstanceId: codex },
-                      [codex]: { driver: "codex", enabled: true },
-                    },
-                  },
-                  providers: [mine, codex].map((instanceId) => ({
-                    instanceId,
-                    driver: ProviderDriverKind.make("codex"),
-                    enabled: true,
-                    installed: true,
-                    version: "test",
-                    status: "ready",
-                    auth: { status: "authenticated" },
-                    checkedAt: "2026-10-05T00:00:00.000Z",
-                    models: [],
-                    slashCommands: [],
-                    skills: [],
-                  })),
-                },
-              ),
+    describe("an instance that names the one its children run on", () => {
+      const mine = ProviderInstanceId.make("codex_mine");
+      const codex = existing.modelSelection.instanceId;
+      const onMine = { instanceId: mine, model: "gpt-5" };
+      const childrenRunOnCodex: Pick<McpServiceOverrides, "settings" | "providers"> = {
+        settings: {
+          providerInstances: {
+            [mine]: { driver: "codex", enabled: true, childrenInstanceId: codex },
+            [codex]: { driver: "codex", enabled: true },
+          },
+        },
+        providers: [mine, codex].map((instanceId) => ({
+          instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-10-05T00:00:00.000Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        })),
+      };
+      const savedSelections = Effect.fn(function* (
+        saved: { readonly saved?: ScheduledTask; readonly storedSelection?: ModelSelection },
+        act: (
+          mcp: OrchestratorMcpService.OrchestratorMcpService["Service"],
+        ) => Effect.Effect<unknown, OrchestratorMcpFailure>,
+      ) {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const strategies = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              strategies,
+              inputs,
+              { project: onMine },
+              { ...childrenRunOnCodex, ...saved },
             ),
-          );
+          ),
+        );
+        yield* act(mcp);
+        return (yield* Ref.get(inputs)).map((input) => input.modelSelection);
+      });
+
+      it.effect("runs a new-thread task on the named one, and a retry where it is", () =>
+        Effect.gen(function* () {
+          const storedSelection = { ...existing.modelSelection, model: "gpt-5.5" };
           const request = {
             projectId,
             prompt: "Check the build",
             schedule,
             clientRequestId: "nightly",
           };
-          yield* mcp.scheduleTask(client, request);
-          yield* mcp.scheduleTask(client, request);
-          assert.deepEqual(
-            (yield* Ref.get(inputs)).map((input) => input.modelSelection),
-            [existing.modelSelection, storedSelection],
+          const selections = yield* savedSelections({ storedSelection }, (mcp) =>
+            mcp
+              .scheduleTask(client, request)
+              .pipe(Effect.andThen(mcp.scheduleTask(client, request))),
           );
+          assert.deepEqual(selections, [existing.modelSelection, storedSelection]);
         }),
-    );
+      );
+
+      it.effect("moves a bound task to the named one only when it is unbound", () =>
+        Effect.gen(function* () {
+          const saved = {
+            ...existing,
+            threadId: ThreadId.make("thread:bound"),
+            modelSelection: onMine,
+          };
+          const scheduledTaskId = existing.id;
+          const selections = yield* savedSelections({ saved }, (mcp) =>
+            mcp
+              .updateScheduledTask(client, { scheduledTaskId, title: "Nightly build" })
+              .pipe(
+                Effect.andThen(
+                  mcp.updateScheduledTask(client, { scheduledTaskId, bindToCurrentThread: false }),
+                ),
+              ),
+          );
+          assert.deepEqual(selections, [onMine, existing.modelSelection]);
+        }),
+      );
+    });
 
     it.effect("uses the environment's default model when the project inherits it", () =>
       Effect.gen(function* () {

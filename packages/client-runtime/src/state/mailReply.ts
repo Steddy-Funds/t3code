@@ -112,6 +112,13 @@ export function mailTakesDone({
   return questions.length === 0 && (actions.length === 0 || messages.some(isUserMessage));
 }
 
+export const mailFileNamesInUse = (messages: MailMessages, reply: MailReply): ReadonlySet<string> =>
+  new Set(
+    [...messages.filter(isUserMessage).map((message) => message.reply), reply].flatMap(
+      ({ files }) => files.map(({ name }) => name),
+    ),
+  );
+
 export function freeFileName(name: string, taken: ReadonlySet<string>): string {
   if (!taken.has(name)) return name;
   const dot = name.lastIndexOf(".");
@@ -121,24 +128,17 @@ export function freeFileName(name: string, taken: ReadonlySet<string>): string {
   return `${stem}-${count}${extension}`;
 }
 
-function bothFiles(
+const bothFiles = (
   first: ReadonlyArray<MailFile>,
   then: ReadonlyArray<MailFile>,
-): ReadonlyArray<MailFile> {
-  const names = new Set(first.map(({ name }) => name));
-  const added = then
-    .filter(
-      ({ name, sha256 }) => !first.some((file) => file.name === name && file.sha256 === sha256),
-    )
-    .map((file) => {
-      const name = freeFileName(file.name, names);
-      names.add(name);
-      return { ...file, name };
-    });
-  return [...first, ...added];
-}
+): ReadonlyArray<MailFile> => [
+  ...first,
+  ...then.filter(
+    ({ name, sha256 }) => !first.some((file) => file.name === name && file.sha256 === sha256),
+  ),
+];
 
-export function mailReplyAfterUndo(undone: MailReply, newer: MailReply): MailReply {
+function mailReplyAfterUndo(undone: MailReply, newer: MailReply): MailReply {
   const { action: _, ...back } = undone;
   const commentIds = new Set(back.comments.map(({ id }) => id));
   return {

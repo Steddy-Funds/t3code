@@ -29,9 +29,9 @@ import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearSentMailDraft, type MailRef, putBackUndoneMail } from "./mailDraft";
 
-export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
+const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 
-export interface HeldMail extends MailRef {
+interface HeldMail extends MailRef {
   readonly messageId: MailMessageId | null;
   readonly reply: MailReply | null;
   readonly undoUntil: number;
@@ -62,73 +62,103 @@ const letGo = (gone: Pick<HeldMail, "environmentId" | "mailId" | "messageId">) =
 
 type OneMail = MailReplyInput["mails"][number];
 
-const unclear = new Map<string, OneMail>();
+const unclear = new Map<string, { readonly typed: MailReply; readonly message: OneMail }>();
+
+const useSendingMails = create<{ readonly mails: ReadonlySet<string> }>(() => ({
+  mails: new Set(),
+}));
 
 const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmentId, mailId]);
 
-function messageToSend({ mailId, ...ref }: MailRef, lastSeen: number, reply: MailReply): OneMail {
-  const before = unclear.get(keyOf({ mailId, ...ref }));
-  return before !== undefined && before.lastSeen === lastSeen && Equal.equals(before.reply, reply)
-    ? before
-    : { mailId, messageId: MailMessageId.make(randomUUID()), lastSeen, reply };
-}
+export const useIsMailSending = (ref: MailRef): boolean =>
+  useSendingMails(({ mails }) => mails.has(keyOf(ref)));
 
 export type MailSendResult =
   | { readonly state: "sent" }
-  | { readonly state: "moved_on" }
+  | { readonly state: "sending" }
+  | { readonly state: "moved_on"; readonly newest: number }
   | { readonly state: "refused"; readonly why: Marked };
 
-export async function sendMailReply(
+async function oneAtATime(
+  ref: MailRef,
+  send: () => Promise<MailSendResult>,
+): Promise<MailSendResult> {
+  const key = keyOf(ref);
+  const { mails } = useSendingMails.getState();
+  if (mails.has(key)) return { state: "sending" };
+  useSendingMails.setState({ mails: new Set([...mails, key]) });
+  try {
+    return await send();
+  } finally {
+    useSendingMails.setState((state) => ({
+      mails: new Set([...state.mails].filter((each) => each !== key)),
+    }));
+  }
+}
+
+function refusal(error: unknown): MailSendResult {
+  return isMovedOn(error)
+    ? { state: "moved_on", newest: error.newest }
+    : { state: "refused", why: mailProblem(error) };
+}
+
+export const sendMailReply = (
   ref: MailRef,
   mail: MailDetail,
   lastSeen: number,
-  reply: MailReply,
-): Promise<MailSendResult> {
-  const { environmentId } = ref;
-  const message = messageToSend(ref, lastSeen, reply);
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    mailboxEnvironment.reply,
-    { environmentId, input: { mails: [message], surface: MAIL_SURFACE } },
-    { reportFailure: false },
-  );
-  if (result._tag === "Success") {
-    unclear.delete(keyOf(ref));
-    clearSentMailDraft(ref, mail, message.messageId);
-    hold({ ...ref, messageId: message.messageId, reply }, result.value);
-    return { state: "sent" };
-  }
-  if (isAtomCommandOutcomeUnknown(result)) {
-    unclear.set(keyOf(ref), message);
-    return {
-      state: "refused",
-      why: msg("Lost the connection while sending. Send again: it won't go twice."),
-    };
-  }
-  unclear.delete(keyOf(ref));
-  const error = squashAtomCommandFailure(result);
-  return tagOf(error) === "MailMovedOnError"
-    ? { state: "moved_on" }
-    : { state: "refused", why: mailProblem(error) };
-}
+  typed: MailReply,
+): Promise<MailSendResult> =>
+  oneAtATime(ref, async () => {
+    const { environmentId, mailId } = ref;
+    const key = keyOf(ref);
+    const before = unclear.get(key);
+    const again =
+      before !== undefined &&
+      before.message.lastSeen === lastSeen &&
+      Equal.equals(before.typed, typed);
+    const message = again
+      ? before.message
+      : { mailId, messageId: MailMessageId.make(randomUUID()), lastSeen, reply: typed };
+    if (!again) {
+      const problem = replyProblem(mail.messages, message.reply);
+      if (problem !== null) return { state: "refused", why: problem };
+    }
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.reply,
+      { environmentId, input: { mails: [message], surface: MAIL_SURFACE } },
+      { reportFailure: false },
+    );
+    if (result._tag === "Success") {
+      unclear.delete(key);
+      clearSentMailDraft(ref, mail, message.messageId);
+      hold({ ...ref, messageId: message.messageId, reply: typed }, result.value);
+      return { state: "sent" };
+    }
+    if (isAtomCommandOutcomeUnknown(result)) {
+      unclear.set(key, { typed, message });
+      return {
+        state: "refused",
+        why: msg("Lost the connection while sending. Send again: it won't go twice."),
+      };
+    }
+    unclear.delete(key);
+    return refusal(squashAtomCommandFailure(result));
+  });
 
-export async function finishMail(ref: MailRef, lastSeen: number): Promise<MailSendResult> {
-  const { environmentId, mailId } = ref;
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    mailboxEnvironment.done,
-    { environmentId, input: { mails: [{ mailId, lastSeen }], surface: MAIL_SURFACE } },
-    { reportFailure: false },
-  );
-  if (result._tag === "Success") {
+export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
+  oneAtATime(ref, async () => {
+    const { environmentId, mailId } = ref;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.done,
+      { environmentId, input: { mails: [{ mailId, lastSeen }], surface: MAIL_SURFACE } },
+      { reportFailure: false },
+    );
+    if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
     hold({ ...ref, messageId: null, reply: null }, result.value);
     return { state: "sent" };
-  }
-  const error = squashAtomCommandFailure(result);
-  return tagOf(error) === "MailMovedOnError"
-    ? { state: "moved_on" }
-    : { state: "refused", why: mailProblem(error) };
-}
+  });
 
 export async function undoMail({
   environmentId,
@@ -155,6 +185,9 @@ const tagOf = (error: unknown): string | null =>
     ? error._tag
     : null;
 
+const isMovedOn = (error: unknown): error is { readonly newest: number } =>
+  tagOf(error) === "MailMovedOnError";
+
 const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailNotFoundError: msg("This mail isn't in the mailbox any more."),
   MailAlreadyClosedError: msg("This mail is already closed."),
@@ -166,12 +199,12 @@ const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailboxUnreachableError: msg("The mailbox machine can't be reached."),
 };
 
-export function mailProblem(error: unknown): Marked {
+function mailProblem(error: unknown): Marked {
   const known = PROBLEMS[tagOf(error) ?? ""];
   return known ?? errorI18nMessage(error)?.[0] ?? msg("That didn't work. Try again.");
 }
 
-export function replyProblem(messages: MailMessages, reply: MailReply): Marked | null {
+function replyProblem(messages: MailMessages, reply: MailReply): Marked | null {
   if (mailReplyProblem(messages, reply) === null) return null;
   const short = mailOpenAsks(messages).questions.find((question) =>
     picksTooFew(question, reply.answers[question.id]),
@@ -181,6 +214,11 @@ export function replyProblem(messages: MailMessages, reply: MailReply): Marked |
   }
   if (reply.files.length > MAIL_REPLY_MAX_FILES) {
     return msg`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`;
+  }
+  const names = reply.files.map(({ name }) => name);
+  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  if (twice !== undefined) {
+    return msg`Two files are called "${{ name: twice }}". Remove one of them.`;
   }
   return msg("This is too long for one message. Send it in two.");
 }

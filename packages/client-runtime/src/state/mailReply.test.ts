@@ -5,11 +5,12 @@ import {
   type AgentMailMessage,
   editedMailDraft,
   EMPTY_MAIL_REPLY,
+  freeFileName,
   type LocalMailDraft,
   type MailMessages,
   mailChips,
   mailDraftReply,
-  mailReplyAfterUndo,
+  mailFileNamesInUse,
   mailTakesDone,
   nextShownSeq,
   openMailReply,
@@ -113,18 +114,18 @@ describe("the draft", () => {
     expect(undone.newest).toBe(1);
   });
 
-  it("keeps two different files of one name after an undo", () => {
-    const file = (digit: string) => ({
+  it("names a new picture apart from those of earlier messages, so an undo never brings two of one name", () => {
+    const image = {
+      sha256: MailFileHash.make("a".repeat(64)),
       name: "image.png",
-      sha256: MailFileHash.make(digit.repeat(64)),
       mimeType: "image/png",
-      bytes: 1,
-    });
-    const { files } = mailReplyAfterUndo(
-      { ...EMPTY_MAIL_REPLY, files: [file("a")] },
-      { ...EMPTY_MAIL_REPLY, files: [file("a"), file("b")] },
-    );
-    expect(files.map(({ name }) => name)).toEqual(["image.png", "image-2.png"]);
+      bytes: 9,
+    };
+    const sent = user(2, "Look");
+    const messages = [agent(1), { ...sent, reply: { ...sent.reply, files: [image] } }];
+    const taken = mailFileNamesInUse(messages, EMPTY_MAIL_REPLY);
+    expect(freeFileName("image.png", taken)).toBe("image-2.png");
+    expect(freeFileName("notes", taken)).toBe("notes");
   });
 });
 

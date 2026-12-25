@@ -29,7 +29,7 @@ import {
   type BudgetActor,
   dueOf,
   figuresAfter,
-  goOnTargetOf,
+  goOnToOf,
   isAhead,
   isRaise,
   isSameFigures,
@@ -442,7 +442,7 @@ export const make = Effect.gen(function* () {
     const dueAbove = dueAboveOf(place.tree, place.thread);
     const asked: ThreadBudgetStop =
       usd === undefined && at === undefined
-        ? goOnTargetOf(current, standing, now.now, settings, dueAbove)
+        ? (goOnToOf(current, standing, now.now, settings, dueAbove) ?? {})
         : { ...(usd !== undefined && { usd }), ...(at !== undefined && { at }) };
     const to: ThreadBudgetStop = {
       ...(asked.usd !== undefined &&

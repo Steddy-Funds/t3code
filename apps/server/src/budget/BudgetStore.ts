@@ -11,6 +11,7 @@ import {
   ThreadManagedFrom,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { BUDGET_GO_ON_ACTION } from "@t3tools/shared/threadBudgetGoOn";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,7 +25,6 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
-import { GO_ON_ACTION } from "./budgetGoOn.ts";
 import type { BudgetPausedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
@@ -285,7 +285,7 @@ const make = Effect.gen(function* () {
         AND NOT (
           json_extract(payload_json, '$.context.typedLength') IS 0
           AND coalesce(json_extract(payload_json, '$.context.quickAction.id'), '')
-            LIKE ${`${GO_ON_ACTION}%`}
+            LIKE ${`${BUDGET_GO_ON_ACTION}%`}
         )
       LIMIT 1
     `;

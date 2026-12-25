@@ -876,13 +876,9 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
       : { [weak self] _ in
         UIMenu(
           children: choices.map { choice in
-            let action = UIAction(
-              title: choice.title, subtitle: choice.subtitle, state: choice.on ? .on : .off
-            ) { _ in
+            UIAction(title: choice.title, state: choice.on ? .on : .off) { _ in
               self?.onTitleMenuSelected?.callAndForget(choice.id)
             }
-            if choice.disabled == true { action.attributes.insert(.disabled) }
-            return action
           })
       }
   }

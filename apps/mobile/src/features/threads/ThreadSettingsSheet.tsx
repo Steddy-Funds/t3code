@@ -1196,6 +1196,7 @@ function ThreadSettingsMainContent(props: {
       budgetLines={
         budgeted === null ? null : (
           <ThreadBudgetLines
+            key={scopedThreadKey(budgeted.thread.environmentId, budgeted.thread.threadId)}
             thread={budgeted.thread}
             budget={budgeted.budget}
             isSettled={budgeted.isSettled}

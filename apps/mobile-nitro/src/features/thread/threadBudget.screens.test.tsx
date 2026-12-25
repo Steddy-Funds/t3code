@@ -204,9 +204,9 @@ async function open(phone: Phone, screen: (shell: EnvironmentThreadShell) => Rea
 
 function Menu({ shell }: { readonly shell: EnvironmentThreadShell }) {
   const menu = useThreadBudgetMenu(environmentId, shell);
-  return menu?.items.map(({ id, title, subtitle, disabled }) => (
-    <button key={id} id={id} disabled={disabled} onClick={() => menu.onSelect(id)}>
-      {`${title}, ${subtitle}`}
+  return menu?.items.map(({ id, title }) => (
+    <button key={id} id={id} onClick={() => menu.onSelect(id)}>
+      {title}
     </button>
   ));
 }
@@ -235,6 +235,7 @@ const answers = (typed: ReadonlyArray<string>, isSure = true) => {
   const dialogs = {
     prompt: vi.fn(async (..._: ReadonlyArray<unknown>) => left.shift()),
     confirm: vi.fn(async (..._: ReadonlyArray<unknown>) => isSure),
+    alert: vi.fn(async (..._: ReadonlyArray<unknown>) => 0),
   };
   Object.assign(T3UIKit.prototype, dialogs);
   return dialogs;
@@ -270,12 +271,13 @@ it("takes off only the amount when it is left empty, or the budget when that was
   expect(screen.sent).toEqual([{ clear: { environmentId, input: { threadId } } }]);
 });
 
-it("shows the amount to who may not change it", async () => {
-  const { prompt } = answers(["800"]);
+it("shows the amount to someone who may not change it, and says so on a tap", async () => {
+  const { prompt, alert } = answers(["800"]);
   await using screen = await open({ budget: {}, mayChange: false }, menu);
   await screen.press("budget-usd");
   expect(screen.text()).toBe("$552 of $600, $48 left");
   expect(prompt).not.toHaveBeenCalled();
+  expect(alert.mock.lastCall![1]).toBe("You can't change this budget.");
 });
 
 it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {

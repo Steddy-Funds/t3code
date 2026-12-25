@@ -50,38 +50,47 @@ export function useThreadBudgetMenu(
   );
   if (view === null || thread === null) return null;
   const { due, money } = view;
-  const line = { group: "thread", on: false, disabled: !mayChange || !connected };
+  const dueLeft =
+    due === null || (isSettled && due.leftMs <= 0) ? null : timeLeftWords(due.leftMs, m);
+  const line = (id: string, words: ReadonlyArray<string | null>) => ({
+    id,
+    title: words.filter((word) => word !== null).join(", "),
+    group: "thread",
+    on: false,
+  });
+  const refusal = !connected
+    ? m(msg("The environment is not connected."))
+    : mayChange
+      ? null
+      : m(msg("You can't change this budget."));
   return {
     items: [
       ...(due === null
         ? []
         : [
-            {
-              ...line,
-              id: "budget-due",
-              title: m(msg`Due ${{ time: formatMessageTimestamp(DateTime.formatIso(due.at)) }}`),
-              ...(isSettled && due.leftMs <= 0 ? {} : { subtitle: timeLeftWords(due.leftMs, m) }),
-            },
+            line("budget-due", [
+              m(msg`Due ${{ time: formatMessageTimestamp(DateTime.formatIso(due.at)) }}`),
+              dueLeft,
+            ]),
           ]),
       ...(money === null
         ? []
         : [
-            {
-              ...line,
-              id: "budget-usd",
-              title: m(
+            line("budget-usd", [
+              m(
                 msg({
                   context: "money used of a thread's budget",
                 })`${{ used: usedWords(money) }} of ${{ limit: formatBudgetUsd(money.limitUsd) }}`,
               ),
-              subtitle: moneyLeftWords(money, m),
-            },
+              moneyLeftWords(money, m),
+            ]),
           ]),
     ],
     onSelect: (id: string): boolean => {
-      if (id === "budget-due") void changeDue(thread, m);
-      else if (id === "budget-usd") void changeUsd(thread, m);
-      else return false;
+      const change = id === "budget-due" ? changeDue : id === "budget-usd" ? changeUsd : null;
+      if (change === null) return false;
+      if (refusal === null) void change(thread, m);
+      else alert(m(msg("Could not change the budget")), refusal);
       return true;
     },
   };

@@ -3741,18 +3741,33 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       readonly name: string;
       readonly checkStart: DelegateLaunches.DelegateLaunches["Service"]["check"];
       readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
-    }) =>
-      layerIsolatedMcpEnvironment({
+      readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
+    }) => {
+      const instanceIds = [
+        codexInstanceId,
+        ...Object.entries(options.runsChildrenOn ?? {}).flat(),
+        spareInstanceId,
+      ].map((id) => ProviderInstanceId.make(id));
+      return layerIsolatedMcpEnvironment({
         name: options.name,
         checkStart: options.checkStart,
-        adapters: [codexInstanceId, spareInstanceId].map((id) => makeStubAdapter(id, driver)),
+        adapters: instanceIds.map((id) => makeStubAdapter(id, driver)),
         settings: {
-          providerInstances: {
-            [codexInstanceId]: { driver: "codex", enabled: true },
-            [spareInstanceId]: { driver: "codex", enabled: true },
-          },
+          providerInstances: Object.fromEntries(
+            instanceIds.map((id) => {
+              const childrenInstanceId = options.runsChildrenOn?.[id];
+              return [
+                id,
+                {
+                  driver: "codex",
+                  enabled: true,
+                  ...(childrenInstanceId && { childrenInstanceId }),
+                },
+              ];
+            }),
+          ),
         },
-        providers: [codexInstanceId, spareInstanceId].map((instanceId) => {
+        providers: instanceIds.map((instanceId) => {
           const snapshot = providerSnapshot({ instanceId, driver, model: "gpt-5.4" });
           return {
             ...snapshot,
@@ -3762,6 +3777,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           };
         }),
       });
+    };
     const startParent = Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* orchestrator.dispatch({
@@ -3922,6 +3938,42 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(gate.asked, asks);
       }).pipe(Effect.provide(layer)),
     );
+
+    it.effect("a driver whose every instance shows as out tries each, and one may be back", () => {
+      const gate = outAt({ codex: noLogin });
+      const shown = { [codexInstanceId]: [noLogin], [spareInstanceId]: [noLogin] };
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { driverKind: driver, model: "gpt-5.4" },
+        });
+        assert.equal(started.providerInstanceId, spareInstanceId);
+        assert.deepEqual(gate.asked, [codexInstanceId, spareInstanceId]);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-all-shown", ...gate, shown })));
+    });
+
+    it.effect("a driver alone passes over an instance whose children's one is out", () => {
+      const childrenInstanceId = ProviderInstanceId.make("codex_children");
+      const gate = outAt({ codex: noLogin, [childrenInstanceId]: noLogin });
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { driverKind: driver, model: "gpt-5.4" },
+        });
+        assert.equal(started.providerInstanceId, spareInstanceId);
+        assert.deepEqual(gate.asked, [codexInstanceId, childrenInstanceId, spareInstanceId]);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-out-children",
+            ...gate,
+            runsChildrenOn: { codex_mine: childrenInstanceId },
+          }),
+        ),
+      );
+    });
 
     it.effect("a driver whose every instance is out is refused once", () => {
       const gate = outAt({ codex: noLogin, codex_spare: { ...noLogin, kind: "billing" } });

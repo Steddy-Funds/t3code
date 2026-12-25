@@ -237,6 +237,7 @@ function promptTitle(prompt: string): string {
 }
 
 interface ResolvedTarget {
+  readonly pickedInstanceId: ProviderInstanceId;
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
@@ -2020,7 +2021,11 @@ const make = Effect.gen(function* () {
       },
     ) {
       if (input.acceptedStartRunsOn !== undefined)
-        return { modelSelection: input.acceptedStartRunsOn, supportedRuntimeModes: undefined };
+        return {
+          pickedInstanceId: input.acceptedStartRunsOn.instanceId,
+          modelSelection: input.acceptedStartRunsOn,
+          supportedRuntimeModes: undefined,
+        };
       const pickedInstanceId =
         input.target?.providerInstanceId ??
         (input.target?.driverKind === undefined
@@ -2072,7 +2077,7 @@ const make = Effect.gen(function* () {
       const mayTryAnother =
         input.target?.driverKind !== undefined &&
         input.target.providerInstanceId === undefined &&
-        !refusedInstances.has(instanceId);
+        !refusedInstances.has(target.pickedInstanceId);
       const checked = yield* refuseStartOnOutage(
         { launches, threads: threadManagement, getProviders: loadProviders },
         {
@@ -2083,7 +2088,7 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.result);
       if (Result.isSuccess(checked)) return { ...target, heldBy: checked.success };
       if (!mayTryAnother) return yield* checked.failure;
-      refusedInstances.add(instanceId);
+      refusedInstances.add(target.pickedInstanceId).add(instanceId);
       providers = yield* loadProviders;
     }
   });
@@ -2142,17 +2147,17 @@ const make = Effect.gen(function* () {
       const inheritedCandidate = healthyCandidates.find(
         (candidate) => candidate.instanceId === input.parent.thread.modelSelection.instanceId,
       );
-      const isOut = (candidate: ServerProvider) =>
-        input.refusedInstances?.has(candidate.instanceId) === true ||
-        outageOf(
-          candidate,
+      const rankOf = (candidate: ServerProvider) => {
+        if (input.refusedInstances?.has(candidate.instanceId)) return 2;
+        const model =
           input.target?.model &&
-            (advertisedModel(candidate, input.target.model)?.slug ?? input.target.model),
-        ) !== undefined;
+          (advertisedModel(candidate, input.target.model)?.slug ?? input.target.model);
+        return outageOf(candidate, model) === undefined ? 0 : 1;
+      };
       const orderedCandidates = [
         ...(inheritedCandidate === undefined ? [] : [inheritedCandidate]),
         ...healthyCandidates.filter((candidate) => candidate !== inheritedCandidate),
-      ].toSorted((left, right) => Number(isOut(left)) - Number(isOut(right)));
+      ].toSorted((left, right) => rankOf(left) - rankOf(right));
       for (const candidate of orderedCandidates) {
         const enabledForProject =
           input.skipProjectEnablementFilter === true ||
@@ -2291,6 +2296,7 @@ const make = Effect.gen(function* () {
       options = [...selections.values()];
     }
     return {
+      pickedInstanceId,
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };

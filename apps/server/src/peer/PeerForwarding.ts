@@ -170,8 +170,14 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
 
-  const startsOnSpareTokens = (toolName: string, scope: Scope) =>
-    toolName === "t3_thread_launch" && scope.thread !== undefined
+  const startsOnSpareTokens = (
+    toolName: string,
+    args: { readonly action?: unknown },
+    scope: Scope,
+  ) =>
+    (toolName === "t3_thread_launch" ||
+      (toolName === "t3_thread_transfer" && args.action === "fork")) &&
+    scope.thread !== undefined
       ? Effect.map(
           gatewayKeys.nameForStart({ threadId: scope.thread.threadId }),
           (name) => name === "spare",
@@ -270,7 +276,7 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
-    const spendsSpareTokens = yield* startsOnSpareTokens(toolName, scope);
+    const spendsSpareTokens = yield* startsOnSpareTokens(toolName, args, scope);
     const answer = yield* peers.call({
       environmentId,
       tool: toolName,
@@ -282,7 +288,9 @@ const make = Effect.gen(function* () {
       success: success as Schema.Decoder<A>,
       ...requiredCapability(toolName, args),
     });
-    return spendsSpareTokens ? yield* withSpareTokensWord(environmentId, answer) : answer;
+    return spendsSpareTokens && toolName === "t3_thread_launch"
+      ? yield* withSpareTokensWord(environmentId, answer)
+      : answer;
   });
 
   const readThread: PeerForwarding["Service"]["readThread"] = (scope, environmentId, input) =>

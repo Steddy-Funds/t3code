@@ -289,6 +289,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence, targetThreadId };
           }
+          const scope = yield* McpInvocationContext.McpInvocationContext;
           const targetThreadId = ThreadId.make(`${commandId}:fork`);
           const title = firstLineTitle(input.title);
           const { thread } = projection;
@@ -319,7 +320,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               runtimeMode: within.runtimeMode,
               ...(within.runtimeModeReason && { modelSelection: within.modelSelection }),
               ...(yield* markOfStart({
-                callerId: (yield* McpInvocationContext.McpInvocationContext).thread?.threadId,
+                callerId: scope.thread?.threadId,
+                spendsSpareTokensThere: scope.client?.spendsSpareTokens,
               })),
               createdBy: "agent",
               creationSource: "mcp",

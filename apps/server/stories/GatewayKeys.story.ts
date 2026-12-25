@@ -139,6 +139,21 @@ describe("Spec: the gateway key of a thread", () => {
     );
   });
 
+  it.effect.each([
+    [true, "own"],
+    [false, "user"],
+  ] as const)(
+    "after the user restarts an agent's turn, with work behind it: %s, is %s",
+    ([isBusy, key]) =>
+      keyStory("keys-restart", { isBusy: () => isBusy })(
+        ...agentsTurn(chat),
+        Story.when(Thread.restart(chat, "From a person")),
+        ...Story.turnInterrupts(chat),
+        ...Story.turnStarts(chat, "From a person"),
+        keysOfRuns(chat, [key]),
+      ),
+  );
+
   it.effect("keeps the user's queue whole when the old key's budget is closed behind work", () => {
     let isBusy = true;
     return keyStory("keys-busy-queue", { isBusy: () => isBusy })(

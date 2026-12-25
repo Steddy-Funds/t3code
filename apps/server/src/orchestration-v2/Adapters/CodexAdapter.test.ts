@@ -6759,7 +6759,15 @@ describe("CodexAdapter gateway key", () => {
     Effect.gen(function* () {
       const { thread, askedWith, askedWithout, controller } = yield* openWithKeys({});
       yield* thread.turn("on the login's key");
-      yield* thread.turn("on the user's key", { runtimePolicy: keyed("key-user") });
+      const environment = { MADE_UP: Redacted.make("workspace value") };
+      yield* thread.turn("on the user's key", {
+        runtimePolicy: { ...keyed("key-user"), environment },
+      });
+      const reload = controller.requests().findLast(({ method }) => method === "thread/resume");
+      assert.equal(
+        configOf(reload?.params, "shell_environment_policy.set.MADE_UP"),
+        "workspace value",
+      );
       yield* thread.turn("still on it", { runtimePolicy: keyed("key-user") });
       assert.deepEqual(askedWith, [LOGIN, "key-user", "key-user"]);
       assert.deepEqual(askedWithout, ["thread/start"]);

@@ -674,6 +674,15 @@ it.effect.each([false, true])(
       const saved = yield* sql`SELECT * FROM purged_thread_usage`;
       assert.lengthOf(saved, 2);
       assert.notMatch(JSON.stringify(saved), /secret|Label/);
+
+      // Content whose usage can't be read is purged all the same.
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_subagents (
+          subagent_id, thread_id, parent_node_id, provider, origin, status, updated_at, payload_json
+        ) VALUES ('task:damaged', ${agent.id}, 'node', 'codex', 'app_owned', 'completed', ${at}, '{')`;
+      if (offline) yield* maintenance.pruneEventStore(Effect.void, { offline });
+      yield* maintenance.purgeDeletedThread(agent.id);
+      assert.equal(yield* contentRowCount(agent.id), 0);
     }).pipe(Effect.provide(layerTest)),
 );
 

@@ -102,7 +102,17 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
+
+    // The user asked for the deletion: a thread whose usage can't be read is purged all the same.
+    const saveUsage = (threadId: string) =>
+      ensurePurgedThreadUsage(sql).pipe(
+        Effect.andThen(savePurgedThreadUsage(sql, threadId)),
+        Effect.catch((cause) =>
+          Effect.logWarning("A deleted thread's usage was not saved before its purge.").pipe(
+            Effect.annotateLogs({ threadId, cause }),
+          ),
+        ),
+      );
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -665,7 +675,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             )
             AND ${stillDeleted}
         `;
-        yield* savePurgedThreadUsage(sql, threadId);
+        yield* saveUsage(threadId);
         for (const table of DELETED_THREAD_CONTENT_TABLES) {
           yield* drain(sql`
             DELETE FROM ${sql(table)}
@@ -776,7 +786,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
                   event_type = 'run.updated' AND json_extract(payload_json, '$.status') = 'running'
                 )
             `;
-            yield* savePurgedThreadUsage(sql, threadId);
+            yield* saveUsage(threadId);
             for (const table of DELETED_THREAD_CONTENT_TABLES) {
               yield* sql`DELETE FROM ${sql(table)} WHERE thread_id = ${threadId}`;
               purged += yield* readChanges();

@@ -163,7 +163,11 @@ export class OutboxStore extends Context.Service<
     readonly startSending: (mailId: MailId, now: IsoDateTime) => Rows<OutgoingMail | null>;
     readonly delivered: (messageId: MailMessageId, seq: number, now: IsoDateTime) => Rows<void>;
     readonly refused: (messageId: MailMessageId, now: IsoDateTime) => Rows<void>;
-    readonly lost: (mailIds: ReadonlyArray<MailId>, now: IsoDateTime) => Rows<void>;
+    readonly lost: (
+      mailbox: EnvironmentId,
+      mailIds: ReadonlyArray<MailId>,
+      now: IsoDateTime,
+    ) => Rows<void>;
 
     readonly filesToSend: (mailbox: EnvironmentId) => Rows<ReadonlyArray<WaitingFile>>;
     readonly messagesWithWaitingFiles: Rows<ReadonlySet<MailMessageId>>;
@@ -447,10 +451,10 @@ const make = Effect.gen(function* () {
         UPDATE mailbox_outbox_message SET refused_at = ${now} WHERE message_id = ${messageId}
       `;
     }),
-    lost: Effect.fn("OutboxStore.lost")(function* (mailIds, now) {
+    lost: Effect.fn("OutboxStore.lost")(function* (mailbox, mailIds, now) {
       yield* sql`
         UPDATE mailbox_outbox SET lost_at = ${now}
-        WHERE mail_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(mailIds)}))
+        WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(mailIds)}))
       `;
     }),
 

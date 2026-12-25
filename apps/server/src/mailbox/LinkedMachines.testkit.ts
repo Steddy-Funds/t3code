@@ -157,6 +157,7 @@ export const senderMachine = ({ mailboxIs, threads, peers }: SenderMachine = {})
       ),
     );
     const links = Context.get(machine, PeerLinks.PeerLinks);
+    const settings = Context.get(machine, ServerSettings.ServerSettingsService);
     const fileSystem = Context.get(machine, FileSystem.FileSystem);
     const path = Context.get(machine, Path.Path);
     const { stateDir, attachmentsDir } = Context.get(machine, ServerConfig.ServerConfig);
@@ -196,6 +197,7 @@ export const senderMachine = ({ mailboxIs, threads, peers }: SenderMachine = {})
       received,
       sql: Context.get(machine, SqlClient.SqlClient),
       links,
+      settings,
       start,
       stateDir,
       attachmentsDir,

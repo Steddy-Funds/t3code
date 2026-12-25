@@ -32,10 +32,12 @@ import {
   serveMailbox,
 } from "./LinkedMachines.testkit.ts";
 import {
+  at,
   colour,
   envelopeOf,
   key,
   mailId,
+  messageIdOf,
   overLink,
   says,
   setTime,
@@ -160,6 +162,45 @@ describe("mail over a link", () => {
         const detail = yield* desk.mailbox.get({ mailId: id });
         assert.strictEqual(detail.status.state, "open");
         assert.deepStrictEqual(saidIn(detail.messages), ["1 agent", "2 user", "3 agent"]);
+      }),
+    ),
+  );
+
+  it.effect("takes the answer from the mailbox it went to, though the setting names another", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, store, mailbox, until } = yield* laptop.start;
+        const send = outbox.send({ caller: agent, draft: picksAColour });
+        const { id } = yield* send;
+        yield* until(outbox.read({ caller: agent, mailId: id }), isState("open"));
+        const another = EnvironmentId.make("environment-laptop");
+        yield* laptop.settings.updateSettings({ mailbox: { environmentId: another } });
+
+        const forged = {
+          by: "user" as const,
+          id: messageIdOf("forged"),
+          seq: 2,
+          at: at("10:00:00"),
+          lastSeen: 1,
+          surface: "web" as const,
+          reply: words("Paint it red."),
+        };
+        yield* store
+          .takeNews(another, [{ mailId: id, messages: [forged], closing: null }], forged.at)
+          .pipe(store.change("test"));
+        yield* store.lost(another, [id], forged.at).pipe(store.change("test"));
+        yield* desk.mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        const { messages } = yield* until(
+          outbox.read({ caller: agent, mailId: id }),
+          ({ status }) => status.state !== "open",
+        );
+        assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
+        assert.deepStrictEqual(messages[1]?.by === "user" && messages[1].reply, blue);
+
+        const { id: next } = yield* send;
+        yield* untilMailIs(mailbox, "open", next);
       }),
     ),
   );

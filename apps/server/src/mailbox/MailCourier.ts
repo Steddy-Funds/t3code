@@ -81,10 +81,13 @@ const make = Effect.gen(function* () {
     }
   }, Effect.scoped);
 
-  const lost = Effect.fn("MailCourier.lost")(function* (mailIds: ReadonlyArray<MailId>) {
+  const lost = Effect.fn("MailCourier.lost")(function* (
+    mailbox: EnvironmentId,
+    mailIds: ReadonlyArray<MailId>,
+  ) {
     const now = yield* nowIso;
     yield* Effect.logWarning("the mailbox no longer has mail it had taken", { mailIds });
-    yield* store.lost(mailIds, now).pipe(store.change("courier.lost"));
+    yield* store.lost(mailbox, mailIds, now).pipe(store.change("courier.lost"));
   });
 
   const sayOne = Effect.fn("MailCourier.sayOne")(function* (
@@ -104,12 +107,13 @@ const make = Effect.gen(function* () {
   });
 
   const afterRefusal = Effect.fn("MailCourier.afterRefusal")(function* (
+    mailbox: EnvironmentId,
     { id: messageId, mailId }: OutboxStore.OutgoingSaid,
     { refused }: MailRefusedError,
   ) {
     switch (refused) {
       case "mail_not_found":
-        yield* lost([mailId]);
+        yield* lost(mailbox, [mailId]);
         return "next_mail" as const;
       case "mail_closed":
       case "message_id_reused":
@@ -130,7 +134,7 @@ const make = Effect.gen(function* () {
         for (const said of ofMail) {
           const went = yield* sayOne(carrier, said).pipe(
             Effect.as("next_message" as const),
-            Effect.catchTags({ MailRefusedError: (error) => afterRefusal(said, error) }),
+            Effect.catchTags({ MailRefusedError: (error) => afterRefusal(mailbox, said, error) }),
             (saying) => store.alone(mailId, saying),
           );
           if (went === "too_old") isTooOld = true;
@@ -213,7 +217,7 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           MailRefusedError: ({ refused, file: progress }) =>
             refused === "mail_not_found"
-              ? lost([mailId])
+              ? lost(mailbox, [mailId])
               : goOn(file, progress ?? { state: "arriving", receivedBytes: 0 }),
         }),
       );
@@ -233,7 +237,7 @@ const make = Effect.gen(function* () {
       if (mails.length > 0) {
         yield* store.takeNews(mailbox, mails, yield* nowIso).pipe(store.change("courier.takeNews"));
       }
-      if (notFound.length > 0) yield* lost(notFound);
+      if (notFound.length > 0) yield* lost(mailbox, notFound);
       return mails.length > 0 || notFound.length > 0;
     });
 

@@ -4,6 +4,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ThreadAppUsage from "../../../appKeys/ThreadAppUsage.ts";
 import * as BudgetCounting from "../../../budget/BudgetCounting.ts";
 import * as BudgetFigures from "../../../budget/BudgetFigures.ts";
 import * as BudgetMessages from "../../../budget/BudgetMessages.ts";
@@ -14,9 +15,11 @@ import { ThreadBudgetWorker } from "../../../budget/ThreadBudgetWorker.ts";
 const countOf = (usedUsd = 0): BudgetCounting.BudgetCount => ({
   usedUsd,
   ownUsd: usedUsd,
-  threads: 1,
   isPartial: false,
   agents: [],
+  unnamedAgents: 0,
+  apps: [],
+  machines: [],
   unpricedModels: [],
   uncounted: [],
 });
@@ -36,5 +39,5 @@ export const liveBudgets = (usedUsd: ReadonlyMap<ThreadId, number>) =>
       }),
     ),
     Layer.provide(BudgetFigures.layer),
-    Layer.provide(BudgetStore.layer),
+    Layer.provide(BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer))),
   );

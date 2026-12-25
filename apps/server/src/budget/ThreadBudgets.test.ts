@@ -22,9 +22,12 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Random from "effect/Random";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -55,6 +58,7 @@ import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
 
 const HERE = EnvironmentId.make("environment-here");
 const THERE = EnvironmentId.make("environment-there");
+const BEHIND = EnvironmentId.make("environment-behind");
 const BEHIND = EnvironmentId.make("environment-behind");
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
@@ -125,6 +129,7 @@ const makeWorld = () => ({
   managerOf: new Map<ThreadId, ThreadId>(),
   machineOf: new Map<ThreadId, EnvironmentId>(),
   silent: new Set<EnvironmentId>(),
+  answers: Effect.void as Effect.Effect<void>,
   reads: 0,
   asked: [] as ReadonlyArray<ThreadId>,
   writes: 0,
@@ -137,8 +142,8 @@ const makeWorld = () => ({
 });
 type World = ReturnType<typeof makeWorld>;
 
-const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => ({
-  readAll: (asks) =>
+const countingOf = (world: World) =>
+  BudgetCounting.rememberingLast((asks) =>
     Effect.suspend(() => {
       world.reads += 1;
       world.asked = asks.map(({ threadId }) => threadId);
@@ -195,9 +200,9 @@ const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => (
           ];
         }),
       );
-      return Effect.succeed(counts);
+      return Effect.as(world.answers, counts);
     }),
-});
+  );
 
 const startServer = (world: World) =>
   Effect.gen(function* () {
@@ -221,7 +226,7 @@ const startServer = (world: World) =>
     const layer = Layer.mergeAll(
       Layer.succeed(Orchestrator.OrchestratorV2, watched),
       Layer.succeed(BudgetFigures.BudgetFigures, figures),
-      Layer.succeed(BudgetCounting.BudgetCounting, countingOf(world)),
+      Layer.effect(BudgetCounting.BudgetCounting, countingOf(world)),
       Layer.succeed(BudgetPauses.BudgetPauses, {
         ...pauses,
         stop: (at) =>
@@ -601,8 +606,8 @@ const saySomething = (threadId: ThreadId, key: string) =>
   });
 
 const scenario = <E>(
-  body: (world: World) => Effect.Effect<void, E, Layer.Success<typeof layerServer>>,
-) => Effect.suspend(() => body(makeWorld())).pipe(Effect.provide(layerServer));
+  body: (world: World) => Effect.Effect<void, E, Layer.Success<typeof layerServer> | Scope.Scope>,
+) => Effect.suspend(() => body(makeWorld())).pipe(Effect.scoped, Effect.provide(layerServer));
 
 describe("the worker", () => {
   it.effect(
@@ -1585,6 +1590,42 @@ describe("what is used", () => {
     ),
   );
 
+  it.effect("holds up no change of a budget while a machine keeps its answer back", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+        yield* TestClock.adjust("1 second");
+        yield* spend(world, child, 11);
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(child));
+
+        const answer = yield* Deferred.make<void>();
+        world.answers = Deferred.await(answer);
+        const seconds = Effect.forEach([1, 2, 3], () => TestClock.adjust("1 second"));
+        const after = <A, E>(change: Effect.Effect<A, E>) =>
+          change.pipe(Effect.forkScoped, Effect.tap(seconds), Effect.flatMap(Fiber.join));
+        const wentOn = yield* after(server.budgets.goOn(user, { threadId: top, usd: 20 }));
+        assert.isFalse(yield* isStopped(top));
+        assert.isFalse(yield* isStopped(child));
+        assert.equal(wentOn.budget?.usedUsd, 11);
+        assert.deepEqual(
+          wentOn.agents.map(({ threadId, usedUsd }) => [threadId, usedUsd]),
+          [[child, 11]],
+        );
+        const lowered = yield* after(server.budgets.set(user, { threadId: top, usd: 12 }));
+        assert.equal(lowered.budget?.usd, 12);
+
+        yield* spend(world, child, 2);
+        yield* Deferred.succeed(answer, undefined);
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(child));
+      }),
+    ),
+  );
+
   it.effect("is the sum of the thread, its agents, its apps and the rest", () =>
     scenario((world) =>
       Effect.gen(function* () {
@@ -1640,6 +1681,7 @@ describe("what is used", () => {
     costUsd: number,
     under: ReadonlyArray<ReturnType<typeof rowOf>>,
     there?: number,
+    behind?: number,
   ) =>
     BudgetCounting.budgetCountOf({
       all: {
@@ -1663,10 +1705,17 @@ describe("what is used", () => {
         lastActivityAt: null,
       },
       counted: [rowOf(HERE, "top", 10), ...under],
-      machines:
-        there === undefined ? [] : [{ environmentId: THERE, label: "There", costUsd: there }],
+      machines: [
+        ...(there === undefined ? [] : [{ environmentId: THERE, label: "There", costUsd: there }]),
+        ...(behind === undefined
+          ? []
+          : [{ environmentId: BEHIND, label: "Behind", costUsd: behind }]),
+      ],
       roots: [],
-      missing: there === undefined ? [{ environmentId: THERE, label: "There" }] : [],
+      missing: [
+        ...(there === undefined ? [{ environmentId: THERE, label: "There" }] : []),
+        ...(behind === undefined ? [{ environmentId: BEHIND, label: "Behind" }] : []),
+      ],
     });
   const moved = countOf(21, [rowOf(THERE, "moved", 9)], 3);
 
@@ -1698,6 +1747,16 @@ describe("what is used", () => {
       agents: [["moved", 6]],
       restUsd: 3,
       usedUsd: 21,
+    },
+    {
+      name: "a machine behind a linked one that falls silent",
+      reads: [
+        countOf(24, [rowOf(THERE, "launched", 5), rowOf(BEHIND, "further", 7)], 5, 7),
+        countOf(18, [rowOf(THERE, "launched", 6)], 6),
+      ],
+      agents: [["launched", 6]],
+      restUsd: 7,
+      usedUsd: 25,
     },
   ])("adds up over its rows with $name", ({ reads, agents, restUsd, usedUsd }) =>
     Effect.gen(function* () {

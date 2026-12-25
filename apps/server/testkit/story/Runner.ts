@@ -72,6 +72,7 @@ export interface StoryOptions extends Pick<
   readonly settings?: {
     readonly backgroundCompactionEnabled?: boolean;
     readonly autoResumeLimitedThreads?: boolean;
+    readonly snoozeLimitedThreads?: boolean;
   };
   /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
   readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;

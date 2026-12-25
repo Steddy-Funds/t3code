@@ -194,7 +194,9 @@ const makeSweep = Effect.gen(function* () {
       if (!(yield* canRun(parentThreadId))) return nowMs + ASK_AGAIN_MS;
       yield* tell(parentThreadId, "first", first);
       yield* tell(parentThreadId, "still", still);
-      return nowMs + ASK_AGAIN_MS;
+      for (const { key, until } of first)
+        secondAts.set(key, Date.parse(until) + AFTER_FIRST_TIME_GIVEN_MS);
+      for (const { key } of still) secondAts.set(key, Infinity);
     }
     return Math.min(Infinity, ...notices.map((notice) => secondAtOf(notice) ?? Infinity));
   });

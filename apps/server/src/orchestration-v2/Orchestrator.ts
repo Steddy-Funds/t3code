@@ -5517,6 +5517,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return decided.success;
   });
 
+  const budgetPauseToEnd = Effect.fn("Orchestrator.budgetPauseToEnd")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    const { id: threadId } = thread;
+    const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+      runStatuses: [],
+      includeLatestExecutedRun: true,
+    });
+    const run = latestExecutedRun(runs);
+    if (run?.status !== "failed") return undefined;
+    const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["error"],
+      turnItemRunIds: [run.id],
+    });
+    const failure = latestRootProviderFailure(run, turnItems);
+    if (failure?.outage !== "key_budget" && failure?.causeUnread !== true) return undefined;
+    const resetAt = failure.resetAt ?? DateTime.formatIso(run.completedAt ?? run.requestedAt);
+    return { limitRecovery: { runId: run.id, resetAt, autoResume: false, snooze: false } };
+  });
+
   const dispatchThreadMutation = Effect.fn("orchestrationV2.dispatch.threadMutation")(function* (
     command: Extract<
       OrchestrationV2ServerCommand,
@@ -6302,11 +6322,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    const endsBudgetPause =
+      command.type === "thread.archive" ||
+      ((command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+        (command.modelSelection.instanceId !== thread.modelSelection.instanceId ||
+          command.modelSelection.model !== thread.modelSelection.model));
+    const endedPause = endsBudgetPause
+      ? yield* budgetPauseToEnd(thread).pipe(mapDispatchError(command))
+      : undefined;
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
           return {
             ...thread,
+            ...endedPause,
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
@@ -6935,6 +6964,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "provider.switch":
           return {
             ...thread,
+            ...endedPause,
             providerInstanceId: command.modelSelection.instanceId,
             modelSelection: command.modelSelection,
             updatedAt: now,
@@ -20986,7 +21016,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
         if (
           thread.limitRecovery?.runId === input.limitRecovery.runId &&
-          thread.limitRecovery.resetAt === input.limitRecovery.resetAt
+          (thread.limitRecovery.resetAt === input.limitRecovery.resetAt ||
+            (!thread.limitRecovery.autoResume &&
+              (yield* budgetPauseToEnd(thread).pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              )) !== undefined))
         )
           return;
         let command = { type: "thread.metadata.update", ...input } as const;

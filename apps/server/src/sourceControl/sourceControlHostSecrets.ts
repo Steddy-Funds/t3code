@@ -125,6 +125,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
       | "simlockDeviceHosts"
       | "cloudSpeechCredentials"
       | "browserRun"
+      | "gatewayBudget"
       | "threadRecords"
     >,
     E
@@ -140,6 +141,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
       ...collectDeviceHostSecretReferences(current),
       ...Object.values(current.cloudSpeechCredentials).filter(isSecretReference),
       ...[current.browserRun.apiToken].filter(isSecretReference),
+      ...[current.gatewayBudget.key].filter(isSecretReference),
       ...[current.threadRecords.apiToken].filter(isSecretReference),
     ]),
     Effect.orElseSucceed(() => undefined),

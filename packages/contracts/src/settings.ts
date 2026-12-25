@@ -1572,6 +1572,14 @@ export const BrowserRunSettings = Schema.Struct({
   apiToken: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type BrowserRunSettings = typeof BrowserRunSettings.Type;
+
+export const GatewayBudgetSettings = Schema.Struct({
+  url: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  key: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  managingThreadId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type GatewayBudgetSettings = typeof GatewayBudgetSettings.Type;
+
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
@@ -1635,6 +1643,9 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   browserRun: BrowserRunSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed({ enabled: false, accountId: "", apiToken: "" })),
+  ),
+  gatewayBudget: GatewayBudgetSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ url: "", key: "", managingThreadId: "" })),
   ),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2482,6 +2493,13 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
+  gatewayBudget: Schema.optionalKey(
+    Schema.Struct({
+      url: Schema.optionalKey(TrimmedString),
+      key: Schema.optionalKey(SettingsSecretValue),
+      managingThreadId: Schema.optionalKey(TrimmedString),
+    }),
+  ),
   browserRun: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),

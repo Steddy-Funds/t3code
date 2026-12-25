@@ -1,6 +1,7 @@
 import {
   AntigravitySettings,
   BrowserRunSettings,
+  GatewayBudgetSettings,
   ClaudeSettings,
   CloudSpeechCredentials,
   CodexSettings,
@@ -47,6 +48,7 @@ const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const threadRecordSecretFields = secretSettingsFields(ThreadRecordSettings);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const browserRunSecretFields = secretSettingsFields(BrowserRunSettings);
+const gatewayBudgetSecretFields = secretSettingsFields(GatewayBudgetSettings);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
@@ -257,6 +259,11 @@ function mapSecretFieldGroups(
       browserRunSecretFields,
       (field) => `browser-run-${field}`,
     ) as ServerSettings["browserRun"],
+    gatewayBudget: mapFields(
+      settings.gatewayBudget,
+      gatewayBudgetSecretFields,
+      (field) => `gateway-budget-${field}`,
+    ) as ServerSettings["gatewayBudget"],
     threadRecords: mapFields(
       settings.threadRecords,
       threadRecordSecretFields,
@@ -380,5 +387,6 @@ export function withoutRedirectedSecrets(
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
     ),
+    gatewayBudget: rebound(next.gatewayBudget, current.gatewayBudget, "key", "url"),
   };
 }

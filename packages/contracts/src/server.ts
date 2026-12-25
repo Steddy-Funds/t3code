@@ -813,6 +813,19 @@ export const BrowserRunCheckResult = Schema.Union([
 ]);
 export type BrowserRunCheckResult = typeof BrowserRunCheckResult.Type;
 
+export const GatewayBudgetCheckResult = Schema.Union([
+  Schema.TaggedStruct("Accepted", { role: Schema.Literals(["manager", "reader"]) }),
+  Schema.TaggedStruct("BudgetsOff", {}),
+  Schema.TaggedStruct("NotConfigured", {}),
+  Schema.TaggedStruct("InvalidAddress", {}),
+  Schema.TaggedStruct("KeyUnreadable", {}),
+  Schema.TaggedStruct("KeyRejected", {}),
+  Schema.TaggedStruct("Unreachable", {}),
+  Schema.TaggedStruct("NoBudgets", {}),
+  Schema.TaggedStruct("UnknownAnswer", {}),
+]);
+export type GatewayBudgetCheckResult = typeof GatewayBudgetCheckResult.Type;
+
 /** The client tells the server what it is, so the triage context can name it. */
 export const ServerPrepareTriageInput = Schema.Struct({
   client: AuthClientPresentationMetadata,

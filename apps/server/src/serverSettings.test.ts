@@ -1182,6 +1182,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             elevenlabs: usageReference,
           },
           browserRun: { apiToken: usageReference },
+          gatewayBudget: { url: "https://gateway.test", key: usageReference },
           threadRecords: { apiToken: usageReference },
           textGenerators: {
             [router]: {
@@ -1249,6 +1250,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           elevenlabs: SECRET_REDACTED,
         });
         assert.equal(legacy.browserRun.apiToken, SECRET_REDACTED);
+        assert.equal(legacy.gatewayBudget.key, SECRET_REDACTED);
         assert.equal(legacy.threadRecords.apiToken, SECRET_REDACTED);
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.usageLimitSources[hub]?.managementKey, SECRET_REDACTED);
@@ -1275,6 +1277,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const echoed = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: legacy.cloudSpeechCredentials,
           browserRun: legacy.browserRun,
+          gatewayBudget: legacy.gatewayBudget,
           threadRecords: legacy.threadRecords,
           sourceControlHosts: legacy.sourceControlHosts,
           usageLimitSources: legacy.usageLimitSources,
@@ -1301,6 +1304,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
         assert.deepEqual(echoed.simlockDeviceHosts[0]?.agentToken, simlockReference);
         assert.deepEqual(echoed.browserRun.apiToken, usageReference);
+        assert.deepEqual(echoed.gatewayBudget.key, usageReference);
         assert.deepEqual(configOf(echoed, antigravity)?.apiKey, antigravityReference);
         assert.deepEqual(configOf(echoed, openCode)?.serverPassword, openCodeReference);
         assert.isTrue(Option.isSome(yield* stored("github", "tokens", "ghe.acme.test")));
@@ -1363,6 +1367,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             enabled: true,
           },
         },
+        gatewayBudget: { url: input.hubUrl, key: input.secret },
       });
       const saved = {
         serverUrl: "http://127.0.0.1:4096",
@@ -1379,8 +1384,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           ?.serverPassword,
         settings.usageLimitSources[hub]?.managementKey,
         settings.textGenerators[router]?.apiKey,
+        settings.gatewayBudget.key,
       ];
-      const kept = (secret: SettingsSecretValue) => [secret, secret, secret];
+      const kept = (secret: SettingsSecretValue) => [secret, secret, secret, secret];
       yield* decodeServerSettingsPatch({
         secretProviders: {
           personal: { kind: "one_password", label: "Personal", config: { account: "my" } },
@@ -1549,6 +1555,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
       assert.deepEqual(strictSecretReferencePaths(ServerSettings.ast), [
         "browserRun.apiToken",
+        "gatewayBudget.key",
         "threadRecords.apiToken",
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",

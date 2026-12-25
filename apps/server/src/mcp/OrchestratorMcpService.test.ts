@@ -4356,7 +4356,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     );
 
     const usedUsd = new Map<ThreadId, number>();
-    const budgets = liveBudgets(usedUsd);
+    const budgets = liveBudgets(usedUsd).pipe(Layer.provide(UserClock.layerOf(newYork)));
     it.effect("an agent raises budgets under its own, and its own once the user has written", () =>
       Effect.gen(function* () {
         const service = yield* startParent;
@@ -4388,7 +4388,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const late = yield* service
           .delegateTask(scope, { ...task, target: named, due: "1970-01-01T07:00:00Z" })
           .pipe(Effect.flip);
-        assert.include(late.message, "is due at 1970-01-01T06:00:00.000Z, so this can't be due");
+        assert.include(late.message, "1:00 AM America/New_York, so this can't be due later.");
         assert.equal(yield* threadsMade, 0);
         const { childThreadId } = yield* service.delegateTask(scope, {
           ...task,

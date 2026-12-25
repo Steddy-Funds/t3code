@@ -21,7 +21,8 @@ type Word =
   | { readonly type: "skip" };
 
 const pad = (value: number) => String(value).padStart(2, "0");
-const plain = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/\.$/, "").trim();
+const plain = (text: string) =>
+  text.toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ").replace(/\.$/, "").trim();
 
 const unit = (ms: number): Word => ({ type: "unit", ms });
 const skip: Word = { type: "skip" };
@@ -49,6 +50,24 @@ const LINKING_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
   sv: ["kl", "klockan", "om", "på", "den", "och"],
   zh: ["在", "的"],
 };
+
+const LANGUAGES = ["en", ...Object.keys(LINKING_WORDS)];
+
+function halfDayWords(): ReadonlyArray<readonly [string, Word]> {
+  return [undefined, ...LANGUAGES].flatMap((language) => {
+    const format = new Intl.DateTimeFormat(language, {
+      hour: "numeric",
+      hour12: true,
+      timeZone: "UTC",
+    });
+    return [false, true].flatMap((afternoon) =>
+      format
+        .formatToParts(Date.UTC(2023, 0, 1, afternoon ? 13 : 1))
+        .filter((part) => part.type === "dayPeriod")
+        .map((part) => [plain(part.value), { type: "half", afternoon }] as const),
+    );
+  });
+}
 
 function localeWords(locale: string): ReadonlyArray<readonly [string, Word]> {
   const words: Array<readonly [string, Word]> = [];
@@ -106,6 +125,7 @@ function vocabularyOf(locale: string) {
   if (known !== undefined) return known;
   const vocabulary = [
     ...new Map([
+      ...halfDayWords(),
       ...wordsIfKnown("en"),
       ...ENGLISH_WORDS,
       ...(LINKING_WORDS[locale] ?? []).map((text) => [text, skip] as const),
@@ -198,6 +218,13 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
   let day: { year: number | null; month: number; day: number } | null = null;
   let weekday: number | null = null;
   let time: { hour: number; minute: number } | null = null;
+  const readHalfDay = (clock: Token, afternoon: boolean) => {
+    if (time !== null || (clock.type !== "number" && clock.type !== "time")) return false;
+    const { hour, minute } = clock.type === "time" ? clock : { hour: clock.value, minute: 0 };
+    if (!Number.isInteger(hour) || hour > 12 || minute > 59) return false;
+    time = { hour: (hour % 12) + (afternoon ? 12 : 0), minute };
+    return true;
+  };
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]!;
@@ -206,12 +233,10 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
       elapsed = (elapsed ?? 0) + token.value * next.ms;
       index += 1;
     } else if ((token.type === "number" || token.type === "time") && next?.type === "half") {
-      const hour = token.type === "number" ? token.value : token.hour;
-      if (time !== null || !Number.isInteger(hour) || hour < 1 || hour > 12) return unreadable;
-      time = {
-        hour: (hour % 12) + (next.afternoon ? 12 : 0),
-        minute: token.type === "time" ? token.minute : 0,
-      };
+      if (!readHalfDay(token, next.afternoon)) return unreadable;
+      index += 1;
+    } else if (token.type === "half" && next !== undefined) {
+      if (!readHalfDay(next, token.afternoon)) return unreadable;
       index += 1;
     } else if (token.type === "time") {
       if (time !== null || token.hour > 23 || token.minute > 59) return unreadable;
@@ -271,13 +296,23 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
   return at > now ? { type: "at", at } : { type: "past" };
 }
 
-export function dueAsTyped(at: Date, now: Date): string {
+export function dueAsTyped(
+  at: Date,
+  now: Date,
+  { shownTime, locale }: { readonly shownTime: string; readonly locale: string },
+): string {
+  const shownDay = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(at);
+  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
   const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  const read = readTypedDue(time, now);
-  const isReadBack =
-    read.type === "at" &&
-    Math.floor(read.at.getTime() / MINUTE) === Math.floor(at.getTime() / MINUTE);
-  return isReadBack
-    ? time
-    : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${time}`;
+  const isReadBack = (text: string) => {
+    const read = readTypedDue(text, now, locale);
+    return (
+      read.type === "at" &&
+      Math.floor(read.at.getTime() / MINUTE) === Math.floor(at.getTime() / MINUTE)
+    );
+  };
+  return (
+    [shownTime, `${shownDay} ${shownTime}`, `${day} ${shownTime}`, time].find(isReadBack) ??
+    `${day} ${time}`
+  );
 }

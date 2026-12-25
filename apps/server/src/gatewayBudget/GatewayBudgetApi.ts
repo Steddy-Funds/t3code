@@ -87,6 +87,14 @@ const Login = Schema.Struct({
   ),
 });
 
+const Week = Schema.Struct({
+  left_percent: orNull(Schema.Number),
+  logins: Schema.Number,
+  read: Schema.Number,
+  next_reset_at: orNull(Time),
+  used_up_until: orNull(Time),
+});
+
 const Provider = Schema.Struct({
   provider: Schema.String,
   enforcing: orNull(Schema.Boolean),
@@ -95,6 +103,7 @@ const Provider = Schema.Struct({
   pot: orNull(Pot),
   spare: orNull(Spare),
   logins: listOf(Login),
+  week: ForwardCompatibleOptional(Schema.NullOr(Week)),
 });
 export type GatewayBudgetProvider = typeof Provider.Type;
 

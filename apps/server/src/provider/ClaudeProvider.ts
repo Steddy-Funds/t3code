@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -56,9 +57,13 @@ import {
   customClaudeApiEndpointHost,
   discoverClaudeSkills,
   readClaudeSettingsEnv,
+  readClaudeSignInEnv,
 } from "./Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
-import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
+import type {
+  GatewayAccess,
+  ProviderWorkspaceSnapshot,
+} from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
   type ClaudeScopedLimitNames,
@@ -509,30 +514,56 @@ const CLAUDE_LAUNCH_ARG_AUTH_ENV = [
  * which chat applies. Nothing else is taken: hooks, helpers, and PATH-like env could run code or
  * change what the probe launches. A project-relative file is not machine-wide.
  */
-const readClaudeLaunchArgAuthEnv = Effect.fn("readClaudeLaunchArgAuthEnv")(function* (
+const readClaudeLaunchArgSignIn = Effect.fn("readClaudeLaunchArgSignIn")(function* (
   claudeSettings: ClaudeSettings,
-): Effect.fn.Return<Record<string, string>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  Option.Option<Record<string, string>>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
   const path = yield* Path.Path;
-  const value =
-    parseCliArgs(claudeSettings.launchArgs, claudeLaunchArgParseOptions).flags.settings?.trim() ??
-    "";
+  const given = parseCliArgs(claudeSettings.launchArgs, claudeLaunchArgParseOptions).flags.settings;
+  if (given === undefined) return Option.some({});
+  const value = given?.trim() ?? "";
   const machineWide =
     value.startsWith("{") ||
     (value.length > 0 && path.isAbsolute(expandHomePath(value, yield* HostProcess.HomeDirectory)));
-  if (!machineWide) return {};
+  if (!machineWide) return Option.none();
   const settings = yield* readClaudeLaunchArgSettings({
     settings: claudeSettings,
     cwd: null,
     fileSystem: yield* FileSystem.FileSystem,
     path,
-  }).pipe(Effect.orElseSucceed(() => undefined));
-  const env: Partial<Record<string, unknown>> = settings?.env ?? {};
-  return Object.fromEntries(
-    CLAUDE_LAUNCH_ARG_AUTH_ENV.flatMap((name) => {
-      const entry = env[name];
-      return typeof entry === "string" ? [[name, entry]] : [];
-    }),
+  }).pipe(Effect.option);
+  return Option.map(settings, (read) => {
+    const env: Partial<Record<string, unknown>> = read?.env ?? {};
+    return Object.fromEntries(
+      CLAUDE_LAUNCH_ARG_AUTH_ENV.flatMap((name) => {
+        const entry = env[name];
+        return typeof entry === "string" ? [[name, entry]] : [];
+      }),
+    );
+  });
+});
+
+const readClaudeLaunchArgAuthEnv = (claudeSettings: ClaudeSettings) =>
+  Effect.map(
+    readClaudeLaunchArgSignIn(claudeSettings),
+    Option.getOrElse((): Record<string, string> => ({})),
   );
+
+export const claudeGatewayAccess = Effect.fn("claudeGatewayAccess")(function* (
+  claudeSettings: ClaudeSettings,
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<GatewayAccess | undefined, never, FileSystem.FileSystem | Path.Path> {
+  const launchArgEnv = Option.getOrUndefined(yield* readClaudeLaunchArgSignIn(claudeSettings));
+  if (!launchArgEnv) return undefined;
+  const env = yield* readClaudeSignInEnv(claudeSettings, environment, launchArgEnv);
+  const url = env.ANTHROPIC_BASE_URL?.trim();
+  const key = env.ANTHROPIC_AUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim();
+  return url && key && customClaudeApiEndpointHost(url)
+    ? { url, key: Redacted.make(key) }
+    : undefined;
 });
 
 export const readClaudeApiAddress = Effect.fn("readClaudeApiAddress")(function* (

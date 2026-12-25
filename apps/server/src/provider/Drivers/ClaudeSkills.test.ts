@@ -3,8 +3,12 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { ClaudeSettings } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { claudeGatewayAccess } from "../ClaudeProvider.ts";
 import { discoverClaudeSkills as discoverSkills } from "./ClaudeSkills.ts";
 
 // Windows makes the managed directory fixture-controlled without reading host policy or skills.
@@ -760,6 +764,113 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
         skills.map((skill) => [skill.name, skill.enabled]),
         [["probe-alias", false]],
       );
+    }),
+  );
+});
+
+const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
+
+it.layer(NodeServices.layer)("claudeGatewayAccess", (it) => {
+  const gateway = { ANTHROPIC_BASE_URL: "https://gateway.example" };
+  const elsewhere = { ANTHROPIC_BASE_URL: "https://elsewhere.example" };
+  const anthropic = { ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
+
+  it.effect.each<
+    [
+      string,
+      {
+        readonly instance: Record<string, string>;
+        readonly user?: Record<string, string>;
+        readonly launch?: Record<string, string> | string;
+        readonly managed?: Record<string, string>;
+      },
+      string | undefined,
+    ]
+  >([
+    [
+      "the address in its settings, the token of the instance",
+      {
+        user: gateway,
+        instance: { ANTHROPIC_AUTH_TOKEN: "instance-token", ANTHROPIC_API_KEY: "api-key" },
+      },
+      "https://gateway.example instance-token",
+    ],
+    [
+      "a token in its settings, before the instance's",
+      {
+        user: { ...gateway, ANTHROPIC_AUTH_TOKEN: "settings-token" },
+        instance: { ANTHROPIC_AUTH_TOKEN: "instance-token" },
+      },
+      "https://gateway.example settings-token",
+    ],
+    [
+      "the address of a launch argument, before its settings",
+      { user: elsewhere, launch: gateway, instance: { ANTHROPIC_API_KEY: "api-key" } },
+      "https://gateway.example api-key",
+    ],
+    [
+      "the administrator's address, before a launch argument",
+      {
+        user: elsewhere,
+        launch: elsewhere,
+        managed: gateway,
+        instance: { ANTHROPIC_API_KEY: "api-key" },
+      },
+      "https://gateway.example api-key",
+    ],
+    [
+      "nothing for a key a launch argument sends to Anthropic itself",
+      { user: gateway, launch: anthropic, instance: { ANTHROPIC_API_KEY: "api-key" } },
+      undefined,
+    ],
+    [
+      "nothing for a key whose launch settings lie in each project",
+      { user: gateway, launch: "settings.json", instance: { ANTHROPIC_API_KEY: "api-key" } },
+      undefined,
+    ],
+    [
+      "nothing for a key whose launch settings can't be read",
+      {
+        user: gateway,
+        launch: "/no/such/settings.json",
+        instance: { ANTHROPIC_API_KEY: "api-key" },
+      },
+      undefined,
+    ],
+    [
+      "nothing for a key without an address",
+      { instance: { ANTHROPIC_API_KEY: "api-key" } },
+      undefined,
+    ],
+    [
+      "nothing for a key at Anthropic itself",
+      { user: anthropic, instance: { ANTHROPIC_API_KEY: "api-key" } },
+      undefined,
+    ],
+  ])("Claude's gateway is %s", ([, { user, launch, managed, instance }, expected]) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-gateway-" });
+      const programData = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-managed-" });
+      yield* fs.makeDirectory(`${programData}/ClaudeCode`);
+      yield* fs.writeFileString(`${homePath}/settings.json`, JSON.stringify({ env: user }));
+      yield* fs.writeFileString(
+        `${programData}/ClaudeCode/managed-settings.json`,
+        JSON.stringify({ env: managed }),
+      );
+      const access = yield* claudeGatewayAccess(
+        decodeClaudeSettings({
+          homePath,
+          launchArgs:
+            typeof launch === "string"
+              ? `--settings ${launch}`
+              : launch
+                ? `--settings '${JSON.stringify({ env: launch })}'`
+                : "",
+        }),
+        { ...instance, ProgramData: programData },
+      ).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+      assert.equal(access && `${access.url} ${Redacted.value(access.key)}`, expected);
     }),
   );
 });

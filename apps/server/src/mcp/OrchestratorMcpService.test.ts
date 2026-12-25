@@ -119,6 +119,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import * as UsageLeft from "../usage/UsageLeft.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { outageVendors } from "@t3tools/provider-core/server/outage";
@@ -3907,11 +3908,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       readonly checkStart: DelegateLaunches.DelegateLaunches["Service"]["check"];
       readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
       readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
+      readonly signedOut?: ProviderInstanceId;
     }) => {
       const instanceIds = [
         codexInstanceId,
         ...Object.entries(options.runsChildrenOn ?? {}).flat(),
         spareInstanceId,
+        ...(options.signedOut ? [options.signedOut] : []),
       ].map((id) => ProviderInstanceId.make(id));
       return layerIsolatedMcpEnvironment({
         name: options.name,
@@ -3936,7 +3939,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const snapshot = providerSnapshot({ instanceId, driver, model: "gpt-5.4" });
           return {
             ...snapshot,
-            auth: { ...snapshot.auth, endpoint },
+            auth: {
+              ...snapshot.auth,
+              endpoint,
+              ...(instanceId === options.signedOut && { status: "unauthenticated" as const }),
+            },
             models: ["gpt-5.4", "gpt-5.5"].map((slug) => ({ ...snapshot.models[0]!, slug })),
             ...(options.shown?.[instanceId] && { outages: options.shown[instanceId] }),
           };
@@ -4241,6 +4248,65 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         yield* service.createThreads(scope, { threads: [{ target: named }] });
         assert.equal(yield* threadsMade, 3);
       }).pipe(Effect.provide(layerOut({ name: "mcp-out-replay", ...outAt(outages) })));
+    });
+
+    it.effect("the list and each start say what the logins behind the models have left", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        assert.deepEqual((yield* service.capabilities(scope)).usageLeft, [
+          `${codexInstanceId}: 40% of the week left.`,
+          `${spareInstanceId}: 40% of the week left.`,
+        ]);
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { providerInstanceId: spareInstanceId, model: "gpt-5.5" },
+        });
+        assert.equal(started.usageLeft, `${spareInstanceId} gpt-5.5: 40% of the week left.`);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-usage-left",
+            signedOut: ProviderInstanceId.make("codex_signed_out"),
+            ...outAt({}),
+          }).pipe(
+            Layer.provide(
+              Layer.succeed(UsageLeft.UsageLeft, {
+                ofInstances: (providers) =>
+                  Effect.succeed(
+                    providers.map(({ instanceId }) => `${instanceId}: 40% of the week left.`),
+                  ),
+                ofModel: (provider, { model }) =>
+                  Effect.succeed(`${provider?.instanceId} ${model}: 40% of the week left.`),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    it.effect("a start cut off while it asks what is left has started nothing", () => {
+      const asked = Deferred.makeUnsafe<void>();
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const start = yield* service.delegateTask(scope, task).pipe(Effect.forkChild);
+        yield* Deferred.await(asked);
+        yield* Fiber.interrupt(start);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.deepEqual(parent.subagents, []);
+      }).pipe(
+        Effect.provide(
+          layerOut({ name: "mcp-usage-left-cut-off", ...outAt({}) }).pipe(
+            Layer.provide(
+              Layer.succeed(UsageLeft.UsageLeft, {
+                ofInstances: () => Effect.succeed([]),
+                ofModel: () =>
+                  Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+            ),
+          ),
+        ),
+      );
     });
 
     it.effect("capabilities say what is out, since when and why", () =>

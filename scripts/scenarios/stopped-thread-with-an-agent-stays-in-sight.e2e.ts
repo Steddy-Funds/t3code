@@ -19,8 +19,11 @@ test(
         project,
         title: "Make the thumbnails",
         message: 'Have it done. [delegate "Work until you are stopped."]',
+        waits: false,
       }),
     );
+    await t3.open(stopped);
+    await browser.getByText("An agent is on it.").waitFor();
     await runPromise(
       Effect.gen(function* () {
         const client = yield* rpcClient(T3_HOME, app.baseUrl ?? "");
@@ -30,7 +33,6 @@ test(
         });
       }).pipe(Effect.scoped),
     );
-    await t3.open(stopped);
     await browser
       .getByRole("group", { name: "Quick actions" })
       .getByRole("button", { name: /^Let it go on, to / })

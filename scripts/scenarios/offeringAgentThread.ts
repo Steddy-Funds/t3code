@@ -14,6 +14,7 @@ export const startOfferingAgentThread = Effect.fn("scenario.startOfferingAgentTh
     readonly project: string;
     readonly title: string;
     readonly message: string;
+    readonly waits?: boolean;
   }) {
     const client = yield* rpcClient(T3_HOME, input.baseUrl);
     yield* client["server.updateSettings"]({
@@ -45,7 +46,7 @@ export const startOfferingAgentThread = Effect.fn("scenario.startOfferingAgentTh
         instanceId,
         "--model",
         "default",
-        "--wait",
+        ...(input.waits === false ? [] : ["--wait"]),
         "--json",
       ],
       [0],

@@ -18,11 +18,14 @@ const lengthText = (ms: number) => {
     .join(" ");
 };
 
-const dueText = ({ dueAt, dueTime }: SaidDue, now: DateTime.Utc) => {
-  const leftMs = dueAt.epochMilliseconds - now.epochMilliseconds;
-  return leftMs > 0
-    ? `due ${dueTime}, ${lengthText(leftMs)} left`
-    : `was due ${dueTime}, ${lengthText(leftMs)} late`;
+const isPast = ({ dueAt }: SaidDue, now: DateTime.Utc) =>
+  dueAt.epochMilliseconds <= now.epochMilliseconds;
+
+const dueText = (due: SaidDue, now: DateTime.Utc) => {
+  const length = lengthText(due.dueAt.epochMilliseconds - now.epochMilliseconds);
+  return isPast(due, now)
+    ? `was due ${due.dueTime}, ${length} late`
+    : `due ${due.dueTime}, ${length} left`;
 };
 
 type Money = NonNullable<ThreadBudgetNotice["money"]>;
@@ -59,7 +62,7 @@ const moneySentence = ({ usedUsd, usd, stopUsd }: Money, above: string | null = 
     : `${usdText(usedUsd)} of the ${usdText(usd)} budget of "${above}", which this thread works under, is used. All of it stops at ${usdText(stopUsd)}, this thread too.`;
 
 const dueSentence = (due: SaidDue, now: DateTime.Utc) =>
-  `This thread is ${dueText(due, now)}.${due.stopTime === null ? "" : ` The thread and all agents under it stop at ${due.stopTime}.`}`;
+  `This thread ${isPast(due, now) ? "" : "is "}${dueText(due, now)}.${due.stopTime === null ? "" : ` The thread and all agents under it stop at ${due.stopTime}.`}`;
 
 export const warningText = (
   { money, due }: { readonly money: Money | null; readonly due: SaidDue | null },

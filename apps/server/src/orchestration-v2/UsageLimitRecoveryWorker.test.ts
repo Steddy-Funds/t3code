@@ -587,10 +587,10 @@ describe("limitRecoveryCommand arming", () => {
 });
 
 describe("a wake behind a prompt that a limit holds", () => {
-  const setup = Effect.fnUntraced(function* ({
-    cwd,
-    turns,
-  }: Effect.Success<ReturnType<typeof makeDelegationLayer>>) {
+  const setup = Effect.fnUntraced(function* (
+    { cwd, turns }: Effect.Success<ReturnType<typeof makeDelegationLayer>>,
+    prompt: { readonly freshContext?: true } = {},
+  ) {
     const { orchestrator, startParent } = yield* delegationSteps(cwd);
     const seen = (predicate: (event: OrchestrationV2DomainEvent) => boolean, times = 1) =>
       orchestrator
@@ -665,6 +665,7 @@ describe("a wake behind a prompt that a limit holds", () => {
       text: "prompt",
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
+      ...prompt,
       createdBy: "agent",
       creationSource: "mcp",
     });
@@ -676,8 +677,36 @@ describe("a wake behind a prompt that a limit holds", () => {
       );
     yield* promptHeld(1);
     yield* TestClock.adjust("1 minute");
+    const delegateHeld = Effect.fnUntraced(function* (id: string) {
+      yield* orchestrator.dispatch({ ...delegation, commandId: CommandId.make(id), task: id });
+      const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+      const task = subagents.find(({ prompt }) => prompt === id)!;
+      const childThreadId = task.childThreadId!;
+      const [held] = (yield* orchestrator.getThreadProjection(childThreadId)).runs;
+      const run = Effect.map(orchestrator.getThreadProjection(childThreadId), ({ runs }) =>
+        runs.find(({ id }) => id === held!.id)!,
+      );
+      const isHeld = (event: OrchestrationV2DomainEvent) =>
+        event.type === "run.updated" &&
+        event.payload.id === held!.id &&
+        event.payload.limitedUntil !== undefined;
+      return {
+        threadId: childThreadId,
+        run,
+        held: (times: number) => seen(isHeld, times),
+        task: Effect.map(orchestrator.getThreadProjection(parentThreadId), ({ subagents }) =>
+          subagents.find(({ id }) => id === task.id)!,
+        ),
+        sent: () =>
+          turns.flatMap(({ turn }) =>
+            turn.threadId === childThreadId ? [turn.message.text.split("\n").at(-1)] : [],
+          ),
+      };
+    });
     return {
       orchestrator,
+      delegateHeld,
+      started,
       resetAt,
       threadId,
       runSeen,
@@ -862,6 +891,122 @@ describe("a wake behind a prompt that a limit holds", () => {
         });
         const prompt = yield* steps.messageStarted("prompt");
         assert.notInclude(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect.each(["queued", "steered", "queued for another model"] as const)(
+    "a person's message to a child whose first start is held runs at once, %s",
+    (sent) =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "person-before-held-start",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+        });
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness);
+          const child = yield* steps.delegateHeld("First work");
+          yield* child.held(1);
+          const { id: targetRunId } = yield* child.run;
+          yield* steps.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("person"),
+            threadId: child.threadId,
+            messageId: MessageId.make("message:person"),
+            text: "person",
+            attachments: [],
+            dispatchMode:
+              sent === "steered"
+                ? { type: "steer_active", targetRunId }
+                : { type: "queue_after_active" },
+            ...(sent === "queued for another model" && {
+              modelSelection: { ...modelSelection, model: "another-model" },
+            }),
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const person = yield* steps.messageStarted("person");
+          assert.deepInclude(yield* child.run, { status: "queued", yieldedToWake: true });
+          assert.equal((yield* child.task).status, "running");
+          yield* endTurn(person, { status: "completed" });
+          yield* child.held(2);
+          assert.equal((yield* child.task).status, "running");
+          assert.deepEqual(child.sent(), ["person"]);
+
+          yield* TestClock.adjust("61 minutes");
+          const first = yield* steps.started(
+            (turn) => turn.threadId === child.threadId && turn.runId === targetRunId,
+          );
+          assert.equal(first.turn.modelSelection.model, modelSelection.model);
+          yield* endTurn(first, { status: "completed" });
+          yield* steps.seen(
+            (event) =>
+              event.type === "subagent.updated" &&
+              event.payload.childThreadId === child.threadId &&
+              event.payload.status === "completed",
+          );
+          assert.deepEqual(child.sent(), ["person", "First work"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("a person's message goes before a held fresh start, which still gets a conversation of its own", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "person-before-held-fresh-start",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness, { freshContext: true });
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("person"),
+          threadId: steps.threadId,
+          messageId: MessageId.make("message:person"),
+          text: "person",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const person = yield* steps.messageStarted("person");
+        yield* endTurn(person, { status: "completed" });
+        yield* steps.promptHeld(2);
+        yield* TestClock.adjust("61 minutes");
+        const prompt = yield* steps.messageStarted("prompt");
+        assert.notEqual(prompt.turn.providerThread.id, person.turn.providerThread.id);
+        assert.deepEqual(steps.sent(), ["Review the change", "person", "prompt"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("an agent's message to a child whose start is held waits behind it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "agent-behind-held-start",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        const child = yield* steps.delegateHeld("First work");
+        yield* child.held(1);
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("agent"),
+          threadId: child.threadId,
+          messageId: MessageId.make("message:agent"),
+          text: "agent",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* TestClock.adjust("30 minutes");
+        assert.propertyVal(yield* child.run, "status", "starting");
+        assert.isEmpty(child.sent());
       }).pipe(Effect.provide(harness.layer));
     }),
   );

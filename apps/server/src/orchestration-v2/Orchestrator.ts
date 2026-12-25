@@ -213,6 +213,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import {
   isBufferedProviderNotification,
+  isSentByPerson,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
@@ -4041,11 +4042,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
-  /**
-   * A provider's own turn never waits behind a start that a limit holds, where nobody would see it:
-   * the start goes back to the queue, the wake runs, and the run's end starts the queue again.
-   */
-  const yieldHeldStartToWake = Effect.fn("Orchestrator.yieldHeldStartToWake")(
+  const yieldHeldStart = Effect.fn("Orchestrator.yieldHeldStart")(
     function* (threadId: ThreadId) {
       const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
         runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
@@ -4055,22 +4052,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         held === undefined ||
         !isLimitedStart(held) ||
         held.activeAttemptId === null ||
-        // It takes the conversation to another native session, which is not the wake's.
-        held.contextHandoffId !== null ||
-        held.freshContext === true ||
-        // Nothing would start here once it is back in the queue.
         thread.archivedAt !== null ||
         thread.loadPause != null ||
         (thread.handoff !== undefined && thread.handoff.state !== "failed")
       )
         return;
-      const waiting = runs.filter(
-        (run) =>
-          run.status === "queued" &&
-          run.queueHeld !== true &&
-          run.providerThreadId === held.providerThreadId &&
-          modelSelectionsEqual(run.modelSelection, thread.modelSelection),
-      );
+      const waiting = runs.filter((run) => run.status === "queued" && run.queueHeld !== true);
       if (waiting.length === 0) return;
       const { messages, attempts, nodes, turnItems, providerTurns } =
         yield* projectionStore.getThreadRecords(
@@ -4085,12 +4072,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerTurnAttemptIds: [held.activeAttemptId],
           },
         );
-      const wake = queuedRunsInDeliveryOrder({ runs: waiting, messages }).find((run) =>
-        messages.some(
-          (message) => message.id === run.userMessageId && isBufferedProviderNotification(message),
-        ),
-      );
-      if (wake === undefined || providerTurns.length > 0) return;
+      const staysInNativeSession = held.contextHandoffId === null && held.freshContext !== true;
+      const sharesNativeSession = (run: OrchestrationV2Run) =>
+        staysInNativeSession &&
+        run.providerThreadId === held.providerThreadId &&
+        modelSelectionsEqual(run.modelSelection, thread.modelSelection);
+      const first = queuedRunsInDeliveryOrder({ runs: waiting, messages }).flatMap((run) => {
+        const message = messages.find(({ id }) => id === run.userMessageId);
+        if (message === undefined) return [];
+        const isPersons = isSentByPerson(message);
+        const isWake = isBufferedProviderNotification(message) && sharesNativeSession(run);
+        return isPersons || isWake ? [{ run, isPersons }] : [];
+      })[0];
+      if (first === undefined || providerTurns.length > 0) return;
       const now = yield* DateTime.now;
       const scope = {
         threadId,
@@ -4151,12 +4145,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         events: yield* Effect.forEach(events, (event) => makeSystemEvent(event)),
         cancelUnsettledEffects: {
           effectTypes: ["provider-turn.start", "provider-turn.restart"],
-          reason: "The held start made way for the provider's own turn.",
+          reason: first.isPersons
+            ? "The held start made way for a person's message."
+            : "The held start made way for the provider's own turn.",
         },
       });
       if (!written.committed) return;
-      yield* startNextQueuedRun(threadId, { queuedRunId: wake.id, alreadyRunning: true });
-      // Does nothing while the wake runs. A wake that could not start leaves the queue to go on.
+      yield* startNextQueuedRun(threadId, {
+        queuedRunId: first.run.id,
+        ...(first.isPersons ? { userStarted: true } : { alreadyRunning: true }),
+      });
+      // Does nothing while that run goes. One that could not start leaves the queue to go on.
       yield* startNextQueuedRun(threadId);
     },
     (effect, threadId) =>
@@ -4164,7 +4163,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.logWarning("Failed to start a wake ahead of a held start", {
+            : Effect.logWarning("Failed to start a run ahead of a held start", {
                 threadId,
                 cause,
               }),
@@ -8947,10 +8946,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const sentByUserFromClient =
-      command.steerFollowUpOfRunId === undefined &&
-      command.createdBy === "user" &&
-      (command.creationSource === "web" || command.creationSource === "mobile") &&
-      command.scheduledTaskId === undefined;
+      command.steerFollowUpOfRunId === undefined && isSentByPerson(command);
     if (command.loadPauseContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.loadPauseContinuationOfRunId);
       const stopped =
@@ -20501,8 +20497,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }
-    if (command.type === "message.dispatch" && isBufferedProviderNotification(command))
-      yield* yieldHeldStartToWake(command.threadId);
+    if (
+      command.type === "message.dispatch" &&
+      (isBufferedProviderNotification(command) || isSentByPerson(command))
+    )
+      yield* yieldHeldStart(command.threadId);
     // Held behind a sandbox that was never made, a message is another try for it.
     if (
       command.type === "message.dispatch" &&
@@ -20848,9 +20847,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (stored.event.type !== "run.updated") return;
       const threadId = stored.event.threadId;
       const run = stored.event.payload;
-      // A wake can already be queued when the limit begins to hold the start ahead of it.
-      if (isLimitedStart(run))
-        yield* threadDispatch.withLock(threadId, yieldHeldStartToWake(threadId));
+      // What goes first can already be queued when the limit begins to hold the start ahead of it.
+      if (isLimitedStart(run)) yield* threadDispatch.withLock(threadId, yieldHeldStart(threadId));
       // Take parent and child locks sequentially, never nested: delegation holds the parent
       // while writing child events, so nesting parent inside child would invert the order.
       // The keyed semaphores are neither reentrant nor deadlock-aware.

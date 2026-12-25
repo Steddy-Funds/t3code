@@ -24,6 +24,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpPlace,
   OrchestratorMcpStartedPlace,
+  OrchestratorMcpUsageLeft,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   SourceControlCloneRepositoryInput,
@@ -267,6 +268,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
     ...OrchestratorMcpStartedPlace,
+    usageLeft: OrchestratorMcpUsageLeft,
     /** Older linked environments omit it, as does a retry whose first launch no longer tells. */
     startedFrom: Schema.optional(Schema.String).annotate({
       description: "What its files really are. Tell the user this, not what you asked for.",

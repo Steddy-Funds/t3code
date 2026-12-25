@@ -119,6 +119,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import * as UsageLeft from "../usage/UsageLeft.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { outageVendors } from "@t3tools/provider-core/server/outage";
@@ -4242,6 +4243,36 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(yield* threadsMade, 3);
       }).pipe(Effect.provide(layerOut({ name: "mcp-out-replay", ...outAt(outages) })));
     });
+
+    it.effect("the list and each start say what the logins behind the models have left", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        assert.deepEqual((yield* service.capabilities(scope)).usageLeft, [
+          `${codexInstanceId}: 40% of the week left.`,
+          `${spareInstanceId}: 40% of the week left.`,
+        ]);
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { providerInstanceId: spareInstanceId, model: "gpt-5.5" },
+        });
+        assert.equal(started.usageLeft, `${spareInstanceId} gpt-5.5: 40% of the week left.`);
+      }).pipe(
+        Effect.provide(
+          layerOut({ name: "mcp-usage-left", ...outAt({}) }).pipe(
+            Layer.provide(
+              Layer.succeed(UsageLeft.UsageLeft, {
+                ofInstances: (providers) =>
+                  Effect.succeed(
+                    providers.map(({ instanceId }) => `${instanceId}: 40% of the week left.`),
+                  ),
+                ofModel: (provider, { model }) =>
+                  Effect.succeed(`${provider?.instanceId} ${model}: 40% of the week left.`),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
 
     it.effect("capabilities say what is out, since when and why", () =>
       Effect.gen(function* () {

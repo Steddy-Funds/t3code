@@ -110,7 +110,11 @@ export class RemoteDelegation extends Context.Service<
         };
       },
     ) => Effect.Effect<
-      { readonly taskId: NodeId; readonly next?: string } & AgentThreadPlace,
+      {
+        readonly taskId: NodeId;
+        readonly next?: string;
+        readonly usageLeft?: string;
+      } & AgentThreadPlace,
       OrchestratorMcpFailure
     >;
     /**
@@ -512,6 +516,7 @@ const make = Effect.gen(function* () {
           runtimeModeReason: launched.runtimeModeReason,
         }),
         ...(launched.next !== undefined && { next: launched.next }),
+        ...(launched.usageLeft !== undefined && { usageLeft: launched.usageLeft }),
       };
     },
   );

@@ -116,6 +116,7 @@ import * as Stream from "effect/Stream";
 
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
+import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { type LimitWait, outageOf, refuseStartOnOutage } from "./StartRefusal.ts";
 import {
@@ -1676,6 +1677,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const usageLeft = yield* UsageLeft.UsageLeft;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3655,6 +3657,11 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      const runnable = providers.filter(
+        (provider) =>
+          enabledForCaller(provider) && orchestrationCapableInstanceIds.has(provider.instanceId),
+      );
+      const left = yield* usageLeft.ofInstances(runnable);
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3669,6 +3676,7 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(left.length > 0 && { usageLeft: left }),
         modelsNote: MODELS_NOTE,
         providers: entries.map(({ listed: entry, provider, refusals }) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
@@ -4034,9 +4042,16 @@ const make = Effect.gen(function* () {
           const task = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          const left = yield* restore(
+            usageLeft.ofModel(
+              providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
+              child.modelSelection,
+            ),
+          );
           return {
             ...task,
             ...started,
+            ...(left && { usageLeft: left }),
             ...(target.heldBy &&
               isNotStarted(task) && { next: orchestratorMcpHeldTaskNext(target.heldBy.resetsAt) }),
           };

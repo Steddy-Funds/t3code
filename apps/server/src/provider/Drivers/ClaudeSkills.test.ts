@@ -3,9 +3,10 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { discoverClaudeSkills as discoverSkills } from "./ClaudeSkills.ts";
+import { claudeGatewayAccess, discoverClaudeSkills as discoverSkills } from "./ClaudeSkills.ts";
 
 // Windows makes the managed directory fixture-controlled without reading host policy or skills.
 const discoverClaudeSkills = (
@@ -760,6 +761,40 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
         skills.map((skill) => [skill.name, skill.enabled]),
         [["probe-alias", false]],
       );
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("claudeGatewayAccess", (it) => {
+  it.effect.each([
+    [
+      "the address in its settings, the token of the instance",
+      { ANTHROPIC_BASE_URL: "https://gateway.example" },
+      { ANTHROPIC_AUTH_TOKEN: "instance-token", ANTHROPIC_API_KEY: "api-key" },
+      "https://gateway.example instance-token",
+    ],
+    [
+      "a token in its settings, before the instance's",
+      { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: "settings-token" },
+      { ANTHROPIC_AUTH_TOKEN: "instance-token" },
+      "https://gateway.example settings-token",
+    ],
+    ["nothing for a key without an address", {}, { ANTHROPIC_API_KEY: "api-key" }, undefined],
+    [
+      "nothing for a key at Anthropic itself",
+      { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+      { ANTHROPIC_API_KEY: "api-key" },
+      undefined,
+    ],
+  ] as const)("Claude's gateway is %s", ([, settings, environment, expected]) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-gateway-" });
+      yield* fs.writeFileString(`${homePath}/settings.json`, JSON.stringify({ env: settings }));
+      const access = yield* claudeGatewayAccess({ homePath }, environment).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      assert.equal(access && `${access.url} ${Redacted.value(access.key)}`, expected);
     }),
   );
 });

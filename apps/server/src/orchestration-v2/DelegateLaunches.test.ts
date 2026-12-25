@@ -948,8 +948,12 @@ experimental_bearer_token = "other-token"
 });
 const bearerToken = `experimental_bearer_token = "${FAKE_READER_KEY}"`;
 const ownSignIn = `requires_openai_auth = true
-http_headers = { X-Api-Key = "shared-key" }`;
-const apiKeyLogin = { auth_mode: "apikey", OPENAI_API_KEY: FAKE_READER_KEY };
+http_headers = { Authorization = "Bearer shared-key", X-Api-Key = "shared-key" }`;
+const apiKeyLogin = {
+  auth_mode: "apikey",
+  OPENAI_API_KEY: FAKE_READER_KEY,
+  tokens: { access_token: "earlier-account" },
+};
 const refusedNow = {
   provider: "codex",
   model: "one",
@@ -1048,7 +1052,7 @@ it.effect.each([
 );
 
 it.effect.each([
-  ["it is a ChatGPT account", ownSignIn, { ...apiKeyLogin, tokens: { access_token: "account" } }],
+  ["it is a ChatGPT account", ownSignIn, { ...apiKeyLogin, auth_mode: "chatgpt", tokens: null }],
   ["Codex doesn't use it there", "", apiKeyLogin],
 ] as const)("Codex's sign-in never goes to the gateway when %s", ([, signIn, login]) =>
   Effect.gen(function* () {

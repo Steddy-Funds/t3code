@@ -191,7 +191,8 @@ const decodeExpiry = Schema.decodeUnknownOption(
 
 export function codexSignInKey(raw: string) {
   const login = Option.getOrUndefined(decodeCodexLogin(raw));
-  return login?.tokens ? undefined : (login?.OPENAI_API_KEY ?? undefined);
+  const isApiKeyMode = (login?.auth_mode ?? "apikey") === "apikey";
+  return isApiKeyMode ? (login?.OPENAI_API_KEY ?? undefined) : undefined;
 }
 
 function accessOnlyLogin(provider: Harness, raw: string) {

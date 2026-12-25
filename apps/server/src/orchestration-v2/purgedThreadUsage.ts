@@ -114,16 +114,18 @@ export const remoteThreads = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
   readonly label: string;
   readonly delegated: number;
   readonly over: number;
+  readonly started_at: string | null;
 }>`
   SELECT thread_id, environment_id, remote_id, MAX(label) AS label, MAX(delegated) AS delegated,
-    MIN(over) AS over
+    MIN(over) AS over, MIN(started_at) AS started_at
   FROM (
     SELECT thread_id,
       json_extract(payload_json, '$.remoteChild.environmentId') AS environment_id,
       json_extract(payload_json, '$.remoteChild.threadId') AS remote_id,
       json_extract(payload_json, '$.remoteChild.label') AS label,
       json_extract(payload_json, '$.remoteChild.title') IS NOT NULL AS delegated,
-      status NOT IN ${sql.in(ACTIVE_TASK_STATUSES)} AS over
+      status NOT IN ${sql.in(ACTIVE_TASK_STATUSES)} AS over,
+      started_at
     FROM orchestration_v2_projection_subagents
     WHERE thread_id IN ${sql.in(threadIds)}
       AND child_thread_id IS NULL
@@ -134,7 +136,8 @@ export const remoteThreads = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
       json_extract(remote.value, '$.threadId'),
       COALESCE(link.label, json_extract(remote.value, '$.environmentId')),
       json_extract(remote.value, '$.delegated'),
-      1
+      1,
+      json_extract(remote.value, '$.startedAt')
     FROM purged_thread_usage purged, json_each(purged.remote_threads_json) remote
     LEFT JOIN peer_environment_links link
       ON link.environment_id = json_extract(remote.value, '$.environmentId')
@@ -161,7 +164,8 @@ export const savePurgedThreadUsage = (sql: SqlClient.SqlClient, threadId: string
     ),
     (
       SELECT json_group_array(json_object(
-        'environmentId', environment_id, 'threadId', remote_id, 'delegated', delegated
+        'environmentId', environment_id, 'threadId', remote_id, 'delegated', delegated,
+        'startedAt', started_at
       ))
       FROM (${remoteThreads(sql, [threadId])})
     )

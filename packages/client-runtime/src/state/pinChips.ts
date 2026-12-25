@@ -122,6 +122,8 @@ function isPinnedShelfThread(
 function runNeedsUser(thread: EnvironmentThreadShell): boolean {
   const run = thread.latestRun;
   if (run === null || run.completedAt === null) return false;
+  const budgetStop = thread.source.budgetStop?.state;
+  if (budgetStop === "paused" || budgetStop === "checking") return false;
   if (run.status === "interrupted" || run.status === "cancelled") return false;
   return (
     run.status === "failed" ||

@@ -143,7 +143,7 @@ const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
 const hasEnded = ({ revokedAt, expiresAt }: PeerLinkSession) =>
   revokedAt !== null || expiresAt === null;
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { dispatch } = yield* Orchestrator.OrchestratorV2;
   const counting = yield* BudgetCounting.BudgetCounting;

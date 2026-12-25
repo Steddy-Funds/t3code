@@ -115,7 +115,7 @@ const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   `;
 });
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const links = yield* PeerLinks.PeerLinks;
   const peers = yield* PeerMcpClient.PeerMcpClient;

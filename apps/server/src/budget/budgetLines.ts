@@ -11,7 +11,7 @@ import { sameTime } from "./budgetPolicy.ts";
 import type { SaidDue } from "./budgetText.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
-export const viaOf = ({
+const viaOf = ({
   from,
   via,
 }: Pick<ThreadBudgetAbove, "from" | "via">): ReadonlyArray<EnvironmentId> =>

@@ -1609,11 +1609,7 @@ const usedNeverFalls = (steps: ReadonlyArray<Step>) =>
         box,
         Effect.flatMap(BudgetStore.BudgetStore, (store) => store.treeOf([child])),
       );
-      const held = yield* serverOf(box).here.held(
-        tree,
-        yield* DateTime.now,
-        "a new count",
-      );
+      const held = yield* serverOf(box).here.held(tree, yield* DateTime.now, "a new count");
       const now = { here: read.budget?.usedUsd ?? 0, there: held[0]?.usedUsd ?? 0 };
       assert.isAtLeast(now.here, known.here);
       if (step !== "restart") assert.isAtLeast(now.there, known.there);

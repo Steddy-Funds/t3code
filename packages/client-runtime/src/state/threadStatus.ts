@@ -3,6 +3,7 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
 import { type M, msg } from "gt-i18n";
+import { stopHoldsCompletion } from "./stoppedAgents.ts";
 import { type BudgetedThread, budgetStopCause } from "./threadBudgetStop.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
@@ -45,7 +46,9 @@ export type ThreadListStatusInput = Pick<
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
   readonly lastVisitedAt?: string | null | undefined;
-  readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunQuiet"> | undefined;
+  readonly source?:
+    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "pause" | "pendingBackgroundTasks">
+    | undefined;
 };
 
 export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
@@ -58,6 +61,7 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
   }
   // A scheduled check that said nothing has no result to mark Done.
   if (thread.source?.latestRunQuiet === true) return false;
+  if (thread.source !== undefined && stopHoldsCompletion(thread.source)) return false;
   const completedAtMs = Date.parse(completedAt);
   if (Number.isNaN(completedAtMs)) return false;
   if (!thread.lastVisitedAt) return false;

@@ -22,6 +22,7 @@ import {
   ThreadBudgetId,
   ThreadId,
   type ThreadQuickActions,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -64,6 +65,7 @@ import * as BudgetPauses from "./BudgetPauses.ts";
 import * as BudgetQuickAction from "./BudgetQuickAction.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 import * as BudgetTurnLine from "./BudgetTurnLine.ts";
+import { stopsByThread } from "./budgetSets.ts";
 import type { ThreadBudgetBy } from "./ThreadBudgets.ts";
 import * as ThreadBudgetsLive from "./ThreadBudgetsLive.ts";
 import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
@@ -153,6 +155,7 @@ const makeWorld = () => ({
   pausedAtUsd: new Map<ThreadId, number | undefined>(),
   failsToStop: new Set<ThreadId>(),
   turnsEndBeforeSteer: false,
+  appKeyStops: new Map() as ReturnType<typeof stopsByThread>,
 });
 type World = ReturnType<typeof makeWorld>;
 
@@ -278,7 +281,12 @@ const startServer = (world: World) =>
             Layer.mergeAll(
               BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
               BudgetLinks.layerNone,
-              BudgetAppKeys.layerNone,
+              Layer.succeed(BudgetAppKeys.BudgetAppKeys, {
+                sync: (overs) =>
+                  Effect.sync(() => {
+                    world.appKeyStops = stopsByThread(overs);
+                  }),
+              }),
             ),
           ),
         );
@@ -591,16 +599,20 @@ const offerSeenOn = (threadId: ThreadId) =>
     return budgetGoOnActions(thread, runs);
   });
 
-const click = (threadId: ThreadId, offer: ThreadQuickActions) =>
+const click = (
+  threadId: ThreadId,
+  offer: ThreadQuickActions,
+  text: string = offer.actions[0]!.label,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const action = offer.actions[0]!;
     yield* orchestrator.dispatch({
       type: "message.dispatch",
-      commandId: CommandId.make(`click:${action.id}`),
+      commandId: CommandId.make(`click:${action.id}:${text.length}`),
       threadId,
       messageId: MessageId.make(`message:${action.id}`),
-      text: action.label,
+      text,
       attachments: [],
       dispatchMode: { type: "start_immediately" },
       createdBy: "user",
@@ -1486,6 +1498,39 @@ describe("Let it go on", () => {
         yield* restarted.refresh;
         assert.isFalse(yield* isStopped(top));
         assert.isFalse(yield* isStopped(child));
+      }),
+    ),
+  );
+
+  it.effect("leaves the budget, the pause and the app keys as they were when it is refused", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 130);
+        yield* server.refresh;
+        yield* endCutTurn(top);
+        yield* server.refresh;
+        const offer = (yield* offerSeenOn(top))!;
+        const now = Effect.gen(function* () {
+          const { budget, pause } = yield* threadOf(top);
+          return { budget, pause, appKeys: world.appKeyStops };
+        });
+        const before = yield* now;
+        assert.equal(before.appKeys.get(top)?.stopUsd, 0);
+
+        const tooLong = "x".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1);
+        const refused = yield* Effect.flip(click(top, offer, tooLong));
+        assert.equal(refused._tag, "OrchestratorCommandRejectedError");
+        yield* server.lookBeforeTurns([]);
+        yield* server.poll();
+        assert.deepEqual(yield* now, before);
+
+        yield* click(top, offer);
+        yield* server.lookBeforeTurns([]);
+        assert.isFalse(yield* isStopped(top));
+        assert.isAbove(world.appKeyStops.get(top)?.stopUsd ?? 0, 0);
       }),
     ),
   );

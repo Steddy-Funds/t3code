@@ -33,13 +33,14 @@ import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
+import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
-import { MailPicturePreview } from "./MailPictures";
+import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { MAIL_SURFACE } from "./mailSend";
+import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
@@ -191,7 +192,18 @@ function MailPage({
         />
       }
     >
-      <MailPicturePreview mailRef={mailRef} machine={machine}>
+      <MailPinsProvider
+        mailRef={mailRef}
+        machine={machine}
+        messages={mail.messages}
+        comments={control.reply.comments}
+        canComment={control.canReply && !control.sending}
+        onChange={(update) => {
+          if (isMailSending(mailRef)) return false;
+          changeMailDraft(mailRef, update);
+          return true;
+        }}
+      >
         <div
           className="@container/mail min-h-0 flex-1"
           onDragOver={(event) => {
@@ -259,7 +271,7 @@ function MailPage({
             </aside>
           </div>
         </div>
-      </MailPicturePreview>
+      </MailPinsProvider>
     </MailboxShell>
   );
 }

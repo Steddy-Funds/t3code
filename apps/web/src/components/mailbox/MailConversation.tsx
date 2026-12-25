@@ -1,3 +1,4 @@
+import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
@@ -17,6 +18,7 @@ import { AnswerWords, MailQuestions } from "./MailQuestions";
 import { MailText } from "./MailText";
 import { MailThreadLink } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
+import { SentMailComments } from "./SentMailComments";
 import { useUndoMail } from "./useUndoMail";
 
 const NEWEST_MESSAGE = "data-newest-mail-message";
@@ -95,7 +97,8 @@ function UserMessage({
   const gt = useGT();
   const { undoing, undo } = useUndoMail();
   const { mailRef, messages } = control;
-  const { action, answers, text, files } = message.reply;
+  const { action, answers, comments, text } = message.reply;
+  const files = filesWithoutMarkedCopies(message.reply);
   const answered = Object.entries(answers).map(([id, answer]) => ({
     id,
     answer,
@@ -119,6 +122,7 @@ function UserMessage({
             ))}
           </dl>
         ) : null}
+        <SentMailComments comments={comments} />
         {text.trim() === "" ? null : (
           <p className="whitespace-pre-wrap wrap-anywhere" dir={markdownProseDirection(text)}>
             {text}
@@ -137,7 +141,16 @@ function UserMessage({
           size="xs"
           variant="ghost"
           disabled={undoing}
-          onClick={() => void undo({ ...mailRef, messageId: message.id, reply: message.reply })}
+          onClick={() =>
+            void undo({
+              ...mailRef,
+              messageId: message.id,
+              reply: withoutMarkedCopies(
+                messages.filter(({ id }) => id !== message.id),
+                message.reply,
+              ),
+            })
+          }
         >
           {gt`Undo`}
         </Button>

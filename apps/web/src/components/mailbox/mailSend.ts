@@ -33,6 +33,7 @@ import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
+import { withMarkedCopies } from "./markedMailCopies";
 
 export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 
@@ -98,6 +99,9 @@ const useSendingMails = create<{ readonly mails: ReadonlySet<string> }>(() => ({
 export const useIsMailSending = (ref: MailRef): boolean =>
   useSendingMails(({ mails }) => mails.has(mailKey(ref)));
 
+export const isMailSending = (ref: MailRef): boolean =>
+  useSendingMails.getState().mails.has(mailKey(ref));
+
 export type MailSendResult =
   | { readonly state: "sent" }
   | { readonly state: "sending" }
@@ -111,7 +115,7 @@ async function oneAtATime(
 ): Promise<MailSendResult> {
   const key = mailKey(ref);
   const { mails } = useSendingMails.getState();
-  if (mails.has(key)) return { state: "sending" };
+  if (isMailSending(ref)) return { state: "sending" };
   useSendingMails.setState({ mails: new Set([...mails, key]) });
   try {
     return await send();
@@ -193,14 +197,16 @@ export const sendMailReply = (
       if (undone === null) return { state: "unclear", what: "reply" };
       if (!undone) return settle(message, result);
     }
-    const problem = replyProblem(mail.messages, typed);
-    if (problem !== null) return { state: "refused", why: problem };
+    const typedProblem = replyProblem(mail.messages, typed);
+    if (typedProblem !== null) return { state: "refused", why: typedProblem };
     const message: OneMail = {
       mailId: ref.mailId,
       messageId: MailMessageId.make(randomUUID()),
       lastSeen,
-      reply: typed,
+      reply: await withMarkedCopies({ ...ref, messages: mail.messages, reply: typed }),
     };
+    const problem = replyProblem(mail.messages, message.reply);
+    if (problem !== null) return { state: "refused", why: problem };
     sendsHere(message.messageId);
     unclearSends.write(key, { typed, message });
     const result = await post(ref, message);

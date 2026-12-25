@@ -7,97 +7,22 @@ import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import type { MailFileView } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import { CircleAlertIcon, DownloadIcon, FileIcon, PlayIcon } from "lucide-react";
-import { createContext, type ReactNode, use, useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { useAssetUrls, useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
+import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
 import { formatBytes } from "~/lib/formatBytes";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { cn } from "~/lib/utils";
 
-import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import type { MailRef } from "./mailDraft";
-
-interface OpenedPicture {
-  readonly pictures: ReadonlyArray<MailFileView>;
-  readonly name: string;
-}
-
-interface MailPicturePreview {
-  readonly mailRef: MailRef;
-  readonly machine: string;
-  readonly open: (message: AgentMailMessage, name: string) => void;
-}
-
-const MailPicturePreviewContext = createContext<MailPicturePreview | null>(null);
-
-function useMailPicturePreview(): MailPicturePreview {
-  const viewer = use(MailPicturePreviewContext);
-  if (viewer === null) throw new Error("A mail's pictures need a MailPicturePreview around them.");
-  return viewer;
-}
-
-export function MailPicturePreview({
-  mailRef,
-  machine,
-  children,
-}: {
-  mailRef: MailRef;
-  machine: string;
-  children: ReactNode;
-}) {
-  const [opened, setOpened] = useState<OpenedPicture | null>(null);
-  const open: MailPicturePreview["open"] = ({ files }, name) =>
-    setOpened({
-      name,
-      pictures: mailFilesToShow(files, new Set()).pictures.filter(({ state }) => state === "here"),
-    });
-  return (
-    <MailPicturePreviewContext value={{ mailRef, machine, open }}>
-      {children}
-      {opened ? (
-        <OpenedPictures mailRef={mailRef} opened={opened} onClose={() => setOpened(null)} />
-      ) : null}
-    </MailPicturePreviewContext>
-  );
-}
-
-function OpenedPictures({
-  mailRef: { environmentId, mailId },
-  opened: { pictures, name },
-  onClose,
-}: {
-  mailRef: MailRef;
-  opened: OpenedPicture;
-  onClose: () => void;
-}) {
-  const urls = useAssetUrls(
-    environmentId,
-    pictures.map(({ sha256 }) => ({ _tag: "mail-file", mailId, sha256 })),
-  );
-  const index = pictures.findIndex((picture) => picture.name === name);
-  if (!urls[index]) return null;
-  return (
-    <ExpandedImageDialog
-      preview={{
-        index,
-        images: pictures.map((picture, at) => ({
-          src: urls[at] ?? null,
-          name: picture.caption ?? picture.name,
-          mimeType: picture.mimeType,
-          ...(mailFileShows(picture) === "video" ? { type: "video" as const } : {}),
-        })),
-      }}
-      onClose={onClose}
-    />
-  );
-}
+import { MailPinCount, useMailPins } from "./MailPins";
 
 function useMailFileUrl(file: MailFileView, wanted: boolean): string | "refused" | null {
   const {
     mailRef: { environmentId, mailId },
-  } = useMailPicturePreview();
+  } = useMailPins();
   const resource =
     wanted && file.state === "here"
       ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
@@ -112,7 +37,7 @@ function useMailFileUrl(file: MailFileView, wanted: boolean): string | "refused"
 
 function FileAway({ file }: { file: MailFileView }) {
   const gt = useGT();
-  const { machine } = useMailPicturePreview();
+  const { machine } = useMailPins();
   if (file.state === "arriving") {
     return <Skeleton role="status" aria-label={gt`Arriving`} className="absolute inset-0" />;
   }
@@ -142,7 +67,7 @@ function MailPicture({
   fit: "tile" | "whole";
 }) {
   const gt = useGT();
-  const { open } = useMailPicturePreview();
+  const { open } = useMailPins();
   const [near, setNear] = useState(false);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const url = useMailFileUrl(file, near);
@@ -158,45 +83,49 @@ function MailPicture({
   const mediaClass =
     fit === "tile" ? "absolute inset-0 size-full object-cover object-top" : "max-h-128 max-w-full";
   return (
-    <button
-      ref={loadOnceNear}
-      type="button"
-      aria-label={isVideo ? gt`Play ${{ name }}` : gt`Open ${{ name }}`}
-      disabled={file.state !== "here"}
-      onClick={() => open(message, file.name)}
-      className={cn(
-        "relative block overflow-hidden rounded-lg border border-border bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring enabled:cursor-zoom-in enabled:hover:border-foreground/30",
-        fit === "tile"
-          ? "aspect-8/5 w-full"
-          : cn("max-w-full", (url === null || isBroken) && "h-48 w-80"),
-      )}
-    >
-      {file.state !== "here" ? (
-        <FileAway file={file} />
-      ) : isBroken ? (
-        <PictureProblem>
-          <T>Couldn't be loaded</T>
-        </PictureProblem>
-      ) : url === null ? (
-        <Skeleton className="absolute inset-0" />
-      ) : isVideo ? (
-        <>
-          <video src={url} muted playsInline preload="metadata" className={mediaClass} />
-          <PlayIcon
-            aria-hidden
-            className="absolute top-1/2 left-1/2 size-8 -translate-1/2 rounded-full bg-black/65 p-2 text-white"
+    <span className={cn("group/mail-picture relative block", fit === "whole" && "max-w-full")}>
+      <button
+        ref={loadOnceNear}
+        type="button"
+        aria-label={isVideo ? gt`Play ${{ name }}` : gt`Open ${{ name }}`}
+        disabled={file.state !== "here"}
+        onClick={() => open(message.seq, file.name)}
+        className={cn(
+          "relative block overflow-hidden rounded-lg border border-border bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring enabled:cursor-zoom-in enabled:hover:border-foreground/30",
+          "group-has-[[data-mail-pins=waiting]]/mail-picture:border-primary/70",
+          fit === "tile"
+            ? "aspect-8/5 w-full"
+            : cn("max-w-full", (url === null || isBroken) && "h-48 w-80"),
+        )}
+      >
+        {file.state !== "here" ? (
+          <FileAway file={file} />
+        ) : isBroken ? (
+          <PictureProblem>
+            <T>Couldn't be loaded</T>
+          </PictureProblem>
+        ) : url === null ? (
+          <Skeleton className="absolute inset-0" />
+        ) : isVideo ? (
+          <>
+            <video src={url} muted playsInline preload="metadata" className={mediaClass} />
+            <PlayIcon
+              aria-hidden
+              className="absolute top-1/2 left-1/2 size-8 -translate-1/2 rounded-full bg-black/65 p-2 text-white"
+            />
+          </>
+        ) : (
+          <img
+            src={url}
+            alt=""
+            decoding="async"
+            className={mediaClass}
+            onError={() => setBrokenUrl(url)}
           />
-        </>
-      ) : (
-        <img
-          src={url}
-          alt=""
-          decoding="async"
-          className={mediaClass}
-          onError={() => setBrokenUrl(url)}
-        />
-      )}
-    </button>
+        )}
+      </button>
+      <MailPinCount seq={message.seq} file={file.name} />
+    </span>
   );
 }
 
@@ -224,7 +153,7 @@ export function MailFileLink({
   file: MailFileView;
   label: string;
 }) {
-  const { mailRef, open } = useMailPicturePreview();
+  const { mailRef, open } = useMailPins();
   const className =
     "cursor-pointer font-medium text-primary underline-offset-3 hover:underline disabled:cursor-default disabled:no-underline disabled:opacity-64";
   if (mailFileShows(file) !== "download") {
@@ -233,7 +162,7 @@ export function MailFileLink({
         type="button"
         disabled={file.state !== "here"}
         className={className}
-        onClick={() => open(message, file.name)}
+        onClick={() => open(message.seq, file.name)}
       >
         {label}
       </button>
@@ -343,7 +272,7 @@ function PictureGroups({
 
 function DownloadRow({ file }: { file: MailFileView }) {
   const gt = useGT();
-  const { mailRef, machine } = useMailPicturePreview();
+  const { mailRef, machine } = useMailPins();
   const away =
     file.state === "arriving"
       ? gt`Arriving`

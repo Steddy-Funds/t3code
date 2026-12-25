@@ -27582,5 +27582,54 @@
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
   "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
   "05fc5c3ed3d2a693": "Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above.",
-  "bb3a49f41b94f7f0": "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits."
+  "bb3a49f41b94f7f0": "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.",
+  "2e32bfb2980fd31a": [
+    "Removed ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment"],
+        "other": [["count"], " comments"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment ready"],
+        "other": [["count"], " comments ready"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " more on ", ["pictures"], " pictures"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " more"],
+  "fa58658dfcbcbcd7": ["Remove comment on ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobile)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Clear",
+  "9fee73fef652b246": "Comments",
+  "ace3070cbeb32e31": "Show fewer",
+  "ea0d9a9cbc3a7d90": ["One reply takes ", ["count"], " comments"],
+  "9475bfea9b21ca0f": "Send these first, then go on.",
+  "4ef3c40201d63f7b": "Pictures in this mail",
+  "321e7353f923c889": "Desktop and mobile",
+  "a43c8b92cce07b72": "Close picture",
+  "6acdf49705564f2e": "Previous picture",
+  "07106e0790c68a7b": "Next picture",
+  "e38bf1a225138b47": "This picture is still on its way.",
+  "7f8ec3c49cccc28e": "This picture didn't arrive.",
+  "54d6e8d625e8b600": "The mailbox machine is out of space, so this picture stayed with its sender.",
+  "f670159808c7f0d6": "This picture couldn't be loaded.",
+  "a556ad72af955917": [["title"], " (Mobile)"],
+  "7e2f438f5ae3c81f": ["Pin ", ["number"], " · ", ["title"], " (Desktop)"],
+  "a9b1dbd60e76cde8": ["Pin ", ["number"], " · ", ["title"], " (Mobile)"],
+  "358b6e5030f05082": ["Pin ", ["number"], " · ", ["title"]],
+  "458017c498c3949b": "Save comment",
+  "a77a0bb59800869a": "Single",
+  "f69f2ecee1f8801b": "Side by side",
+  "3b5027192f9a223a": "Desktop",
+  "8d9ff8d11ae284b7": "Mobile"
 }

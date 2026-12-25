@@ -13,12 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
 import { createMailSender, type OneMail, UnclearSendSchema } from "./mailSendCore";
-import {
-  createKeptPerMail,
-  mailKey,
-  type MailRef,
-  type MailStorageBacking,
-} from "./mailStorage";
+import { createKeptPerMail, mailKey, type MailRef, type MailStorageBacking } from "./mailStorage";
 
 const AT = IsoDateTime.make("2026-12-25T20:00:00.000Z");
 const UNDO_UNTIL = IsoDateTime.make("2026-12-25T20:00:10.000Z");
@@ -67,10 +62,7 @@ const makeMail = (
       } as unknown as MailMessageView,
       ...extraMessages,
     ],
-    draft:
-      draftText === null
-        ? null
-        : { reply: { ...EMPTY_MAIL_REPLY, text: draftText }, savedAt },
+    draft: draftText === null ? null : { reply: { ...EMPTY_MAIL_REPLY, text: draftText }, savedAt },
     closing: null,
   }) as unknown as MailDetail;
 

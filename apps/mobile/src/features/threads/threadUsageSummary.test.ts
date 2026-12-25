@@ -137,12 +137,12 @@ describe("app calls", () => {
 
   it("gives the dearest a line each and adds up the others", () => {
     const tree = makeScope({
-      costUsd: 21.42,
+      costUsd: 25,
       apps: [app("shell", 8), app("a", 5), app("b", 4), app("c", 2), app("d", 1)],
     });
     expect(formatThreadUsageSummary(makeUsage({ tree }))?.line).toBe(
       [
-        "$21.42 · 412K · 18 turns · 23m",
+        "$25 · 412K · 18 turns · 23m",
         "App calls · $8",
         "App calls: a · $5",
         "App calls: b · $4",

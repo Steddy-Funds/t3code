@@ -6,7 +6,6 @@ import {
   THREAD_USAGE_READ_MAX_THREADS,
   ThreadId,
   ThreadUsageRead,
-  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -33,7 +32,7 @@ const ThreadUsageTool = Tool.make("t3_thread_usage", {
       NonNegativeInt.annotate({ description: "Set by linked machines only." }),
     ),
     keyHash: Schema.optional(
-      TrimmedNonEmptyString.annotate({ description: "Set by linked machines only." }),
+      Schema.String.annotate({ description: "Set by linked machines only." }),
     ),
   }),
   success: ThreadUsageRead,

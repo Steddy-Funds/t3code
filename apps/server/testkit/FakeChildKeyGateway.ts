@@ -214,7 +214,7 @@ export const makeFakeChildKeyGateway = () => {
     if (CHILD_KEY.test(key)) {
       if (child === undefined)
         return refused(refusal(401, "child_key_unknown", "This key is not known."));
-      if (child.ended || child.expiresAt <= now)
+      if (child.ended || child.expiresAt <= now || !gateway.parents.has(child.parent))
         return refused(refusal(401, "child_key_ended", "This key has ended."));
       if (child.capUsd !== null && child.usedUsd + child.underWayUsd >= child.capUsd) {
         child.refused += 1;

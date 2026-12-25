@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,15 +8,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import type { ChildKeyTerms } from "./GatewayChildKeys.ts";
 
-export type ParentName = "own" | "spare";
-
 export interface AppKeyRow {
   readonly gateway: string;
   readonly id: string;
   readonly threadId: ThreadId;
   readonly label: string;
-  readonly parent: ParentName;
-  readonly instanceId: ProviderInstanceId;
+  readonly parentHash: string;
   readonly ownCapUsd: number | null;
   readonly budgetCapUsd: number | null;
   readonly stopAt: DateTime.Utc | null;
@@ -27,14 +24,14 @@ export interface AppKeyRow {
 }
 
 export type AppKeyRef = Pick<AppKeyRow, "gateway" | "id">;
+export type AppKeyParent = Pick<AppKeyRow, "gateway" | "parentHash">;
 
 interface StoredRow {
   readonly gateway: string;
   readonly id: string;
   readonly thread_id: string;
   readonly label: string;
-  readonly parent: ParentName;
-  readonly instance_id: string;
+  readonly parent_hash: string;
   readonly own_cap_usd: number | null;
   readonly budget_cap_usd: number | null;
   readonly stop_at: string | null;
@@ -63,8 +60,7 @@ export const make = Effect.gen(function* () {
       id TEXT NOT NULL,
       thread_id TEXT NOT NULL,
       label TEXT NOT NULL,
-      parent TEXT NOT NULL,
-      instance_id TEXT NOT NULL,
+      parent_hash TEXT NOT NULL,
       own_cap_usd REAL,
       budget_cap_usd REAL,
       stop_at TEXT,
@@ -109,8 +105,7 @@ export const make = Effect.gen(function* () {
         id: row.id,
         threadId: ThreadId.make(row.thread_id),
         label: row.label,
-        parent: row.parent,
-        instanceId: ProviderInstanceId.make(row.instance_id),
+        parentHash: row.parent_hash,
         ownCapUsd: row.own_cap_usd,
         budgetCapUsd: row.budget_cap_usd,
         stopAt: timeOf(row.stop_at),
@@ -139,18 +134,17 @@ export const make = Effect.gen(function* () {
         Effect.map((over) => over.has(threadId)),
         sqlError("isThreadOver"),
       ),
-    hasTaken: Effect.fnUntraced(function* (gateway: string) {
+    hasTaken: Effect.fnUntraced(function* ({ gateway, parentHash }: AppKeyParent) {
       const rows = yield* sql`
         SELECT 1 FROM thread_app_keys
-        WHERE gateway = ${gateway} AND sent_expires_at IS NOT NULL LIMIT 1
+        WHERE gateway = ${gateway} AND parent_hash = ${parentHash}
+          AND sent_expires_at IS NOT NULL
+        LIMIT 1
       `;
       return rows.length > 0;
     }, sqlError("hasTaken")),
     enroll: Effect.fnUntraced(function* (
-      row: Pick<
-        AppKeyRow,
-        "gateway" | "id" | "threadId" | "label" | "parent" | "instanceId" | "ownCapUsd"
-      >,
+      row: Pick<AppKeyRow, "gateway" | "id" | "threadId" | "label" | "parentHash" | "ownCapUsd">,
       limits: Pick<AppKeyRow, "budgetCapUsd" | "stopAt">,
     ) {
       yield* sql`
@@ -159,8 +153,7 @@ export const make = Effect.gen(function* () {
           id: row.id,
           thread_id: row.threadId,
           label: row.label,
-          parent: row.parent,
-          instance_id: row.instanceId,
+          parent_hash: row.parentHash,
           own_cap_usd: row.ownCapUsd,
           budget_cap_usd: limits.budgetCapUsd,
           stop_at: limits.stopAt === null ? null : DateTime.formatIso(limits.stopAt),
@@ -223,21 +216,13 @@ export const make = Effect.gen(function* () {
     }, sqlError("taken")),
     forgottenBut: Effect.fnUntraced(function* (
       known: ReadonlyArray<string>,
-      {
-        gateway,
-        parent,
-        instanceIds,
-        now,
-      }: Pick<AppKeyRow, "gateway" | "parent"> & {
-        readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
-        readonly now: DateTime.Utc;
-      },
+      { gateway, parentHash }: AppKeyParent,
+      now: DateTime.Utc,
     ) {
       yield* sql`
         UPDATE thread_app_keys SET sent_cap_usd = NULL, sent_expires_at = NULL
-        WHERE gateway = ${gateway} AND parent = ${parent} AND sent_ended = 0
+        WHERE gateway = ${gateway} AND parent_hash = ${parentHash} AND sent_ended = 0
           AND sent_expires_at > ${DateTime.formatIso(now)}
-          AND instance_id IN (SELECT value FROM json_each(${encodeList(instanceIds)}))
           AND id NOT IN (SELECT value FROM json_each(${encodeList(known)}))
       `;
     }, sqlError("forgottenBut")),

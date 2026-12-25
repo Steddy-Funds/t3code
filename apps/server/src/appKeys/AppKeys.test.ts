@@ -52,6 +52,11 @@ import * as KeyUse from "./KeyUse.ts";
 import * as ThreadAppUsage from "./ThreadAppUsage.ts";
 
 const atGateway = ProviderInstanceId.make("codex");
+const atOtherAddress = ProviderInstanceId.make("codex-other-address");
+const inProject = ProviderInstanceId.make("claude-in-project");
+const PROJECT = "/demo/project";
+const OTHER_ADDRESS = "https://other-address.example.test";
+const NEXT_AGENTS_KEY = "fake-next-agents-key-0123456789";
 const offGateway = ProviderInstanceId.make("claude-own-login");
 const THREAD = ThreadId.make("thread:app");
 const CALL = { usd: 1, tokens: { input: 100, output: 10 } };
@@ -69,14 +74,29 @@ interface LinkedMachine {
 interface ServerOptions {
   readonly environmentId?: string;
   readonly userKey?: string;
+  readonly spareKey?: string;
   readonly turnsUsd?: Readonly<Record<string, number>>;
   readonly linked?: ReadonlyArray<LinkedMachine>;
+  readonly agentsKey?: { current: string };
+  readonly hasOtherAddress?: boolean;
+  readonly secretReads?: { failing: number };
 }
 
 const layerServer = (
   gateway: Gateway,
-  { environmentId = "env-one", userKey = FAKE_USER_KEY, turnsUsd = {}, linked = [] }: ServerOptions,
+  {
+    environmentId = "env-one",
+    userKey = FAKE_USER_KEY,
+    spareKey = FAKE_SPARE_KEY,
+    turnsUsd = {},
+    linked = [],
+    agentsKey = { current: FAKE_AGENTS_KEY },
+    hasOtherAddress = false,
+    secretReads = { failing: 0 },
+  }: ServerOptions,
 ) => {
+  const accessAt = (address: string) =>
+    Effect.sync(() => ({ url: `${address}/v1`, key: Redacted.make(agentsKey.current) }));
   const layerElsewhere = Layer.mergeAll(
     Layer.succeed(ThreadUsageService.ThreadUsageService, {
       turnsUsd: ({ threadIds }: { readonly threadIds: ReadonlyArray<ThreadId> }) =>
@@ -108,12 +128,23 @@ const layerServer = (
         {
           instanceId: atGateway,
           apiAddress: () => Effect.succeed(FAKE_CHILD_GATEWAY_URL),
-          gatewayAccess: Effect.succeed({
-            url: `${FAKE_CHILD_GATEWAY_URL}/v1`,
-            key: Redacted.make(FAKE_AGENTS_KEY),
-          }),
+          gatewayAccess: accessAt(FAKE_CHILD_GATEWAY_URL),
         },
+        ...(hasOtherAddress
+          ? [
+              {
+                instanceId: atOtherAddress,
+                apiAddress: () => Effect.succeed(OTHER_ADDRESS),
+                gatewayAccess: accessAt(OTHER_ADDRESS),
+              },
+            ]
+          : []),
         { instanceId: offGateway },
+        {
+          instanceId: inProject,
+          apiAddress: (cwd?: string) =>
+            Effect.succeed(cwd === PROJECT ? FAKE_CHILD_GATEWAY_URL : undefined),
+        },
       ] as unknown as ReadonlyArray<ProviderInstance>;
       return {
         ...empty,
@@ -129,7 +160,7 @@ const layerServer = (
       gatewayBudget: {
         url: FAKE_CHILD_GATEWAY_URL,
         userKey,
-        spareKey: FAKE_SPARE_KEY,
+        spareKey,
       },
     }),
     Layer.succeed(
@@ -141,7 +172,13 @@ const layerServer = (
       }),
     ),
     Layer.succeed(ServerSecretStore.ServerSecretStore, {
-      getOrCreateRandom: () => Effect.succeed(new TextEncoder().encode(environmentId)),
+      getOrCreateRandom: () =>
+        Effect.suspend(() => {
+          if (secretReads.failing === 0)
+            return Effect.succeed(new TextEncoder().encode(environmentId));
+          secretReads.failing -= 1;
+          return Effect.die("The store did not answer.");
+        }),
     } as unknown as ServerSecretStore.ServerSecretStore["Service"]),
     Layer.succeed(ServerEnvironment.ServerEnvironment, {
       getEnvironmentId: Effect.succeed(EnvironmentId.make(environmentId)),
@@ -413,6 +450,72 @@ describe("AppKeys", () => {
     }).pipe(running),
   );
 
+  it.effect("holds a key's changed amount when the store was lost a moment before", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const server = yield* startServer(gateway);
+      yield* TICK;
+      yield* openThread(THREAD);
+      const run = yield* server.appKeys.make({ threadId: THREAD, label: "eval", usd: 3 });
+      const key = Redacted.value(run.key);
+      yield* gateway.call(key, { usd: 2 });
+      yield* TICK;
+      gateway.loseStore();
+      yield* server.appKeys.make({ threadId: THREAD, label: "eval", usd: 4 });
+      const answers = yield* Effect.forEach([1, 1, 1], (usd) => gateway.call(key, { usd }));
+      assert.deepEqual(
+        answers.map(({ status }) => status),
+        [200, 200, 429],
+      );
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 4);
+    }).pipe(running),
+  );
+
+  it.effect("gives an open thread working keys after the agents' key changed", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const agentsKey = { current: FAKE_AGENTS_KEY };
+      const server = yield* startServer(gateway, { agentsKey });
+      yield* TICK;
+      yield* openThread(THREAD);
+      const before = yield* shellKeyOf(server);
+      yield* server.appKeys.make({ threadId: THREAD, label: "run" });
+      yield* gateway.call(before, { usd: 2 });
+      gateway.addStranger(FAKE_AGENTS_KEY, "a script", 5, 0);
+      yield* TICK;
+      assert.deepInclude(yield* server.appKeys.unclaimedToday, { usd: 5 });
+      gateway.parents = new Set([NEXT_AGENTS_KEY, FAKE_SPARE_KEY]);
+      agentsKey.current = NEXT_AGENTS_KEY;
+      yield* TICK;
+      const after = yield* shellKeyOf(server);
+      const run = yield* server.appKeys.make({ threadId: THREAD, label: "run" });
+      assert.strictEqual((yield* gateway.call(before, CALL)).status, 401);
+      assert.strictEqual((yield* gateway.call(after, CALL)).status, 200);
+      assert.strictEqual((yield* gateway.call(Redacted.value(run.key), CALL)).status, 200);
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 4);
+      assert.deepEqual(yield* server.appKeys.unclaimedToday, {
+        usd: 0,
+        partial: false,
+        strangers: [],
+      });
+    }).pipe(running),
+  );
+
+  it.effect("gives keys once the server's secret can be read again", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const server = yield* startServer(gateway, { secretReads: { failing: 1 } });
+      yield* TICK;
+      yield* openThread(THREAD);
+      assert.isNull(yield* server.appKeys.forThread(THREAD, atGateway));
+      yield* gateway.call(yield* shellKeyOf(server), CALL);
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 1);
+    }).pipe(running),
+  );
+
   it.effect("stops a thread's keys at what is left and at its due date, and lets them go on", () =>
     Effect.gen(function* () {
       const gateway = makeFakeChildKeyGateway();
@@ -576,6 +679,50 @@ describe("AppKeys", () => {
     }).pipe(running),
   );
 
+  it.effect("gives a spare thread a key where only its project names the gateway", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const before = yield* startServer(gateway);
+      yield* TICK;
+      yield* openThread(THREAD, {
+        gatewayKey: "spare",
+        worktreePath: PROJECT,
+        modelSelection: { instanceId: inProject, model: "made-up-model" },
+      });
+      const shell = yield* before.appKeys.forThread(THREAD, inProject);
+      const run = yield* before.appKeys.make({ threadId: THREAD, label: "run" });
+      yield* before.stop;
+      const server = yield* startServer(gateway);
+      yield* gateway.call(Redacted.value(shell!.key), CALL);
+      yield* gateway.call(Redacted.value(run.key), CALL);
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 2);
+      assert.isTrue(gateway.children().every(({ parent }) => parent === FAKE_SPARE_KEY));
+    }).pipe(running),
+  );
+
+  it.effect("gives a spare thread no key without a spare key, or while that key takes none", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      gateway.parents.delete(FAKE_SPARE_KEY);
+      const spare = ThreadId.make("thread:spare");
+      yield* openThread(THREAD);
+      yield* openThread(spare, { gatewayKey: "spare" });
+      const before = yield* startServer(gateway);
+      yield* TICK;
+      yield* shellKeyOf(before);
+      yield* before.stop;
+      for (const spareKey of [FAKE_SPARE_KEY, ""]) {
+        const server = yield* startServer(gateway, { spareKey });
+        assert.isNull(yield* server.appKeys.forThread(spare, atGateway));
+        yield* TICK;
+        assert.isNull(yield* server.appKeys.forThread(spare, atGateway));
+        yield* server.stop;
+      }
+      assert.lengthOf(gateway.children(), 1);
+    }).pipe(running),
+  );
+
   it.effect("says what the agents' key used today on no thread of any machine", () =>
     Effect.gen(function* () {
       const gateway = makeFakeChildKeyGateway();
@@ -647,6 +794,21 @@ describe("AppKeys", () => {
           assert.deepInclude(yield* withoutUserKey.appKeys.unclaimedToday, { usd: 0 });
         }).pipe(running);
       }).pipe(running);
+    }).pipe(running),
+  );
+
+  it.effect("says a key's unclaimed use once for two addresses, and never yesterday's", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const server = yield* startServer(gateway, { hasOtherAddress: true });
+      yield* TICK;
+      gateway.addStranger(FAKE_AGENTS_KEY, "a script", 5, 0);
+      yield* TICK;
+      const strangers = [{ label: "a script", usd: 5 }];
+      assert.deepEqual(yield* server.appKeys.unclaimedToday, { usd: 5, partial: false, strangers });
+      gateway.fault = { _tag: "Down" };
+      yield* TestClock.adjust("6 hours");
+      assert.deepInclude(yield* server.appKeys.unclaimedToday, { usd: 0, partial: true });
     }).pipe(running),
   );
 

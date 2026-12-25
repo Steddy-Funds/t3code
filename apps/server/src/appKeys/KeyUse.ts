@@ -99,7 +99,7 @@ const make = Effect.gen(function* () {
       WHERE usage.at > ${after} AND EXISTS (
         SELECT 1 FROM thread_app_keys key
         WHERE key.thread_id = usage.thread_id AND key.label = usage.label
-          AND key.parent = 'own' AND key.instance_id IN ${sql.in(instanceIds)}
+          AND key.parent_hash = ${keyHash}
       )
     `;
     return turnsUsd + (apps?.usd ?? 0);

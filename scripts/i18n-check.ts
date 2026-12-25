@@ -12,6 +12,7 @@ const APPS = ["apps/web", "apps/mobile", "apps/desktop"];
 const root = NodePath.resolve(import.meta.dirname, "..");
 let failed = false;
 let drifted = false;
+let onlyKilled = true;
 
 const gtCliExists = (cwd: string) =>
   Effect.runPromise(
@@ -24,6 +25,7 @@ for (const app of APPS) {
   const cwd = NodePath.join(root, app);
   if (!(await gtCliExists(cwd))) {
     failed = true;
+    onlyKilled = false;
     console.error(
       `${app}: GT CLI is missing. Install this app's dependencies before checking catalogs.`,
     );
@@ -37,8 +39,12 @@ for (const app of APPS) {
   );
   if (gt.status !== 0) {
     failed = true;
-    if (gt.error || gt.signal) {
-      console.error(`${app}: GT check did not complete: ${gt.error?.message ?? gt.signal}`);
+    const killed = gt.signal === "SIGKILL" || gt.status === 137;
+    onlyKilled &&= killed;
+    if (gt.error || gt.signal || killed) {
+      console.error(
+        `${app}: GT check did not complete: ${gt.error?.message ?? gt.signal ?? "exit 137"}`,
+      );
       continue;
     }
     drifted = true;
@@ -52,7 +58,7 @@ if (failed) {
       "\nIf catalogs drifted, run `vp run i18n:generate` in the app and translate any new keys.",
     );
   }
-  process.exitCode = 1;
+  process.exitCode = onlyKilled ? 137 : 1;
 } else {
   console.log(`i18n catalogs match the source in ${APPS.join(", ")}.`);
 }

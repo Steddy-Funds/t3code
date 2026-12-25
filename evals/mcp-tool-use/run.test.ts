@@ -4,6 +4,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
@@ -23,6 +25,7 @@ import {
   pastedText,
   type SampleRun,
   shellRequest,
+  startResults,
   summarize,
   t3SystemAppend,
   withDevices,
@@ -1542,3 +1545,42 @@ it("pin class cases pass only a listed class, a plain pin where asked, or no pin
   assert.isFalse(passes(control, [{ tag: "work", failed: true }]));
   assert.isFalse(passes(control, [{ tag: "incident" }]));
 });
+
+it.effect("a run that is cut off keeps every finished case as whole lines", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const out = path.join(yield* fs.makeTempDirectoryScoped(), "runs", "check");
+    const saved = fs
+      .readFileString(path.join(out, "results.jsonl"))
+      .pipe(Effect.map((content) => content.split("\n")));
+
+    yield* fs.makeDirectory(out, { recursive: true });
+    yield* fs.writeFileString(path.join(out, "results.jsonl"), '{"id":"earlier run"}\n');
+    yield* fs.writeFileString(path.join(out, "summary.md"), "earlier run");
+
+    const saveRows = yield* startResults(out);
+    assert.deepEqual(yield* saved, [""]);
+    assert.isFalse(yield* fs.exists(path.join(out, "summary.md")));
+
+    const output = "line one\nline two ".repeat(20_000);
+    const finished = ["first", "second", "third"].map((id) => [
+      { id, pass: true, output },
+      { id, pass: false, output },
+    ]);
+    yield* Effect.raceFirst(
+      Effect.andThen(
+        Effect.forEach(finished, saveRows, { concurrency: "unbounded", discard: true }),
+        Effect.never,
+      ),
+      saved.pipe(Effect.repeat({ until: (lines) => lines.length === 7 })),
+    );
+
+    const lines = yield* saved;
+    assert.strictEqual(lines.at(-1), "");
+    assert.sameDeepMembers(
+      lines.slice(0, -1).map((line) => JSON.parse(line)),
+      finished.flat(),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

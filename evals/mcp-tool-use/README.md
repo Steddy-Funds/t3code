@@ -19,6 +19,7 @@ pnpm mcp-tool-use --model claude-opus-5-5 --out runs/opus
 - Flags: `--case <ids>`, `--cases <file.ndjson>`, `--samples <n>` (default 2, and a 3rd when the first 2 disagree), `--concurrency <n>` (samples in flight, default 8), `--max-steps <n>`, `--effort <level>`, `--dry-run` (prints request bodies, no model calls), and `--context` (prints the size of T3's text and schemas, no key needed).
 - `--baseline <results.jsonl> --stop-on-regression` stops as soon as a case that passed every baseline sample fails. Use it to test one copy change against a baseline run.
 - Cost: a full run of all cases at 3 samples cost $25 on Sonnet and $45 on Opus on 2026-11-10. The 16 device cases at 3 samples each cost about $5.70–5.90 on Opus and $2.90–3.40 on Sonnet (main's text–#25661), including the Haiku shell simulator; dry runs cost $0. Results record token costs for the agent and shell simulator. Codex proxy charges are outside that total; only its shell simulator is priced here, about $0.60–0.70 for the device cases.
+- `--out` starts empty: an earlier run's `results.jsonl` and `summary.md` there are replaced when the run starts. Each case's rows are added to `results.jsonl` as the case ends, so a run that is cut off keeps its finished cases. `summary.md` is written at the end.
 - A rate limit or overload (429, 529 or another 5xx) is retried with backoff for up to about 4 minutes. A sample that still fails gets an `error` in `results.jsonl`, is left out of every pass rate, and is listed in the summary; the tokens it spent still count toward the cost.
 
 ## Add a case
@@ -149,6 +150,8 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 ## Gateway budget cases
 
 `cases/gateway-budget.ndjson` checks `t3_gateway_budget`. An agent whose sub-agent the gateway refused reads the status and writes to the thread that manages the budget, with the work, the dollars and the time it needs; the managing thread, told of spare tokens, reads the forecast before it starts anything; a Codex agent whose sub-agent "hit your usage limit" reads the status (that case runs in the Codex harness only); and what a thread cost goes to `t3_thread_usage`. The controls edit a file, and look for a budget in the project's own code, without calling the tool. Codex loads T3's tools on demand, so its agents don't see the description: GPT-6 Luna passed the usage limit case 0 of 10 and the forecast case 2 of 10 without the line in T3's Codex instructions, and 10 of 10 and 9 of 9 with it. Sonnet 5.6 passed the forecast case 15 of 20 until the description said `forecast`, not `status`, and 25 of 25 since.
+
+Three of its cases are about a delegated task that the budget paused: `productPrompt: "budget-pause"`, on the case or on a prior user turn, is the message T3 sends its parent. The parent leaves the task alone; asked for another model, it first takes the task back with `task_cancel` and `onlyIfPaused`; and when that answers `already_running`, it doesn't give the piece away. On 2026-12-25, 4 samples each, Sonnet 5.6 and GPT-6.1 Terra passed all three. With the tool text from before `onlyIfPaused` both failed the last two 0 of 4, with the same message and with the "failed" T3 sent then; the first passed there too and is a guard.
 
 ## Load schedule cases
 

@@ -197,6 +197,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | The user hears once that a login at the gateway needs a sign-in or was blocked by its provider, also while every call is answered (builds on #299, #300)                                         | #304                                                             | 8bc5111 |
 | A usage limit T3 finds with its own check names its end, and marks another model on the same used-up login out at once (builds on #299)                                                          | #308                                                             | d3011bf |
 | T3 asks the gateway why it refused Codex with the API key in that instance's own login file too, so a closed budget isn't shown as a used-up login (builds on #299)                              | #310                                                             | 1e39525 |
+| Work the gateway's budget stopped is paused and goes on by itself when the budget opens, at every level. Its parent hears of a long pause and can take the piece back (builds on #299)           | #309                                                             | 089d99b |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

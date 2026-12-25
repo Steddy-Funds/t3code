@@ -7,7 +7,7 @@
 // A dependency change also gets the unused-patch install check below. CI still
 // runs the full test suites and the jobs listed in the summary.
 //
-//   vp run check:changed                  compare against the closest merge base with any remote main
+//   vp run check:changed                  compare against the closest merge base with any remote main or akiva/feature-tip
 //   vp run check:changed <ref>            compare against the merge base with <ref>
 //   vp run check:changed --compact        only print failing/timed-out step output plus summary
 //   vp run check:changed --format         format changed files before running checks (opt-in)
@@ -18,7 +18,9 @@
 // The steps run side by side within a budget derived from the machine's cores
 // and available memory, and each prints its output when it finishes. A step
 // running past the timeout is killed with its process group and reported as
-// TIMEOUT. A rerun on exactly the files of the last passing run prints that
+// TIMEOUT. The type check is split into parts that run one after another when the
+// free memory does not hold it whole, and a step killed for memory is reported as
+// OUT OF MEMORY. A rerun on exactly the files of the last passing run prints that
 // run's summary.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
@@ -43,15 +45,22 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 import { vitePlusCommand } from "./check-changed-command.ts";
-
-const GiB = 1024 ** 3;
+import {
+  checkMemory,
+  formatGiB,
+  freeMemory,
+  GiB,
+  KNIP_BYTES,
+  splitByMemory,
+  type CheckPart,
+} from "./check-changed-memory.ts";
 
 // A typecheck or test step can take several cores and gigabytes of memory, so
 // allow one step per two cores and per 6 GiB of available memory.
 export const defaultConcurrency = (cores: number, availableBytes: number) =>
   Math.max(1, Math.min(Math.floor(cores / 2), Math.floor(availableBytes / (6 * GiB))));
 
-export type Outcome = "pass" | "FAIL" | "TIMEOUT";
+export type Outcome = "pass" | "FAIL" | "TIMEOUT" | "OUT OF MEMORY";
 
 // Matches ANSI CSI sequences so diagnostic detection works when FORCE_COLOR=1.
 const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
@@ -97,9 +106,16 @@ export const compactStepOutput = (output: string, maxLines = 40): string => {
   ].join("\n");
 };
 
+export interface StepResult {
+  readonly ok: boolean;
+  readonly output: string;
+  readonly outOfMemory?: boolean;
+}
+
 export interface Step<R> {
   readonly name: string;
-  readonly run: Effect.Effect<{ readonly ok: boolean; readonly output: string }, never, R>;
+  readonly run: Effect.Effect<StepResult, never, R>;
+  readonly memoryBytes?: number;
   // Budget slots the step holds: one per worker it runs in parallel.
   readonly weight?: number;
   // Vitest runs started together race to rebuild node_modules/.vitest-cache (ENOTEMPTY).
@@ -114,6 +130,7 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
     readonly concurrency: number;
     readonly timeoutSeconds: number;
     readonly compact?: boolean;
+    readonly freeBytes?: () => number;
   },
 ) {
   const budget = yield* Semaphore.make(options.concurrency);
@@ -125,12 +142,19 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
     steps,
     (step) => {
       const timed = Effect.gen(function* () {
+        const free = step.memoryBytes === undefined ? undefined : options.freeBytes?.();
+        if (step.memoryBytes !== undefined && free !== undefined && step.memoryBytes > free) {
+          yield* Console.log(
+            `\n> vp ${step.name} needs about ${formatGiB(step.memoryBytes)} of memory and ` +
+              `${formatGiB(free)} is free: it may be killed.`,
+          );
+        }
         const started = yield* Clock.currentTimeMillis;
         const result = yield* Effect.timeoutOption(step.run, `${options.timeoutSeconds} seconds`);
         const seconds = ((yield* Clock.currentTimeMillis) - started) / 1000;
         const outcome: Outcome = Option.match(result, {
           onNone: () => "TIMEOUT",
-          onSome: ({ ok }) => (ok ? "pass" : "FAIL"),
+          onSome: ({ ok, outOfMemory }) => (ok ? "pass" : outOfMemory ? "OUT OF MEMORY" : "FAIL"),
         });
         const time =
           outcome === "TIMEOUT"
@@ -276,10 +300,12 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
 ) {
   const candidates = Option.isSome(explicitRef)
     ? [{ ref: explicitRef.value, rev: explicitRef.value }]
-    : (yield* gitLines(root, ["remote"])).map((name) => ({
-        ref: name + "/main",
-        rev: "refs/remotes/" + name + "/main",
-      }));
+    : (yield* gitLines(root, ["remote"])).flatMap((name) =>
+        ["main", "akiva/feature-tip"].map((branch) => ({
+          ref: `${name}/${branch}`,
+          rev: `refs/remotes/${name}/${branch}`,
+        })),
+      );
   let closest: { ref: string; base: string; ahead: number } | undefined;
   for (const { ref, rev } of candidates) {
     const base = yield* git(root, ["merge-base", "HEAD", rev]).pipe(
@@ -300,6 +326,22 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
   }
   return closest;
 });
+
+const TYPE_CHECKER_KILLED =
+  /^Error running type-aware linter: "exit status: signal: 9 \(SIGKILL\)"$/m;
+
+export const stepResult = (status: ChildProcessSpawner.ExitStatus, output: string): StepResult => {
+  if (status._tag === "Exited") {
+    const ok = status.code === 0;
+    const typeCheckerKilled = TYPE_CHECKER_KILLED.test(output.replace(ANSI_ESCAPE, ""));
+    return { ok, output, outOfMemory: status.code === 137 || (!ok && typeCheckerKilled) };
+  }
+  return {
+    ok: false,
+    output: `${output}\nKilled by ${status.signal}.`,
+    outOfMemory: status.signal === "SIGKILL",
+  };
+};
 
 // CI's lint and knip also read Astro components' frontmatter.
 const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
@@ -377,7 +419,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   let files = yield* listChangedFiles;
 
   if (files.length === 0) {
-    yield* Console.log(`check:changed: no changes since ${base.slice(0, 12)} (${ref}).`);
+    yield* Console.log(
+      `check:changed: nothing to check, no changes since ${base.slice(0, 12)} (${ref}).`,
+    );
     return true;
   }
   yield* Console.log(`check:changed: ${files.length} files since ${base.slice(0, 12)} (${ref})`);
@@ -472,11 +516,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
             forceKillAfter: "5 seconds",
           }),
         );
-        const [output, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
+        const [output, status] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(handle.all)), handle.exitStatus],
           { concurrency: 2 },
         );
-        return { ok: exitCode === 0, output };
+        return stepResult(status, output);
       }),
     ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
   const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });
@@ -499,7 +543,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         snapshot = yield* inputSnapshot;
         files = yield* listChangedFiles;
         if (files.length === 0) {
-          yield* Console.log(`check:changed: no changes since ${base.slice(0, 12)} (${ref}).`);
+          yield* Console.log(
+            `check:changed: nothing to check, no changes since ${base.slice(0, 12)} (${ref}).`,
+          );
           return true;
         }
       } else {
@@ -642,13 +688,48 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // The affected packages include dependents, so a change is checked against its callers too.
   // A change that affects every package checks the whole workspace, root files included.
   const affectedDirs = packages.filter((pkg) => affected.includes(pkg.name)).map((pkg) => pkg.dir);
-  const checkPaths =
-    affectedDirs.length === packages.length
-      ? []
+  const outsideAffected = (file: string) => !affectedDirs.some((dir) => file.startsWith(`${dir}/`));
+  const everything = affectedDirs.length === packages.length;
+  const looseFiles = everything
+    ? yield* Effect.filter(
+        (yield* gitPaths(root, "ls-files", [
+          "--cached",
+          "--others",
+          "--exclude-standard",
+          "--",
+          ":(exclude).repos",
+        ])).filter((file) => CODE.test(file) && outsideAffected(file)),
+        (file) => fs.exists(inRoot(file)),
+      )
+    : code.filter(outsideAffected);
+  const checkParts: ReadonlyArray<CheckPart> = [
+    ...affectedDirs.filter(outsideAffected).map((dir) => ({ name: dir, paths: [dir] })),
+    ...(looseFiles.length > 0 ? [{ name: "files outside packages", paths: looseFiles }] : []),
+  ];
+  const freeBytes = () => freeMemory(platform);
+  const wholeCheckBytes = checkMemory(checkParts);
+  const freeAtStart = freeBytes();
+  const batches = splitByMemory(checkParts, freeAtStart);
+  const checkSteps =
+    batches.length > 1 || wholeCheckBytes > freeAtStart
+      ? batches.map((batch) => ({
+          name: `check (${batch[0]!.name}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""})`,
+          paths: batch.flatMap((part) => part.paths),
+          memoryBytes: checkMemory(batch),
+        }))
       : [
-          ...affectedDirs,
-          ...code.filter((file) => !affectedDirs.some((dir) => file.startsWith(`${dir}/`))),
+          {
+            name: "check",
+            paths: everything ? [] : [...affectedDirs, ...looseFiles],
+            memoryBytes: wholeCheckBytes,
+          },
         ];
+  if (checkSteps.length > 1) {
+    yield* Console.log(
+      `check:changed: ${formatGiB(freeAtStart)} of memory is free and the whole type check needs ` +
+        `about ${formatGiB(wholeCheckBytes)}, so it runs in ${checkSteps.length} parts.`,
+    );
+  }
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
   const steps: Array<Step<never>> = [
@@ -657,23 +738,22 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
       : []),
     ...(code.length > 0 || affected.length > 0
-      ? [
-          {
-            // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
-            ...command("check", [
-              "exec",
-              "effect-tsgo",
-              "vp",
-              "check",
-              "--no-fmt",
-              "--no-error-on-unmatched-pattern",
-              ...checkPaths,
-            ]),
-            weight: concurrency,
-          },
-        ]
+      ? checkSteps.map(({ name, paths, memoryBytes }) => ({
+          // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
+          ...command(name, [
+            "exec",
+            "effect-tsgo",
+            "vp",
+            "check",
+            "--no-fmt",
+            "--no-error-on-unmatched-pattern",
+            ...paths,
+          ]),
+          weight: concurrency,
+          memoryBytes,
+        }))
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip ? [{ ...command("knip", ["run", "knip:check"]), memoryBytes: KNIP_BYTES }] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -726,7 +806,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   const results = [
     ...preResults,
-    ...(yield* runSteps(steps, { concurrency, timeoutSeconds, compact: input.compact })),
+    ...(yield* runSteps(steps, {
+      concurrency,
+      timeoutSeconds,
+      compact: input.compact,
+      freeBytes,
+    })),
   ];
 
   const summary = ["check:changed summary"];
@@ -737,6 +822,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     summary.push(
       `  TIMEOUT: ran past ${timeoutSeconds}s and was killed; this is not a check failure. ` +
         "Raise --timeout or lower --concurrency.",
+    );
+  }
+  if (results.some((result) => result.outcome === "OUT OF MEMORY")) {
+    summary.push(
+      "  OUT OF MEMORY: the system killed the step; this is not a check failure. " +
+        "Free some memory and run it again.",
     );
   }
   const ciOnly = Object.entries({

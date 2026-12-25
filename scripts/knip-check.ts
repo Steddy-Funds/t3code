@@ -171,7 +171,9 @@ export const knipCheck = Effect.fn("knipCheck")(function* (input: {
           { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" },
         ),
       );
-      return yield* handle.exitCode;
+      const status = yield* handle.exitStatus;
+      if (status._tag === "Exited") return status.code;
+      return status.signal === "SIGKILL" ? 137 : 1;
     }),
   );
   yield* Effect.sync(() => (process.exitCode = exitCode));

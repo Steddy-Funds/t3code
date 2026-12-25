@@ -7688,7 +7688,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         creationSource: command.creationSource,
         createdAt: now,
       })
-      .pipe(mapDispatchError(command));
+      .pipe(
+        Effect.mapError((error) => error.cause ?? error),
+        mapDispatchError(command),
+      );
 
     yield* emitEvent({
       type: "thread.created",

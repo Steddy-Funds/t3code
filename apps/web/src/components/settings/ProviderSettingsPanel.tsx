@@ -103,7 +103,7 @@ import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
-import type { ChildrenInstanceOption } from "./ChildrenInstanceRow";
+import type { NamedInstanceOption } from "./NamedInstanceRow";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
@@ -1005,7 +1005,7 @@ export function EnvironmentProviderSettings({
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
   const representativeProjectId = projectIds[0];
-  const childrenInstanceOptions = (driver: ProviderDriverKind) =>
+  const sameDriverOptions = (driver: ProviderDriverKind) =>
     rows
       .filter((row) => row.driver === driver)
       .map((row) => {
@@ -1018,6 +1018,7 @@ export function EnvironmentProviderSettings({
             representativeProjectId ?? null,
             row.instanceId,
           ),
+          provider: serverProviders.find((candidate) => candidate.instanceId === row.instanceId),
         };
       });
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
@@ -1058,9 +1059,7 @@ export function EnvironmentProviderSettings({
         }
         modelPreferences={settings.providerModelPreferences?.[row.instanceId]}
         favorites={favorites}
-        childrenInstanceOptions={
-          mode === "editor" ? childrenInstanceOptions(row.driver) : undefined
-        }
+        sameDriverOptions={mode === "editor" ? sameDriverOptions(row.driver) : undefined}
         actions={actions}
       />
     );
@@ -1369,7 +1368,7 @@ function ProviderInstanceRow({
   projectOverrideEffectiveEnabled,
   modelPreferences,
   favorites,
-  childrenInstanceOptions,
+  sameDriverOptions,
   actions,
 }: {
   readonly environmentId: EnvironmentId;
@@ -1392,7 +1391,7 @@ function ProviderInstanceRow({
     | { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> }
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
-  readonly childrenInstanceOptions: ReadonlyArray<ChildrenInstanceOption> | undefined;
+  readonly sameDriverOptions: ReadonlyArray<NamedInstanceOption> | undefined;
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
@@ -1441,7 +1440,7 @@ function ProviderInstanceRow({
       secretSources={secretSources}
       acpProjects={acpProjects}
       projectOverride={projectOverride}
-      childrenInstanceOptions={childrenInstanceOptions}
+      sameDriverOptions={sameDriverOptions}
       onAcceptUrlAuth={
         readOnly ? undefined : (action) => actions.acceptUrlAuthentication(instanceId, action)
       }

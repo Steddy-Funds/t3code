@@ -16294,8 +16294,34 @@
     }
   ],
   "59671f49b1cc2992": [["provider"], " är inaktiverad, så agenter här kan inte starta andra."],
+  "3f809a57ff1cef06": [
+    ["provider"],
+    " finns inte längre, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
   "268ed73bc16ebaa6": [["provider"], " finns inte längre, så agenter här kan inte starta andra."],
+  "438eb7c5875e2205": [
+    ["provider"],
+    " erbjuder inte ",
+    ["models"],
+    ". Meddelanden med en modell som saknas stannar på ",
+    ["own"],
+    "."
+  ],
   "fe1032eecf7fed72": "Agenter som startas här körs på",
+  "7da65f11f41e3383": [
+    ["provider"],
+    " är inte installerad eller inloggad, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
+  "7201881e716c4bea": [
+    ["provider"],
+    " är inaktiverad, så dina meddelanden stannar på ",
+    ["own"],
+    "."
+  ],
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
@@ -17908,6 +17934,7 @@
       "c": "Mer info"
     }
   ],
+  "e2f95efd342f60f1": "Dina meddelanden här körs på",
   "b98758fde5f1896b": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan T3 Code är öppen.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",

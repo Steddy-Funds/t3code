@@ -71,7 +71,7 @@ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
-import { ChildrenInstanceRow, type ChildrenInstanceOption } from "./ChildrenInstanceRow";
+import { NamedInstanceRow, type NamedInstanceOption } from "./NamedInstanceRow";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
@@ -796,8 +796,7 @@ interface ProviderInstanceCardProps {
   readonly environmentId?: EnvironmentId | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
-  /** Every instance of this driver, this one included. */
-  readonly childrenInstanceOptions?: ReadonlyArray<ChildrenInstanceOption> | undefined;
+  readonly sameDriverOptions?: ReadonlyArray<NamedInstanceOption> | undefined;
   readonly acpProjects?:
     | ReadonlyArray<{
         readonly id: ProjectId;
@@ -808,7 +807,7 @@ interface ProviderInstanceCardProps {
 }
 
 const EMPTY_ACP_PROJECTS: NonNullable<ProviderInstanceCardProps["acpProjects"]> = [];
-const NO_CHILDREN_INSTANCES: ReadonlyArray<ChildrenInstanceOption> = [];
+const NO_NAMED_INSTANCES: ReadonlyArray<NamedInstanceOption> = [];
 const NO_SECRET_SOURCES: ReadonlyArray<SecretSource> = [];
 const NO_CUSTOM_MODELS: ReadonlyArray<CustomModelDefinition> = [];
 
@@ -871,7 +870,7 @@ export function ProviderInstanceCard({
   acpProjects = EMPTY_ACP_PROJECTS,
   secretSources = NO_SECRET_SOURCES,
   projectOverride,
-  childrenInstanceOptions = NO_CHILDREN_INSTANCES,
+  sameDriverOptions = NO_NAMED_INSTANCES,
 }: ProviderInstanceCardProps) {
   const gt = useGT();
   const m = useMessages();
@@ -1002,6 +1001,8 @@ export function ProviderInstanceCard({
 
   const updateChildrenInstance = (next: ProviderInstanceId) =>
     void onUpdate({ ...instance, childrenInstanceId: next });
+  const updateUserInstance = (next: ProviderInstanceId) =>
+    void onUpdate({ ...instance, userInstanceId: next });
 
   const updateEnabled = (value: boolean) => {
     if (projectOverride) {
@@ -1492,10 +1493,19 @@ export function ProviderInstanceCard({
             }
           />
         ) : null}
-        <ChildrenInstanceRow
+        <NamedInstanceRow
+          runs="user-messages"
           instanceId={instanceId}
-          childrenInstanceId={instance.childrenInstanceId}
-          options={childrenInstanceOptions}
+          namedInstanceId={instance.userInstanceId}
+          sameDriverOptions={sameDriverOptions}
+          readOnly={readOnly}
+          onChange={updateUserInstance}
+        />
+        <NamedInstanceRow
+          runs="started-agents"
+          instanceId={instanceId}
+          namedInstanceId={instance.childrenInstanceId}
+          sameDriverOptions={sameDriverOptions}
           readOnly={readOnly}
           onChange={updateChildrenInstance}
         />

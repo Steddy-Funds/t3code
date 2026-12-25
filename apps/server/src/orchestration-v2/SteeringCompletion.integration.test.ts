@@ -532,6 +532,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
     turn: ProviderAdapter.ProviderAdapterSteerInput,
   ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterError> = () => Effect.void,
   extraAdapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]> = [],
+  extraInstances: ReadonlyArray<ProviderInstanceId> = [],
 ) {
   const driver = ProviderDriverKind.make(nativeGoals === undefined ? "codex" : "opencode");
   const cwd = yield* checkpointWorkspace(name);
@@ -550,7 +551,9 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       ...(nativeGoals === undefined ? {} : { supportsNativeGoals: nativeGoals }),
     },
   };
-  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
+  const adapterOn = (
+    instanceId: ProviderInstanceId,
+  ): ProviderAdapter.ProviderAdapter["Service"] => ({
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilities),
@@ -665,11 +668,14 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
           forkThread: () => Effect.die("unused"),
         };
       }),
-  };
+  });
   const makeLayer = (continuationRequests = ProviderContinuationRequests.layer) =>
     ProviderReplayHarness.layerWithRegistry(
       { name },
-      ProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
+      ProviderAdapterRegistry.layerFromAdapters([
+        ...[instanceId, ...extraInstances].map(adapterOn),
+        ...extraAdapters,
+      ]),
       { runEffectWorker: false, continuationRequests },
     );
   const layer = makeLayer();
@@ -1959,6 +1965,89 @@ it.effect("queues a steer until the turn ends when the provider cannot steer it"
       assert.equal(started.length, 2);
       assert.equal(started[1]?.runId, queued?.id);
       assert.equal(started[1]?.message.text, "follow up");
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect.each([
+  { provider: "can't restart its turn", restarts: false },
+  { provider: "restarts its turn", restarts: true },
+])("starts a steer to another instance exactly once when the provider $provider", ({ restarts }) =>
+  Effect.gen(function* () {
+    const otherInstance = ProviderInstanceId.make("codex_mine");
+    const { events, started, steered, interrupted, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness(
+        `steer-to-instance-${restarts}`,
+        restarts,
+        true,
+        Effect.void,
+        true,
+        undefined,
+        () => Effect.void,
+        [],
+        [otherInstance],
+      );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const first = started[0]!;
+      const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+      const firstSettled = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === first.runId &&
+            event.payload.status === "completed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      const messageId = MessageId.make("message:steer");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("steer"),
+        threadId,
+        messageId,
+        text: "follow up",
+        attachments: [],
+        modelSelection: { ...runSelection, instanceId: otherInstance },
+        dispatchMode: { type: "steer_active", targetRunId: first.runId },
+        deliveryIntent: "steer",
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      assert.deepEqual(steered, []);
+      assert.equal(interrupted.length, restarts ? 1 : 0);
+      if (!restarts) {
+        assert.equal(started.length, 1);
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver,
+          providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
+        });
+        yield* Queue.offer(events, {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: turn.providerThreadId,
+          providerTurnId: turn.id,
+          runOrdinal: first.runOrdinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        yield* Fiber.join(firstSettled);
+        yield* worker.drain();
+        yield* orchestrator.resumeQueuedRuns;
+      }
+      yield* worker.drain();
+
+      assert.deepEqual(
+        started.slice(1).map((next) => [next.message.messageId, next.modelSelection.instanceId]),
+        [[messageId, otherInstance]],
+      );
     }).pipe(Effect.provide(layer));
   }),
 );

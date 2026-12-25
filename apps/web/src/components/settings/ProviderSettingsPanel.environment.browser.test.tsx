@@ -582,3 +582,114 @@ describe("the instance agents started here run on", () => {
     expect(picker().elements()).toEqual([]);
   });
 });
+
+describe("the instance the user's messages here run on", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const sharedId = ProviderInstanceId.make("codex_shared");
+  const mineId = ProviderInstanceId.make("codex_mine");
+  const shared = { driver: codex, enabled: true, displayName: "Shared" };
+  const instances = (
+    named: Partial<ProviderInstanceConfig>,
+    mine: Partial<ProviderInstanceConfig> = {},
+  ) => {
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [sharedId]: { ...shared, ...named },
+        [mineId]: { driver: codex, enabled: true, displayName: "Mine", ...mine },
+      },
+    };
+  };
+  const picker = () => page.getByRole("combobox", { name: "Your messages here run on" });
+  const warning = (text: string) => page.getByText(text).first();
+
+  it.each([
+    { choice: "Mine", before: {}, saved: mineId },
+    { choice: "Shared", before: { userInstanceId: mineId }, saved: sharedId },
+  ])("saves $choice beside where agents run", async ({ choice, before, saved }) => {
+    await setup();
+    instances({ childrenInstanceId: sharedId, ...before });
+    await using _screen = await render(panel({ targetInstanceId: sharedId }));
+    await userEvent.click(picker());
+    await userEvent.click(page.getByRole("option", { name: choice }));
+
+    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+      {
+        operation: "upsert",
+        instanceId: sharedId,
+        instance: { ...shared, childrenInstanceId: sharedId, userInstanceId: saved },
+      },
+      {},
+    );
+  });
+
+  it.each([
+    {
+      name: "is disabled",
+      named: mineId,
+      mine: { enabled: false },
+      text: "Mine is disabled, so your messages stay on Shared.",
+    },
+    {
+      name: "is gone",
+      named: ProviderInstanceId.make("codex_gone"),
+      mine: {},
+      text: "codex_gone no longer exists, so your messages stay on Shared.",
+    },
+  ])("says where messages run when the named instance $name", async ({ named, mine, text }) => {
+    await setup();
+    instances({ userInstanceId: named }, mine);
+    await using _screen = await render(panel({ targetInstanceId: sharedId }));
+    await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
+    await userEvent.hover(picker());
+    await expect.element(warning(text)).toBeVisible();
+  });
+
+  it.each([
+    { name: "signed out", state: { auth: { status: "unauthenticated" } } },
+    { name: "not installed", state: { installed: false, status: "error" } },
+  ] as const)("warns when the named instance is $name", async ({ state: mineState }) => {
+    await setup();
+    instances({ userInstanceId: mineId });
+    setProviders([
+      { ...provider(), instanceId: sharedId },
+      { ...provider(), instanceId: mineId, ...mineState },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: sharedId }));
+    await expect.element(picker()).toHaveAttribute("aria-invalid", "true");
+    await userEvent.hover(picker());
+    await expect
+      .element(
+        warning("Mine isn't installed or signed in, so your messages stay on Shared."),
+      )
+      .toBeVisible();
+  });
+
+  it("names the models the named instance doesn't offer", async () => {
+    await setup();
+    instances({ userInstanceId: mineId });
+    const model = (slug: string, name: string) => ({
+      slug,
+      name,
+      isCustom: false,
+      capabilities: {},
+    });
+    const offering = (instanceId: ProviderInstanceId, models: ServerProvider["models"]) => ({
+      ...provider(),
+      instanceId,
+      models,
+    });
+    setProviders([
+      offering(sharedId, [model("small", "Small"), model("large", "Large")]),
+      offering(mineId, [model("small", "Small")]),
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: sharedId }));
+    await userEvent.hover(picker());
+    await expect
+      .element(
+        warning("Mine doesn't offer Large. Messages with a model it doesn't offer stay on Shared."),
+      )
+      .toBeVisible();
+    await expect.element(picker()).not.toHaveAttribute("aria-invalid");
+  });
+});

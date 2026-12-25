@@ -8,7 +8,7 @@ import { startOfferingAgentThread } from "./offeringAgentThread.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "A thread its budget stopped with its agent stays in sight in the list, out of budget",
+  "A thread stopped at its due date with its agent stays in sight in the list, past due",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("Photo archive");
@@ -43,6 +43,6 @@ test(
     await app.screenshot("list-with-the-stopped-thread");
     const row = browser.locator(`[data-sidebar-row$=":${stopped.threadId}"]`);
     await expect(row).toBeVisible();
-    await expect(row).toContainText("Out of budget");
+    await expect(row).toContainText("Past due");
   },
 );

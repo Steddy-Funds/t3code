@@ -144,12 +144,16 @@ limit follows: a double-forked daemon reparented to init, or a process in anothe
 policy in [`LoadPausePolicy`](../../apps/server/src/orchestration-v2/LoadPausePolicy.ts)) interrupt
 and later continue a thread, never SIGSTOP it. The traps:
 
-- **Record before acting.** The `thread.load-pause.set` command, carrying the containers it will
-  pause, commits before any `docker pause`. Every path that clears the pause (resume, archive,
+- **One pause, several causes.** Load is one cause of `thread.pause`, a budget another. The thread
+  goes on when its last cause goes, its containers when the load cause does. What a user's message,
+  a Stop or a restart does to each cause is decided in
+  [`ThreadPause`](../../apps/server/src/orchestration-v2/ThreadPause.ts) alone.
+- **Record before acting.** The `thread.pause.add` command, carrying the containers it will
+  pause, commits before any `docker pause`. Every path that drops the cause (resume, archive,
   delete, lane off) unpauses from that record, so a crash between the two leaves at worst an
   unpause that finds nothing to do, never a container frozen with no owner.
-- **Startup reconcile.** The first sweep after start, and every switch from on to off, clears
-  every recorded pause, archived threads included. Pauses never survive a restart, so no
+- **Startup reconcile.** The first sweep after start, and every switch from on to off, drops
+  every recorded load cause, archived threads included. Load causes never survive a restart, so no
   in-memory state needs persisting.
 - **Never act on:** a container any non-victim still claims, a container whose cgroup holds the
   server itself, and, after a fresh `docker inspect` under the claim's `DOCKER_HOST`, one whose

@@ -10,6 +10,7 @@ import {
   CommandId,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
+  isPaused,
   type RunId,
   type ThreadId,
   type ThreadPullRequestSnapshot,
@@ -240,8 +241,8 @@ export function isAutoSettlementCandidate(
   }
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
-  // A load-paused thread has its turn still ahead of it.
-  if (thread.loadPause != null) return false;
+  // A paused thread has its turn, or its queue, still ahead of it.
+  if (isPaused(thread)) return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;

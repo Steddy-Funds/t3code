@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 
 import {
   effectiveThreadPriority,
+  loadPauseCauseOf,
   type OrchestrationV2LoadPausedContainer,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
@@ -11,6 +12,7 @@ import {
 import { parseUnifiedCgroupPath } from "@t3tools/shared/cgroup";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -27,7 +29,7 @@ import {
   isMakingSandbox,
   LOAD_RESUME_GAP_MS,
   loadPauseContainers,
-  loadPauseSetCommand,
+  loadPauseAddCommand,
   loadResumeCommands,
   selectLoadPauseVictims,
   type LoadPauseCandidate,
@@ -50,8 +52,8 @@ const readServerCgroup = (platform: NodeJS.Platform): string | undefined => {
 /**
  * Pauses low-priority threads while the machine stays stressed, by interrupting them and later
  * sending "Continue where you left off.", plus `docker pause` of containers only they claim.
- * Off unless `machineResources.loadManagement.enabled`. Start, and turning it off, clear every
- * pause, so a crash never leaves anything paused.
+ * Off unless `machineResources.loadManagement.enabled`. Start, and turning it off, end every
+ * load pause, so a crash never leaves anything paused.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -86,8 +88,10 @@ export const make = Effect.gen(function* () {
   const clearEveryPause = Effect.gen(function* () {
     const snapshot = yield* projections.getShellSnapshot();
     const pausedThreads = [...snapshot.threads, ...snapshot.archivedThreads].flatMap(
-      (thread): Array<LoadPausedThread> =>
-        thread.loadPause == null ? [] : [{ threadId: thread.id, loadPause: thread.loadPause }],
+      (thread): Array<LoadPausedThread> => {
+        const load = loadPauseCauseOf(thread);
+        return load === undefined ? [] : [{ threadId: thread.id, load }];
+      },
     );
     const nowMs = yield* Clock.currentTimeMillis;
     for (const command of loadResumeCommands({
@@ -108,8 +112,9 @@ export const make = Effect.gen(function* () {
     const current: Array<LoadPausedThread> = [];
     for (const [threadId, episodeId] of paused) {
       const shell = yield* projections.getThreadShell(threadId);
-      if (shell?.loadPause?.episodeId === episodeId) {
-        current.push({ threadId, loadPause: shell.loadPause });
+      const load = shell === null ? undefined : loadPauseCauseOf(shell);
+      if (load?.id === episodeId) {
+        current.push({ threadId, load });
         continue;
       }
       paused.delete(threadId);
@@ -171,7 +176,7 @@ export const make = Effect.gen(function* () {
     if (claimants.length === 0) return false;
     for (const threadId of new Set(claimants.map((resolved) => resolved.claim.threadId))) {
       const shell = yield* projections.getThreadShell(threadId);
-      if (shell?.loadPause?.episodeId !== episodeId) return false;
+      if (shell === null || loadPauseCauseOf(shell)?.id !== episodeId) return false;
     }
     return true;
   });
@@ -205,7 +210,13 @@ export const make = Effect.gen(function* () {
     for (const victim of victims) {
       const containersPaused = containers.get(victim.threadId) ?? [];
       const set = yield* dispatch(
-        loadPauseSetCommand({ victim, episodeId, reason: status.reason, containersPaused }),
+        loadPauseAddCommand({
+          victim,
+          episodeId,
+          at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+          reason: status.reason,
+          containersPaused,
+        }),
       );
       if (!set) continue;
       paused.set(victim.threadId, episodeId);

@@ -73,6 +73,7 @@ import {
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
+  loadPauseCauseOf,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
@@ -1196,7 +1197,7 @@ function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
 
 function threadLoadState(shell: OrchestrationV2ThreadShell) {
   return {
-    ...(shell.loadPause == null ? {} : { loadPaused: true as const }),
+    ...(loadPauseCauseOf(shell) === undefined ? {} : { loadPaused: true as const }),
     effectivePriority: effectiveThreadPriority(shell),
   };
 }

@@ -42,6 +42,7 @@ import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
+import * as ThreadOrders from "../usage/ThreadOrders.ts";
 import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 import {
   makeDynamicToolItem,
@@ -538,7 +539,8 @@ it.effect.each([false, true])(
         createdBy: "agent",
         creationSource: "mcp",
       };
-      for (const thread of [root, agent, launched]) {
+      const other = makeThread(ThreadId.make("thread:usage-other"), now);
+      for (const thread of [root, agent, launched, other]) {
         const message = messageUpdated(thread.id, now, "secret prompt");
         yield* sink.write({
           events: [
@@ -563,10 +565,10 @@ it.effect.each([false, true])(
           };
           yield* sql`
             INSERT INTO orchestration_v2_projection_provider_turns (
-              provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status,
-              started_at, completed_at, payload_json
-            ) VALUES (${turnId}, ${thread.id}, ${`provider:${thread.id}`}, 'node', ${outputTokens},
-              'completed', ${at}, ${at}, ${JSON.stringify({ turnTokenUsage })})`;
+              provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id, ordinal,
+              status, started_at, completed_at, payload_json
+            ) VALUES (${turnId}, ${thread.id}, ${`provider:${thread.id}`}, 'node',
+              ${`attempt:${turnId}`}, ${outputTokens}, 'completed', ${at}, ${at}, ${JSON.stringify({ turnTokenUsage })})`;
           yield* sql`
             INSERT INTO orchestration_v2_projection_turn_items (
               turn_item_id, thread_id, provider_turn_id, ordinal, type, status, updated_at,
@@ -575,6 +577,22 @@ it.effect.each([false, true])(
               'command_execution', 'completed', ${at}, '{}')`;
         }
       }
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES ('message:order', ${other.id}, 'run:order', 'user', 0, ${at}, ${at},
+          ${JSON.stringify({ senderThreadId: agent.id, text: "secret order" })})`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+        ) VALUES ('run:order', ${other.id}, 1, 'codex', 'completed', ${at},
+          ${JSON.stringify({ userMessageId: "message:order" })})`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_run_attempts (
+          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+          provider_thread_id, status, payload_json
+        ) VALUES (${`attempt:turn:${other.id}:5`}, ${other.id}, 'run:order', 1, 'node', 'codex',
+          ${`provider:${other.id}`}, 'completed', '{}')`;
       for (const environment of ["box", "offline"]) {
         const environmentId = `environment-${environment}`;
         yield* sql`
@@ -642,6 +660,7 @@ it.effect.each([false, true])(
         ],
         now,
       );
+      const orders = yield* ThreadOrders.ThreadOrders.pipe(Effect.provide(ThreadOrders.layer));
       const usage = Effect.gen(function* () {
         const service = yield* ThreadUsageService.make({
           environmentId: here,
@@ -652,6 +671,8 @@ it.effect.each([false, true])(
             pricing: { status: "fresh", source: "openrouter", fetchedAt: null, knownModels: 1 },
             price: (_, totals) => totals.outputTokens,
           }),
+          orders,
+          links: Effect.succeed([]),
           callPeer: ({ environmentId, success }) =>
             environmentId === box
               ? Schema.decodeEffect(success)({
@@ -674,10 +695,17 @@ it.effect.each([false, true])(
                 ),
         });
         const { largest, ...figures } = yield* service.read({ threadId: root.id });
-        return { ...figures, largest: largest?.map(({ title: _, ...row }) => row) };
+        const [budget] = yield* service.readTrees({ threads: [{ threadId: root.id }] });
+        return {
+          ...figures,
+          largest: largest?.map(({ title: _, ...row }) => row),
+          used: budget?.all.costUsd,
+          elsewhere: budget?.elsewhere.map(({ threadId, usedUsd }) => [threadId, usedUsd]),
+        };
       });
 
       const before = yield* usage;
+      assert.deepInclude(before, { used: 160, elsewhere: [[other.id, 5]] });
       assert.deepInclude(before.tree, {
         costUsd: 150,
         apps: [{ label: "shell", usd: 40, calls: 3, unpricedModels: [] }],
@@ -695,6 +723,7 @@ it.effect.each([false, true])(
 
       yield* deleteThread(agent, now);
       yield* deleteThread(launched, now);
+      yield* deleteThread(other, now);
       assert.deepEqual(yield* usage, before);
 
       if (offline) yield* maintenance.pruneEventStore(Effect.void, { offline });
@@ -702,12 +731,15 @@ it.effect.each([false, true])(
       for (const _ of [1, 2]) {
         yield* maintenance.purgeDeletedThread(agent.id);
         yield* maintenance.purgeDeletedThread(launched.id);
+        yield* maintenance.purgeDeletedThread(other.id);
         assert.deepEqual(yield* usage, before);
       }
-      assert.equal((yield* contentRowCount(agent.id)) + (yield* contentRowCount(launched.id)), 0);
+      for (const { id } of [agent, launched, other]) assert.equal(yield* contentRowCount(id), 0);
       const saved = yield* sql`SELECT * FROM purged_thread_usage`;
-      assert.lengthOf(saved, 2);
-      assert.notMatch(JSON.stringify(saved), /secret|Label/);
+      assert.lengthOf(saved, 3);
+      const savedOrders = yield* sql`SELECT * FROM purged_thread_orders`;
+      assert.lengthOf(savedOrders, 2);
+      assert.notMatch(JSON.stringify([saved, savedOrders]), /secret|Label/);
 
       // Content whose usage can't be read is purged all the same.
       yield* sql`

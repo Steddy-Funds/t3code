@@ -8304,7 +8304,6 @@
   "0e6f65452b924e78": [["duration"], " late"],
   "503fa95dd2751f9f": "Past due",
   "ed3604c14baa5c2c": "Out of budget",
-  "df763ae9fc700cf3": "Stopped at its due date",
   "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
   "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
   "e885333e4a220d54": [
@@ -8331,6 +8330,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "The thread above is due before that.",
+  "fde783b88a186a93": "The budget above has no room for that.",
+  "6d45bb0f3a3c1a51": "You can't change this budget.",
+  "ddd28774da5fe2bd": "Its machine needs a newer T3 Code for budgets.",
   "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
   "d113406fe0979428": [
     [
@@ -8342,6 +8345,20 @@
       }
     ]
   ],
+  "559611604b2ed4d5": ["Stopped with ", ["thread"], ", which is past due"],
+  "5f4dc8c011839e40": ["Stopped with ", ["thread"], ", which is out of budget"],
+  "6d6c0a87089cc6f9": [
+    "Stopped past its due date, ",
+    ["time"],
+    ", with ",
+    ["used"],
+    " spent of its ",
+    ["limit"],
+    " budget"
+  ],
+  "3e1620a0ab2b35ba": ["Agent warned: ", ["timeLeft"], ", due ", ["time"]],
+  "99d1120c54a1331f": ["Agent warned: ", ["used"], " of ", ["limit"], " spent"],
+  "27371e681109dcba": ["Agent warned: ", ["used"], " of ", ["limit"], " spent, ", ["timeLeft"]],
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],

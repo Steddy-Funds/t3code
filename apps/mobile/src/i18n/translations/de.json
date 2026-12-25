@@ -8502,7 +8502,6 @@
   "0e6f65452b924e78": [["duration"], " zu spät"],
   "503fa95dd2751f9f": "Frist vorbei",
   "ed3604c14baa5c2c": "Budget aufgebraucht",
-  "df763ae9fc700cf3": "Bei Fristende gestoppt",
   "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
   "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
   "e885333e4a220d54": [
@@ -8543,6 +8542,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "Der Thread darüber ist früher fällig.",
+  "fde783b88a186a93": "Das Budget darüber hat dafür keinen Platz.",
+  "6d45bb0f3a3c1a51": "Du kannst dieses Budget nicht ändern.",
+  "ddd28774da5fe2bd": "Der Rechner braucht für Budgets ein neueres T3 Code.",
   "f335eeb33cd25318": [["machine"], " antwortet nicht. Die Threads dort stoppen von selbst."],
   "d113406fe0979428": [
     [
@@ -8553,6 +8556,27 @@
         "other": [["models"], " haben keinen Preis und werden nicht mitgezählt."]
       }
     ]
+  ],
+  "559611604b2ed4d5": ["Gestoppt mit ", ["thread"], ", dessen Frist vorbei ist"],
+  "5f4dc8c011839e40": ["Gestoppt mit ", ["thread"], ", dessen Budget aufgebraucht ist"],
+  "6d6c0a87089cc6f9": [
+    "Nach Fristende (",
+    ["time"],
+    ") gestoppt: ",
+    ["used"],
+    " vom Budget von ",
+    ["limit"],
+    " ausgegeben"
+  ],
+  "3e1620a0ab2b35ba": ["Agent gewarnt: ", ["timeLeft"], ", fällig: ", ["time"]],
+  "99d1120c54a1331f": ["Agent gewarnt: ", ["used"], " von ", ["limit"], " ausgegeben"],
+  "27371e681109dcba": [
+    "Agent gewarnt: ",
+    ["used"],
+    " von ",
+    ["limit"],
+    " ausgegeben, ",
+    ["timeLeft"]
   ],
   "7648cd8201317d85": "Fehlgeschlagen",
   "cfc3f175863ddf0f": "Gestoppt",

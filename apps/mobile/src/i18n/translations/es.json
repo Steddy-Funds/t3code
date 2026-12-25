@@ -8474,7 +8474,6 @@
   "0e6f65452b924e78": [["duration"], " de retraso"],
   "503fa95dd2751f9f": "Fuera de plazo",
   "ed3604c14baa5c2c": "Sin presupuesto",
-  "df763ae9fc700cf3": "Detenido al vencer el plazo",
   "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
   "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
   "e885333e4a220d54": [
@@ -8516,6 +8515,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
   "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
   "d113406fe0979428": [
     [
@@ -8527,6 +8530,26 @@
         "other": [["models"], " no tienen precio y no se cuentan."]
       }
     ]
+  ],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
   ],
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",

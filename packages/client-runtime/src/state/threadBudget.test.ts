@@ -5,7 +5,7 @@ import {
   type ThreadBudgetAgent,
   type ThreadBudgetAmounts,
   ThreadBudgetId,
-  type ThreadBudgetRead,
+  type ThreadBudgetNotice,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -28,6 +28,7 @@ import {
   whyStoppedWords,
 } from "./threadBudget.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
+import { threadBudgetNoticeLine, threadBudgetNoticeText } from "./threadBudgetNotice.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const NOW = DateTime.toEpochMillis(at("2027-01-05T18:00:00Z"));
@@ -230,45 +231,48 @@ describe("a change", () => {
 });
 
 describe("by agent", () => {
-  const agent = (title: string, usedUsd: number, isLate = false): ThreadBudgetAgent => ({
+  const agent = (
+    title: string,
+    usedUsd: number,
+    fields: Partial<ThreadBudgetAgent> = {},
+  ): ThreadBudgetAgent => ({
     environmentId: HERE,
     threadId: ThreadId.make(title),
     title,
     usedUsd,
     usd: null,
-    dueAt: isLate ? at("2027-01-05T17:40:00Z") : null,
+    dueAt: null,
     isStopped: false,
+    isSettled: false,
+    ...fields,
   });
-  const read: ThreadBudgetRead = {
-    threadId: THREAD,
-    budget: null,
-    nearestAbove: null,
+  const dueAt = at("2027-01-05T17:40:00Z");
+  const read = {
+    ownUsd: 118,
     agents: [
       agent("a", 5),
       agent("b", 50),
       agent("c", 20),
-      agent("d", 10, true),
+      agent("late", 10, { dueAt }),
+      agent("done", 2, { dueAt, isSettled: true }),
       agent("e", 30),
       agent("f", 1),
     ],
+    rest: { agents: 3, usedUsd: 4 },
     apps: [
       { label: "x", usedUsd: 3, calls: 2 },
       { label: "y", usedUsd: 4, calls: 1 },
     ],
-    unpricedModels: [],
-    uncounted: [],
   };
-  const isLate = ({ dueAt }: ThreadBudgetAgent) => dueAt !== null;
 
-  it("puts the late first, folds the rest, and adds up to the amount", () => {
-    const folded = threadBudgetBreakdown(read, { usedUsd: 200, showAll: false, isLate });
-    expect(folded.agents.map(({ title }) => title)).toEqual(["d", "b", "e", "c"]);
-    expect(folded.more).toEqual({ count: 2, usedUsd: 6 });
+  it("puts the late first, but not one that is done, and folds the rest", () => {
+    const folded = threadBudgetBreakdown(read, { nowMs: NOW, showAll: false });
+    expect(folded.agents.map(({ title }) => title)).toEqual(["late", "b", "e", "c"]);
+    expect(folded.more).toEqual({ count: 6, usedUsd: 12, canOpen: true });
     expect(folded.apps).toEqual({ usedUsd: 7, calls: 3 });
-    expect(folded.ownUsd).toBe(77);
-    const all = threadBudgetBreakdown(read, { usedUsd: 200, showAll: true, isLate });
-    expect(all.agents).toHaveLength(6);
-    expect(all.more).toBeNull();
+    const all = threadBudgetBreakdown(read, { nowMs: NOW, showAll: true });
+    expect(all.agents).toHaveLength(7);
+    expect(all.more).toEqual({ count: 3, usedUsd: 4, canOpen: false });
   });
 
   it("names what isn't counted", () => {
@@ -281,6 +285,50 @@ describe("by agent", () => {
       "build-box doesn't answer. Its threads stop by themselves.",
       "model-a, model-b have no price and are not counted.",
     ]);
+  });
+});
+
+describe("a line in the chat", () => {
+  const dueAt = at("2027-01-05T18:30:00Z");
+  const line = (notice: ThreadBudgetNotice, iso = "2027-01-05T18:10:00Z") =>
+    threadBudgetNoticeLine(notice, at(iso), clock);
+  const money = { usedUsd: 540, usd: 600, stopUsd: 750 };
+  const due = { dueAt, stopAt: null };
+  const own = { budgetId: OWN, above: null };
+
+  it("says what the agent was told, as it was then", () => {
+    const warned = (part: Pick<ThreadBudgetNotice, "money" | "due">, iso?: string) =>
+      line({ kind: "warned", budgetId: OWN, ...part }, iso).before;
+    expect(warned({ money, due: null })).toBe("Agent warned: $540 of $600 spent");
+    expect(warned({ money: null, due })).toBe("Agent warned: 20m left, due 18:30");
+    expect(warned({ money, due }, "2027-01-05T18:35:00Z")).toBe(
+      "Agent warned: $540 of $600 spent, 5m late",
+    );
+  });
+
+  it("says why it stopped", () => {
+    const over = { ...money, usedUsd: 751 };
+    expect(line({ kind: "stopped", ...own, money: over, due: null }).before).toBe(
+      "Stopped with $751 spent, 25% over its $600 budget",
+    );
+    expect(line({ kind: "stopped", ...own, money: null, due }).before).toBe(
+      "Stopped at its due date, 18:30",
+    );
+    expect(line({ kind: "stopped", ...own, money: over, due }).before).toBe(
+      "Stopped past its due date, 18:30, with $751 spent of its $600 budget",
+    );
+  });
+
+  it("links the thread above that stopped it", () => {
+    const above = { environmentId: ELSEWHERE, threadId: MANAGER, title: "Checkout, $1 loop" };
+    const stopped = line({ kind: "stopped", budgetId: ABOVE, money, due: null, above });
+    expect(stopped.link).toEqual({
+      title: above.title,
+      thread: { environmentId: ELSEWHERE, threadId: MANAGER },
+    });
+    expect(threadBudgetNoticeText(stopped)).toBe(
+      "Stopped with Checkout, $1 loop, which is out of budget",
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import {
   type ThreadBudgetAmounts,
   type ThreadBudgetApp,
   type ThreadBudgetClearInput,
+  ThreadBudgetError,
   type ThreadBudgetId,
   type ThreadBudgetRead,
   type ThreadBudgetSetInput,
@@ -18,6 +19,7 @@ import {
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type M, mSource, msg, part, plural } from "gt-i18n";
 
@@ -170,12 +172,14 @@ export interface ThreadBudgetMoney {
   readonly limitUsd: number;
   readonly leftUsd: number;
   readonly stopUsd: number | null;
+  readonly isNear: boolean;
 }
 
 export interface ThreadBudgetDue {
   readonly at: DateTime.Utc;
   readonly leftMs: number;
   readonly stopsThen: boolean;
+  readonly isNear: boolean;
 }
 
 export interface ThreadBudgetView {
@@ -196,6 +200,7 @@ export function threadBudgetView(
   const live = amounts?.budgetId === budget.id ? amounts : null;
   const usedUsd = live?.usedUsd ?? budget.usedUsd;
   const isPartial = live?.usedIsPartial ?? false;
+  const moneyPercent = budget.usd === null ? 0 : (usedUsd / budget.usd) * 100;
   const money =
     budget.usd === null
       ? null
@@ -205,25 +210,28 @@ export function threadBudgetView(
           limitUsd: budget.usd,
           leftUsd: budget.usd - usedUsd,
           stopUsd: live?.stopUsd ?? null,
+          isNear: moneyPercent >= NEAR_PERCENT,
         };
+  const startMs = DateTime.toEpochMillis(budget.startedAt);
+  const dueMs = budget.dueAt === null ? null : DateTime.toEpochMillis(budget.dueAt);
+  const duePercent =
+    dueMs === null
+      ? 0
+      : nowMs >= dueMs || dueMs <= startMs
+        ? 100
+        : ((nowMs - startMs) / (dueMs - startMs)) * 100;
   const due =
-    budget.dueAt === null
+    budget.dueAt === null || dueMs === null
       ? null
       : {
           at: budget.dueAt,
-          leftMs: DateTime.toEpochMillis(budget.dueAt) - nowMs,
+          leftMs: dueMs - nowMs,
           stopsThen: live?.stopAt != null,
+          isNear: duePercent >= NEAR_PERCENT,
         };
-  const moneyPercent = money === null ? 0 : (usedUsd / money.limitUsd) * 100;
-  const spanMs = due === null ? 0 : due.leftMs + nowMs - DateTime.toEpochMillis(budget.startedAt);
-  const duePercent = due === null ? 0 : spanMs <= 0 ? 100 : (1 - due.leftMs / spanMs) * 100;
   const isLate = due !== null && due.leftMs <= 0;
   const near =
-    isLate || (duePercent >= NEAR_PERCENT && duePercent > moneyPercent)
-      ? "due"
-      : moneyPercent >= NEAR_PERCENT
-        ? "money"
-        : null;
+    isLate || (due?.isNear && duePercent > moneyPercent) ? "due" : money?.isNear ? "money" : null;
   return { id: budget.id, usedUsd, isPartial, money, due, isHard: budget.hard, near };
 }
 
@@ -289,17 +297,10 @@ export function stopReasonWords(reason: ThreadBudgetStopReason, resolve: M = mSo
 type FormatMoment = (iso: string) => string;
 const momentOf = (at: DateTime.Utc, format: FormatMoment) => format(DateTime.formatIso(at));
 
-export function whyStoppedWords(
-  view: ThreadBudgetView,
-  format: FormatMoment,
+export function stoppedAtMoneyWords(
+  money: Pick<ThreadBudgetMoney, "usedUsd" | "isPartial" | "limitUsd">,
   resolve: M = mSource,
 ): string {
-  const { money, due } = view;
-  if (stopReason(view) === "pastDue" || money === null) {
-    return due === null
-      ? resolve(msg("Stopped at its due date"))
-      : resolve(msg`Stopped at its due date, ${{ time: momentOf(due.at, format) }}`);
-  }
   const used = usedWords(money);
   const limit = formatBudgetUsd(money.limitUsd);
   const percentOver = Math.floor((money.usedUsd / money.limitUsd - 1) * 100 + 1e-6);
@@ -308,6 +309,21 @@ export function whyStoppedWords(
     : resolve(
         msg`Stopped with ${{ used }} spent, ${{ percent: percentOver }}% over its ${{ limit }} budget`,
       );
+}
+
+export const stoppedAtDueWords = (time: string, resolve: M = mSource) =>
+  resolve(msg`Stopped at its due date, ${{ time }}`);
+
+export function whyStoppedWords(
+  view: ThreadBudgetView,
+  format: FormatMoment,
+  resolve: M = mSource,
+): string {
+  const { money, due } = view;
+  if (due !== null && (money === null || stopReason(view) === "pastDue")) {
+    return stoppedAtDueWords(momentOf(due.at, format), resolve);
+  }
+  return money === null ? "" : stoppedAtMoneyWords(money, resolve);
 }
 
 export function nearWords(view: ThreadBudgetView, resolve: M = mSource): string | null {
@@ -412,31 +428,39 @@ export function spentAlreadyWords(
 export interface ThreadBudgetBreakdown {
   readonly ownUsd: number;
   readonly agents: ReadonlyArray<ThreadBudgetAgent>;
-  readonly more: { readonly count: number; readonly usedUsd: number } | null;
+  readonly more: {
+    readonly count: number;
+    readonly usedUsd: number;
+    readonly canOpen: boolean;
+  } | null;
   readonly apps: { readonly usedUsd: number; readonly calls: number } | null;
 }
 
+export const isAgentLate = (agent: ThreadBudgetAgent, nowMs: number) =>
+  !agent.isSettled && agent.dueAt !== null && DateTime.toEpochMillis(agent.dueAt) <= nowMs;
+
 export function threadBudgetBreakdown(
-  read: ThreadBudgetRead,
-  input: {
-    readonly usedUsd: number;
-    readonly showAll: boolean;
-    readonly isLate: (agent: ThreadBudgetAgent) => boolean;
-  },
+  read: Pick<ThreadBudgetRead, "ownUsd" | "agents" | "rest" | "apps">,
+  input: { readonly nowMs: number; readonly showAll: boolean },
 ): ThreadBudgetBreakdown {
   const total = (rows: ReadonlyArray<ThreadBudgetAgent | ThreadBudgetApp>) =>
     rows.reduce((sum, row) => sum + row.usedUsd, 0);
   const sorted = [...read.agents].sort(
     (left, right) =>
-      Number(input.isLate(right)) - Number(input.isLate(left)) || right.usedUsd - left.usedUsd,
+      Number(isAgentLate(right, input.nowMs)) - Number(isAgentLate(left, input.nowMs)) ||
+      right.usedUsd - left.usedUsd,
   );
   const showsAll = input.showAll || sorted.length <= AGENTS_SHOWN + 1;
   const agents = showsAll ? sorted : sorted.slice(0, AGENTS_SHOWN);
-  const rest = sorted.slice(agents.length);
+  const folded = sorted.slice(agents.length);
+  const count = folded.length + read.rest.agents;
   return {
-    ownUsd: Math.max(0, input.usedUsd - total(read.agents) - total(read.apps)),
+    ownUsd: read.ownUsd,
     agents,
-    more: rest.length === 0 ? null : { count: rest.length, usedUsd: total(rest) },
+    more:
+      count === 0
+        ? null
+        : { count, usedUsd: total(folded) + read.rest.usedUsd, canOpen: folded.length > 0 },
     apps:
       read.apps.length === 0
         ? null
@@ -445,6 +469,24 @@ export function threadBudgetBreakdown(
             calls: read.apps.reduce((sum, app) => sum + app.calls, 0),
           },
   };
+}
+
+const isThreadBudgetError = Schema.is(ThreadBudgetError);
+
+export function threadBudgetErrorWords(error: unknown, resolve: M = mSource): string | null {
+  if (!isThreadBudgetError(error)) return null;
+  switch (error.reason) {
+    case "dueAfterManager":
+      return resolve(msg("The thread above is due before that."));
+    case "noRoomAbove":
+      return resolve(msg("The budget above has no room for that."));
+    case "notAllowed":
+      return resolve(msg("You can't change this budget."));
+    case "machineTooOld":
+      return resolve(msg("Its machine needs a newer T3 Code for budgets."));
+    default:
+      return error.detail;
+  }
 }
 
 export function notCountedWords(

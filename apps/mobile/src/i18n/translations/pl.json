@@ -9236,7 +9236,6 @@
   "0e6f65452b924e78": [["duration"], " po terminie"],
   "503fa95dd2751f9f": "Po terminie",
   "ed3604c14baa5c2c": "Budżet wyczerpany",
-  "df763ae9fc700cf3": "Zatrzymano w terminie",
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
@@ -9278,6 +9277,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "Wątek nadrzędny ma wcześniejszy termin.",
+  "fde783b88a186a93": "Budżet nadrzędny nie ma na to miejsca.",
+  "6d45bb0f3a3c1a51": "Nie możesz zmienić tego budżetu.",
+  "ddd28774da5fe2bd": "Ta maszyna potrzebuje nowszej wersji T3 Code do obsługi budżetów.",
   "f335eeb33cd25318": [["machine"], " nie odpowiada. Jej wątki zatrzymają się same."],
   "d113406fe0979428": [
     [
@@ -9290,6 +9293,26 @@
         "other": [["models"], " nie mają ceny i nie są liczone."]
       }
     ]
+  ],
+  "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
+  "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "6d6c0a87089cc6f9": [
+    "Zatrzymano po terminie (",
+    ["time"],
+    "): wydano ",
+    ["used"],
+    " z budżetu ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Ostrzeżono agenta: ", ["timeLeft"], ", termin: ", ["time"]],
+  "99d1120c54a1331f": ["Ostrzeżono agenta: wydano ", ["used"], " z ", ["limit"]],
+  "27371e681109dcba": [
+    "Ostrzeżono agenta: wydano ",
+    ["used"],
+    " z ",
+    ["limit"],
+    ", ",
+    ["timeLeft"]
   ],
   "7648cd8201317d85": "Nieudane",
   "cfc3f175863ddf0f": "Zatrzymane",

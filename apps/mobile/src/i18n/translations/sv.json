@@ -8392,7 +8392,6 @@
   "0e6f65452b924e78": [["duration"], " sen"],
   "503fa95dd2751f9f": "Förfallen",
   "ed3604c14baa5c2c": "Budgeten slut",
-  "df763ae9fc700cf3": "Stoppad vid förfallotiden",
   "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
   "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
   "e885333e4a220d54": [
@@ -8432,6 +8431,10 @@
     ["stop"],
     "."
   ],
+  "a5950b9316b9269b": "Tråden ovanför förfaller före det.",
+  "fde783b88a186a93": "Budgeten ovanför har inte plats för det.",
+  "6d45bb0f3a3c1a51": "Du kan inte ändra den här budgeten.",
+  "ddd28774da5fe2bd": "Dess dator behöver ett nyare T3 Code för budgetar.",
   "f335eeb33cd25318": [["machine"], " svarar inte. Dess trådar stoppar av sig själva."],
   "d113406fe0979428": [
     [
@@ -8443,6 +8446,19 @@
       }
     ]
   ],
+  "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
+  "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "6d6c0a87089cc6f9": [
+    "Stoppad efter förfallotiden (",
+    ["time"],
+    "): ",
+    ["used"],
+    " använt av budgeten på ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agenten varnad: ", ["timeLeft"], ", förfaller: ", ["time"]],
+  "99d1120c54a1331f": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt"],
+  "27371e681109dcba": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt, ", ["timeLeft"]],
   "7648cd8201317d85": "Misslyckades",
   "cfc3f175863ddf0f": "Stoppad",
   "914c456caa0095e0": ["Läser in plugins för ", ["provider"]],

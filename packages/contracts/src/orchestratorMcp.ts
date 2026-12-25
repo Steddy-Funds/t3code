@@ -38,6 +38,7 @@ import {
   ThreadPullRequestLinkSource,
 } from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
+import { ThreadBudget, ThreadManagedFrom } from "./threadBudget.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { ThreadBudgetDueAbove } from "./threadBudget.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
@@ -971,6 +972,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       }),
     ).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES)),
   ),
+  budget: Schema.optional(ThreadBudget),
+  managedFrom: Schema.optional(ThreadManagedFrom),
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Sent as the thread's first message here, so its agent picks up where it left off. */
   continuationPrompt: Schema.optional(OrchestratorMcpPrompt),

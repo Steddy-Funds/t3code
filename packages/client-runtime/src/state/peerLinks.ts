@@ -253,17 +253,14 @@ export const hostReportsMoveBlockers = (
 
 /** Whether ThreadHandoff.start would accept a move the user starts now; mirror its refusals. */
 export const threadCanMoveNow = (
-  thread: Pick<
-    EnvironmentThreadShell,
-    "handoff" | "runtime" | "source" | "archivedAt" | "pendingBackgroundTasks"
-  >,
+  thread: Pick<EnvironmentThreadShell, "handoff" | "runtime" | "source" | "archivedAt">,
 ): boolean =>
   thread.archivedAt === null &&
   (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin)) &&
   threadCanStartHandoff(thread.handoff) &&
   !threadRuntimeIsActive(thread.runtime) &&
   thread.source.handoffBlocked !== true &&
-  !thread.pendingBackgroundTasks.some((task) => task.kind === "subagent");
+  thread.source.pendingBackgroundTasks?.some((task) => task.kind === "subagent") !== true;
 
 /**
  * The machine a move starts on before the user picks: `preferred` while it can take the thread,

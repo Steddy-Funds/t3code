@@ -17,8 +17,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as ThreadAppUsage from "../../src/appKeys/ThreadAppUsage.ts";
+import * as LinkStops from "../../src/auth/LinkStops.ts";
+import * as BudgetAppKeys from "../../src/budget/BudgetAppKeys.ts";
 import * as BudgetCounting from "../../src/budget/BudgetCounting.ts";
 import * as BudgetFigures from "../../src/budget/BudgetFigures.ts";
+import * as BudgetLinesHere from "../../src/budget/BudgetLinesHere.ts";
+import * as BudgetLinks from "../../src/budget/BudgetLinks.ts";
 import * as BudgetMessages from "../../src/budget/BudgetMessages.ts";
 import * as BudgetPauses from "../../src/budget/BudgetPauses.ts";
 import * as BudgetQuickAction from "../../src/budget/BudgetQuickAction.ts";
@@ -110,8 +114,22 @@ export const layers = (
   return {
     overTheOrchestrator: ThreadBudgetsLive.layer.pipe(
       Layer.provide(ThreadBudgetWorker.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+          BudgetLinks.layerNone,
+          BudgetAppKeys.layerNone,
+        ),
+      ),
       Layer.provide(BudgetMessages.layer),
       Layer.provide(BudgetPauses.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+          BudgetLinks.layerNone,
+          BudgetAppKeys.layerNone,
+        ),
+      ),
       Layer.provide(layerCounting(costs)),
       Layer.provide(
         Layer.mergeAll(

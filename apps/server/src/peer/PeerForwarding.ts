@@ -21,6 +21,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import { refuseStartWhileStopped } from "../budget/budgetRemoteStarts.ts";
+import { RemoteSenders, writesThere } from "../budget/RemoteSenders.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -180,6 +182,7 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+  const remoteSenders = yield* RemoteSenders;
 
   const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
     (toolName === "t3_thread_launch" ||
@@ -264,6 +267,10 @@ const make = Effect.gen(function* () {
       params,
     ).pipe(Effect.mapError(unavailable))) as Record<string, unknown>;
     const { environmentId: _target, ...args } = encoded;
+    if (caller !== undefined)
+      yield* refuseStartWhileStopped(caller, toolName, args, (threadId) =>
+        readThread(scope, environmentId, { threadId, limit: 1 }),
+      );
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
     // A pending upload lives here, so it cannot go with the call.
     if (Array.isArray(args.attachments) && args.attachments.length > 0) {
@@ -284,6 +291,8 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
+    if (caller !== undefined && writesThere(toolName, args))
+      yield* remoteSenders.record(environmentId, caller.id);
     const spendsSpareTokens = yield* isForSpareTokens(toolName, args, scope);
     const answer = yield* peers.call({
       environmentId,

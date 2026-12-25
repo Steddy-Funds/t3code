@@ -10,6 +10,7 @@ import {
   MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadPause,
   ProjectId,
   ProviderInstanceId,
   ProviderTurnId,
@@ -35,6 +36,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { refuseStartWhileStopped } from "../budget/budgetRemoteStarts.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -49,6 +51,7 @@ import type { ProjectionTimelinePageOptions } from "../orchestration-v2/Projecti
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { startRefusal } from "../orchestration-v2/ThreadPause.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -90,6 +93,11 @@ const nothingSeen: Seen = {
   clones: [],
   stops: [],
   forkKeys: [],
+};
+
+const stoppedByBudget: OrchestrationV2ThreadPause = {
+  cutRunId: null,
+  causes: [{ type: "budget", id: "budget:laptop", at: "2026-01-01T00:00:00.000Z" }],
 };
 
 const makeRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]): OrchestrationV2Run => ({
@@ -568,6 +576,10 @@ const seedLaptopThreads = Layer.effectDiscard(
         }),
         // Work another environment's link started on this laptop.
         linkOrigin: { sessionId: "session:desk", label: "T3 Code · Desk" },
+      },
+      {
+        ...liveThreadShell(ThreadId.make("thread:laptop-stopped"), { runtimeMode: "full-access" }),
+        pause: stoppedByBudget,
       },
     ];
     yield* eventSink.write({
@@ -1117,6 +1129,48 @@ it.effect("runs any tool that takes a linked environment there", () =>
         threadId: "thread:laptop-full",
         runtimeMode: "full-access",
       });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("starts nothing on a linked environment while a budget has the caller stopped", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, seen } = yield* setupLinked("full-access");
+      const starts = [
+        [
+          "t3_thread_launch",
+          { projectId: boxProject, title: "Start there", message: "Start there." },
+        ],
+        ["t3_thread_transfer", { threadId: boxThread, action: "fork" }],
+      ] as const;
+      for (const [name, args] of starts) {
+        const refused = yield* a.call("thread:laptop-stopped", name, {
+          environmentId: box.environmentId,
+          ...args,
+        });
+        expect(failureOf(refused), name).toMatchObject({
+          code: "invalid_request",
+          message: startRefusal(stoppedByBudget),
+        });
+      }
+      const send = {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        message: "Stop there.",
+      };
+      expect((yield* a.call("thread:laptop-stopped", "t3_thread_send", send)).isError).toBe(false);
+      const { launches, forkKeys, sends } = yield* Ref.get(seen);
+      expect([launches, forkKeys]).toEqual([[], []]);
+      expect(sends).toHaveLength(1);
+
+      const opening = yield* refuseStartWhileStopped(
+        { pause: stoppedByBudget },
+        "t3_thread_send",
+        send,
+        () => Effect.succeed({ recentRuns: [] }),
+      ).pipe(Effect.flip);
+      expect(opening.message).toBe(startRefusal(stoppedByBudget));
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

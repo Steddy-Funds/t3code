@@ -13036,6 +13036,46 @@
   "db1e3734340dd332": "Nie udało się zapisać uprawnienia routingu pull requestów",
   "f7b7925a1f069786": "Spróbuj ponownie przed opuszczeniem tego ekranu.",
   "126e9cbfa92cec84": "Wybieraj środowiska, którym ufasz, aby udostępniać dane PR i korzystać z dostępu do kontroli wersji drugiej strony. Włącz oba środowiska. Dotyczy to tylko tego klienta.",
+  "f8d4c476090f9a7f": ["Powiązano z ", ["environment"]],
+  "4705deaef3d4efeb": "Nie udało się usunąć powiązania",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["To powiązanie wygasło, ale nadal zatrzymuje ", ["count"], " wątek."],
+        "few": ["To powiązanie wygasło, ale nadal zatrzymuje ", ["count"], " wątki."],
+        "many": ["To powiązanie wygasło, ale nadal zatrzymuje ", ["count"], " wątków."],
+        "other": ["To powiązanie wygasło, ale nadal zatrzymuje ", ["count"], " wątku."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " wątek zatrzymany przez tamtejszy budżet ruszy dalej za 2 minuty, razem ze swoimi agentami."
+        ],
+        "few": [
+          ["count"],
+          " wątki zatrzymane przez tamtejszy budżet ruszą dalej za 2 minuty, razem ze swoimi agentami."
+        ],
+        "many": [
+          ["count"],
+          " wątków zatrzymanych przez tamtejszy budżet ruszy dalej za 2 minuty, razem ze swoimi agentami."
+        ],
+        "other": [
+          ["count"],
+          " wątku zatrzymanego przez tamtejszy budżet ruszy dalej za 2 minuty, razem ze swoimi agentami."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Usuń",
+  "bc8f9473b1100ba6": "Usuń",
   "98ea6718b81be04d": ["Uprawnienia dla ", ["environment"], " uległy zmianie"],
   "84e3d9146dd3e79f": "To połączenie nadal używa starych uprawnień, więc niektóre akcje mogą już być niedostępne. Sparuj ponownie nowym łączem z potrzebnymi Ci uprawnieniami.",
   "c3aeaa45820bf6e8": "Rozumiem",
@@ -16284,6 +16324,11 @@
   "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " nie jest online w T3 Code."],
   "8b02d3cdb4d6ac64": "Uruchom tam T3 Code, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "308cc6f4ce992c57": [
+    "Stare powiązanie nadal jest na ",
+    ["label"],
+    ". Odwołaj je tam w Ustawienia → Udostępnianie i dostęp."
+  ],
   "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
   "c484a6192b725afd": "Zatwierdzenia, pytania i niepowodzenia. Zakończone tury nie wysyłają powiadomień.",
   "733b1f24386eec96": "Nie udało się zaktualizować powiadomień",

@@ -1,13 +1,21 @@
-import type { EnvironmentId, ThreadBudgetLinkedMachine } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadBudgetLinkedMachine, ThreadId } from "@t3tools/contracts";
 
 export interface MachineCost {
   readonly environmentId: EnvironmentId;
   readonly costUsd: number;
 }
 
-export type MachineCosts = ReadonlyMap<EnvironmentId, number>;
+export interface LinkedCount {
+  readonly roots: ReadonlyArray<MachineCost & { readonly threadId: ThreadId }>;
+  readonly uncounted: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+}
 
-const NOT_SENT = { sentRevision: 0, confirmedRevision: null } as const;
+export const jointCount = (counts: ReadonlyArray<LinkedCount>): LinkedCount => ({
+  roots: counts.flatMap(({ roots }) => roots),
+  uncounted: counts.flatMap(({ uncounted }) => uncounted),
+});
+
+export type MachineCosts = ReadonlyMap<EnvironmentId, number>;
 
 export const highestCosts = (...reads: ReadonlyArray<Iterable<MachineCost>>): MachineCosts => {
   const highest = new Map<EnvironmentId, number>();
@@ -24,43 +32,32 @@ export const costsStoredIn = (
 export const costsOf = (costs: MachineCosts): ReadonlyArray<MachineCost> =>
   [...costs].map(([environmentId, costUsd]) => ({ environmentId, costUsd }));
 
+export const linkedOf = (costs: MachineCosts): ReadonlyArray<ThreadBudgetLinkedMachine> =>
+  [...costs].flatMap(([environmentId, usedUsd]) =>
+    usedUsd === 0 ? [] : [{ environmentId, usedUsd }],
+  );
+
 export const linkedWithCosts = (
   linked: ReadonlyArray<ThreadBudgetLinkedMachine>,
   costs: MachineCosts,
-): ReadonlyArray<ThreadBudgetLinkedMachine> => {
-  const stored = new Map(linked.map((machine) => [machine.environmentId, machine]));
-  return [
-    ...linked.map((machine) => ({
-      ...machine,
-      usedUsd: Math.max(machine.usedUsd, costs.get(machine.environmentId) ?? 0),
-    })),
-    ...[...costs].flatMap(([environmentId, usedUsd]) =>
-      stored.has(environmentId) || usedUsd === 0 ? [] : [{ environmentId, usedUsd, ...NOT_SENT }],
-    ),
-  ];
-};
-
-const later = (a: number | null, b: number | null) =>
-  a === null ? b : b === null ? a : Math.max(a, b);
+): ReadonlyArray<ThreadBudgetLinkedMachine> =>
+  linkedOf(highestCosts(costsStoredIn(linked), costsOf(costs)));
 
 export const mergedLinked = (
   current: ReadonlyArray<ThreadBudgetLinkedMachine>,
   next: ReadonlyArray<ThreadBudgetLinkedMachine>,
-): ReadonlyArray<ThreadBudgetLinkedMachine> => {
-  const merged = new Map(current.map((machine) => [machine.environmentId, machine]));
-  for (const machine of next) {
-    const known = merged.get(machine.environmentId);
-    merged.set(
-      machine.environmentId,
-      known === undefined
-        ? machine
-        : {
-            environmentId: machine.environmentId,
-            usedUsd: Math.max(known.usedUsd, machine.usedUsd),
-            sentRevision: Math.max(known.sentRevision, machine.sentRevision),
-            confirmedRevision: later(known.confirmedRevision, machine.confirmedRevision),
-          },
-    );
-  }
-  return [...merged.values()];
+) => linkedWithCosts(current, highestCosts(costsStoredIn(next)));
+
+export const summedCosts = (reads: Iterable<MachineCost>): MachineCosts => {
+  const sums = new Map<EnvironmentId, number>();
+  for (const { environmentId, costUsd } of reads)
+    sums.set(environmentId, costUsd + (sums.get(environmentId) ?? 0));
+  return sums;
 };
+
+export const silentUsdOf = (held: MachineCosts, answered: MachineCosts) =>
+  costsOf(held).reduce(
+    (sum, { environmentId, costUsd }) =>
+      sum + Math.max(0, costUsd - (answered.get(environmentId) ?? 0)),
+    0,
+  );

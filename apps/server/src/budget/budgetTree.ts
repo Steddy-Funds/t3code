@@ -21,6 +21,7 @@ export interface BudgetThread {
     readonly threadId: ThreadId;
   } | null;
   readonly linkSessionId: string | null;
+  readonly linkLabel: string | null;
   readonly isLaunchedOverLink: boolean;
   readonly isArchived: boolean;
   readonly isDeleted: boolean;
@@ -50,6 +51,24 @@ export const managersOf = (
   }
   return managers;
 };
+
+export const COUNT_AT_REST_EVERY_MS = 10 * 60_000;
+const COUNT_AGAIN_AFTER_MS = 60_000;
+
+export const countedAtRest = (
+  count: { readonly uncounted: ReadonlyArray<unknown> } | null,
+  now: DateTime.Utc,
+) =>
+  count !== null && count.uncounted.length === 0
+    ? now.epochMilliseconds
+    : now.epochMilliseconds - COUNT_AT_REST_EVERY_MS + COUNT_AGAIN_AFTER_MS;
+
+export const areAtRest = (
+  threads: ReadonlyArray<BudgetThread>,
+  under: ReadonlyArray<BudgetThread>,
+) =>
+  threads.every(({ isSettled, isArchived, isDeleted }) => isSettled || isArchived || isDeleted) &&
+  ![...threads, ...under].some(({ isAtWork }) => isAtWork);
 
 export const isTopThread = (tree: BudgetTree, thread: BudgetThread) =>
   thread.remoteManager === null &&
@@ -100,6 +119,7 @@ export const actorOf = (
   thread: BudgetThread,
   managers: ReadonlyArray<BudgetThread>,
   hereId: EnvironmentId,
+  callerSessions: ReadonlySet<string>,
 ): BudgetActor => {
   if (by.type === "user") return "user";
   if (by.environmentId === undefined || by.environmentId === hereId) {
@@ -112,8 +132,8 @@ export const actorOf = (
     place !== null && place.environmentId === environmentId && place.threadId === threadId;
   const isAbove = [thread, ...managers].some(
     ({ linkSessionId, remoteManager, budgetsAbove }) =>
-      by.linkSessionId !== undefined &&
-      linkSessionId === by.linkSessionId &&
+      linkSessionId !== null &&
+      callerSessions.has(linkSessionId) &&
       (isCaller(remoteManager) || budgetsAbove.some(({ from }) => isCaller(from))),
   );
   return isAbove ? "above" : "other";

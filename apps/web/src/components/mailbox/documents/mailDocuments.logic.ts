@@ -38,9 +38,9 @@ export function withoutDocumentFiles(message: AgentMailMessage): AgentMailMessag
 
 export function mailDocumentFile(
   message: Pick<AgentMailMessage, "files">,
-  document: MailDocument,
+  fileName: string,
 ): MailFileView | undefined {
-  return message.files.find(({ name }) => name === document.file);
+  return message.files.find(({ name }) => name === fileName);
 }
 
 export function resolveActiveDocumentIndex(

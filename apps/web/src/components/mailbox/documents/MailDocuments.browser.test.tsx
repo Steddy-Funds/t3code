@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   MailFile,
   MailId,
+  MailMessageId,
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
@@ -26,7 +27,7 @@ import {
   MailTextCommentViewport,
 } from "../MailTextComments";
 import { MailText } from "../MailText";
-import { MailDocuments } from "./MailDocuments";
+import { MailDocumentBody, MailDocuments } from "./MailDocuments";
 import { VERY_LONG_DOCUMENT_CHARS, withoutDocumentFiles } from "./mailDocuments.logic";
 
 const environmentId = EnvironmentId.make("mail-docs-env");
@@ -38,7 +39,7 @@ const makeMailId = (suffix: string) =>
   MailId.make(`3f2b8c1e-5d4a-4c6b-9e7f-${suffix.padStart(12, "0")}`);
 
 const makeFile = (
-  sha256: string,
+  sha256: MailFile["sha256"],
   name: string,
   overrides: Partial<{
     readonly mimeType: string;
@@ -75,10 +76,12 @@ function mockConnection() {
 function Subject({
   mailId,
   message,
+  fileName,
   onReply,
 }: {
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
+  readonly fileName?: string;
   readonly onReply?: (reply: MailReply) => void;
 }) {
   const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
@@ -111,15 +114,27 @@ function Subject({
       >
         <div ref={setViewport} className="mx-auto w-full max-w-172 p-4">
           <MailTextCommentViewport viewport={viewport}>
-            <MailCommentableText seq={message.seq} file={null}>
-              <MailText environmentId={environmentId} message={withoutDocumentFiles(message)} />
-            </MailCommentableText>
-            <MailDocuments
-              environmentId={environmentId}
-              mailId={mailId}
-              message={message}
-              machine="Laptop"
-            />
+            {fileName !== undefined ? (
+              <MailDocumentBody
+                environmentId={environmentId}
+                mailId={mailId}
+                message={message}
+                machine="Laptop"
+                fileName={fileName}
+              />
+            ) : (
+              <>
+                <MailCommentableText seq={message.seq} file={null}>
+                  <MailText environmentId={environmentId} message={withoutDocumentFiles(message)} />
+                </MailCommentableText>
+                <MailDocuments
+                  environmentId={environmentId}
+                  mailId={mailId}
+                  message={message}
+                  machine="Laptop"
+                />
+              </>
+            )}
           </MailTextCommentViewport>
           <div className="mt-6">
             <MailCommentStrip />
@@ -557,6 +572,59 @@ describe("MailDocuments", () => {
       .click();
     await expect.element(toc.getByRole("img", { name: "1 comment" })).toBeVisible();
     await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+  });
+
+  it("opens a card's file without contents and saves a comment on that file", async () => {
+    await page.viewport(1280, 800);
+    using _connection = mockConnection();
+    const message: AgentMailMessage = {
+      id: MailMessageId.make("3f2b8c1e-5d4a-4c6b-9e7f-000000000007"),
+      seq: 7,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: "Compare the two plans.",
+      files: [makeFile(makeHash("7a"), "first.md"), makeFile(makeHash("7b"), "second.md")],
+    };
+    using _addresses = vi
+      .spyOn(assetEnvironment, "createUrl")
+      .mockImplementation(({ input: { resource } }) =>
+        Atom.make(
+          AsyncResult.success({
+            relativeUrl:
+              resource._tag === "mail-file" && resource.sha256 === makeHash("7b")
+                ? "/__test-mail-docs/7/second"
+                : "/other",
+            expiresAt: 4_000_000_000_000,
+          }),
+        ),
+      );
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (input === `${location.origin}/__test-mail-docs/7/second`) {
+        return Promise.resolve(new Response("Switch regions on Monday."));
+      }
+      return realFetch(input, init);
+    });
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <Subject mailId={makeMailId("7")} message={message} fileName="second.md" onReply={onReply} />,
+    );
+    const passage = screen.getByText("Switch regions on Monday.");
+    await expect.element(passage).toBeVisible();
+    await expect.element(screen.getByRole("navigation")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("second.md");
+    await passage.hover();
+    await page.getByRole("button", { name: "Comment on section" }).click();
+    await page.getByRole("textbox").fill("Move it to Tuesday");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+    expect(onReply.mock.lastCall?.[0].comments).toMatchObject([
+      {
+        seq: 7,
+        text: "Move it to Tuesday",
+        on: { what: "text", file: "second.md", quote: "Switch regions on Monday." },
+      },
+    ]);
   });
 
   it("leaves a mail with one long body and no documents unchanged", async () => {

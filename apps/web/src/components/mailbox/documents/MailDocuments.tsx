@@ -4,7 +4,7 @@ import {
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailDocument, MailFileView, MailId } from "@t3tools/contracts";
+import type { EnvironmentId, MailFileView, MailId } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -48,17 +48,15 @@ function cacheDocumentText(key: string, text: string) {
   }
 }
 
-export function MailDocuments({
-  environmentId,
-  mailId,
-  message,
-  machine,
-}: {
+interface MailDocumentsProps {
   readonly environmentId: EnvironmentId;
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
   readonly machine: string;
-}) {
+}
+
+export function MailDocuments(props: MailDocumentsProps) {
+  const { message } = props;
   const documents = mailDocumentsOf(message);
   const { messages, comments } = useMailTextComments();
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -75,14 +73,7 @@ export function MailDocuments({
   if (activeDocument === undefined) return null;
 
   const commentCounts = mailDocumentCommentCounts(messages, comments, message.seq);
-  const activeFile = mailDocumentFile(message, activeDocument);
   const { previous, next } = adjacentMailDocuments(documents, activeIndex);
-  const minCommentOffset = highestDocumentCommentOffset(
-    messages,
-    comments,
-    message.seq,
-    activeDocument.file,
-  );
   const gridColsClass =
     documents.length === 1 ? "grid-cols-1" : documents.length === 2 ? "grid-cols-2" : "grid-cols-3";
 
@@ -195,15 +186,8 @@ export function MailDocuments({
 
       <div className="mt-4">
         <MailDocumentBody
-          key={`${activeDocument.file}:${activeFile?.sha256 ?? ""}`}
-          environmentId={environmentId}
-          mailId={mailId}
-          message={message}
-          documents={documents}
-          document={activeDocument}
-          file={activeFile}
-          machine={machine}
-          minCommentOffset={minCommentOffset}
+          {...props}
+          fileName={activeDocument.file}
           onOpenDocument={(file) => openDocument(file, true)}
         />
       </div>
@@ -316,28 +300,32 @@ function DocumentCommentBadge({
   );
 }
 
-function MailDocumentBody({
+interface MailDocumentBodyProps extends MailDocumentsProps {
+  readonly fileName: string;
+  readonly onOpenDocument?: (file: string) => void;
+}
+
+export function MailDocumentBody(props: MailDocumentBodyProps) {
+  const file = mailDocumentFile(props.message, props.fileName);
+  return (
+    <MailDocumentContent
+      key={`${props.message.id}:${props.fileName}:${file?.sha256 ?? ""}`}
+      {...props}
+      file={file}
+    />
+  );
+}
+
+function MailDocumentContent({
   environmentId,
   mailId,
   message,
-  documents,
-  document,
   file,
   machine,
-  minCommentOffset,
   onOpenDocument,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly mailId: MailId;
-  readonly message: AgentMailMessage;
-  readonly documents: ReadonlyArray<MailDocument>;
-  readonly document: MailDocument;
-  readonly file: MailFileView | undefined;
-  readonly machine: string;
-  readonly minCommentOffset: number;
-  readonly onOpenDocument: (file: string) => void;
-}) {
+}: MailDocumentBodyProps & { readonly file: MailFileView | undefined }) {
   const gt = useGT();
+  const { messages, comments } = useMailTextComments();
   const resource =
     file !== undefined && file.state === "here"
       ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
@@ -483,6 +471,7 @@ function MailDocumentBody({
     );
   }
 
+  const minCommentOffset = highestDocumentCommentOffset(messages, comments, message.seq, file.name);
   const split = expanded
     ? { shown: loaded.text, truncated: false }
     : splitLongDocument(loaded.text, VERY_LONG_DOCUMENT_CHARS, minCommentOffset);
@@ -491,15 +480,17 @@ function MailDocumentBody({
   const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
     const referenced = linkedMailFile(message.files, { kind, contextId });
     if (referenced === undefined) return label;
-    const targetDocument = documents.find((entry) => entry.file === referenced.name);
+    const targetDocument = message.documents?.find((entry) => entry.file === referenced.name);
     if (targetDocument !== undefined) {
+      const title = label === targetDocument.file ? targetDocument.title : label;
+      if (!onOpenDocument) return title;
       return (
         <button
           type="button"
           className="cursor-pointer font-medium text-primary underline-offset-3 hover:underline"
           onClick={() => onOpenDocument(targetDocument.file)}
         >
-          {label}
+          {title}
         </button>
       );
     }
@@ -512,7 +503,7 @@ function MailDocumentBody({
 
   return (
     <div data-mail-document-state="ready">
-      <MailCommentableText seq={message.seq} file={document.file}>
+      <MailCommentableText seq={message.seq} file={file.name}>
         <ChatMarkdown
           text={linked.text}
           cwd={undefined}

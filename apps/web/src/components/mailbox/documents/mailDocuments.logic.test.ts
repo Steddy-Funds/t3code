@@ -85,8 +85,8 @@ describe("mailDocuments.logic", () => {
     expect(resolveActiveDocumentIndex(docs, "missing.md")).toBe(0);
     expect(resolveActiveDocumentIndex([], null)).toBe(-1);
 
-    expect(mailDocumentFile(message, docs[0]!)?.name).toBe("partitioning.md");
-    expect(mailDocumentFile(message, docs[2]!)).toBeUndefined();
+    expect(mailDocumentFile(message, "partitioning.md")?.name).toBe("partitioning.md");
+    expect(mailDocumentFile(message, "guardrails.md")).toBeUndefined();
 
     expect(adjacentMailDocuments(docs, 0)).toEqual({
       previous: null,

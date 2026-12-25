@@ -116,8 +116,8 @@ import {
   threadEnvironment,
   threadStateAtom,
   unconfirmedEnvironmentAtom,
-  visitThread,
 } from "../../state/threads.ts";
+import { threadVisitTracker } from "../../state/threadVisits.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
@@ -473,6 +473,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   );
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   useAtomMount(threadStreamHaptics(threadRef));
+  useAtomMount(threadVisitTracker(threadRef));
 
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
   const syncingMessages = useSyncingMessages(threadRef, thread !== null);
@@ -533,10 +534,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   // The route's subtitle stands in until the project reaches this client.
   const projectTitle =
     useAtomValue(environmentProjects.projectsAtom, selectProjectTitle) ?? params.subtitle;
-
-  useEffect(() => {
-    void visitThread(threadRef);
-  }, [threadRef]);
 
   useEffect(() => {
     if (projectId === null) return;

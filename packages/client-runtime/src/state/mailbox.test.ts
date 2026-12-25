@@ -1,7 +1,12 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chosenMailbox, machinesWithAnotherMailbox, nextMailboxView } from "./mailbox.ts";
+import {
+  chosenMailbox,
+  machinesToTell,
+  machinesWithAnotherMailbox,
+  nextMailboxView,
+} from "./mailbox.ts";
 
 const laptop = EnvironmentId.make("laptop");
 const server = EnvironmentId.make("server");
@@ -29,6 +34,13 @@ describe("which machine holds the mail", () => {
     expect(
       machinesWithAnotherMailbox(machines, server).map(({ environmentId }) => environmentId),
     ).toEqual([elsewhere]);
+  });
+
+  it("stays with the picked machine once the others are gone", () => {
+    const before = [machine(laptop, null), machine(server, null)];
+    const told = new Set(machinesToTell(before, server).map(({ environmentId }) => environmentId));
+    const later = [machine(server, told.has(server) ? server : null), machine(elsewhere, null)];
+    expect(chosenMailbox(later, elsewhere)).toBe(server);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   nextShownSeq,
   openMailReply,
   replyWithChip,
+  restoredMailDraft,
   savedMailDraft,
   sentMailDraft,
   undoneMailDraft,
@@ -80,7 +81,7 @@ describe("the draft", () => {
 
   it("is empty after a send, and its words don't return with the old copy", () => {
     const before = mail([agent(1)], "Ship it");
-    const sent = sentMailDraft(before, messageId(2));
+    const sent = sentMailDraft(before);
     expect(mailDraftReply(sent, before)).toEqual(EMPTY_MAIL_REPLY);
     expect(mailDraftReply(sent, mail([agent(1), user(2, "Ship it")])).text).toBe("");
     const undoneElsewhere = mail([agent(1)], "Ship it", "2026-12-25T12:00:09.000Z");
@@ -89,7 +90,7 @@ describe("the draft", () => {
 
   it("keeps words typed right after a send, equal ones too", () => {
     const before = mail([agent(1)], "ok");
-    const next = typed(sentMailDraft(before, messageId(2)), before, "ok");
+    const next = typed(sentMailDraft(before), before, "ok");
     expect(next.newest).toBe(2);
     expect(mailDraftReply(next, mail([agent(1), user(2, "ok")])).text).toBe("ok");
   });
@@ -115,6 +116,43 @@ describe("the draft", () => {
     });
     expect(undone.reply).toEqual(words("First\n\nSecond"));
     expect(undone.newest).toBe(1);
+  });
+
+  it("never brings an action back that the user took back, on another device either", () => {
+    const reply = { ...words("Not yet"), action: { id: "ship", label: "Ship" } };
+    const undoneElsewhere = { messages: [agent(1)], draft: { reply, savedAt: at } };
+    expect(mailDraftReply(undefined, undoneElsewhere)).toEqual(words("Not yet"));
+    expect(typed(undefined, undoneElsewhere, "Wait").reply).toEqual(words("Wait"));
+  });
+
+  it("stays through any number of saves, though the mail still has the draft it began with", () => {
+    const on = mail([agent(1)], "Old");
+    let local = typed(undefined, on, "0");
+    for (let save = 1; save <= 30; save += 1) {
+      local = savedMailDraft(local, local);
+      expect(mailDraftReply(local, on).text).toBe(`${save - 1}`);
+      local = typed(local, on, `${save}`);
+    }
+  });
+
+  it("shows an undone message at once, and only once when it is undone twice", () => {
+    const on = mail([agent(1), user(2, "Hello")]);
+    const undo = { messageId: messageId(2), reply: words("Hello") };
+    const undone = undoneMailDraft(undefined, on, undo);
+    expect(mailDraftReply(undone, on).text).toBe("Hello");
+    expect(mailDraftReply(typed(undone, on, "Hello you"), on).text).toBe("Hello you");
+    expect(undoneMailDraft(undefined, mail([agent(1)], "Hello"), undo).reply.text).toBe("Hello");
+  });
+
+  it.each([
+    ["the longer of two versions", "half a sen", "half a sentence", "half a sentence"],
+    ["both, when they differ", "from here", "from the phone", "from the phone\n\nfrom here"],
+  ])("brings back after a reload %s", (_, here, there, expected) => {
+    const restored = restoredMailDraft({ reply: words(here), newest: 1, basedOn: null });
+    const on = mail([agent(1)], there);
+    expect(mailDraftReply(restored, on).text).toBe(expected);
+    expect(typed(restored, on, "next").reply.text).toBe("next");
+    expect(mailDraftReply(restored, mail([agent(1)])).text).toBe(here);
   });
 
   it("names a new picture apart from those of earlier messages, so an undo never brings two of one name", () => {

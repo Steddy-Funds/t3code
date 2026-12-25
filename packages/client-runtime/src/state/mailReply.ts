@@ -148,68 +148,109 @@ const bothFiles = (
   ),
 ];
 
-function mailReplyAfterUndo(undone: MailReply, newer: MailReply): MailReply {
-  const { action: _, ...back } = undone;
-  const commentIds = new Set(back.comments.map(({ id }) => id));
+const withoutAction = ({ action: _, ...reply }: MailReply): MailReply => reply;
+
+function bothReplies(first: MailReply, then: MailReply, text: string): MailReply {
+  const commentIds = new Set(first.comments.map(({ id }) => id));
   return {
-    text: [back.text, newer.text].filter((text) => text.trim() !== "").join("\n\n"),
-    answers: { ...back.answers, ...newer.answers },
-    comments: [...back.comments, ...newer.comments.filter(({ id }) => !commentIds.has(id))],
-    files: bothFiles(back.files, newer.files),
+    text,
+    answers: { ...first.answers, ...then.answers },
+    comments: [...first.comments, ...then.comments.filter(({ id }) => !commentIds.has(id))],
+    files: bothFiles(first.files, then.files),
   };
+}
+
+const inTwoParagraphs = (first: string, then: string): string =>
+  [first, then].filter((text) => text.trim() !== "").join("\n\n");
+
+const undoneInFront = (undone: MailReply, newer: MailReply): MailReply =>
+  bothReplies(
+    undone,
+    newer,
+    newer.text === undone.text || newer.text.startsWith(`${undone.text}\n`)
+      ? newer.text
+      : inTwoParagraphs(undone.text, newer.text),
+  );
+
+function bothVersions(theirs: MailReply, ours: MailReply): MailReply {
+  const longer = [theirs.text, ours.text].find(
+    (text) => text.startsWith(theirs.text) && text.startsWith(ours.text),
+  );
+  return bothReplies(theirs, ours, longer ?? inTwoParagraphs(theirs.text, ours.text));
 }
 
 export interface LocalMailDraft {
   readonly reply: MailReply;
   readonly newest: number;
   readonly unsaved: boolean;
+  readonly basedOn: string | null;
   readonly saved: ReadonlyArray<MailReply>;
-  readonly sent?: { readonly messageId: MailMessageId; readonly draftSavedAt: string | null };
+  readonly undone: ReadonlyArray<MailMessageId>;
+  readonly restored?: true;
 }
+
+export type StoredMailDraft = Pick<LocalMailDraft, "reply" | "newest" | "basedOn">;
+
+export const restoredMailDraft = (stored: StoredMailDraft): LocalMailDraft => ({
+  ...stored,
+  unsaved: true,
+  saved: [],
+  undone: [],
+  restored: true,
+});
 
 type MailWithDraft = Pick<MailDetail, "draft"> & { readonly messages: MailMessages };
 
 const savedAtOf = (draft: MailDetail["draft"]): string | null => draft?.savedAt ?? null;
 
-const wasSent = ({ reply, newest }: LocalMailDraft, messages: MailMessages): boolean =>
-  messages
-    .filter(isUserMessage)
-    .some((message) => message.seq > newest && message.reply.text.trim() === reply.text.trim());
+const knowsDraft = ({ basedOn, saved }: LocalMailDraft, draft: MailDetail["draft"]): boolean =>
+  draft === null ||
+  draft.savedAt === basedOn ||
+  saved.some((each) => Equal.equals(each, withoutAction(draft.reply)));
+
+const wentWith = (sent: MailReply, draft: MailReply): boolean =>
+  sent.text.trim() === draft.text.trim() &&
+  Object.keys(draft.answers).every((id) => id in sent.answers) &&
+  draft.comments.every(({ id }) => sent.comments.some((comment) => comment.id === id)) &&
+  draft.files.every(({ name }) => sent.files.some((file) => file.name === name));
 
 export function localMailDraftStands(
   local: LocalMailDraft,
   { draft, messages }: MailWithDraft,
 ): boolean {
-  if (local.unsaved) return isMailReplyEmpty(local.reply) || !wasSent(local, messages);
-  if (local.sent !== undefined) {
-    const { messageId, draftSavedAt } = local.sent;
-    return !messages.some(({ id }) => id === messageId) && draftSavedAt === savedAtOf(draft);
-  }
-  if (messages.some((message) => isUserMessage(message) && message.seq > local.newest))
-    return false;
-  return draft === null || local.saved.some((saved) => Equal.equals(saved, draft.reply));
+  const sentSince = messages
+    .filter(isUserMessage)
+    .filter(({ id, seq }) => seq > local.newest && !local.undone.includes(id));
+  return local.unsaved
+    ? isMailReplyEmpty(local.reply) || !sentSince.some(({ reply }) => wentWith(reply, local.reply))
+    : sentSince.length === 0 && knowsDraft(local, draft);
 }
 
-export const mailDraftReply = (
+export function mailDraftReply(
   local: LocalMailDraft | undefined,
   mail: MailWithDraft | null,
-): MailReply =>
-  local !== undefined && (mail === null || localMailDraftStands(local, mail))
-    ? local.reply
-    : (mail?.draft?.reply ?? EMPTY_MAIL_REPLY);
+): MailReply {
+  const theirs = mail?.draft ? withoutAction(mail.draft.reply) : EMPTY_MAIL_REPLY;
+  if (local === undefined || (mail !== null && !localMailDraftStands(local, mail))) return theirs;
+  return local.restored && mail !== null && !knowsDraft(local, mail.draft)
+    ? bothVersions(theirs, local.reply)
+    : local.reply;
+}
 
 export function editedMailDraft(
   local: LocalMailDraft | undefined,
   mail: MailWithDraft | null,
   change: (reply: MailReply) => MailReply,
 ): LocalMailDraft {
-  const stands = local !== undefined && (mail === null || localMailDraftStands(local, mail));
-  const known = mail?.draft ? [mail.draft.reply] : [];
+  const kept =
+    local !== undefined && (mail === null || localMailDraftStands(local, mail)) ? local : undefined;
   return {
     reply: change(mailDraftReply(local, mail)),
-    newest: Math.max(stands ? local.newest : 0, newestMailSeq(mail?.messages ?? [])),
+    newest: Math.max(kept?.newest ?? 0, newestMailSeq(mail?.messages ?? [])),
     unsaved: true,
-    saved: stands ? local.saved : known,
+    basedOn: mail === null ? (kept?.basedOn ?? null) : savedAtOf(mail.draft),
+    saved: kept?.saved ?? [],
+    undone: kept?.undone ?? [],
   };
 }
 
@@ -225,26 +266,30 @@ export const savedMailDraft = (
   saved: [...local.saved, saved.reply].slice(-SAVES_REMEMBERED),
 });
 
-export const sentMailDraft = (mail: MailWithDraft, messageId: MailMessageId): LocalMailDraft => ({
+export const sentMailDraft = (mail: MailWithDraft): LocalMailDraft => ({
   reply: EMPTY_MAIL_REPLY,
   newest: newestMailSeq(mail.messages) + 1,
   unsaved: false,
-  saved: mail.draft ? [mail.draft.reply] : [],
-  sent: { messageId, draftSavedAt: savedAtOf(mail.draft) },
+  basedOn: savedAtOf(mail.draft),
+  saved: [],
+  undone: [],
 });
 
 export function undoneMailDraft(
   local: LocalMailDraft | undefined,
   mail: MailWithDraft | null,
-  undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
+  { messageId, reply }: { readonly messageId: MailMessageId; readonly reply: MailReply },
 ): LocalMailDraft {
+  const undone = withoutAction(reply);
   return {
-    reply: mailReplyAfterUndo(undone.reply, mailDraftReply(local, mail)),
+    reply: undoneInFront(undone, mailDraftReply(local, mail)),
     newest:
       mail === null
         ? (local?.newest ?? 1)
-        : newestMailSeq(mail.messages.filter(({ id }) => id !== undone.messageId)),
+        : newestMailSeq(mail.messages.filter(({ id }) => id !== messageId)),
     unsaved: true,
-    saved: mail?.draft ? [mail.draft.reply] : [],
+    basedOn: savedAtOf(mail?.draft ?? null),
+    saved: [undone],
+    undone: [...(local?.undone ?? []), messageId],
   };
 }

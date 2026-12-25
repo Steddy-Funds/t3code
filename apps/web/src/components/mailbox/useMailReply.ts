@@ -15,15 +15,23 @@ import {
   waitingAgentMessages,
   withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
-import { type MailAnswer, type MailDetail, mailOpenAsks, type MailReply } from "@t3tools/contracts";
+import {
+  MAIL_REPLY_MAX_FILES,
+  type MailAnswer,
+  type MailDetail,
+  mailOpenAsks,
+  type MailReply,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { toastManager } from "../ui/toast";
-import { changeMailDraft, type MailRef, useMailDraft } from "./mailDraft";
+import { changeMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
 import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
+import type { MailRef } from "./mailStorage";
 import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
 
 export type MailReplyControl = ReturnType<typeof useMailReply>;
@@ -36,6 +44,9 @@ export function useMailReply(
   const gt = useGT();
   const m = useMessages();
   const draft = useMailDraft(ref, mail);
+  const resume = useStableCallback(() => resumeMailDraft(ref));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept in this browser goes to the mailbox once its mail is read
+  useEffect(resume, [resume]);
   const uploads = useMailUploads(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
@@ -48,6 +59,7 @@ export function useMailReply(
   if (shownSeq !== shownBefore) setShownSeq(shownSeq);
 
   const messages = shownMailMessages(mail.messages, shownSeq);
+  const seen = newestAgentSeq(messages);
   const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
@@ -73,7 +85,10 @@ export function useMailReply(
       toastManager.add({
         type: "warning",
         title: gt`Lost the connection while sending`,
-        description: gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+        description:
+          result.what === "done"
+            ? gt`This mail may be closed already.`
+            : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
       });
     }
     if (result.state === "refused") {
@@ -84,11 +99,13 @@ export function useMailReply(
       });
     }
   };
-  const send = async (typed: MailReply) => {
+  const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
+    const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
     if (!canReply || uploads.length > 0 || isMailReplyEmpty(typed)) return;
-    if (waiting.length > 0) return tellMovedOn(newestAgentSeq(mail.messages));
-    settle(await sendMailReply(ref, mail, newestAgentSeq(messages), typed));
-  };
+    const newest = newestAgentSeq(mail.messages);
+    if (seen < newest) return tellMovedOn(newest);
+    settle(await sendMailReply(ref, mail, seen, typed));
+  });
 
   return {
     mailRef: ref,
@@ -113,6 +130,13 @@ export function useMailReply(
       change((before) => ({ ...before, files: before.files.filter((file) => file.name !== name) })),
     addFiles: (files: ReadonlyArray<File>) => {
       if (!canReply || sending || files.length === 0) return;
+      if (reply.files.length + uploads.length + files.length > MAIL_REPLY_MAX_FILES) {
+        toastManager.add({
+          type: "error",
+          title: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,
+        });
+        return;
+      }
       addMailFiles(ref, mail.messages, files, (file, error) =>
         toastManager.add({
           type: "error",
@@ -122,8 +146,8 @@ export function useMailReply(
       );
     },
     stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),
-    send: (text: string) => void send({ ...reply, text }),
-    sendChip: (chip: MailChip, text: string) => void send(replyWithChip({ ...reply, text }, chip)),
-    finish: async () => settle(await finishMail(ref, newestAgentSeq(messages))),
+    seen,
+    send,
+    finish: async () => settle(await finishMail(ref, seen)),
   };
 }

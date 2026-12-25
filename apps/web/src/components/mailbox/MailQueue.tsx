@@ -17,6 +17,7 @@ import { useMailboxState, useStuckMail } from "~/state/mailbox";
 
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
+import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
@@ -107,12 +108,16 @@ function MailRow({
   icon: MailProjectIcon | null | undefined;
   isOpen: boolean;
 }) {
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
   return (
     <Link
       to="/mailbox/$mailId"
       params={{ mailId: mail.id }}
       aria-current={isOpen ? "page" : undefined}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+      }}
       className={cn(
         "flex w-full min-w-0 gap-2 rounded-lg px-2 py-1.5 outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
         isOpen

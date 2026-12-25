@@ -573,7 +573,7 @@ export const CodexDriver: ProviderDriver<
       textGeneration,
       investigatesCheckout: true,
       gatewayAccess: codexGatewayAccess(fileSystem, processEnv, effectiveConfig),
-      apiAddress: codexApiAddress(fileSystem, processEnv, effectiveConfig),
+      apiAddress: () => codexApiAddress(fileSystem, processEnv, effectiveConfig),
     } satisfies ProviderInstance;
   }),
 };

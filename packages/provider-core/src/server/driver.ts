@@ -87,7 +87,7 @@ export interface ProviderInstance {
   /** When the login's allowance is narrower than the session credential binding. */
   readonly usageLimitKey?: string;
   readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
-  readonly apiAddress?: Effect.Effect<string | undefined>;
+  readonly apiAddress?: (cwd?: string) => Effect.Effect<string | undefined>;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

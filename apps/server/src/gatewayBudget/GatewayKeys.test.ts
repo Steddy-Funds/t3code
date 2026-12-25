@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
@@ -51,6 +52,7 @@ const saved = {
 
 type Message = Partial<OrchestrationV2ConversationMessage>;
 const typed: Message = { createdBy: "user", creationSource: "web" };
+const onPhone: Message = { ...typed, creationSource: "mobile" };
 const byAgent: Message = { createdBy: "agent", creationSource: "mcp" };
 const bySchedule: Message = { ...typed, scheduledTaskId: ScheduledTaskId.make("task:nightly") };
 const notice: Message = {
@@ -88,6 +90,7 @@ const sentOverALink = {
 const makeServer = (options: {
   readonly gatewayBudget?: ServerSettingsPatch["gatewayBudget"];
   readonly addressReads?: Array<ProviderInstanceId>;
+  readonly instanceChanges?: PubSub.PubSub<void>;
   readonly lines?: Array<unknown>;
   readonly vaultHolds?: string;
 }) => {
@@ -100,11 +103,15 @@ const makeServer = (options: {
       ...empty,
       getInstance: (instanceId: ProviderInstanceId) =>
         Effect.succeed({
-          apiAddress: Effect.sync(() => {
-            options.addressReads?.push(instanceId);
-            return addressOf(instanceId);
-          }),
+          apiAddress: (cwd?: string) =>
+            Effect.sync(() => {
+              options.addressReads?.push(instanceId);
+              return cwd === "/goes-elsewhere" ? "https://other.example" : addressOf(instanceId);
+            }),
         } as unknown as ProviderInstance),
+      subscribeChanges: options.instanceChanges
+        ? PubSub.subscribe(options.instanceChanges)
+        : empty.subscribeChanges,
     })),
   ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
   const layerSecrets = Layer.succeed(
@@ -154,6 +161,7 @@ describe("GatewayKeys", () => {
     ["the user's own side chat", lineage({ sideChat: true }), [typed], "user"],
     ["an agent started, never typed in", agents, [byAgent, notice], "own"],
     ["an agent started and the user typed in", agents, [byAgent, typed], "user"],
+    ["an agent started and the user typed in on the phone", agents, [byAgent, onPhone], "user"],
     ["an agent started and the user only answered a question in", agents, [byAgent, answer], "own"],
     ["an agent started and the user only gave an approval in", agents, [byAgent, feedback], "own"],
     ["a schedule opened", {}, [bySchedule], "own"],
@@ -166,20 +174,16 @@ describe("GatewayKeys", () => {
     ["an agent's side chat the user typed in", agentsSideChat, [byAgent, typed], "own"],
     ["a child of a linked machine the user typed in", sentOverALink, [byAgent, typed], "own"],
     ["the managing thread", { ...agents, id: budgetThread }, [byAgent], "user"],
+    ["the user's, moved here from another machine", { ...agents, gatewayKey: "user" }, [], "user"],
     ["a standing thread", { ...agents, id: financeThread }, [byAgent], "user"],
-    ["a project on spare tokens", { ...agents, spendsSpareTokens: true }, [byAgent], "spare"],
+    ["a project on spare tokens", { ...agents, gatewayKey: "spare" }, [byAgent], "spare"],
     [
       "a project on spare tokens the user typed in",
-      { ...agents, spendsSpareTokens: true },
+      { ...agents, gatewayKey: "spare" },
       [byAgent, typed],
       "spare",
     ],
-    [
-      "a child of a project on spare tokens",
-      { ...child, spendsSpareTokens: true },
-      [byAgent],
-      "spare",
-    ],
+    ["a child of a project on spare tokens", { ...child, gatewayKey: "spare" }, [byAgent], "spare"],
   ] as const)("%s", ([, thread, messages, name]) =>
     Effect.gen(function* () {
       const threadId = yield* openThread(thread, messages);
@@ -194,7 +198,7 @@ describe("GatewayKeys", () => {
       const agent = yield* openThread(agents, [byAgent]);
       const usersThread = yield* openThread({ id: ThreadId.make("thread:users") }, [typed]);
       const spareProject = yield* openThread(
-        { ...agents, id: ThreadId.make("thread:long"), spendsSpareTokens: true },
+        { ...agents, id: ThreadId.make("thread:long"), gatewayKey: "spare" },
         [byAgent],
       );
       yield* openThread({ ...agents, id: budgetThread }, [byAgent]);
@@ -237,6 +241,8 @@ describe("GatewayKeys", () => {
       assert.isTrue(user.name === "user" && user.url === GATEWAY);
       for (const instanceId of [elsewhere, withoutAddress])
         assert.deepEqual(yield* choiceOf(instanceId, "user"), { name: "own" });
+      assert.deepEqual(yield* choiceOf(atGateway, "user", "/goes-elsewhere"), { name: "own" });
+      assert.equal((yield* choiceOf(atGateway, "user", "/a-project")).name, "user");
       assert.deepEqual(yield* choiceOf(atGateway, "own"), { name: "own" });
     }).pipe(Effect.provide(makeServer({}))),
   );
@@ -287,6 +293,21 @@ describe("GatewayKeys", () => {
       const user = yield* choiceOf(atGateway, "user");
       assert.isTrue(user.name === "user" && Redacted.value(user.key) === "another-made-up-key");
     }).pipe(Effect.provide(makeServer({ addressReads })));
+  });
+
+  it.effect("reads an instance's address again once the instances change", () => {
+    const addressReads: Array<ProviderInstanceId> = [];
+    return Effect.gen(function* () {
+      const instanceChanges = yield* PubSub.unbounded<void>();
+      yield* Effect.gen(function* () {
+        const { choiceOf } = yield* GatewayKeys.GatewayKeys;
+        yield* choiceOf(atGateway, "user");
+        yield* PubSub.publish(instanceChanges, undefined);
+        yield* Effect.yieldNow;
+        yield* choiceOf(atGateway, "user");
+        assert.lengthOf(addressReads, 2);
+      }).pipe(Effect.provide(makeServer({ addressReads, instanceChanges })));
+    });
   });
 
   it("puts another key in Claude's environment in place of the instance's own", () => {

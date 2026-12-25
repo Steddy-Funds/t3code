@@ -189,7 +189,7 @@ experimental_bearer_token = "other-token"
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("reads only the address that Codex sends its model calls to", () =>
+it.effect("knows the address Codex sends its model calls to, unless a set key goes first", () =>
   Effect.gen(function* () {
     const table = `[model_providers.gw]\nname = "gw"\nbase_url = "https://gw.example/v1"\n`;
     for (const [config, launchArgs, address] of [
@@ -197,6 +197,7 @@ it.effect("reads only the address that Codex sends its model calls to", () =>
       [table, "", undefined],
       [table, "-c model_provider=gw", "https://gw.example/v1"],
       ["model_provider = oops", "", undefined],
+      [`model_provider = "gw"\n${table}env_key = "OWN_KEY"\n`, "", undefined],
     ] as const) {
       const { fs, homePath } = yield* codexHome(config);
       assert.equal(yield* codexApiAddress(fs, {}, { homePath, launchArgs }), address);

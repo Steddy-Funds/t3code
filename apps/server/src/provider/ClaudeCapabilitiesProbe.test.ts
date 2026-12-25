@@ -276,22 +276,56 @@ it.effect.each([
     launch: "https://other.example",
     isKnown: false,
   },
-])("knows Claude's address from $from", ({ environment, settings, launch, isKnown }) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const homePath = yield* fileSystem.makeTempDirectoryScoped();
-    const envOf = (address: string | undefined) =>
-      address === undefined ? {} : { ANTHROPIC_BASE_URL: address };
-    yield* fileSystem.writeFileString(
-      `${homePath}/settings.json`,
-      JSON.stringify({ env: envOf(settings) }),
-    );
-    const launchArgs =
-      launch === undefined ? "" : `--settings '${JSON.stringify({ env: envOf(launch) })}'`;
-    const address = yield* readClaudeApiAddress(yield* decodeClaudeSettings({ launchArgs }), {
-      ...envOf(environment),
-      CLAUDE_CONFIG_DIR: homePath,
-    }).pipe(Effect.provideService(HostProcess.HomeDirectory, homePath));
-    assert.equal(address, isKnown ? "https://gw.example" : undefined);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  {
+    from: "a project that goes elsewhere",
+    environment: "https://gw.example",
+    project: { ANTHROPIC_BASE_URL: "https://other.example" },
+    isKnown: false,
+  },
+  {
+    from: "a project with a token of its own",
+    environment: "https://gw.example",
+    project: { ANTHROPIC_AUTH_TOKEN: "made-up" },
+    isKnown: false,
+  },
+  {
+    from: "a project that says nothing about it",
+    environment: "https://gw.example",
+    project: {},
+    isKnown: true,
+  },
+  {
+    from: "settings with a token, which goes first",
+    environment: "https://gw.example",
+    settings: "https://gw.example",
+    token: "made-up",
+    isKnown: false,
+  },
+])(
+  "knows Claude's address from $from",
+  ({ environment, settings, launch, project, token, isKnown }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped();
+      const envOf = (address: string | undefined) =>
+        address === undefined ? {} : { ANTHROPIC_BASE_URL: address };
+      yield* fileSystem.writeFileString(
+        `${homePath}/settings.json`,
+        JSON.stringify({ env: { ...envOf(settings), ANTHROPIC_AUTH_TOKEN: token } }),
+      );
+      const cwd = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.makeDirectory(`${cwd}/.claude`);
+      yield* fileSystem.writeFileString(
+        `${cwd}/.claude/settings.local.json`,
+        JSON.stringify({ env: project }),
+      );
+      const launchArgs =
+        launch === undefined ? "" : `--settings '${JSON.stringify({ env: envOf(launch) })}'`;
+      const address = yield* readClaudeApiAddress(
+        yield* decodeClaudeSettings({ launchArgs }),
+        { ...envOf(environment), CLAUDE_CONFIG_DIR: homePath },
+        cwd,
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, homePath));
+      assert.equal(address, isKnown ? "https://gw.example" : undefined);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

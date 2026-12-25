@@ -538,14 +538,15 @@ const readClaudeLaunchArgAuthEnv = Effect.fn("readClaudeLaunchArgAuthEnv")(funct
 export const readClaudeApiAddress = Effect.fn("readClaudeApiAddress")(function* (
   claudeSettings: ClaudeSettings,
   environment: NodeJS.ProcessEnv,
+  cwd?: string,
 ) {
-  const sources = [
+  const settings = [
     yield* readClaudeLaunchArgAuthEnv(claudeSettings),
-    yield* readClaudeSettingsEnv(claudeSettings, undefined, environment),
-    environment,
+    yield* readClaudeSettingsEnv(claudeSettings, cwd, environment, cwd),
   ];
+  if (settings.some(({ ANTHROPIC_AUTH_TOKEN: token }) => token !== undefined)) return undefined;
   const addresses = new Set(
-    sources.flatMap(({ ANTHROPIC_BASE_URL: address }) => address?.trim() || []),
+    [...settings, environment].flatMap(({ ANTHROPIC_BASE_URL: address }) => address?.trim() || []),
   );
   return addresses.size === 1 ? [...addresses][0] : undefined;
 });

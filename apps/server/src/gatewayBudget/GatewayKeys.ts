@@ -59,6 +59,7 @@ export class GatewayKeys extends Context.Reference<{
   readonly choiceOf: (
     instanceId: ProviderInstanceId,
     name: GatewayKeyName,
+    cwd?: string,
   ) => Effect.Effect<GatewayKeyChoice>;
   readonly changes: Stream.Stream<void>;
 }>("t3/gatewayBudget/GatewayKeys", {
@@ -75,11 +76,7 @@ const OWN_WHEN_UNREADABLE = Effect.catchCause((cause: Cause.Cause<unknown>) =>
 );
 
 type OtherKey = Exclude<GatewayKeyName, "own">;
-const cacheKeyOf = (instanceId: ProviderInstanceId, name: OtherKey) => `${name} ${instanceId}`;
-const decodeCacheKey = (cacheKey: string): readonly [ProviderInstanceId, OtherKey] => {
-  const name = cacheKey.startsWith("user ") ? "user" : "spare";
-  return [ProviderInstanceId.make(cacheKey.slice(name.length + 1)), name];
-};
+type Asked = readonly [name: OtherKey, instanceId: ProviderInstanceId, cwd: string | undefined];
 
 const partsOf = ({
   url,
@@ -107,9 +104,13 @@ export const layer = Layer.effect(
     const nameFor = Effect.fn("GatewayKeys.nameFor")(
       function* (threadId: ThreadId) {
         const thread = yield* projections.getThread(threadId);
-        if (thread.spendsSpareTokens) return { name: "spare" } as const;
+        if (thread.gatewayKey === "spare") return { name: "spare" } as const;
         const { managingThreadId, standingThreadIds } = yield* saved;
-        if (threadId === managingThreadId || standingThreadIds.includes(threadId))
+        if (
+          thread.gatewayKey === "user" ||
+          threadId === managingThreadId ||
+          standingThreadIds.includes(threadId)
+        )
           return { name: "user" } as const;
         const isStartedByUser = threadStartedByUser(thread);
         if (!isStartedByUser && !isListedAppThread(thread)) return OWN;
@@ -131,20 +132,23 @@ export const layer = Layer.effect(
           "spendsSpareTokens" in startedBy
             ? startedBy.spendsSpareTokens
             : startedBy.threadId === managingThreadId ||
-              (yield* projections.getThread(startedBy.threadId)).spendsSpareTokens;
+              (yield* projections.getThread(startedBy.threadId)).gatewayKey === "spare";
         return isSpare ? ({ name: "spare" } as const) : OWN;
       },
       OWN_WHEN_UNREADABLE,
       Effect.map(({ name }): GatewayKeyName => name),
     );
 
-    const readChoice = Effect.fn("GatewayKeys.readChoice")(function* (cacheKey: string) {
-      const [instanceId, name] = decodeCacheKey(cacheKey);
+    const readChoice = Effect.fn("GatewayKeys.readChoice")(function* ([
+      name,
+      instanceId,
+      cwd,
+    ]: Asked) {
       const { url, userKey, spareKey } = yield* saved;
       const slot = name === "user" ? userKey : spareKey;
       if (url === "" || slot === "") return OWN;
       const instance = yield* instances.getInstance(instanceId);
-      const address = yield* instance?.apiAddress ?? Effect.undefined;
+      const address = yield* instance?.apiAddress?.(cwd) ?? Effect.undefined;
       if (!isSameGateway(address, url)) return OWN;
       const key = (yield* requireSettingsSecret(resolver, slot)).trim();
       if (GATEWAY_KEY.test(key)) return { name, url, key: Redacted.make(key) } as const;
@@ -156,8 +160,10 @@ export const layer = Layer.effect(
       timeToLive: CHOICE_IS_FRESH_FOR,
       lookup: readChoice,
     });
-    const choiceOf = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
-      name === "own" ? Effect.succeed(OWN) : Cache.get(choices, cacheKeyOf(instanceId, name));
+    const choiceOf = (instanceId: ProviderInstanceId, name: GatewayKeyName, cwd?: string) => {
+      if (name === "own") return Effect.succeed(OWN);
+      return Cache.get(choices, [name, instanceId, cwd]);
+    };
 
     const changes = Stream.unwrap(
       Effect.gen(function* () {
@@ -172,7 +178,8 @@ export const layer = Layer.effect(
       }),
     );
 
-    yield* changes.pipe(
+    const instanceChanges = Stream.fromSubscription(yield* instances.subscribeChanges);
+    yield* Stream.merge(changes, instanceChanges).pipe(
       Stream.runForEach(() => Cache.invalidateAll(choices)),
       Effect.forkScoped({ startImmediately: true }),
     );

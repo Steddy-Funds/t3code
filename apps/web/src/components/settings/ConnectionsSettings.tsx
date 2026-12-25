@@ -39,6 +39,7 @@ import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
+  clientSessionLabel,
   connectDeviceName,
   isWslSettingsRowVisible,
   missingTailscaleEndpointDescription,
@@ -132,6 +133,7 @@ import {
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -143,6 +145,7 @@ import {
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
 import {
+  ranOutButStopsThreads,
   sortDesktopPairingLinks,
   summarizeAuthorizedClients,
   sortDesktopClientSessions,
@@ -152,6 +155,7 @@ import {
   isServerNetworkAccessible,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
+  threadsStoppedByOtherClients,
 } from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
@@ -888,8 +892,24 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         { onSaved: () => resolve(true), onFailed: () => resolve(false) },
       ),
     );
-  const requestRevokeClientSession = (sessionId: ServerClientSessionRecord["sessionId"]) => {
+  const requestRevokeClientSession = async (sessionId: ServerClientSessionRecord["sessionId"]) => {
     const session = desktopClientSessions.find((candidate) => candidate.sessionId === sessionId);
+    if (session?.stoppedThreads) {
+      const confirmed = await requestConfirmDialog(
+        [
+          gt`Revoke ${{ name: clientSessionLabel(session) }}?`,
+          gt`${plural(
+            { count: session.stoppedThreads },
+            {
+              one: part`${{ count: session.stoppedThreads }} thread that a budget there stopped goes on in 2 minutes, with its agents.`,
+              other: part`${{ count: session.stoppedThreads }} threads that a budget there stopped go on in 2 minutes, with their agents.`,
+            },
+          )}`,
+        ].join("\n"),
+        { variant: "destructive" },
+      );
+      if (!confirmed) return;
+    }
     if (session?.subject === CLOUD_CONNECT_SESSION_SUBJECT) {
       requestConnectRevoke(gt`Revoke ${{ name: connectDeviceName(session, m) }}?`, () =>
         handleRevokeDesktopClientSession(sessionId),
@@ -898,7 +918,24 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       void handleRevokeDesktopClientSession(sessionId);
     }
   };
-  const requestRevokeOtherClients = () => {
+  const requestRevokeOtherClients = async () => {
+    const stoppedThreads = threadsStoppedByOtherClients(desktopClientSessions);
+    if (stoppedThreads > 0) {
+      const confirmed = await requestConfirmDialog(
+        [
+          gt`Revoke all other clients?`,
+          gt`${plural(
+            { count: stoppedThreads },
+            {
+              one: part`${{ count: stoppedThreads }} thread that a budget on another machine stopped goes on in 2 minutes, with its agents.`,
+              other: part`Up to ${{ count: stoppedThreads }} threads that budgets on other machines stopped go on in 2 minutes, with their agents.`,
+            },
+          )}`,
+        ].join("\n"),
+        { variant: "destructive" },
+      );
+      if (!confirmed) return;
+    }
     const revokesConnectDevices =
       (connectDevices?.length ?? 0) > 0 ||
       desktopClientSessions.some(
@@ -1235,6 +1272,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       managed={tailscaleEnabled ? undefined : remoteClientsDenial}
     />
   );
+  const nowMs = useNowMinuteMs();
+  const ranOutLinks = desktopClientSessions.filter((session) =>
+    ranOutButStopsThreads(session, nowMs),
+  );
   const newestPairingLink = visibleDesktopPairingLinks.find(
     (pairingLink) => pairingLink.id === newestPairingLinkId,
   );
@@ -1566,8 +1607,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               id="authorized-clients"
               title={gt`Authorized clients`}
               collapsedContent={
-                canReadAccess && newestPairingLink
-                  ? renderPairingClientsList([newestPairingLink], [])
+                canReadAccess && (newestPairingLink || ranOutLinks.length > 0)
+                  ? renderPairingClientsList(
+                      newestPairingLink ? [newestPairingLink] : [],
+                      ranOutLinks,
+                    )
                   : undefined
               }
               summary={summarizeAuthorizedClients(

@@ -38,6 +38,7 @@ import {
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
+import { useNowMinuteMs } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
@@ -69,7 +70,9 @@ import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import {
+  clientSessionLabel,
   formatAccessTimestamp,
+  ranOutButStopsThreads,
   selectPairingEndpoint,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
@@ -552,6 +555,10 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const nowMs = useNowMinuteMs();
+  const stillStopped = ranOutButStopsThreads(clientSession, nowMs)
+    ? (clientSession.stoppedThreads ?? 0)
+    : 0;
   const isLive = clientSession.current || clientSession.connected;
   const lastConnectedAt = clientSession.lastConnectedAt;
   const statusLabel = isLive
@@ -566,10 +573,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
-  const primaryLabel =
-    clientSession.client.label ??
-    ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
-      clientSession.subject);
+  const primaryLabel = clientSessionLabel(clientSession);
 
   return (
     <div className={ITEM_ROW_CLASSNAME}>
@@ -601,6 +605,17 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             ) : null}
             <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
           </p>
+          {stillStopped > 0 ? (
+            <p className="text-xs text-warning-foreground">
+              {gt`${plural(
+                { count: stillStopped },
+                {
+                  one: part`This link ran out but still stops ${{ count: stillStopped }} thread.`,
+                  other: part`This link ran out but still stops ${{ count: stillStopped }} threads.`,
+                },
+              )}`}
+            </p>
+          ) : null}
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           {!clientSession.current ? (

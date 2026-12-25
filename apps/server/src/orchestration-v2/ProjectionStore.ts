@@ -1770,7 +1770,6 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     OrchestrationV2ThreadShell,
     | "projectId"
     | "creationSource"
-    | "latestRunCompletedAt"
     | "archivedAt"
     | "snoozedUntil"
     | "snoozedAt"
@@ -13489,6 +13488,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE ${activeListedShellSql}
                   AND (
                     ${mayBeLiveSql}
+                    OR t.thread_id IN (
+                      SELECT budgeted.thread_id
+                      FROM orchestration_v2_projection_threads budgeted
+                      WHERE CASE WHEN json_valid(budgeted.payload_json)
+                        THEN json_extract(budgeted.payload_json, '$.budget.id') END IS NOT NULL
+                    )
                     OR EXISTS (
                       SELECT 1 FROM orchestration_v2_projection_runs r
                       WHERE r.thread_id = t.thread_id
@@ -13589,6 +13594,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               archivedAt: state.thread.archivedAt,
               snoozedUntil: state.thread.snoozedUntil ?? null,
               snoozedAt: state.thread.snoozedAt ?? null,
+              lastVisitedAt: state.thread.lastVisitedAt,
+              ...(state.thread.budget && { budget: state.thread.budget }),
               pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,

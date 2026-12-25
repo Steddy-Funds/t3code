@@ -33,7 +33,7 @@ export const make = Effect.gen(function* () {
         isTop: place !== undefined && isTopThread(tree, place),
         settings,
       };
-      const offer = goOnOfferOf(budget, at, DateTime.zoneMakeLocal());
+      const offer = goOnOfferOf(budget, at);
       return offer === null ? null : { ...offer, budget, at };
     },
     (effect, thread) =>

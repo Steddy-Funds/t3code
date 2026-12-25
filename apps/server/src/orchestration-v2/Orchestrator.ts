@@ -47,6 +47,7 @@ import {
   type OrchestrationMessageContext,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
+  isStoppedByBudget,
   loadPauseCauseOf,
   type OrchestrationV2PauseContinuation,
   type OrchestrationV2Notification,
@@ -214,6 +215,7 @@ import {
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetAfterWrite } from "../budget/budgetChange.ts";
 import { linesAfterWrite } from "../budget/budgetLines.ts";
+import { isLaunchedByAgent, startRefusedText } from "../budget/budgetStarts.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import { quickActionsProblem } from "@t3tools/shared/quickActions";
@@ -7842,6 +7844,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const refuseUnderBudgetStop = Effect.fn("orchestrationV2.dispatch.refuseUnderBudgetStop")(
+    function* (
+      command: OrchestrationV2ServerCommand,
+      manager: Pick<OrchestrationV2AppThread, "title" | "pause"> | null,
+    ) {
+      if (manager === null || !isStoppedByBudget(manager)) return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: startRefusedText(manager),
+      });
+    },
+  );
+
   const refuseAboveRuntimeModeCeiling = Effect.fn(
     "orchestrationV2.dispatch.refuseAboveRuntimeModeCeiling",
   )(function* (
@@ -7898,6 +7914,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Read under the source's lock; validate the modes copied here, not an earlier read.
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
+    if (command.createdBy !== "user")
+      yield* refuseUnderBudgetStop(command, sourceProjection.thread);
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -9408,6 +9426,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
+    if (
+      command.senderThreadId !== undefined &&
+      projection.runs.length === 0 &&
+      isLaunchedByAgent(projection.thread)
+    )
+      yield* refuseUnderBudgetStop(command, yield* findThread(command.senderThreadId));
     const goesOnFromRunId = command.restartContinuationOfRunId ?? command.steerFollowUpOfRunId;
     const pauseHolds =
       goesOnFromRunId === undefined
@@ -12321,6 +12345,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent run ${command.parentRunId} is stopping.`,
         });
       }
+      yield* refuseUnderBudgetStop(command, parentProjection.thread);
       const parentNode = parentProjection.nodes.find(
         (candidate) => candidate.id === command.parentNodeId,
       );

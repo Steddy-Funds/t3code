@@ -1,4 +1,5 @@
 import type { ComposerAction } from "@t3tools/contracts";
+import { quickActionLabel } from "@t3tools/shared/quickActions";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
@@ -20,7 +21,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
         <Pressable
           key={action.id}
           accessibilityRole="button"
-          accessibilityLabel={action.label}
+          accessibilityLabel={quickActionLabel(action)}
           accessibilityHint={action.says}
           accessibilityState={{ disabled }}
           disabled={disabled}
@@ -39,7 +40,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
               textRole="footnote"
               className={index === 0 ? "text-primary-text" : "text-foreground"}
             >
-              {action.label}
+              {quickActionLabel(action)}
             </AppText>
           </View>
         </Pressable>

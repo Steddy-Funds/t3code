@@ -28,16 +28,22 @@ import { run } from "../scenarios/shell.ts";
 
 export class GateError extends Schema.TaggedError<GateError>()("GateError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 const AGENT = "gateAgent";
+const MODEL = "gate";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = <S extends Schema.Top>(schema: S) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
 
 export type GateStep =
-  | { readonly tool: string; readonly arguments: Record<string, unknown> }
+  | {
+      readonly tool: string;
+      readonly arguments: Record<string, unknown>;
+      readonly as?: string;
+    }
   | { readonly waitFor: string };
 
 export const until = <A, E, R>(
@@ -65,6 +71,7 @@ export const until = <A, E, R>(
   );
 
 const PromptLine = Schema.Struct({ sessionId: Schema.String, prompt: Schema.String });
+const AnswerLine = Schema.Struct({ as: Schema.String, answer: Schema.Unknown });
 
 export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (options: {
   readonly name: string;
@@ -84,10 +91,12 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
   const baseDir = path.join(home, "t3");
   const stateDir = path.join(baseDir, "userdata");
   const promptLog = path.join(home, "prompts.ndjson");
+  const answerLog = path.join(home, "answers.ndjson");
   const serverDir = path.join(options.checkout, "apps/server");
   yield* fs.makeDirectory(project, { recursive: true });
   yield* fs.makeDirectory(stateDir, { recursive: true });
   yield* fs.writeFileString(promptLog, "");
+  yield* fs.writeFileString(answerLog, "");
   yield* fs.writeFileString(path.join(project, "README.md"), `# ${options.name}\n`);
   for (const args of [
     ["init", "-q", "-b", "main"],
@@ -110,6 +119,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
             commandArgs: [
               path.join(options.checkout, "scripts/mailbox-gate/gate-agent.ts"),
               promptLog,
+              answerLog,
             ],
           },
         },
@@ -141,7 +151,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     yield* Scope.close(current.scope, Exit.void);
   });
 
-  const start = Effect.gen(function* () {
+  const launch = Effect.gen(function* () {
     const scope = yield* Scope.fork(gateScope);
     const child = yield* spawner
       .spawn(
@@ -202,7 +212,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     return stdout.trim();
   });
 
-  yield* start;
+  yield* launch;
   yield* cli(["project", "add", project]).pipe(Effect.ignore);
   const token = yield* cli(["auth", "session", "issue", "--token-only"]);
   const { environmentId, label } = yield* http.get(`${origin}/.well-known/t3/environment`).pipe(
@@ -236,6 +246,50 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
   });
 
+  const modelIsListed = until(
+    `${options.name} lists the gate's model`,
+    Effect.scoped(Effect.flatMap(client, (rpc) => rpc["server.getConfig"]({}))).pipe(
+      Effect.map(
+        ({ providers }) =>
+          providers
+            .find(({ instanceId }) => instanceId === AGENT)
+            ?.models.find(({ slug }) => slug === MODEL) ?? null,
+      ),
+    ),
+    Duration.seconds(60),
+  );
+  yield* modelIsListed;
+
+  const lines = <S extends Schema.Top>(file: string, schema: S) =>
+    fs.readFileString(file).pipe(
+      Effect.flatMap((text) =>
+        Effect.forEach(
+          text.split("\n").filter((line) => line.length > 0),
+          (line) => decodeJson(schema)(line),
+        ),
+      ),
+    );
+
+  const memory = Effect.gen(function* () {
+    const { pid } = yield* Ref.get(running).pipe(
+      Effect.flatMap((current) =>
+        current === null
+          ? new GateError({ message: `${options.name} isn't running` })
+          : Effect.succeed({ pid: Number(current.child.pid) }),
+      ),
+    );
+    const mebibytes = (name: string) =>
+      fs.readFileString(`/proc/${pid}/status`).pipe(
+        Effect.map((status) => {
+          const found = new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(status)?.[1];
+          return Math.round(Number(found) / 1024);
+        }),
+      );
+    yield* fs.writeFileString(`/proc/${pid}/clear_refs`, "5");
+    const before = yield* mebibytes("VmRSS");
+    return { before, peak: mebibytes("VmHWM") };
+  });
+
   const database = <A, E>(
     look: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>,
     { readonly = true }: { readonly readonly?: boolean } = {},
@@ -257,7 +311,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     home,
     stateDir,
     project,
-    start,
+    start: Effect.andThen(launch, modelIsListed),
     stop: end("SIGTERM"),
     kill: end("SIGKILL"),
     log: Ref.get(log),
@@ -265,17 +319,11 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     client,
     database,
     said,
-    pid: Ref.get(running).pipe(Effect.map((current) => Number(current?.child.pid ?? 0))),
+    memory,
     updateSettings: (patch: ServerSettingsPatch) =>
       Effect.scoped(Effect.flatMap(client, (rpc) => rpc["server.updateSettings"]({ patch }))),
-    prompts: fs.readFileString(promptLog).pipe(
-      Effect.flatMap((text) =>
-        Effect.forEach(
-          text.split("\n").filter((line) => line.length > 0),
-          (line) => decodeJson(PromptLine)(line),
-        ),
-      ),
-    ),
+    prompts: lines(promptLog, PromptLine),
+    answers: lines(answerLog, AnswerLine),
     startThread: (title: string, steps: ReadonlyArray<GateStep>) =>
       cli([
         "thread",
@@ -283,7 +331,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
         "--provider",
         AGENT,
         "--model",
-        "gate",
+        MODEL,
         "--title",
         title,
         project,

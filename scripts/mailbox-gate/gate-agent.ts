@@ -13,12 +13,15 @@ interface Message {
 interface Step {
   readonly tool?: string;
   readonly arguments?: unknown;
+  readonly as?: string;
   readonly waitFor?: string;
 }
 
-const [, , promptLog] = process.argv;
+const [, , promptLog, answerLog] = process.argv;
 const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization } = process.env;
-if (promptLog === undefined) throw new Error("usage: gate-agent.ts <prompt log>");
+if (promptLog === undefined || answerLog === undefined) {
+  throw new Error("usage: gate-agent.ts <prompt log> <answer log>");
+}
 
 const send = (message: Record<string, unknown>) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -107,7 +110,9 @@ const runPrompt = async (sessionId: string, params: Record<string, unknown>) => 
       continue;
     }
     const call = await connect();
-    says(`gate-result: ${JSON.stringify({ tool: step.tool, answer: await call(step) })}\n`);
+    const answer = await call(step);
+    NodeFS.appendFileSync(answerLog, `${JSON.stringify({ as: step.as ?? step.tool, answer })}\n`);
+    says(`Called ${step.tool}.\n`);
   }
   if (steps.length === 0) says("Read.");
   return { stopReason: cancelled.has(sessionId) ? "cancelled" : "end_turn" };

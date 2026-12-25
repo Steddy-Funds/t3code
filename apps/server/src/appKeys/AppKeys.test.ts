@@ -41,10 +41,14 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 import * as AppKeys from "./AppKeys.ts";
 import * as GatewayChildKeys from "./GatewayChildKeys.ts";
+import * as KeyUse from "./KeyUse.ts";
 import * as ThreadAppUsage from "./ThreadAppUsage.ts";
 
 const atGateway = ProviderInstanceId.make("codex");
@@ -57,7 +61,45 @@ const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown
 
 type Gateway = ReturnType<typeof makeFakeChildKeyGateway>;
 
-const layerServer = (gateway: Gateway, environmentId: string) => {
+interface LinkedMachine {
+  readonly name: string;
+  readonly keyUse: KeyUse.KeyUse["Service"] | null;
+}
+
+interface ServerOptions {
+  readonly environmentId?: string;
+  readonly turnsUsd?: Readonly<Record<string, number>>;
+  readonly linked?: ReadonlyArray<LinkedMachine>;
+}
+
+const layerServer = (
+  gateway: Gateway,
+  { environmentId = "env-one", turnsUsd = {}, linked = [] }: ServerOptions,
+) => {
+  const layerElsewhere = Layer.mergeAll(
+    Layer.succeed(ThreadUsageService.ThreadUsageService, {
+      turnsUsd: ({ threadIds }: { readonly threadIds: ReadonlyArray<ThreadId> }) =>
+        Effect.succeed(threadIds.reduce<number>((sum, id) => sum + (turnsUsd[id] ?? 0), 0)),
+    } as unknown as ThreadUsageService.ThreadUsageService["Service"]),
+    Layer.succeed(PeerLinks.PeerLinks, {
+      names: Effect.succeed(
+        linked.map(({ name }) => ({ environmentId: EnvironmentId.make(name), label: name })),
+      ),
+    } as unknown as PeerLinks.PeerLinks["Service"]),
+    Layer.succeed(PeerMcpClient.PeerMcpClient, {
+      call: ({ environmentId: name, arguments: input }) =>
+        Effect.gen(function* () {
+          const machine = linked.find((each) => each.name === name);
+          if (machine?.keyUse == null) return yield* Effect.never;
+          const { keyHash, since } = input as { readonly keyHash: string; readonly since: string };
+          const onKeyUsd = yield* machine.keyUse.here({
+            keyHash,
+            since: DateTime.makeUnsafe(since),
+          });
+          return { threads: [], onKeyUsd } as never;
+        }),
+    } as PeerMcpClient.PeerMcpClient["Service"]),
+  );
   const layerInstances = Layer.effect(
     ProviderInstanceRegistry.ProviderInstanceRegistry,
     Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => {
@@ -108,6 +150,8 @@ const layerServer = (gateway: Gateway, environmentId: string) => {
     NodeCrypto.layerMac,
   );
   return AppKeys.layer.pipe(
+    Layer.provideMerge(KeyUse.layer),
+    Layer.provide(layerElsewhere),
     Layer.provide(GatewayChildKeys.layer),
     Layer.provide(gateway.layer),
     Layer.provideMerge(ThreadAppUsage.layer),
@@ -116,16 +160,17 @@ const layerServer = (gateway: Gateway, environmentId: string) => {
   );
 };
 
-const startServer = Effect.fnUntraced(function* (gateway: Gateway, environmentId = "env-one") {
+const startServer = Effect.fnUntraced(function* (gateway: Gateway, options: ServerOptions = {}) {
   const scope = yield* Scope.fork(yield* Effect.scope);
   const context = yield* Layer.buildWithMemoMap(
-    layerServer(gateway, environmentId),
+    layerServer(gateway, options),
     yield* Layer.makeMemoMap,
     scope,
   );
   return {
     appKeys: Context.get(context, AppKeys.AppKeys),
     usage: Context.get(context, ThreadAppUsage.ThreadAppUsage),
+    keyUse: Context.get(context, KeyUse.KeyUse),
     stop: Scope.close(scope, Exit.void),
   };
 });
@@ -171,6 +216,16 @@ const changeThread = Effect.fnUntraced(function* (
         settledOverride: changed.settledOverride,
       })})
     WHERE thread_id = ${thread.id}
+  `;
+});
+
+const runTurn = Effect.fnUntraced(function* (threadId: ThreadId, completedAt: DateTime.Utc | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = completedAt === null ? null : DateTime.formatIso(completedAt);
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_provider_turns
+      (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at, completed_at, payload_json)
+    VALUES (${`turn:${threadId}`}, ${threadId}, ${`provider:${threadId}`}, ${`node:${threadId}`}, 1, 'completed', ${at}, ${at}, '{}')
   `;
 });
 
@@ -415,7 +470,7 @@ describe("AppKeys", () => {
   it.effect("gives a moved thread a new key there, and a fork one of its own", () =>
     Effect.gen(function* () {
       const gateway = makeFakeChildKeyGateway();
-      const here = yield* startServer(gateway, "env-here");
+      const here = yield* startServer(gateway, { environmentId: "env-here" });
       yield* TICK;
       const thread = yield* openThread(THREAD);
       const hereKey = yield* shellKeyOf(here);
@@ -438,7 +493,7 @@ describe("AppKeys", () => {
       });
       yield* TICK;
       yield* Effect.gen(function* () {
-        const there = yield* startServer(gateway, "env-there");
+        const there = yield* startServer(gateway, { environmentId: "env-there" });
         yield* TICK;
         yield* openThread(thereId);
         const thereKey = yield* shellKeyOf(there, thereId);
@@ -497,6 +552,76 @@ describe("AppKeys", () => {
       assert.deepEqual([...parents.values()], [FAKE_AGENTS_KEY, FAKE_AGENTS_KEY, FAKE_SPARE_KEY]);
       assert.isFalse(gateway.requests.some(({ key }) => key === FAKE_USER_KEY));
       assert.isNull(yield* server.appKeys.forThread(THREAD, offGateway));
+    }).pipe(running),
+  );
+
+  it.effect("says what the agents' key used today on no thread of any machine", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const user = ThreadId.make("thread:user");
+      const spare = ThreadId.make("thread:spare");
+      const yesterday = ThreadId.make("thread:yesterday");
+      const offline = ThreadId.make("thread:off-gateway");
+      yield* TestClock.adjust("44 hours");
+      const today = yield* DateTime.now;
+      const thereId = ThreadId.make("thread:there");
+      const spend = (usd: number) => gateway.call(FAKE_AGENTS_KEY, { usd });
+      yield* Effect.gen(function* () {
+        const there = yield* startServer(gateway, {
+          environmentId: "env-there",
+          turnsUsd: { [thereId]: 1000 },
+        });
+        yield* TICK;
+        yield* openThread(thereId);
+        yield* runTurn(thereId, today);
+        yield* spend(1000);
+        yield* gateway.call(yield* shellKeyOf(there, thereId), { usd: 2000 });
+        yield* TICK;
+        yield* Effect.gen(function* () {
+          const turnsUsd = {
+            [THREAD]: 10,
+            [user]: 1_000_000,
+            [spare]: 1_000_000,
+            [yesterday]: 1_000_000,
+            [offline]: 1_000_000,
+          };
+          const reachable = { name: "env-there", keyUse: there.keyUse };
+          const here = yield* startServer(gateway, { turnsUsd, linked: [reachable] });
+          assert.isNull(yield* here.appKeys.unclaimedToday);
+          yield* TICK;
+          yield* openThread(THREAD);
+          yield* openThread(yesterday);
+          yield* runTurn(yesterday, DateTime.subtract(today, { hours: 24 }));
+          yield* openThread(user, { createdBy: "user", creationSource: "web" }, true);
+          yield* openThread(spare, { gatewayKey: "spare" });
+          yield* openThread(offline, {
+            modelSelection: { instanceId: offGateway, model: "made-up-model" },
+          });
+          for (const threadId of [THREAD, user, spare, offline]) yield* runTurn(threadId, today);
+          yield* spend(10);
+          yield* gateway.call(yield* shellKeyOf(here), { usd: 20 });
+          yield* gateway.call(yield* shellKeyOf(here, user), { usd: 40 });
+          yield* gateway.call(yield* shellKeyOf(here, spare), { usd: 80 });
+          yield* spend(7);
+          gateway.addStranger(FAKE_AGENTS_KEY, "a script", 5, today.epochMilliseconds);
+          yield* TICK;
+          assert.deepEqual(yield* here.appKeys.unclaimedToday, {
+            usd: 12,
+            partial: false,
+            strangers: [{ label: "a script", usd: 5 }],
+          });
+          yield* here.stop;
+          const silent = { name: "env-silent", keyUse: null };
+          const alone = yield* startServer(gateway, { turnsUsd, linked: [reachable, silent] });
+          yield* TICK;
+          const asking = yield* alone.appKeys.unclaimedToday.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* TestClock.adjust("5 seconds");
+          const said = yield* Fiber.join(asking);
+          assert.deepInclude(said, { usd: 12, partial: true });
+        }).pipe(running);
+      }).pipe(running);
     }).pipe(running),
   );
 

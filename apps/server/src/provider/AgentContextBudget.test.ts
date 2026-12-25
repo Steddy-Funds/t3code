@@ -374,6 +374,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
             remoteThreads: [],
           }),
         corrections: () => Effect.succeed(new Map()),
+        appCalls: () => Effect.succeed(new Map()),
         pricer: Effect.never,
         callPeer: () => Effect.never,
       }),

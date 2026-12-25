@@ -154,6 +154,9 @@ import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnectio
 import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
 import * as AppKeys from "./appKeys/AppKeys.ts";
+import * as GatewayChildKeys from "./appKeys/GatewayChildKeys.ts";
+import * as KeyUse from "./appKeys/KeyUse.ts";
+import * as ThreadAppUsage from "./appKeys/ThreadAppUsage.ts";
 import * as GatewayKeys from "./gatewayBudget/GatewayKeys.ts";
 import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
@@ -730,6 +733,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 
 const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(ThreadAppUsage.layer),
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -815,6 +819,28 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
+const layerGatewayKeys = GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer));
+
+const layerKeyUse = KeyUse.layer.pipe(
+  Layer.provide(layerGatewayKeys),
+  Layer.provide(layerThreadUsage),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
+const layerAppKeys = AppKeys.layer.pipe(
+  Layer.provide(layerKeyUse),
+  Layer.provide(
+    Layer.mergeAll(GatewayChildKeys.layer, ThreadAppUsage.layer, ProjectionStoreV2.layer),
+  ),
+  Layer.provide(layerGatewayKeys),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(
     WorkflowForge.layer.pipe(
@@ -824,9 +850,9 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
-  Layer.provide(AppKeys.layerNone),
+  Layer.provide(layerAppKeys),
   Layer.provide(GatewayKeyBudget.layer),
-  Layer.provideMerge(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provideMerge(layerGatewayKeys),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
@@ -1127,6 +1153,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+  Layer.provideMerge(layerKeyUse),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

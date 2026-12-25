@@ -29,9 +29,11 @@ import * as AppKeyRows from "./appKeyRows.ts";
 import * as AppKeySecrets from "./appKeySecrets.ts";
 import { isSent, termsOf } from "./appKeyTerms.ts";
 import * as GatewayChildKeys from "./GatewayChildKeys.ts";
+import * as KeyUse from "./KeyUse.ts";
 import * as ThreadAppUsage from "./ThreadAppUsage.ts";
 
 const READ_EVERY = "30 seconds";
+const GATEWAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/New_York");
 const WHOLE_EVERY = Duration.minutes(10);
 const REFUSED_FOR = { minutes: 10 } as const;
 const REGISTERS_WITHIN = "500 millis";
@@ -114,6 +116,8 @@ interface Parent {
 }
 
 interface ParentState {
+  readonly name: AppKeyRows.ParentName;
+  readonly keyHash: string;
   takesChildKeys?: boolean;
   isAnswering?: boolean;
   cursor?: string;
@@ -138,6 +142,7 @@ const make = Effect.gen(function* () {
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const keyUse = yield* KeyUse.KeyUse;
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
   const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -153,14 +158,13 @@ const make = Effect.gen(function* () {
   const readNow = yield* Queue.sliding<void>(1);
 
   const stateOf = Effect.fnUntraced(function* ({ gateway, name, access }: Parent) {
-    const hash = yield* digest.digestHex(
-      Digest.sha256,
-      new TextEncoder().encode(Redacted.value(access.key)),
+    const keyHash = yield* KeyUse.keyHashOf(access.key).pipe(
+      Effect.provideService(Digest.Digest, digest),
     );
-    const id = `${name} ${hash} ${gateway}`;
+    const id = `${name} ${keyHash} ${gateway}`;
     const known = states.get(id);
     if (known) return known;
-    const state: ParentState = { usedTodayUsd: 0, strangers: new Map() };
+    const state: ParentState = { name, keyHash, usedTodayUsd: 0, strangers: new Map() };
     states.set(id, state);
     return state;
   });
@@ -453,6 +457,31 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("app-keys.not-limited", { cause })),
   );
 
+  const unclaimedToday = Effect.gen(function* () {
+    const agents = [...states.values()].filter(
+      ({ name, takesChildKeys }) => name === "own" && takesChildKeys === true,
+    );
+    if (agents.length === 0) return null;
+    const now = yield* DateTime.now;
+    const since = DateTime.toUtc(DateTime.startOf(DateTime.setZone(now, GATEWAY_ZONE), "day"));
+    const counted = yield* Effect.forEach(agents, ({ keyHash }) =>
+      keyUse.everywhere({ keyHash, since }),
+    );
+    return {
+      usd: agents.reduce(
+        (sum, { usedTodayUsd }, index) => sum + Math.max(0, usedTodayUsd - counted[index]!.usd),
+        0,
+      ),
+      partial: counted.some(({ partial }) => partial),
+      strangers: agents.flatMap(({ strangers }) => [...strangers.values()]),
+    };
+  }).pipe(
+    Effect.withSpan("AppKeys.unclaimedToday"),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("app-keys.unclaimed-unknown", { cause }).pipe(Effect.as(null)),
+    ),
+  );
+
   yield* forkParked(
     Stream.fromQueue(toSend).pipe(
       Stream.mapEffect((sending) => sending, { concurrency: SENDS_AT_ONCE, unordered: true }),
@@ -477,7 +506,7 @@ const make = Effect.gen(function* () {
     forThread,
     make: makeLabelled,
     setLimits,
-    unclaimedToday: Effect.succeed(null),
+    unclaimedToday,
   });
 });
 

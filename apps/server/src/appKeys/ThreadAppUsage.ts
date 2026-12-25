@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId, type ThreadUsageApp } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -8,13 +8,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import type { ChildKey } from "./GatewayChildKeys.ts";
-
-export interface AppCallSums {
-  readonly label: string;
-  readonly usd: number;
-  readonly calls: number;
-  readonly unpricedModels: ReadonlyArray<string>;
-}
 
 export interface CountedKey {
   readonly threadId: ThreadId;
@@ -33,9 +26,16 @@ export class ThreadAppUsage extends Context.Service<
     readonly forThreads: (
       threadIds: ReadonlyArray<ThreadId>,
       since?: DateTime.Utc,
-    ) => Effect.Effect<ReadonlyMap<ThreadId, ReadonlyArray<AppCallSums>>, PersistenceSqlError>;
+    ) => Effect.Effect<ReadonlyMap<ThreadId, ReadonlyArray<ThreadUsageApp>>, PersistenceSqlError>;
   }
 >()("t3/appKeys/ThreadAppUsage") {}
+
+export const addAppCalls = (a: ThreadUsageApp, b: ThreadUsageApp): ThreadUsageApp => ({
+  label: a.label,
+  usd: a.usd + b.usd,
+  calls: a.calls + b.calls,
+  unpricedModels: [...new Set([...a.unpricedModels, ...b.unpricedModels])],
+});
 
 interface Totals {
   readonly used_usd: number;
@@ -190,19 +190,14 @@ const make = Effect.gen(function* () {
         GROUP BY thread_id, label, unpriced_models_json
         ORDER BY label
       `.pipe(sqlError("forThreads"));
-      const sums = new Map<ThreadId, Map<string, AppCallSums>>();
+      const sums = new Map<ThreadId, Map<string, ThreadUsageApp>>();
       for (const row of rows) {
         const threadId = ThreadId.make(row.thread_id);
-        const labels = sums.get(threadId) ?? new Map<string, AppCallSums>();
-        const same = labels.get(row.label);
-        labels.set(row.label, {
-          label: row.label,
-          usd: row.usd + (same?.usd ?? 0),
-          calls: row.calls + (same?.calls ?? 0),
-          unpricedModels: [
-            ...new Set([...(same?.unpricedModels ?? []), ...decodeModels(row.unpriced)]),
-          ],
-        });
+        const labels = sums.get(threadId) ?? new Map<string, ThreadUsageApp>();
+        const { label, usd, calls } = row;
+        const added = { label, usd, calls, unpricedModels: decodeModels(row.unpriced) };
+        const same = labels.get(label);
+        labels.set(label, same === undefined ? added : addAppCalls(same, added));
         sums.set(threadId, labels);
       }
       return new Map([...sums].map(([threadId, labels]) => [threadId, [...labels.values()]]));

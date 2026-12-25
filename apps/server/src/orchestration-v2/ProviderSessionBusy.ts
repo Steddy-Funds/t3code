@@ -1,6 +1,8 @@
 import type {
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,4 +31,17 @@ export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(func
     if (yield* probe) return true;
   }
   return false;
+});
+
+export const threadIsBusy = Effect.fn("ProviderSessionBusy.threadIsBusy")(function* (
+  sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"],
+  {
+    providerSessions,
+    providerThreads,
+  }: Pick<OrchestrationV2ThreadProjection, "providerSessions" | "providerThreads">,
+  { providerThreadId }: Pick<OrchestrationV2Run, "providerThreadId">,
+) {
+  const thread = providerThreads.find(({ id }) => id === providerThreadId);
+  const session = providerSessions.find(({ id }) => id === thread?.providerSessionId);
+  return session !== undefined && (yield* sessionIsBusy(sessions, session, providerThreads));
 });

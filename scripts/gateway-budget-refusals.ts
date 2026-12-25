@@ -24,7 +24,7 @@ const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <c
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysBehindWork.
+pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysCompactFirst, keysBehindWork.
 The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
 queuedMessage and unreadResult stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
@@ -849,6 +849,20 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     );
     const heard = [...(gateway.heard.get("R") ?? [])].join("\n");
     machine.check("not from a summary", !/handed? ?off|summary|earlier in this/iu.test(heard));
+  },
+  keysCompactFirst: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [say("first answer")]);
+    await machine.useKeys({});
+    await machine.putKeyFiles();
+    await machine.startRoot();
+    await until("the first turn ended", () => ended(machine, "R", 1));
+    const before = gateway.callsOf("R").length;
+    await machine.type(machine.threadOf("R"), "/compact");
+    await until("the compaction ended", () => ended(machine, "R", 2));
+    const calls = gateway.callsOf("R").slice(before);
+    const keys = [...new Set(calls.map(({ key }) => key))];
+    machine.check(`${calls.length} calls to compact: ${keys.join()}`, keys.join() === USER_KEY);
   },
   keysBehindWork: async (machine) => {
     const { gateway } = machine;

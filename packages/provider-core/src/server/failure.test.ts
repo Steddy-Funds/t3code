@@ -25,6 +25,7 @@ import {
   ContextHandoffBackgroundWorkError,
 } from "./failure.ts";
 import * as IdAllocator from "./IdAllocator.ts";
+import { outageFixUrl, outageVendor, resetAfterMs } from "./outage.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 it("redacts credentials and URL secrets from provider failures", () => {
@@ -45,6 +46,95 @@ it("redacts credentials and URL secrets from provider failures", () => {
   assert.notInclude(failure.message, "json-secret");
   assert.notInclude(failure.message, "key-secret");
   assert.notInclude(failure.message, "sk-abcdefghijklmnop");
+});
+
+it("says when a login or a bill is why a model can't run, and never for a passing failure", () => {
+  const cases: ReadonlyArray<
+    readonly [
+      expected: string | undefined,
+      message: string,
+      known?: { readonly code?: string; readonly httpStatus?: number },
+    ]
+  > = [
+    ["sign_in", "503 auth_unavailable: no auth available (providers=codex, model=gpt-5)"],
+    [
+      "sign_in",
+      "unexpected status 503 Service Unavailable: auth_unavailable: no auth available (providers=codex, model=gpt-5), url: https://gateway.example/v1/responses",
+    ],
+    ["sign_in", "unexpected status 401 Unauthorized: Missing bearer token"],
+    ["sign_in", "Failed to authenticate. API Error: 401 OAuth token has expired."],
+    ["sign_in", "Invalid API key · Please run /login"],
+    ["sign_in", "The request was refused.", { code: "unauthorized" }],
+    ["sign_in", "The request was refused.", { httpStatus: 401 }],
+    [
+      "billing",
+      "API error 402 [claude/claude-opus]: Billing verification failed. Please go here: https://gateway.example/billing (billing_error)",
+    ],
+    ["billing", 'API Error: 402 {"error":{"type":"billing_error","message":"Pay the invoice."}}'],
+    ["billing", "Your credit balance is too low to access the API."],
+    ["billing", "The request was refused.", { code: "insufficient_quota" }],
+    [
+      "key_budget",
+      "API Error: Request rejected (429) · Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+    ],
+    [
+      "switched_off",
+      "Failed to authenticate. API Error: 403 Gateway: every claude login is switched off in the gateway's dashboard.",
+      { code: "authentication_failed" },
+    ],
+    [
+      "switched_off",
+      "unexpected status 400 Bad Request: Gateway: every codex login is switched off in the gateway's dashboard.",
+    ],
+    [undefined, "401 Gateway: this key has been removed. Sign in again.", { code: "401" }],
+    [undefined, "503 Service Unavailable"],
+    [undefined, "unexpected status 503 Service Unavailable: upstream connect error"],
+    [undefined, "API Error: 529 overloaded_error"],
+    [undefined, "API Error: 403 Your account does not have access to this model."],
+    [undefined, "API Error: Request rejected (429) · This request would exceed your rate limit."],
+    [
+      undefined,
+      "You exceeded your current quota, please check your plan and billing details.",
+      { httpStatus: 429 },
+    ],
+    [undefined, "The request timed out."],
+    [undefined, "The model discussed a billing page and how to sign in."],
+  ];
+  for (const [expected, message, known] of cases) {
+    assert.equal(makeProviderFailure({ message, ...known }).outage, expected, message);
+  }
+  assert.equal(
+    makeProviderFailure({ cause: { _tag: "AcpRequestError", code: -32000 } }).outage,
+    "sign_in",
+  );
+});
+
+it("shows a gateway's own words in place of T3's", () => {
+  const failure = makeProviderFailure({
+    message: "Claude API rate limit reached. Try again later.",
+    providerText:
+      "API Error: Request rejected (429) · Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+    class: "usage_limit",
+  });
+  assert.equal(
+    failure.message,
+    "Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+  );
+});
+
+it("reads the vendor, the page that fixes it and the wait from the provider's words", () => {
+  assert.equal(outageVendor("no auth available (providers=codex, model=gpt-5)"), "codex");
+  assert.equal(outageVendor("no auth available (providers=codex,claude, model=x)"), undefined);
+  assert.equal(outageVendor("Gateway: every claude login is switched off"), "claude");
+  assert.equal(
+    outageFixUrl("Please go here: https://gateway.example/billing (billing_error)"),
+    "https://gateway.example/billing",
+  );
+  assert.equal(outageFixUrl("Pay at http://gateway.example/billing"), undefined);
+  assert.equal(
+    resetAfterMs("Gateway budget: key a (reset after 9h) has used its pace. (reset after 30m0s)"),
+    1_800_000,
+  );
 });
 
 it("redacts credentials whose key names end in a credential word", () => {

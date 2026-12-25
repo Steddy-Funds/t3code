@@ -5,6 +5,7 @@ import {
   type NodeId,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2ProviderFailureOutage,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
@@ -19,6 +20,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
+import { classifyProviderOutage, isGatewayText, providerWords } from "./outage.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
 import * as Schema from "effect/Schema";
 
@@ -114,6 +116,7 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
 function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
   readonly category: string | undefined;
+  readonly outage?: OrchestrationV2ProviderFailureOutage;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
@@ -221,6 +224,7 @@ function curatedCauseMessages(cause: unknown): {
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
+            outage: "sign_in",
           };
         case "ContextHandoffDeliveryUncertainError":
           return {
@@ -349,14 +353,30 @@ export function makeProviderFailure(input: {
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
   readonly verificationUrl?: unknown;
+  readonly providerText?: string | undefined;
+  readonly httpStatus?: number | null | undefined;
+  readonly outage?: OrchestrationV2ProviderFailureOutage | undefined;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const providerText = input.providerText ?? input.message;
+  const words = providerText === undefined ? undefined : providerWords(providerText);
+  const outage =
+    (words === undefined
+      ? undefined
+      : classifyProviderOutage(words, {
+          status: input.httpStatus ?? undefined,
+          code: input.code,
+        })) ??
+    input.outage ??
+    (input.message === undefined ? curated.outage : undefined);
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
+    : words !== undefined && isGatewayText(words)
+      ? words.text
+      : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
   const code =
@@ -374,6 +394,7 @@ export function makeProviderFailure(input: {
       ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }
       : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),
+    ...(outage === undefined || requestTooLarge ? {} : { outage }),
   };
 }
 

@@ -91,6 +91,8 @@ export interface AcpRegistryAdapterOptions {
 // Mistral Vibe's application rate-limit code, outside ACP.
 const MISTRAL_VIBE_RATE_LIMITED = -31001;
 
+const ACP_AUTH_REQUIRED = -32000;
+
 const MistralVibeSessionRetrying = Schema.Struct({
   sessionId: Schema.String,
   category: Schema.Literals(["rate_limited", "server_error", "timed_out", "connection", "unknown"]),
@@ -130,6 +132,7 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
             agentId === "mistral-vibe" && cause.code === MISTRAL_VIBE_RATE_LIMITED
               ? ("usage_limit" as const)
               : ("provider_error" as const),
+          outage: cause.code === ACP_AUTH_REQUIRED ? ("sign_in" as const) : undefined,
         }
       : { class: "provider_error" as const }),
   });

@@ -6949,6 +6949,7 @@
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
   "534ca1f3a56c84db": "Einstellungen öffnen",
+  "aeeeb7bbeb3bfe74": "Identitätseinstellungen",
   "61baf378ec5ec79b": "Projekt loslösen",
   "518bcedca1107e81": "Projekt anheften",
   "48ac658eee08010e": "Projekteinstellungen",
@@ -18398,6 +18399,11 @@
   "094ddd39c2536c8d": "Monogramm",
   "b0cbc9acb4698e63": "Farbe",
   "91547f3c1c36c209": "Keine Symbole gefunden.",
+  "b20344861a0dcc70": "Fingerabdruck kopiert",
+  "b35e5e4fd56aaa31": "Fingerabdruck kopieren",
+  "228a1665411a1e85": "T3 Code aktualisieren",
+  "11017896a63eeb59": "Keine Berechtigung zum Anheften",
+  "836158ac3a497712": "An anderen Schlüssel angeheftet",
   "236f83dec2ef4eba": "Buchstaben",
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",
@@ -18455,6 +18461,48 @@
   "c978eb836bac1834": "Zugangsdaten oder Schlüssel einfügen",
   "9a8be057d0a6aea3": "Wert hinzufügen",
   "b7088cd1c566d9c9": "Ersetzen",
+  "dbb7cfcafb948ebf": "Signieren mit",
+  "4c86020ced5afd21": [
+    "In ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "41118ef2aad66b0e": "GitHub-Schlüssel öffnen",
+  "65a2f4d8eacac6da": "Noch keine Schlüssel angeheftet",
+  "4b18c473daa3b3cb": "Nur signiert",
+  "3c41ec299110ee9c": "Lehnt Nachrichten von Smartphone oder Browser ab. Agenten funktionieren weiterhin.",
+  "631897e645ead6c1": "Keine verbundenen Maschinen",
+  "41d5e4086169bcab": "Wiederherstellungsbruch",
+  "b67dfd6af7548dc9": "Angeheftet",
+  "d13423bf8728bc2d": "Schlüssel nicht angeheftet",
+  "7c46f1a5d94402ba": "T3 Code aktualisieren",
+  "c1234dd2a1dde121": "Keine Berechtigung zum Anheften",
+  "7eb9cc585e12eab3": "An anderen Schlüssel angeheftet",
+  "49bce8b32f679a07": "Schlüssel anheften",
+  "deda492c04b7c235": "Erneut anheften",
+  "6b1da89bf7daab6e": "Aktualisieren",
+  "40cd3c1e9f5285e6": "Personen in der Mac-App hinzufügen",
+  "f88e67c6a09fdc84": "Keine passenden Personen",
+  "c560476ac2af0df4": "Sonst noch niemand",
+  "89f3c91340c4e40e": "Entfernte Schlüssel",
+  "4c0f7dcb53df8c33": [
+    "Manuell angeheftet ·",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8f447c8656c59ad6": "Unsignierte Nachrichten",
+  "c16a128c96224472": "Unsignierte Nachrichten",
+  "1503dd722ab06852": "Befehlszeile",
+  "e0fb07c106e6172d": "In der Mac-App signieren",
+  "bae6185cea3dbcb6": "Identität",
+  "97adda4c2a748675": "Wird geladen",
+  "15200674349b0024": "Keine unsignierten Nachrichten",
+  "797d17d149cd8ff2": "Signieren",
   "8f8c7a03056194be": "Entfernen",
   "3332570df5dbaba7": "Diese Verbindung kann keine Werte hinzufügen.",
   "cc8ccaeb21b93e04": [
@@ -19977,6 +20025,20 @@
   "a8c2b705bbb43a80": "Keine Treffer gefunden.",
   "9918143fb25b59c9": "Einstellungsbereiche",
   "37f93cf8a394f529": "Suchen",
+  "2dc7c1f6a466850b": [["person"], " entfernen"],
+  "4d31937626456359": "Keine Berechtigung zum Ändern von Einstellungen",
+  "050c2bdff0e2df26": "Zuerst hier einen Schlüssel anheften",
+  "db7f921243cb9280": "Keiner der auf deinen Maschinen angehefteten Schlüssel befindet sich auf diesem Mac.",
+  "c18827d184b19ca5": "Schlüssel hinzufügen",
+  "e100cc8c75c20ecf": "In der Mac-App verwaltet",
+  "10ed21482d5f19b3": "Auf GitHub einfügen",
+  "e56059a3320d9d21": "Auf GitHub",
+  "f903dbd4dbde82a2": "Nicht auf GitHub",
+  "1e32ec3f6e095da4": "GitHub nicht erreichbar",
+  "0bdfec1b086a4cd8": "Öffentlichen Schlüssel kopieren",
+  "4ecbe85f7c82f1e3": "Prüfen",
+  "372420154806ac05": "Auf GitHub. Schlüsselliste öffnen",
+  "ddd8c0dd6c765ccc": "Kopieren und GitHub öffnen",
   "776b57ff6b80a04d": "Einstellungen durchsuchen",
   "9576ed9e37ba8a78": "Einstellungssuche leeren",
   "df39fd80b3b9e7e7": "Suchergebnisse in den Einstellungen",
@@ -21693,6 +21755,7 @@
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Versionskontrolle & Issues",
   "e3c934558953f8ae": "Freigabe & Zugriff",
+  "e408c57aea8cdeb9": "Identität",
   "cb42df13dee0dc91": "Geheimnisse",
   "bc8eac5a8919c85d": "Wartung",
   "65be55ab7a5695a0": "Labs",
@@ -21912,6 +21975,15 @@
   "918229b38ab2c831": "Vorschau-Tunnel",
   "f3ad6fb1c4a347e5": "localhost loopback portweiterleitung auf diesem gerät öffnen browser tabs streamen sicherheit port forwarding",
   "c9830652a255727f": "verbindungen server backend lokal remote zugriff administrativ berechtigungen bereich kopplungslinks qr-code autorisierte clients sitzungen widerrufen endpunkt",
+  "e0d2affbf2deae48": "Deine Schlüssel",
+  "35d0b36501f6daa0": "identität signaturschlüssel pgp gpg github fingerabdruck erstellen ersetzen entfernen standard projektschlüssel",
+  "029934803e65523a": "identität schlüssel anheften maschine umgebung liste synchronisieren wiederherstellung signierte nachrichten",
+  "a2882a3d64b43fcd": "Nur signiert",
+  "7d01ee5dc3249edc": "identität signierte nachrichten erforderlich unsigniert ablehnen smartphone browser erzwingung",
+  "9322350663ff1535": "Personen",
+  "2158189d94c644c9": "identität vertrauenswürdige personen liste person hinzufügen github schlüssel fingerabdruck entfernte schlüssel",
+  "fe1c1f28d52ecb5c": "Deine Nachrichten",
+  "adc905dfed97ca76": "identität unsignierte nachrichten bestätigen signieren thread verlauf",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
   "e20f0878193be8ee": "hinzufügen koppeln backend host code ssh konfiguration agent tunnel gespeichert t3 connect",
   "4bfcc5874edbfbc4": "Lastverteilung",
@@ -22134,6 +22206,107 @@
     ]
   ],
   "5d951bbad16901a1": "Angeheftet",
+  "204b6a95904b7fc5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Auf ", ["count"], " Maschine anheften"],
+        "other": ["Auf ", ["count"], " Maschinen anheften"]
+      }
+    ]
+  ],
+  "902d1724f638fdde": "GitHub-Benutzernamen eingeben",
+  "60a3194496b5a808": "Für dieses GitHub-Konto existiert bereits ein Schlüssel",
+  "e9d169808c349889": "GitHub-Benutzername",
+  "3c0be7897f510c78": "Kein Signaturschlüssel in diesem GitHub-Konto",
+  "53157e67bfb06c61": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zu ", ["count"], " Maschine hinzufügen"],
+        "other": ["Zu ", ["count"], " Maschinen hinzufügen"]
+      }
+    ]
+  ],
+  "49c0863acc09b2b2": "Fingerabdruck kopieren",
+  "de1aa0e563d8f566": "Neuen Schlüssel anheften",
+  "d97740ccd5e082c3": "Deine Schlüssel anheften",
+  "d4d3a0eea02ce9a6": "Manuelles erneutes Anheften vermerkt einen Wiederherstellungsbruch im Schlüsselprotokoll jeder Maschine.",
+  "285ab6a1fa95ea19": "Signaturschlüssel ersetzen",
+  "d35351dea1abeffb": "Signaturschlüssel hinzufügen",
+  "7ca9c9a15764489d": "GitHub",
+  "6f2d012898b9c562": "Schlüssel ersetzen",
+  "04ca49423195a4a9": "Signaturschlüssel erstellen",
+  "043b75c91c4137f6": "Damit signierte Nachrichten bleiben signiert.",
+  "4fb1cb70618c4301": "Schlüssel",
+  "8b65e0d56d982c4b": "Verwendet in",
+  "5d14abb3bfd77337": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", wechselt zurück zu",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "1ef6320c465e6a2b": "Person entfernen",
+  "3588bafff5742e17": "Zuvor signierte Nachrichten dieser Person bleiben signiert.",
+  "948541569a76d0cc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zu anderen Maschinen hinzufügen"
+  ],
+  "25443b0306048ed0": "Person hinzufügen",
+  "025538a612b475ea": "Überspringen",
+  "ea53f6a7b9064130": "Suchen",
+  "9b6820911f9f194d": "Schlüssel auswählen",
+  "58e01e0160dee532": "Signiert mit",
+  "a90f5c50e216de4d": ["Fingerabdruck ", ["fingerprint"], " kopieren"],
+  "de50eec17a13f73d": "Öffentlicher Schlüssel konnte nicht kopiert werden",
+  "550ec7c55c57f39b": "GitHub konnte nicht geöffnet werden",
+  "b0ebb28b32c0e897": "Signaturschlüssel konnte nicht erstellt werden",
+  "959bd561c3c2a3d2": "Schlüssel konnte nicht entfernt werden",
+  "77246f9ab406097a": "Schlüssel konnte nicht angeheftet werden",
+  "9e43bce5cf4b96f1": "Maschinenliste konnte nicht aktualisiert werden",
+  "c93e10a90d5086c2": "Verbinde eine Maschine, um GitHub-Schlüssel abzurufen",
+  "3e53b4124a67525d": "GitHub nicht erreichbar",
+  "53541abce9e4d3a4": "GitHub-Schlüssel konnten nicht abgerufen werden",
+  "879c4ff2225b1bf8": "Personen in der Mac-App hinzufügen",
+  "f82f8b6c8ffba4a2": "Zuerst einen Schlüssel auf einer Maschine anheften",
+  "5809edc8b4e7a01e": "Auf diesem Mac ist kein Signaturschlüssel verfügbar",
+  "949e0bf3c39b7cbe": "Person konnte nicht hinzugefügt werden",
+  "c24762fa708fbb32": "Entfernen konnte nicht signiert werden",
+  "1ba4f53544d83671": "Nachricht zum Signieren konnte nicht geladen werden",
+  "9c9705e15009a138": "Nachricht konnte nicht signiert werden",
+  "60b1761eb21f0178": "Signatur konnte nicht gespeichert werden",
+  "7f879e9053679146": "Name (optional)",
+  "46061fcd12852e15": "Öffentlichen Schlüssel kopieren",
+  "27d6ed6171b8954e": "GitHub-Schlüssel öffnen",
+  "e748c6b056ce0afe": ["Schlüssel für ", ["github"], " entfernen"],
+  "75caf74f220a8d5c": "Projekt auswählen",
+  "90dc6cd7eccbfd12": "Standard-Signaturschlüssel",
+  "680bb0e86dd37533": ["Signaturschlüssel für ", ["project"]],
+  "c187a3edde949ef6": ["Projektüberschreibung für ", ["project"], " entfernen"],
+  "d8eb4948422df282": "Zuerst einen Schlüssel erstellen",
+  "0e3c58d84dc68006": "Details zu „Nur signiert“",
+  "df916f072c6e82c5": ["Nur signiert auf ", ["machine"]],
+  "b3bf7fcbfbd01225": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Änderung zurück"],
+        "other": [["count"], " Änderungen zurück"]
+      }
+    ]
+  ],
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",
   "374dac09151d4578": "Ausstehend",

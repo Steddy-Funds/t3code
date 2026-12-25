@@ -223,10 +223,12 @@ function useBudgetEdit({
   budget,
   typed,
   read,
+  isChangeWhenRetyped = false,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly budget: ThreadBudget;
   readonly typed: string;
+  readonly isChangeWhenRetyped?: boolean;
   readonly read: (text: string, now: Date) => TypedEdit;
 }) {
   const gt = useGT();
@@ -236,9 +238,12 @@ function useBudgetEdit({
   const canEdit = useAtomValue(threadBudgets.set.permissionAtom(threadRef.environmentId));
   const [text, setText] = useState<string | null>(null);
   const [openedWith, setOpenedWith] = useState("");
+  const [hasTyped, setHasTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [returnsFocus, setReturnsFocus] = useState(false);
+
+  const isUnchanged = text === openedWith && !(hasTyped && isChangeWhenRetyped);
 
   const close = ({ focusValue }: { readonly focusValue: boolean }) => {
     setReturnsFocus(focusValue);
@@ -247,11 +252,9 @@ function useBudgetEdit({
   };
   const save = async () => {
     if (text === null || isSaving) return;
-    const { edit } = text === openedWith ? { edit: null } : read(text, new Date());
-    if (edit === null) {
-      if (text === openedWith) close({ focusValue: true });
-      return;
-    }
+    if (isUnchanged) return close({ focusValue: true });
+    const { edit } = read(text, new Date());
+    if (edit === null) return;
     const change = threadBudgetChange(threadRef.threadId, budget, edit);
     if (change.type === "none") return close({ focusValue: true });
     setIsSaving(true);
@@ -279,17 +282,19 @@ function useBudgetEdit({
     open: () => {
       setOpenedWith(typed);
       setText(typed);
+      setHasTyped(false);
     },
     type: (next: string) => {
       setText(next);
+      setHasTyped(true);
       setError(null);
     },
     leave: () => {
-      if (text === openedWith) close({ focusValue: false });
+      if (isUnchanged) close({ focusValue: false });
     },
     cancel: () => close({ focusValue: true }),
     save,
-    isUnchanged: text === openedWith,
+    isUnchanged,
   };
 }
 
@@ -518,7 +523,13 @@ function MoneyRow({
     }
   };
   const limit = formatBudgetUsd(money.limitUsd);
-  const edit = useBudgetEdit({ threadRef, budget, typed: limit, read });
+  const edit = useBudgetEdit({
+    threadRef,
+    budget,
+    typed: limit,
+    read,
+    isChangeWhenRetyped: budget.wentOnTo.usd !== undefined,
+  });
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text);
   return (
     <div className="flex flex-col">

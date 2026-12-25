@@ -15,6 +15,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import type { ThreadBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -210,7 +211,7 @@ export function threadBudgetView(
           stopUsd: live?.stopUsd ?? null,
           isNear: !isSettled && moneyPercent >= NEAR_PERCENT,
         };
-  const startMs = DateTime.toEpochMillis(budget.startedAt);
+  const startMs = DateTime.toEpochMillis(budget.dueFrom ?? budget.startedAt);
   const dueAt = threadBudgetDueAt(budget);
   const dueMs = dueAt === null ? null : DateTime.toEpochMillis(dueAt);
   const duePercent =
@@ -284,6 +285,17 @@ export function stopReasonWords(reason: ThreadBudgetStopReason, resolve: M = mSo
   return reason === "pastDue"
     ? resolve(msg({ context: "a thread stopped at its due date" })`Past due`)
     : resolve(msg({ context: "a thread stopped because its money is spent" })`Out of budget`);
+}
+
+export function budgetAlertWords(kind: ThreadBudgetAlert["kind"], resolve: M = mSource): string {
+  switch (kind) {
+    case "over":
+      return resolve(msg({ context: "an alert about a thread" })`Over its budget`);
+    case "late":
+      return resolve(msg({ context: "an alert about a thread" })`Past its due date`);
+    case "stopped":
+      return resolve(msg({ context: "an alert about a thread" })`Stopped by its budget`);
+  }
 }
 
 type FormatMoment = (iso: string) => string;
@@ -379,16 +391,18 @@ export type ThreadBudgetChange =
 
 export function threadBudgetChange(
   threadId: ThreadId,
-  budget: Pick<ThreadBudget, "usd" | "dueAt">,
+  budget: Pick<ThreadBudget, "usd" | "dueAt"> & Partial<Pick<ThreadBudget, "wentOnTo">>,
   edit: ThreadBudgetEdit,
 ): ThreadBudgetChange {
+  const { wentOnTo = {} } = budget;
   if ("usd" in edit) {
-    if (edit.usd === budget.usd) return { type: "none" };
+    if (edit.usd === budget.usd && wentOnTo.usd === undefined) return { type: "none" };
     return edit.usd === null && budget.dueAt === null
       ? { type: "clear", input: { threadId } }
       : { type: "set", input: { threadId, usd: edit.usd } };
   }
-  if (sameData(edit.dueAt, budget.dueAt)) return { type: "none" };
+  if (sameData(edit.dueAt, threadBudgetDueAt({ dueAt: budget.dueAt, wentOnTo })))
+    return { type: "none" };
   return edit.dueAt === null && budget.usd === null
     ? { type: "clear", input: { threadId } }
     : { type: "set", input: { threadId, dueAt: edit.dueAt } };

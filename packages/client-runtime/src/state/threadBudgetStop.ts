@@ -1,23 +1,17 @@
-import type {
-  OrchestrationV2ThreadShell,
-  ThreadBudget,
-  ThreadBudgetSettings,
+import {
+  type OrchestrationV2ThreadShell,
+  pauseOf,
+  type ThreadBudget,
+  type ThreadBudgetSettings,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-export type BudgetedThread = Pick<OrchestrationV2ThreadShell, "budget" | "budgetsAbove"> & {
-  readonly pause?:
-    | {
-        readonly causes: ReadonlyArray<{ readonly type: string; readonly id: string }>;
-      }
-    | null
-    | undefined;
-};
+export type BudgetedThread = Pick<OrchestrationV2ThreadShell, "budget" | "budgetsAbove" | "pause">;
 
 export function budgetStopCause(
   thread: BudgetedThread,
 ): { readonly by: "own" | "above"; readonly id: string } | null {
-  const causes = (thread.pause?.causes ?? []).filter((cause) => cause.type === "budget");
+  const causes = pauseOf(thread)?.causes.filter((cause) => cause.type === "budget") ?? [];
   const above = causes.find((cause) => cause.id !== thread.budget?.id);
   if (above !== undefined) return { by: "above", id: above.id };
   const own = causes[0];

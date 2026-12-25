@@ -320,6 +320,7 @@ import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
 import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as UserClock from "./userClock/UserClock.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -1085,6 +1086,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       ThreadSnoozeLog.layer,
       PendingSettleScripts.layer,
+      UserClock.layer,
     ),
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),

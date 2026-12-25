@@ -2,11 +2,13 @@ import {
   type EnvironmentId,
   type MailboxSettings,
   type MailboxSnapshot,
+  type MailDetail,
   type MailId,
   type MailOrigin,
   type MailProjectIcon,
   type MailStuck,
   type MailSummary,
+  type MailThreadRef,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -65,6 +67,26 @@ export const mailAgentName = ({
   claimed: { thread, client, model, machine },
 }: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
 
+export const mailMachine = ({ arrivedOver }: MailOrigin): string =>
+  arrivedOver.via === "link" ? arrivedOver.linkName : arrivedOver.machine;
+
+export function mailThreads({
+  origin: { claimed },
+  about,
+  userAskedIn,
+}: Pick<MailDetail, "origin" | "about" | "userAskedIn">): ReadonlyArray<MailThreadRef> {
+  const sender = claimed.thread
+    ? [{ ...claimed.thread, environmentId: claimed.environmentId }]
+    : [];
+  const threads = new Map<string, MailThreadRef>();
+  for (const thread of [...sender, ...about, ...(userAskedIn ? [userAskedIn] : [])]) {
+    const key = JSON.stringify([thread.environmentId, thread.threadId]);
+    const known = threads.get(key);
+    if (known?.title === undefined) threads.set(key, thread);
+  }
+  return [...threads.values()];
+}
+
 export const mailQueueTime = ({ queuedAt, sentAt }: MailSummary): string => queuedAt ?? sentAt;
 
 export const isMailWaiting = ({ status }: MailSummary): boolean =>
@@ -74,6 +96,15 @@ export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<Mail
   mails
     .filter(isMailWaiting)
     .sort((left, right) => mailQueueTime(right).localeCompare(mailQueueTime(left)));
+
+export function mailToOpenNext(
+  queue: ReadonlyArray<MailSummary>,
+  from: MailSummary,
+): MailSummary | null {
+  const others = queue.filter(({ id }) => id !== from.id);
+  const older = others.find((mail) => mailQueueTime(mail) < mailQueueTime(from));
+  return older ?? others.at(-1) ?? null;
+}
 
 export type MailTag =
   | { readonly kind: "amount"; readonly amount: string }

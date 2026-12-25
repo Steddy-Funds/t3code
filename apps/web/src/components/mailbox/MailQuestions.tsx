@@ -1,0 +1,364 @@
+import {
+  answeredMailQuestions,
+  isNoneOfThese,
+  isPicked,
+  mailOptionValue,
+  mailQuestionsAreRows,
+  picksTooFew,
+  saidAnswer,
+  toggleNoneOfThese,
+  togglePicked,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import {
+  type EnvironmentId,
+  MAIL_COMMENT_MAX_CHARS,
+  type MailAnswer,
+  type OpenMailQuestion,
+} from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { CheckIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId } from "react";
+
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
+
+import ChatMarkdown from "../ChatMarkdown";
+import { OptionRadio } from "../chat/ComposerPendingUserInputPanel";
+import { CheckboxMark } from "../ui/checkbox";
+import { Kbd } from "../ui/kbd";
+import { Textarea } from "../ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import type { MailReplyControl } from "./useMailReply";
+
+type SetAnswer = (answer: MailAnswer | null) => void;
+
+export function MailQuestions({
+  control,
+  message,
+}: {
+  control: MailReplyControl;
+  message: AgentMailMessage;
+}) {
+  const { questions = [] } = message;
+  const answered = answeredMailQuestions(message, control.messages);
+  const shown = questions.filter(
+    (question) =>
+      control.questions.includes(question) || answered.some((each) => each.question === question),
+  );
+  if (shown.length === 0) return null;
+  const asRows = mailQuestionsAreRows(shown);
+  const disabled = !control.usersTurn || !control.canReply || control.sending;
+  return (
+    <div className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+      {shown.map((question, index) => {
+        const said = answered.find((each) => each.question === question)?.answer;
+        const answer = said ?? control.reply.answers[question.id];
+        const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
+        if (asRows) {
+          return (
+            <QuestionRow
+              key={question.id}
+              question={question}
+              answer={answer}
+              isSaid={said !== undefined}
+              disabled={disabled}
+              setAnswer={setAnswer}
+            />
+          );
+        }
+        return (
+          <QuestionSection
+            key={question.id}
+            question={question}
+            place={shown.length > 1 ? `${index + 1}/${shown.length}` : null}
+          >
+            {said === undefined ? (
+              <OpenQuestion
+                environmentId={control.mailRef.environmentId}
+                question={question}
+                answer={answer}
+                disabled={disabled}
+                isOnlyOne={control.questions.length === 1}
+                setAnswer={setAnswer}
+              />
+            ) : (
+              <p className="mt-1.5 flex items-start gap-2 text-sm">
+                <span className="flex h-5 shrink-0 items-center">
+                  <CheckIcon aria-hidden className="size-4 text-primary" />
+                </span>
+                <AnswerWords question={question} answer={said} />
+              </p>
+            )}
+          </QuestionSection>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AnswerWords({
+  question,
+  answer,
+}: {
+  question: OpenMailQuestion | undefined;
+  answer: MailAnswer;
+}) {
+  const gt = useGT();
+  const said = saidAnswer(question, answer);
+  const words =
+    said.said === "typed"
+      ? said.words
+      : said.labels.length === 0
+        ? gt`None of these`
+        : said.labels.join(", ");
+  return (
+    <span className="min-w-0 whitespace-pre-wrap wrap-anywhere" dir={textDirection(words)}>
+      {words}
+    </span>
+  );
+}
+
+function QuestionRow({
+  question,
+  answer,
+  isSaid,
+  disabled,
+  setAnswer,
+}: {
+  question: OpenMailQuestion;
+  answer: MailAnswer | undefined;
+  isSaid: boolean;
+  disabled: boolean;
+  setAnswer: SetAnswer;
+}) {
+  const questionId = useId();
+  const picked = question.options.map(mailOptionValue).filter((value) => isPicked(answer, value));
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <span
+        id={questionId}
+        className="min-w-0 flex-1 text-sm font-medium wrap-anywhere"
+        dir={textDirection(question.question)}
+      >
+        {question.question}
+      </span>
+      <ToggleGroup
+        aria-labelledby={questionId}
+        disabled={disabled || isSaid}
+        value={picked}
+        onValueChange={([value]) =>
+          setAnswer(value === undefined ? null : { picked: [String(value)] })
+        }
+      >
+        {question.options.map((option) => (
+          <ToggleGroupItem key={mailOptionValue(option)} value={mailOptionValue(option)}>
+            {option.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  );
+}
+
+function QuestionSection({
+  question,
+  place,
+  children,
+}: {
+  question: OpenMailQuestion;
+  place: string | null;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const { header, multiSelect, minSelections = 1 } = question;
+  const howMany =
+    multiSelect !== true
+      ? null
+      : minSelections > 1
+        ? gt`Select at least ${{ count: minSelections }}`
+        : gt`Select all that apply`;
+  return (
+    <section className="group/mail-question px-4 pt-3 pb-3.5">
+      <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
+        <span className="min-w-0 truncate">
+          {howMany === null ? header : `${header} · ${howMany}`}
+        </span>
+        {place === null ? null : <span className="shrink-0 tabular-nums">{place}</span>}
+      </p>
+      <p
+        className="mt-1.5 text-sm font-medium whitespace-pre-wrap wrap-anywhere"
+        dir={textDirection(question.question)}
+      >
+        {question.question}
+      </p>
+      {children}
+    </section>
+  );
+}
+
+interface Choice {
+  readonly key: string;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly preview?: string | undefined;
+  readonly isChosen: boolean;
+  readonly toggled: () => MailAnswer | null;
+}
+
+function choicesOf(
+  question: OpenMailQuestion,
+  answer: MailAnswer | undefined,
+  noneOfThese: string,
+): ReadonlyArray<Choice> {
+  const options = question.options.map((option): Choice => {
+    const value = mailOptionValue(option);
+    return {
+      key: `option:${value}`,
+      label: option.label,
+      description: option.description === option.label ? undefined : option.description,
+      preview: option.preview,
+      isChosen: isPicked(answer, value),
+      toggled: () => togglePicked(question, answer, value),
+    };
+  });
+  if (question.multiSelect !== true || options.length === 0) return options;
+  const none: Choice = {
+    key: "none-of-these",
+    label: noneOfThese,
+    isChosen: isNoneOfThese(answer),
+    toggled: () => toggleNoneOfThese(answer),
+  };
+  return [...options, none];
+}
+
+function digitPressed(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">) {
+  if (event.metaKey || event.ctrlKey || event.altKey || isEditableFocused()) return null;
+  return /^[1-9]$/.test(event.key) ? Number(event.key) : null;
+}
+
+const isPopupOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+
+function OpenQuestion({
+  environmentId,
+  question,
+  answer,
+  disabled,
+  isOnlyOne,
+  setAnswer,
+}: {
+  environmentId: EnvironmentId;
+  question: OpenMailQuestion;
+  answer: MailAnswer | undefined;
+  disabled: boolean;
+  isOnlyOne: boolean;
+  setAnswer: SetAnswer;
+}) {
+  const gt = useGT();
+  const choices = choicesOf(question, answer, gt`None of these`);
+  const pickByDigit = (event: globalThis.KeyboardEvent | KeyboardEvent): boolean => {
+    const digit = digitPressed(event);
+    const choice = digit === null ? undefined : choices[digit - 1];
+    if (disabled || choice === undefined || isPopupOpen()) return false;
+    event.preventDefault();
+    setAnswer(choice.toggled());
+    return true;
+  };
+  const pickAnywhere = useStableCallback((event: globalThis.KeyboardEvent) => {
+    if (!event.defaultPrevented) pickByDigit(event);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mail's only open question takes the number keys wherever the focus is
+  useEffect(() => {
+    if (!isOnlyOne) return;
+    document.addEventListener("keydown", pickAnywhere);
+    return () => document.removeEventListener("keydown", pickAnywhere);
+  }, [isOnlyOne, pickAnywhere]);
+
+  return (
+    <>
+      {choices.length > 0 ? (
+        <div
+          role="group"
+          aria-label={question.question}
+          className="-mx-2 mt-1.5"
+          onKeyDown={pickByDigit}
+        >
+          {choices.map(({ key, label, description, preview, isChosen, toggled }, index) => (
+            <div key={key}>
+              <button
+                type="button"
+                aria-pressed={isChosen}
+                disabled={disabled}
+                onClick={() => setAnswer(toggled())}
+                className={cn(
+                  "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
+                  isChosen ? "text-foreground" : "text-foreground/70",
+                )}
+              >
+                <span className="flex h-5 shrink-0 items-center">
+                  {question.multiSelect === true ? (
+                    <CheckboxMark checked={isChosen} variant="contrast" />
+                  ) : (
+                    <OptionRadio checked={isChosen} />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-medium wrap-anywhere" dir={textDirection(label)}>
+                    {label}
+                  </span>
+                  {description === undefined ? null : (
+                    <span
+                      className="text-2xs text-secondary-label wrap-anywhere"
+                      dir={textDirection(description)}
+                    >
+                      {description}
+                    </span>
+                  )}
+                </span>
+                {index < 9 && !disabled ? (
+                  <span
+                    className={cn(
+                      "flex h-5 min-w-6 shrink-0 items-center justify-end pointer-coarse:hidden",
+                      !isOnlyOne && "invisible group-focus-within/mail-question:visible",
+                    )}
+                  >
+                    <Kbd aria-hidden>{index + 1}</Kbd>
+                  </span>
+                ) : null}
+              </button>
+              {preview ? (
+                <ChatMarkdown
+                  text={preview}
+                  cwd={undefined}
+                  environmentId={environmentId}
+                  lineBreaks
+                  className="ps-8.5 pe-2 pb-1.5 text-xs text-foreground/70"
+                />
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {picksTooFew(question, answer) ? (
+        <p className="mt-1 text-2xs text-warning-foreground">
+          {gt`Pick at least ${{ count: question.minSelections ?? 1 }}, or none of these.`}
+        </p>
+      ) : null}
+      {question.allowCustomAnswer === true ? (
+        <div className="mt-2">
+          <Textarea
+            rows={1}
+            maxLength={MAIL_COMMENT_MAX_CHARS}
+            disabled={disabled}
+            aria-label={gt`Your answer to "${{ question: question.question }}"`}
+            placeholder={choices.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
+            value={answer !== undefined && "typed" in answer ? answer.typed : ""}
+            onChange={({ target: { value } }) => setAnswer(value === "" ? null : { typed: value })}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}

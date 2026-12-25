@@ -520,7 +520,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={showsMail ? gt({ context: "mailbox" })`Mail` : gt`Threads`}
+              aria-label={showsMail ? gt`Mail queue` : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,

@@ -28,6 +28,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { MailUndoNotice } from "../mailbox/MailUndoNotice";
 import { SidebarMailTabs } from "../mailbox/SidebarMailTabs";
 import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { SidebarBurnRate } from "./SidebarBurnRate";
@@ -246,6 +247,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarOutageNotice />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
+        <MailUndoNotice />
       </div>
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />

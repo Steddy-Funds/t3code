@@ -1,0 +1,247 @@
+import { useAtomValue } from "@effect/atom-react";
+import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { ArrowDownIcon, ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
+import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useRef } from "react";
+
+import { useAssetUrlState } from "~/assets/assetUrls";
+import { composerSubmissionIntentForKey } from "~/composer-logic";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
+import { formatBytes } from "~/lib/formatBytes";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
+import { primaryServerKeybindingsAtom } from "~/state/server";
+import { markdownProseDirection } from "~/textDirection";
+
+import { ComposerActionRow } from "../chat/ComposerActionRow";
+import {
+  clipboardHtmlImageContent,
+  shouldHandleComposerAttachmentPaste,
+} from "../chat/composerAttachmentFiles";
+import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
+import { ComposerSurface } from "../chat/ComposerSurface";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import type { MailRef } from "./mailDraft";
+import type { MailReplyControl } from "./useMailReply";
+
+export function MailComposer({ control }: { control: MailReplyControl }) {
+  const gt = useGT();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
+  const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
+  const { text, files } = reply;
+  const locked = sending || !canReply;
+  const speech = useTextFieldSpeech({
+    environmentId: mailRef.environmentId,
+    ownerKey: JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId]),
+    text,
+    textareaRef,
+    onTextChange: control.setText,
+    disabled: locked,
+  });
+
+  const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
+  const takesDone = control.takesDone && !speech.blocksSubmission;
+  const act = (action: ComposerAction) => {
+    if (action === done) return void control.finish();
+    const chip = chips.find((each) => each.action === action);
+    if (chip) speech.submitAfterDictation((said) => control.sendChip(chip, said));
+  };
+  const submit = () => speech.submitAfterDictation(control.send);
+  const submitDisabled =
+    locked ||
+    speech.preparing ||
+    uploads.length > 0 ||
+    (control.isEmpty && !speech.blocksSubmission);
+
+  const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const intent = composerSubmissionIntentForKey({
+      event: event.nativeEvent,
+      keybindings,
+      context: {},
+      isSoftwareKeyboardOpen,
+      hasSoftwareKeyboard,
+      isDraftThread: false,
+      sendShortcut,
+      prompt: text,
+    });
+    if (intent !== "foreground") return;
+    event.preventDefault();
+    if (!submitDisabled) submit();
+  };
+  const attachPasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = [...event.clipboardData.files];
+    const handles = shouldHandleComposerAttachmentPaste({
+      files: pasted,
+      plainText: event.clipboardData.getData("text/plain"),
+      htmlIsOnlyImage:
+        clipboardHtmlImageContent(event.clipboardData.getData("text/html")) === "only-image",
+    });
+    if (!handles) return;
+    event.preventDefault();
+    control.addFiles(pasted);
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {control.waiting.length > 0 ? (
+        <div className="flex justify-center">
+          <Button size="sm-pill" variant="glass" onClick={control.showWaiting}>
+            <ArrowDownIcon />
+            {gt`${{ agent }} wrote`}
+          </Button>
+        </div>
+      ) : null}
+      <ComposerActionRow
+        actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
+        onAction={act}
+        disabled={locked || uploads.length > 0}
+      />
+      <ComposerSurface.Shell>
+        <ComposerSurface.Host>
+          <form
+            tabIndex={-1}
+            className="relative z-10 flex flex-col outline-none"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!submitDisabled) submit();
+            }}
+          >
+            {files.length + uploads.length > 0 ? (
+              <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={gt`Attached files`}>
+                {files.map((file) => (
+                  <ReplyFile
+                    key={file.name}
+                    mailRef={mailRef}
+                    file={file}
+                    onRemove={locked ? null : () => control.removeFile(file.name)}
+                  />
+                ))}
+                {uploads.map((upload) => (
+                  <FileTile
+                    key={upload.id}
+                    name={upload.file.name}
+                    onRemove={() => control.stopUpload(upload)}
+                  >
+                    <span className="text-2xs tabular-nums text-muted-foreground">
+                      {gt`${{ percent: Math.round(upload.part * 100) }}%`}
+                    </span>
+                  </FileTile>
+                ))}
+              </ul>
+            ) : null}
+            <TextFieldDictationCover speech={speech}>
+              <textarea
+                ref={textareaRef}
+                data-mail-composer=""
+                dir={markdownProseDirection(text)}
+                rows={2}
+                maxLength={MAIL_REPLY_MAX_CHARS}
+                className="field-sizing-content max-h-64 min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
+                aria-label={gt`Reply to ${{ agent }}`}
+                placeholder={
+                  canReply
+                    ? gt`Reply to ${{ agent }}…`
+                    : gt`This connection can read mail, not answer it`
+                }
+                value={text}
+                disabled={locked}
+                readOnly={speech.freezesEditor}
+                onChange={(event) => control.setText(event.target.value)}
+                onKeyDown={sendOnEnter}
+                onPaste={attachPasted}
+              />
+            </TextFieldDictationCover>
+            <ComposerAttachInput ref={pickerRef} onPickFiles={control.addFiles} />
+            <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+              <span className="mr-auto">
+                {locked ? null : (
+                  <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
+                )}
+              </span>
+              <TextFieldSpeechControls speech={speech} disabled={locked} />
+              <button
+                type="submit"
+                className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                disabled={submitDisabled}
+                aria-label={sending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`}
+              >
+                {sending ? (
+                  <Spinner size="sm" aria-hidden />
+                ) : (
+                  <ArrowUpIcon aria-hidden className="size-4" />
+                )}
+              </button>
+            </div>
+          </form>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
+    </div>
+  );
+}
+
+function ReplyFile({
+  mailRef: { environmentId, mailId },
+  file,
+  onRemove,
+}: {
+  mailRef: MailRef;
+  file: MailFile;
+  onRemove: (() => void) | null;
+}) {
+  const isImage = mailFileShows(file) === "image";
+  const url = useAssetUrlState(
+    environmentId,
+    isImage ? { _tag: "mail-file", mailId, sha256: file.sha256 } : null,
+  );
+  return (
+    <FileTile name={file.name} onRemove={onRemove}>
+      {url._tag === "Success" ? (
+        <img src={url.url} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : (
+        <span className="text-2xs text-muted-foreground">{formatBytes(file.bytes)}</span>
+      )}
+    </FileTile>
+  );
+}
+
+function FileTile({
+  name,
+  onRemove,
+  children,
+}: {
+  name: string;
+  onRemove: (() => void) | null;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <li className="relative flex size-16 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-border/80 bg-background px-1">
+      <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="w-full truncate text-center text-2xs">{name}</span>
+      {children}
+      {onRemove ? (
+        <span className="absolute top-1 right-1">
+          <Button
+            variant="media-close"
+            size="icon-micro"
+            onClick={onRemove}
+            aria-label={gt`Remove ${{ name }}`}
+          >
+            <XIcon />
+          </Button>
+        </span>
+      ) : null}
+    </li>
+  );
+}

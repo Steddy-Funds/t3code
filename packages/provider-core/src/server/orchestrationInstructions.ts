@@ -14,12 +14,20 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  readonly gatewayBudgetRouting?: boolean;
 }
+
+const GATEWAY_BUDGET_ROUTING = `- "You've hit your usage limit", yours or a sub-agent's, can be the budget of the gateway your calls go through: \`t3_gateway_budget\` \`status\` says whose limit it is, when it opens and the one thread that may change it. Need more: \`t3_thread_send\` that thread, never try the change yourself. Before you start work on spare budget: its \`forecast\`.
+`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
+  {
+    themeRouting = false,
+    widgetRouting = false,
+    gatewayBudgetRouting = false,
+  }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
@@ -48,7 +56,7 @@ Ordinary coding tasks need no T3 tools.
 - Work that waits for this machine to free up or get busy: \`schedule_task\` with a \`load\` schedule, never a sleep loop. It recurs; for one wake, its prompt deletes the task.
 - If \`$T3CODE_GUARD\` is set, run heavy builds and test suites as \`"$T3CODE_GUARD" -- <command>\`. Exit 75 means the machine was overloaded: wait for it to free up, never retry at once.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
-${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
+${gatewayBudgetRouting ? GATEWAY_BUDGET_ROUTING : ""}${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
     // Leading with the tool makes a harness that reads its description peek at T3's theme before a project edit.
     themeRouting
       ? `Asked by name to change what T3 Code's own sidebar thread rows show: \`t3_theme_set\` does that too`

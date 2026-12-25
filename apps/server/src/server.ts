@@ -299,6 +299,7 @@ import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
+import * as ThreadOrders from "./usage/ThreadOrders.ts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
@@ -734,8 +735,9 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 
 const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(ThreadOrders.layer),
   Layer.provide(ThreadAppUsage.layer),
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),

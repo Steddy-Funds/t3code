@@ -383,6 +383,13 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
         corrections: () => Effect.succeed(new Map()),
         appCalls: () => Effect.succeed(new Map()),
         pricer: Effect.never,
+        orders: {
+          placesOf: () => Effect.succeed([]),
+          read: () => Effect.succeed([]),
+          turnsOf: () => Effect.succeed(new Map()),
+          managersOf: () => Effect.succeed(new Map()),
+        },
+        links: Effect.succeed([]),
         callPeer: () => Effect.never,
       }),
     ),

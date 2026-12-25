@@ -45,7 +45,7 @@ const MAYBE_STARTED_BEFORE =
 
 export type BudgetCaller = Extract<ThreadBudgetBy, { readonly type: "agent" }>;
 
-export const budgetCaller = (scope: McpInvocationScope): BudgetCaller | undefined => {
+const budgetCaller = (scope: McpInvocationScope): BudgetCaller | undefined => {
   if (scope.thread !== undefined) return { type: "agent", threadId: scope.thread.threadId };
   const { client } = scope;
   const sender = client?.linked === true ? client.senderThread : undefined;

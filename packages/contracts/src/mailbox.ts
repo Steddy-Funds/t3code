@@ -67,15 +67,16 @@ const MailChoice = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 const { description: optionDescription, ...optionFields } =
   OrchestrationV2UserInputQuestion.fields.options.value.fields;
 
-const MailQuestionIcon = Schema.Union([
-  Schema.Struct({
-    logo: Schema.String.check(
-      Schema.isMaxLength(253),
-      Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
-        expected: "a domain, such as example.com",
-      }),
-    ),
+export const MailQuestionLogoDomain = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
+    expected: "a domain, such as example.com",
   }),
+);
+export type MailQuestionLogoDomain = typeof MailQuestionLogoDomain.Type;
+
+const MailQuestionIcon = Schema.Union([
+  Schema.Struct({ logo: MailQuestionLogoDomain }),
   Schema.Struct({ picture: MailFileName }),
 ]);
 
@@ -1182,3 +1183,14 @@ export const MailRouteRefusal = Schema.Struct({
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;
+
+export const MailboxLogoInput = Schema.Struct({
+  mailId: MailId,
+  domain: MailQuestionLogoDomain,
+});
+export type MailboxLogoInput = typeof MailboxLogoInput.Type;
+
+export const MailboxLogoResult = Schema.Struct({
+  icon: Schema.NullOr(Schema.String),
+});
+export type MailboxLogoResult = typeof MailboxLogoResult.Type;

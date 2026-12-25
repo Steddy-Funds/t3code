@@ -16,13 +16,16 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { assetEnvironment } from "~/state/assets";
+import { mailboxEnvironment } from "~/state/mailbox";
 import { environmentSession } from "~/state/session";
 
 import { render } from "../../../../test/render";
 import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
+import { MailQuestions } from "../MailQuestions";
 import { MailText } from "../MailText";
 import { MailTextCommentsProvider } from "../MailTextComments";
+import type { MailReplyControl } from "../useMailReply";
 import { MailCardWorkspaceView } from "./MailCardFullView";
 import { MailCardsProvider } from "./MailCardsContext";
 
@@ -403,4 +406,182 @@ it("renders a workspace document card with back navigation to the mail", async (
   await expect.element(screen.getByText("Prepend UTF-8 BOM for Excel.")).toBeVisible();
   await screen.getByRole("link", { name: "Release v1.11.1 to staging?" }).click();
   await expect.poll(() => screen.router?.state.location.pathname).toBe(`/mailbox/${mailId}`);
+});
+
+const firstAgentMessage = mail.messages[0];
+if (firstAgentMessage.by !== "agent") {
+  throw new Error("Expected first mail message to be from agent");
+}
+
+const questionMail = Schema.decodeSync(MailDetail)({
+  ...mail,
+  questionCount: 3,
+  questions: [
+    {
+      id: "cert",
+      header: "Cert",
+      question: "Renew dev TLS cert?",
+      icon: { logo: "cloudflare.com" },
+      card: "checks",
+      options: [{ label: "Yes" }, { label: "No" }],
+    },
+    {
+      id: "alerts",
+      header: "Alerts",
+      question: "Route bounced invoice alerts?",
+      icon: { logo: "postmarkapp.com" },
+      options: [{ label: "Yes" }, { label: "No" }],
+    },
+    {
+      id: "layout",
+      header: "Layout",
+      question: "Align table header height?",
+      icon: { picture: "screen-a.png" },
+      options: [{ label: "Yes" }, { label: "No" }],
+    },
+  ],
+  messages: [
+    {
+      ...firstAgentMessage,
+      questions: [
+        {
+          id: "cert",
+          header: "Cert",
+          question: "Renew dev TLS cert?",
+          icon: { logo: "cloudflare.com" },
+          card: "checks",
+          options: [{ label: "Yes" }, { label: "No" }],
+        },
+        {
+          id: "alerts",
+          header: "Alerts",
+          question: "Route bounced invoice alerts?",
+          icon: { logo: "postmarkapp.com" },
+          options: [{ label: "Yes" }, { label: "No" }],
+        },
+        {
+          id: "layout",
+          header: "Layout",
+          question: "Align table header height?",
+          icon: { picture: "screen-a.png" },
+          options: [{ label: "Yes" }, { label: "No" }],
+        },
+      ],
+    },
+  ],
+});
+
+function QuestionSubject({
+  onAnswer,
+}: {
+  readonly onAnswer: (questionId: string, picked: ReadonlyArray<string> | null) => void;
+}) {
+  const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+  const first = questionMail.messages[0];
+  if (first.by !== "agent") return null;
+  const update = (change: (current: MailReply) => MailReply) => {
+    setReply(change);
+    return true;
+  };
+  const control = {
+    mailRef: { environmentId, mailId },
+    messages: questionMail.messages,
+    questions: first.questions ?? [],
+    reply,
+    usersTurn: true,
+    canReply: true,
+    sending: false,
+    setAnswer: (questionId: string, answer: MailReply["answers"][string] | null) => {
+      onAnswer(questionId, answer !== null && "picked" in answer ? answer.picked : null);
+      setReply((current) => {
+        const nextAnswers = { ...current.answers };
+        if (answer === null) delete nextAnswers[questionId];
+        else nextAnswers[questionId] = answer;
+        return { ...current, answers: nextAnswers };
+      });
+    },
+  } as unknown as MailReplyControl;
+  return (
+    <MailPinsProvider
+      mailRef={{ environmentId, mailId }}
+      machine="Laptop"
+      messages={questionMail.messages}
+      comments={reply.comments}
+      canComment
+      onChange={update}
+    >
+      <MailTextCommentsProvider
+        environmentId={environmentId}
+        mailId={mailId}
+        messages={questionMail.messages}
+        comments={reply.comments}
+        canComment
+        onChange={(change) => void update(change)}
+      >
+        <MailCardsProvider
+          mail={questionMail}
+          mailRef={{ environmentId, mailId }}
+          machine="Laptop"
+          messages={questionMail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={update}
+        >
+          <MailQuestions control={control} message={first} />
+        </MailCardsProvider>
+      </MailTextCommentsProvider>
+    </MailPinsProvider>
+  );
+}
+
+it("renders question domain logos, letter fallbacks, picture icons, and card triggers", async () => {
+  await page.viewport(1280, 800);
+  using _assets = stubAssets();
+  const logoFound = Atom.make(AsyncResult.success({ icon: pictureUrl("#f97316") }));
+  const logoMissing = Atom.make(AsyncResult.success({ icon: null }));
+  const spyLogo = vi
+    .spyOn(mailboxEnvironment, "logo")
+    .mockImplementation(({ input: { domain } }) =>
+      domain === "cloudflare.com" ? logoFound : logoMissing,
+    );
+  using _logo = {
+    [Symbol.dispose]() {
+      spyLogo.mockRestore();
+    },
+  };
+  const onAnswer = vi.fn();
+  await using screen = await render(<QuestionSubject onAnswer={onAnswer} />, {
+    router: `/mailbox/${mailId}`,
+  });
+
+  const cloudflareTile = screen.container.querySelector(
+    '[data-mail-question-logo="cloudflare.com"]',
+  );
+  expect(cloudflareTile?.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png/);
+  const postmarkTile = screen.container.querySelector(
+    '[data-mail-question-logo="postmarkapp.com"]',
+  );
+  expect(postmarkTile?.textContent).toBe("P");
+  const layoutRow = screen.getByText("Align table header height?").element().parentElement;
+  expect(layoutRow?.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png/);
+
+  const certButton = screen.getByRole("button", { name: "Renew dev TLS cert?" });
+  await certButton.hover();
+  await expect
+    .element(page.getByText("Retries (6): duplicate Stripe events deduped."))
+    .toBeVisible();
+
+  await certButton.click();
+  await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(page.getByRole("dialog", { name: "14 contract checks" }))
+    .not.toBeInTheDocument();
+
+  const certGroup = screen.getByRole("group", { name: "Renew dev TLS cert?" });
+  await certGroup.getByRole("button", { name: "Yes" }).click();
+  expect(onAnswer).toHaveBeenCalledWith("cert", ["Yes"]);
+  await expect
+    .element(page.getByRole("dialog", { name: "14 contract checks" }))
+    .not.toBeInTheDocument();
 });

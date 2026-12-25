@@ -209,6 +209,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
       label: "environment-data:mailbox:guidelines",
       tag: WS_METHODS.mailboxGuidelines,
     }),
+    logo: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mailbox:logo",
+      tag: WS_METHODS.mailboxLogo,
+    }),
     reply: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:reply",
       tag: WS_METHODS.mailboxReply,

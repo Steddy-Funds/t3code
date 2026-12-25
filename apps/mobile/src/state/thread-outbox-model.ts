@@ -44,6 +44,7 @@ export {
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
+import type { QuickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -87,6 +88,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
       offer: ThreadQuickActions,
       action: ComposerAction,
       clock: Schema.optional(ReaderClock),
+      reading: Schema.Struct({ readAt: Schema.String, timeZone: Schema.String }),
     }),
   ),
   runtimeMode: Schema.optional(RuntimeMode),
@@ -125,6 +127,7 @@ export interface QueuedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
   readonly clock?: ReaderClock | undefined;
+  readonly reading: QuickActionReading;
 }
 
 export interface QueuedThreadMessage {

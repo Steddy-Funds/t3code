@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import { storedQuickActions } from "@t3tools/shared/quickActions";
 import { budgetGoOnActions } from "@t3tools/shared/threadBudgetGoOn";
+import * as DateTime from "effect/DateTime";
 
 export interface QuickActionThread {
   readonly thread: Pick<OrchestrationV2AppThread, "quickActions" | "budget" | "pause">;
@@ -18,3 +19,13 @@ export const offeredQuickActions = (
     ? (budgetGoOnActions(projection.thread, projection.runs) ??
       storedQuickActions(projection.thread, projection.runs))
     : null;
+
+export interface QuickActionReading {
+  readonly readAt: string;
+  readonly timeZone: string;
+}
+
+export const quickActionReading = (): QuickActionReading => ({
+  readAt: DateTime.formatIso(DateTime.nowUnsafe()),
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});

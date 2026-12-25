@@ -141,7 +141,7 @@ import {
   useSelectedQuietVisibleTurnItems,
 } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
-import { enqueueThreadOutboxMessage } from "./thread-outbox";
+import { enqueueThreadOutboxMessage, threadOutboxManager } from "./thread-outbox";
 import { hasComposerDraftOperations } from "./composerDraftOperations";
 import { dispatchingQueuedMessageIdsAtom, useThreadOutboxMessages } from "./use-thread-outbox";
 import { threadEnvironment } from "./threads";
@@ -693,6 +693,11 @@ export function useThreadComposerState(input: {
     if (text.length === 0 && attachments.length === 0 && quickAction === undefined) {
       return null;
     }
+    const alreadyQueued = appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom)[
+      threadKey
+    ];
+    if (quickAction !== undefined && alreadyQueued !== undefined && alreadyQueued.length > 0)
+      return null;
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
     const currentModel = draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
     // A redirect's text answers its approval, so `/side` there is that text, not the command.

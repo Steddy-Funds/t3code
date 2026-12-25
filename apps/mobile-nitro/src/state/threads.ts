@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { QuickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createSteadyShellAtoms,
@@ -366,6 +367,7 @@ export interface OfferedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
   readonly clock: ReaderClock;
+  readonly reading: QuickActionReading;
 }
 
 /**
@@ -453,6 +455,7 @@ export function sendMessage(
         ...(input.quickAction
           ? {
               quickAction: {
+                ...input.quickAction.reading,
                 offer: input.quickAction.offer,
                 actionId: input.quickAction.action.id,
                 clock: input.quickAction.clock,

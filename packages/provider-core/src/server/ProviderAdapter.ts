@@ -880,6 +880,13 @@ export interface ProviderAdapterMcpSignIn {
   }) => Effect.Effect<void, ProviderMcpSignInError | ProviderAdapterError>;
 }
 
+export type ProviderAdapterTakeGatewayKeyInput = Pick<
+  ProviderAdapterTurnInput,
+  "threadId" | "providerThread" | "modelSelection" | "runtimePolicy"
+> & {
+  readonly message: Pick<ProviderAdapterTurnInput["message"], "createdBy" | "creationSource">;
+};
+
 export type ProviderAdapterSubagentOutcome = {
   readonly status: "completed" | "failed" | "cancelled";
   readonly completedAt: NonNullable<OrchestrationV2Subagent["completedAt"]>;
@@ -913,6 +920,9 @@ export interface ProviderAdapterSessionRuntime {
   readonly hasLiveCommands?: (
     providerThread: OrchestrationV2ProviderThread,
   ) => Effect.Effect<boolean>;
+  readonly takeGatewayKey?: (
+    input: ProviderAdapterTakeGatewayKeyInput,
+  ) => Effect.Effect<string, ProviderAdapterError>;
   /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the
    * session then clears its task roster and interrupts its open tool calls; otherwise threads

@@ -18,10 +18,15 @@ const handlers = {
       if (runId === null) {
         return yield* refused("Quick actions can only be offered while your turn runs.");
       }
+      const commandId = yield* newCommandId();
       const actions = input.actions.map((action, index): ComposerAction => {
         const label = action.label.trim();
         const says = action.says?.trim();
-        return { id: `action-${index + 1}`, label, ...(says && says !== label ? { says } : {}) };
+        return {
+          id: `${commandId}:${index + 1}`,
+          label,
+          ...(says && says !== label ? { says } : {}),
+        };
       });
       if (actions.some((action) => action.label === "")) {
         return yield* refused("Each quick action needs a label.");
@@ -30,7 +35,7 @@ const handlers = {
       yield* threads
         .dispatch({
           type: "thread.quick-actions.set",
-          commandId: yield* newCommandId(),
+          commandId,
           threadId: thread.threadId,
           runId,
           actions,

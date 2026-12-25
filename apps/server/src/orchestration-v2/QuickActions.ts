@@ -91,6 +91,16 @@ export function withoutQuickAction<
   return { ...message, context };
 }
 
+export const withQuickAction = <
+  C extends { readonly context?: OrchestrationMessageContext | undefined },
+>(
+  message: C,
+  quickAction: QuickActionTaken,
+) => ({
+  ...message,
+  context: { ...(message.context ?? { version: 1 as const, records: [] }), quickAction },
+});
+
 export type QuickActionOutcome =
   | {
       readonly type: "taken";

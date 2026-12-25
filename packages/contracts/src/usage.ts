@@ -289,6 +289,15 @@ export const ThreadUsage = Schema.Struct({
 });
 export type ThreadUsage = typeof ThreadUsage.Type;
 
+export const ThreadUsageCounted = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: Schema.optionalKey(Schema.String),
+  usedUsd: Schema.Number,
+  isSettled: Schema.Boolean,
+});
+export type ThreadUsageCounted = typeof ThreadUsageCounted.Type;
+
 /** One thread's usage as `t3_thread_usage` answers it, for agents and for linked environments. */
 export const ThreadUsageEntry = Schema.Struct({
   threadId: ThreadId,
@@ -298,6 +307,7 @@ export const ThreadUsageEntry = Schema.Struct({
     Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
   ),
   ...ThreadUsageTreeFields,
+  counted: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageCounted)),
 });
 export type ThreadUsageEntry = typeof ThreadUsageEntry.Type;
 

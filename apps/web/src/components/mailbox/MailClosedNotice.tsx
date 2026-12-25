@@ -1,0 +1,110 @@
+import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
+import { askedMailQuestion, saidAnswer } from "@t3tools/client-runtime/state/mailQuestions";
+import { isUsersTurn, type UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import type { MailClosing, MailDetail, MailSurface } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { CircleAlertIcon, GlobeIcon, MonitorIcon, SmartphoneIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { formatRelativeTimeLabel } from "~/timestampFormat";
+
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { useWasSentHere } from "./mailSend";
+
+type ClosedMeanwhile =
+  | { readonly how: "withdrawn"; readonly at: string }
+  | { readonly how: "done"; readonly at: string; readonly surface: MailSurface }
+  | { readonly how: "answered"; readonly message: UserMailMessage };
+
+const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
+  if (closing?.outcome === "withdrawn") return { how: "withdrawn", at: closing.closedAt };
+  if (closing?.outcome === "done") {
+    return { how: "done", at: closing.closedAt, surface: closing.surface };
+  }
+  return null;
+};
+
+export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null {
+  const [wasWaiting, setWasWaiting] = useState(() => isUsersTurn(mail));
+  if (!wasWaiting && isUsersTurn(mail)) setWasWaiting(true);
+  const newest = mail.messages.at(-1);
+  const answer = newest?.by === "user" ? newest : null;
+  const isAnsweredHere = useWasSentHere(answer?.id ?? null);
+  const isDoneHere = useWasSentHere(mail.closing?.outcome === "done" ? mail.id : null);
+  if (isUsersTurn(mail)) return null;
+  const closed = closedBy(mail.closing);
+  if (closed?.how === "withdrawn") return closed;
+  if (!wasWaiting) return null;
+  if (closed !== null) return isDoneHere ? null : closed;
+  return answer === null || isAnsweredHere ? null : { how: "answered", message: answer };
+}
+
+const SURFACE_ICONS = { mobile: SmartphoneIcon, desktop: MonitorIcon, web: GlobeIcon };
+
+export function MailClosedNotice({
+  mail,
+  closed,
+  onDismiss,
+}: {
+  mail: MailDetail;
+  closed: ClosedMeanwhile;
+  onDismiss: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const now = useNowMinuteMs();
+  const dismiss = (
+    <AlertAction>
+      <Button size="xs" variant="outline" onClick={onDismiss}>
+        <T>Dismiss</T>
+      </Button>
+    </AlertAction>
+  );
+  if (closed.how === "withdrawn") {
+    return (
+      <div className="mb-4">
+        <Alert variant="warning" size="compact">
+          <CircleAlertIcon />
+          <AlertDescription>
+            {`${gt`Withdrawn by ${{ agent: mailAgentName(mail.origin) }}`} · ${formatRelativeTimeLabel(closed.at, now, m)}`}
+          </AlertDescription>
+          {dismiss}
+        </Alert>
+      </div>
+    );
+  }
+  const { surface, at } = closed.how === "done" ? closed : closed.message;
+  const Icon = SURFACE_ICONS[surface];
+  const where = {
+    mobile: gt`Answered on your phone`,
+    desktop: gt`Answered in the desktop app`,
+    web: gt`Answered in the web app`,
+  }[surface];
+  const said =
+    closed.how === "done"
+      ? gt({ context: "the mail was closed" })`Done`
+      : shortAnswer(mail, closed.message);
+  return (
+    <div className="mb-4">
+      <Alert variant="info" size="compact">
+        <Icon />
+        <AlertDescription>
+          {[where, said === null ? null : `"${said}"`, formatRelativeTimeLabel(at, now, m)]
+            .filter((part) => part !== null)
+            .join(" · ")}
+        </AlertDescription>
+        {dismiss}
+      </Alert>
+    </div>
+  );
+}
+
+function shortAnswer(mail: MailDetail, { reply }: UserMailMessage): string | null {
+  if (reply.action !== undefined) return reply.action.label;
+  const [first, ...others] = Object.entries(reply.answers);
+  if (first === undefined || others.length > 0) return null;
+  const said = saidAnswer(askedMailQuestion(mail.messages, first[0]), first[1]);
+  return said.said === "picked" && said.labels.length > 0 ? said.labels.join(", ") : null;
+}

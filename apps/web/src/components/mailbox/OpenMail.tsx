@@ -1,0 +1,319 @@
+import {
+  isMailWaiting,
+  mailAgentName,
+  mailMachine,
+  mailToOpenNext,
+} from "@t3tools/client-runtime/state/mailbox";
+import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
+import { Link, useRouter } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { ChevronLeftIcon, PencilLineIcon, WifiOffIcon } from "lucide-react";
+import { type DragEvent, type ReactNode, useEffect, useState } from "react";
+
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
+import { useEnvironment } from "~/state/environments";
+import { mailboxEnvironment } from "~/state/mailbox";
+import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
+import { formatRelativeTimeLabel } from "~/timestampFormat";
+
+import {
+  ComposerDockResizeHandle,
+  useComposerDockWidthStore,
+} from "../chat/ComposerDockResizeHandle";
+import { Button } from "../ui/button";
+import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
+import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
+import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
+import { MailComposer } from "./MailComposer";
+import { MailConversation, showNewestMailMessage } from "./MailConversation";
+import { MailDetailsButton } from "./MailDetailsCard";
+import { MailGuidelines } from "./MailGuidelines";
+import { MailIcon } from "./MailIcon";
+import { MailPicturePreview } from "./MailPictures";
+import { MailQuestions } from "./MailQuestions";
+import { MAIL_SURFACE } from "./mailSend";
+import { MailText } from "./MailText";
+import { MailUndoNotice } from "./MailUndoNotice";
+import { type MailReplyControl, useMailReply } from "./useMailReply";
+
+export function OpenMail({
+  environmentId,
+  mailId,
+  queue,
+}: {
+  environmentId: EnvironmentId;
+  mailId: MailId;
+  queue: ReadonlyArray<MailSummary>;
+}) {
+  const { data, failure, refresh } = useEnvironmentQuery(
+    mailboxEnvironment.mail({ environmentId, input: { mailId } }),
+  );
+  if (data !== null) {
+    return <MailPage environmentId={environmentId} mail={data} queue={queue} refresh={refresh} />;
+  }
+  const title = queue.find(({ id }) => id === mailId)?.title;
+  return (
+    <MailboxShell header={title === undefined ? undefined : <MailHeader title={title} />}>
+      {failure === null ? (
+        <LoadingMail />
+      ) : isGone(failure) ? (
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>This mail isn't in the mailbox any more</T>
+            </EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <MailboxProblem title={<T>This mail couldn't be opened</T>} onRetry={refresh}>
+          <T>The mailbox didn't answer.</T>
+        </MailboxProblem>
+      )}
+    </MailboxShell>
+  );
+}
+
+const isGone = (failure: object): boolean =>
+  "_tag" in failure && failure._tag === "MailNotFoundError";
+
+function MailHeader({
+  title,
+  icon,
+  actions,
+}: {
+  title: string;
+  icon?: ReactNode;
+  actions?: ReactNode;
+}) {
+  const { isMobile } = useSidebarMobile();
+  return (
+    <>
+      {isMobile ? (
+        <Button size="sm" variant="ghost" className="-ms-2" render={<Link to="/mailbox" />}>
+          <ChevronLeftIcon />
+          <T context="mailbox">Mail</T>
+        </Button>
+      ) : null}
+      {icon}
+      <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+        {title}
+      </span>
+      {actions}
+    </>
+  );
+}
+
+function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell: boolean) {
+  const opened = useAtomCommand(mailboxEnvironment.opened, { reportFailure: false });
+  const left = useAtomCommand(mailboxEnvironment.left, { reportFailure: false });
+  const tell = useStableCallback((what: "opened" | "left") => {
+    const send = what === "opened" ? opened : left;
+    void send({ environmentId, input: { mailId, surface: MAIL_SURFACE } });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the mailbox measures how long a mail was on screen
+  useEffect(() => {
+    if (!canTell) return;
+    const tellLeft = () => tell("left");
+    tell("opened");
+    window.addEventListener("pagehide", tellLeft);
+    return () => {
+      window.removeEventListener("pagehide", tellLeft);
+      tellLeft();
+    };
+  }, [canTell, tell]);
+}
+
+function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
+  const router = useRouter();
+  const { isMobile } = useSidebarMobile();
+  return () => {
+    const here = router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: mail.id } });
+    if (router.state.location.pathname !== here.pathname) return;
+    const next = isMobile ? null : mailToOpenNext(queue, mail);
+    void (next === null
+      ? router.navigate({ to: "/mailbox" })
+      : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next.id } }));
+  };
+}
+
+function MailPage({
+  environmentId,
+  mail,
+  queue,
+  refresh,
+}: {
+  environmentId: EnvironmentId;
+  mail: MailDetail;
+  queue: ReadonlyArray<MailSummary>;
+  refresh: () => void;
+}) {
+  const dockWidth = useComposerDockWidthStore(({ width }) => width);
+  const isSidebarVisible = useSidebarVisibility();
+  const [isDropping, setIsDropping] = useState(false);
+  const goOn = useGoOn(mail, queue);
+  const mailRef = { environmentId, mailId: mail.id };
+  const control = useMailReply(mailRef, mail, {
+    refresh,
+    onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
+  });
+  const machine = mailMachine(mail.origin);
+  const closed = useMailClosedMeanwhile(mail);
+  useTellMailIsOpen(environmentId, mail.id, control.canReply);
+
+  const takesDrop = (event: DragEvent) =>
+    control.canReply && event.dataTransfer.types.includes("Files");
+  return (
+    <MailboxShell
+      header={
+        <MailHeader
+          title={mail.title}
+          icon={<MailIcon icon={mail.icon} origin={mail.origin} />}
+          actions={<MailDetailsButton mail={mail} />}
+        />
+      }
+    >
+      <MailPicturePreview mailRef={mailRef} machine={machine}>
+        <div
+          className="@container/mail min-h-0 flex-1"
+          onDragOver={(event) => {
+            if (!takesDrop(event)) return;
+            event.preventDefault();
+            setIsDropping(true);
+          }}
+          onDragLeave={({ currentTarget, relatedTarget }) => {
+            if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
+              setIsDropping(false);
+            }
+          }}
+          onDrop={(event) => {
+            setIsDropping(false);
+            if (!takesDrop(event)) return;
+            event.preventDefault();
+            control.addFiles([...event.dataTransfer.files]);
+          }}
+        >
+          <div
+            className="flex h-full flex-col overflow-y-auto scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+            style={
+              {
+                "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
+              } as React.CSSProperties
+            }
+          >
+            <div
+              tabIndex={-1}
+              data-workspace-focus-default
+              className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
+            >
+              <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
+                {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
+                <div
+                  className={cn(
+                    "transition-opacity duration-150 motion-reduce:transition-none",
+                    closed && "opacity-60",
+                  )}
+                >
+                  <MailBody mail={mail} control={control} machine={machine} />
+                </div>
+              </article>
+            </div>
+            <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
+              <div className="hidden @min-[60rem]/mail:contents">
+                <ComposerDockResizeHandle />
+              </div>
+              <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
+                <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
+                  <MailConversation control={control} machine={machine} />
+                </div>
+              </div>
+              <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
+                <div
+                  className={cn(
+                    "mx-auto flex w-full max-w-160 flex-col gap-2 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:px-3",
+                    isDropping && "opacity-60",
+                  )}
+                >
+                  {isSidebarVisible ? null : <MailUndoNotice />}
+                  <MailComposer control={control} />
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </MailPicturePreview>
+    </MailboxShell>
+  );
+}
+
+function MailBody({
+  mail,
+  control,
+  machine,
+}: {
+  mail: MailDetail;
+  control: MailReplyControl;
+  machine: string;
+}) {
+  const m = useMessages();
+  const now = useNowMinuteMs();
+  const { environmentId } = control.mailRef;
+  const [first] = mail.messages;
+  const isBeingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
+  return (
+    <>
+      <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(mail.title)}>
+        {mail.title}
+      </h1>
+      <p className="mt-1.5 truncate border-b border-border pb-4 text-xs text-muted-foreground">
+        {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+      </p>
+      <div className="pt-4">
+        {isBeingWritten ? (
+          <QuietLine icon={<PencilLineIcon aria-hidden className="size-3.5 shrink-0" />}>
+            <T>Being summarized. Until then, this is the agent's own message.</T>
+          </QuietLine>
+        ) : null}
+        {first.by === "agent" ? (
+          <>
+            <MailText
+              environmentId={environmentId}
+              message={first}
+              text={mail.written?.message ?? first.body}
+            />
+            {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
+            <MailQuestions control={control} message={first} />
+          </>
+        ) : null}
+        <SenderAway mail={mail} machine={machine} />
+      </div>
+    </>
+  );
+}
+
+function SenderAway({ mail, machine }: { mail: MailDetail; machine: string }) {
+  const gt = useGT();
+  const { arrivedOver, claimed } = mail.origin;
+  const sender = useEnvironment(arrivedOver.via === "link" ? claimed.environmentId : null);
+  const phase = sender?.connection.phase;
+  const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
+  if (!isAway || !isMailWaiting(mail)) return null;
+  return (
+    <div className="mt-4">
+      <QuietLine icon={<WifiOffIcon aria-hidden className="size-3.5 shrink-0" />}>
+        {gt`${{ machine }} can't be reached. It gets your answer when it's back.`}
+      </QuietLine>
+    </div>
+  );
+}
+
+const QuietLine = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
+  <p role="status" className="flex items-center gap-2 pb-2 text-xs text-muted-foreground">
+    {icon}
+    {children}
+  </p>
+);

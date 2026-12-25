@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
+import { isStoppedByBudget } from "@t3tools/contracts";
+
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
@@ -16,13 +18,24 @@ type WorkingThreadInput = Pick<
   | "pendingSubagentRequest"
   | "interactionMode"
   | "latestRun"
+  | "pause"
   | "runtime"
   | "remoteWorking"
 >;
 
+const RUNNING_STATUSES: ReadonlySet<string | undefined> = new Set([
+  "preparing",
+  "starting",
+  "running",
+]);
+
+const waitsForMoreBudget = (thread: Pick<EnvironmentThreadShell, "pause" | "runtime">) =>
+  isStoppedByBudget(thread) && !RUNNING_STATUSES.has(thread.runtime?.status);
+
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
+  if (waitsForMoreBudget(thread)) return false;
   if (thread.remoteWorking) return true;
   if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
   const run = thread.latestRun;
@@ -350,6 +363,7 @@ export function createInboxReturnTracker() {
             thread.hasPendingUserInput ||
             thread.pendingSubagentRequest != null ||
             (thread.pendingGuestMessageCount ?? 0) > 0 ||
+            waitsForMoreBudget(thread) ||
             (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
             thread.runtime?.lastError != null ||
             thread.latestRun?.status === "failed";

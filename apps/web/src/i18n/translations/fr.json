@@ -24701,6 +24701,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Budget du fil consulté ", ["count"], " fois"],
+        "other": ["Budget du fil consulté ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de consultation du budget du fil, ", ["count"], " fois"],
+        "other": ["Tentative de consultation du budget du fil, ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Budget du fil défini ", ["count"], " fois"],
+        "other": ["Budget du fil défini ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de définition du budget du fil, ", ["count"], " fois"],
+        "other": ["Tentative de définition du budget du fil, ", ["count"], " fois"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

@@ -135,6 +135,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -2331,11 +2332,21 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(threadManagementFailure));
     const childRun = delegatedTaskRun(childControls, task);
-    const progress = delegatedTaskProgress(childControls, {
+    const childThreadId = task.childThreadId;
+    const { child: childAtFailure, stopped } = yield* readChildAtFailure(childControls, (filter) =>
+      threadManagement
+        .getThreadRecords(childThreadId, ["messages", "turnItems"], filter)
+        .pipe(Effect.mapError(threadManagementFailure)),
+    );
+    const progress = delegatedTaskProgress(childAtFailure, {
       unsettled: task.result === null && task.cancelledRunId === undefined,
     });
     const followupRuns =
-      childRun?.delegatedTaskId === task.id ? delegatedTaskRuns(childControls, task.id) : undefined;
+      childRun?.delegatedTaskId === task.id
+        ? stopped?.holdsTask(task.id)
+          ? [stopped.failedRun]
+          : delegatedTaskRuns(childAtFailure, task.id)
+        : undefined;
     const taskResultRun =
       followupRuns === undefined ? progress.resultRun : delegatedTaskResultRun(followupRuns);
     const taskWorkState =
@@ -2343,7 +2354,7 @@ const make = Effect.gen(function* () {
         ? progress.state
         : !isTerminalTaskStatus(taskStatusForRun(taskResultRun))
           ? "working"
-          : delegatedTaskAwaitsWork(followupRuns, childControls)
+          : delegatedTaskAwaitsWork(followupRuns, childAtFailure)
             ? "waiting_for_children"
             : "result_available";
     const heldForRestart =
@@ -2419,7 +2430,12 @@ const make = Effect.gen(function* () {
         },
         run,
       ).text;
-    const derivedResult = summaryRun === undefined ? task.result : resultText(summaryRun);
+    const derivedResult =
+      summaryRun === undefined
+        ? task.result
+        : stopped?.failedRun.id === summaryRun.id
+          ? withQueueNote(resultText(summaryRun), stopped)
+          : resultText(summaryRun);
     const latestTerminalSummary =
       latestSummaryRun === undefined ? null : resultText(latestSummaryRun);
     const resultTransfers = childControls.contextTransfers.filter(
@@ -2465,7 +2481,7 @@ const make = Effect.gen(function* () {
       childNodeId: task.id,
       status,
       workState,
-      hasPendingChildRuns: hasPendingChildRuns(childControls, childRun),
+      hasPendingChildRuns: hasPendingChildRuns(childAtFailure, childRun),
       providerInstanceId: modelSelection.instanceId,
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),

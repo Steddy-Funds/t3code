@@ -466,15 +466,18 @@ it.effect("recovers terminal subagent results until their cross-thread transfer 
     const now = yield* DateTime.now;
     const parent = yield* createThread("subagent-parent");
     const children: Array<ThreadId> = [];
-    for (const name of ["terminal", "archived", "deleted", "running", "held", "queued"]) {
+    for (const name of ["terminal", "archived", "deleted", "running", "held", "queued", "failed"]) {
       const child = yield* createThread(`subagent-${name}`, {
         lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
         forkedFrom: { type: "node", nodeId: NodeId.make(`node:${name}`) },
         archivedAt: name === "archived" ? now : null,
         deletedAt: name === "deleted" ? now : null,
       });
-      yield* createRun(child, name === "running" ? "running" : "completed");
-      if (name === "held" || name === "queued") {
+      yield* createRun(
+        child,
+        name === "running" ? "running" : name === "failed" ? "failed" : "completed",
+      );
+      if (name === "held" || name === "queued" || name === "failed") {
         yield* createRun(child, "queued", {
           ordinal: 2,
           startedAt: null,
@@ -483,7 +486,7 @@ it.effect("recovers terminal subagent results until their cross-thread transfer 
       }
       children.push(child);
     }
-    const terminalChildren = new Set([children[0]!, children[1]!, children[4]!]);
+    const terminalChildren = new Set([children[0]!, children[1]!, children[4]!, children[6]!]);
     assert.deepEqual(
       new Set(yield* projections.getRecoveryThreadIds("subagent-results")),
       terminalChildren,
@@ -519,7 +522,7 @@ it.effect("recovers terminal subagent results until their cross-thread transfer 
     assert.isDefined(archivedChild);
     assert.deepEqual(
       new Set(yield* projections.getRecoveryThreadIds("subagent-results")),
-      new Set([archivedChild, children[4]!]),
+      new Set([archivedChild, children[4]!, children[6]!]),
     );
     assert.deepEqual(yield* projections.getUnreadableThreadIds(), []);
     yield* sql`

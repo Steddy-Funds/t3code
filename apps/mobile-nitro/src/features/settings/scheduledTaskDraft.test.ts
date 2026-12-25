@@ -144,6 +144,10 @@ describe("scheduledTaskDraft", () => {
       ],
     } as unknown as ServerConfig;
     expect(scheduledTaskDefaultModel(config, null)).toEqual(saved);
+
+    const onRemoved = { ...saved, instanceId: ProviderInstanceId.make("antigravity-mine") };
+    const settings = { ...config.settings, defaultModelSelection: onRemoved };
+    expect(scheduledTaskDefaultModel({ ...config, settings }, null)).toEqual(saved);
   });
 
   it("detects draft changes accurately", () => {

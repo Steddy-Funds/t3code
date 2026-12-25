@@ -62,6 +62,7 @@ import { useViewControllerSize } from "../../navigation/createSheetStackNavigato
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   defaultNewThreadModel,
+  newThreadModel,
   defaultNewThreadRuntimeMode,
   newChatDraftAtom,
 } from "../../state/newChat.ts";
@@ -142,14 +143,14 @@ export function useThreadPicks(ref: ThreadRef | null) {
       ? environmentProjects.projectAtom({ environmentId: ref.environmentId, projectId })
       : NO_PROJECT,
   );
-  const selection: ModelSelection | null =
-    settings.modelSelection ??
-    (shell
-      ? resolveUnstartedThreadModelSelection(shell, config?.providers ?? [], () =>
-          defaultNewThreadModel(config, project),
-        )
-      : null) ??
-    (draftProjectId ? defaultNewThreadModel(config, project) : null);
+  const selection: ModelSelection | null = draftProjectId
+    ? newThreadModel(config, project, settings.modelSelection)
+    : (settings.modelSelection ??
+      (shell
+        ? resolveUnstartedThreadModelSelection(shell, config?.providers ?? [], () =>
+            defaultNewThreadModel(config, project),
+          )
+        : null));
   const options = buildModelOptions(config, selection, projectId);
   const current = findModelOption(config, options, selection);
   return {

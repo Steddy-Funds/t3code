@@ -18694,7 +18694,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       return isolatedRuntime(
         yield* isolated.openSession(input),
         compute,
-        { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs, log },
+        {
+          modelSelection: input.modelSelection,
+          gatewayKey: ProviderAdapter.gatewayKeyDigest(input.runtimePolicy),
+          signedInUntilMs: profile.signedInUntilMs,
+          log,
+        },
         preamble,
       );
     },

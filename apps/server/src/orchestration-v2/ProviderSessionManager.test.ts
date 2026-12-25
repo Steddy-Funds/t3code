@@ -36,6 +36,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -697,6 +698,7 @@ const withSandbox = (
         return runtimePolicy.compute
           ? isolatedRuntime({ ...runtime, ensureThread }, runtimePolicy.compute, {
               modelSelection,
+              gatewayKey: ProviderAdapter.gatewayKeyDigest(runtimePolicy),
               signedInUntilMs,
               log: { begin: () => Effect.void, append: () => Effect.void },
             })
@@ -1209,7 +1211,11 @@ it.effect(
           providerInstanceId: modelSelection.instanceId,
           threadId,
         });
-        const turn = Effect.fn(function* (binding: ComputeBinding | null, model = "gpt-5.4") {
+        const turn = Effect.fn(function* (
+          binding: ComputeBinding | null,
+          model = "gpt-5.4",
+          key: { readonly gatewayKey?: Redacted.Redacted } = {},
+        ) {
           const input = {
             threadId,
             modelSelection: { ...modelSelection, model },
@@ -1218,6 +1224,7 @@ it.effect(
                   ...runtimePolicy,
                   cwd: null,
                   compute: { binding, grants: [], instructions: "", skillIndex: "" },
+                  ...key,
                 }
               : runtimePolicy,
           };
@@ -1240,18 +1247,21 @@ it.effect(
         yield* move(2, moved);
         assert.deepEqual(yield* turn(moved), [3, 2]);
         assert.deepEqual(yield* turn(moved), [3, 2]);
+        const usersKey = { gatewayKey: Redacted.make("made-up-user-key") };
+        assert.deepEqual(yield* turn(moved, undefined, usersKey), [4, 3]);
+        assert.deepEqual(yield* turn(moved, undefined, usersKey), [4, 3]);
         yield* TestClock.adjust("10 minutes");
-        assert.deepEqual(yield* turn(moved), [4, 3]);
+        assert.deepEqual(yield* turn(moved, undefined, usersKey), [5, 4]);
 
         yield* move(3, null);
-        assert.deepEqual(yield* turn(null), [5, 4]);
+        assert.deepEqual(yield* turn(null), [6, 5]);
         const bound = { ...moved, revision: 4 };
         const host = yield* (yield* McpProviderSessions.McpProviderSessions).read(threadId);
         assert.isFalse(yield* host!.inSandbox!);
         yield* move(4, bound);
         // The host's session learns of the move while its turn still runs.
         assert.isTrue(yield* host!.inSandbox!);
-        assert.deepEqual(yield* turn(bound), [6, 5]);
+        assert.deepEqual(yield* turn(bound), [7, 6]);
       }).pipe(
         Effect.provide(
           layerTest({ state, sandboxSignedInUntilMs: 10 * 60_000 }).pipe(

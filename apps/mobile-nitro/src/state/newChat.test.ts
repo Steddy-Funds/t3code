@@ -1,11 +1,15 @@
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
+  type ModelSelection,
   ProjectId,
   ProviderInstanceId,
   RunId,
+  type ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -67,7 +71,6 @@ vi.mock("./composerAttachments.ts", () => ({
   readDraftAttachments: () => [],
   restoreDraftAttachments,
 }));
-vi.mock("../features/modelPicker/modelOptions.ts", () => ({}));
 vi.mock("../features/notifications/pushRegistration.ts", () => ({
   armLiveActivityForLocalWork: () => {},
 }));
@@ -105,6 +108,7 @@ import {
   beginNewChatFromRun,
   newChatDraftAtom,
   newChatSent,
+  newThreadModel,
   pendingTasksAtom,
   reopenRunAgain,
   resetNewChat,
@@ -326,4 +330,45 @@ it("makes a refused run again a draft again, but not one the outbox still sends"
     place: "sandbox",
     fromRun: chat.fromRun,
   });
+});
+
+const provider = (instanceId: string, driver: string, ...models: ReadonlyArray<string>) => ({
+  instanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  status: "ready",
+  auth: { status: "authenticated" },
+  models: models.map((slug) => ({ slug, name: slug, isCustom: false, capabilities: null })),
+});
+const server = (defaultModelSelection: ModelSelection | null = null) =>
+  ({
+    providers: [
+      provider("codex", "codex", "gpt-5.5"),
+      provider("claudeAgent", "claudeAgent", "claude-opus-5-5", "claude-sonnet-5"),
+    ],
+    settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection },
+  }) as unknown as ServerConfig;
+const project = { id: "project" } as unknown as EnvironmentProject;
+const pick = (instanceId: string, model: string): ModelSelection => ({
+  instanceId: ProviderInstanceId.make(instanceId),
+  model,
+});
+
+it("starts a new thread picked on a removed instance on its provider's standard one", () => {
+  expect(newThreadModel(server(), project, pick("claude-mine", "claude-sonnet-5"))).toEqual(
+    pick("claudeAgent", "claude-sonnet-5"),
+  );
+});
+
+it("does the same for the project's default model", () => {
+  const removedDefault = server(pick("claude-mine", "claude-sonnet-5"));
+  expect(newThreadModel(removedDefault, project, undefined)).toEqual(
+    pick("claudeAgent", "claude-sonnet-5"),
+  );
+});
+
+it("falls back as before when the standard instance doesn't offer the default model", () => {
+  const removedDefault = server(pick("claude-mine", "claude-gone-1"));
+  expect(newThreadModel(removedDefault, project, undefined)).toEqual(pick("codex", "gpt-5.5"));
 });

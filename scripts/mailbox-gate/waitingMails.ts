@@ -36,7 +36,7 @@ const SCREENS = [
 export const drawPictures = Effect.fn("mailboxGate.drawPictures")(function* (machine: Machine) {
   const path = yield* Path.Path;
   return yield* Effect.forEach(SCREENS, ({ name, shade }, index) => {
-    const file = `screen-${index + 1}.png`;
+    const file = path.join(machine.project, `screen-${index + 1}.png`);
     const drawing = Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800">
         <rect width="1280" height="800" fill="${shade}"/>
@@ -45,7 +45,7 @@ export const drawPictures = Effect.fn("mailboxGate.drawPictures")(function* (mac
       </svg>`,
     );
     return Effect.tryPromise({
-      try: () => sharp(drawing).png().toFile(path.join(machine.project, file)),
+      try: () => sharp(drawing).png().toFile(file),
       catch: (cause) => new GateError({ message: `${file} can't be drawn`, cause }),
     }).pipe(Effect.as({ path: file, caption: `The button: ${name}`, group: "Screens" }));
   });

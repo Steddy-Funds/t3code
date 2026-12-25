@@ -35,11 +35,12 @@ const MOST_EXTRA_MEMORY_MIB = 700;
 const writeBigFile = Effect.fn("mailboxGate.writeBigFile")(function* (machine: Machine) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = yield* fs.open(path.join(machine.project, "recording.bin"), { flag: "w" });
+  const recording = path.join(machine.project, "recording.bin");
+  const file = yield* fs.open(recording, { flag: "w" });
   yield* file.truncate(BIG_FILE_BYTES - BIG_FILE_MARK.length);
   yield* file.seek(BigInt(BIG_FILE_BYTES - BIG_FILE_MARK.length), "start");
   yield* file.writeAll(new TextEncoder().encode(BIG_FILE_MARK));
-  return { path: "recording.bin", caption: "The whole run, recorded" };
+  return { path: recording, caption: "The whole run, recorded" };
 }, Effect.scoped);
 
 const partOfBigFile = Effect.fn("mailboxGate.partOfBigFile")(function* (desk: Machine) {

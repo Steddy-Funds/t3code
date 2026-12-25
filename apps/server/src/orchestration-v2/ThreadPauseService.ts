@@ -20,7 +20,7 @@ export class ThreadPauseService extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadPauseService") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   return ThreadPauseService.of({
     add: Effect.fn("ThreadPauseService.add")(function* (threadId, cause) {

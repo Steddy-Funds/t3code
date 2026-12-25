@@ -19,7 +19,7 @@ const MAX_CACHE_ENTRIES = 1_000;
 const VALID_IMAGE_MIME = /^image\/[a-z0-9.+-]+$/;
 const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i;
 
-export const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
+const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
   Effect.suspend(() => {
     const chunks: Array<Uint8Array> = [];
     let size = 0;
@@ -104,9 +104,9 @@ export class LogoIcons extends Context.Service<
   }
 >()("t3/LogoIcons") {}
 
-export interface LogoIconsOptions {
+interface LogoIconsOptions {
   readonly checkUrl?: (url: URL) => Effect.Effect<void, McpWebhookTransport.WebhookAddressRejected>;
-  readonly candidatesForDomain?: (domain: string) => ReadonlyArray<string>;
+  readonly urlForDomain?: (domain: string) => URL;
 }
 
 const normalizePublicDomain = (raw: string): string | undefined => {
@@ -122,31 +122,18 @@ const normalizePublicDomain = (raw: string): string | undefined => {
   return domain;
 };
 
-const defaultCandidates = (domain: string): ReadonlyArray<string> =>
-  faviconCandidates(new URL(`https://${domain}/`));
-
 export const make = Effect.fn("LogoIcons.make")(function* (options: LogoIconsOptions = {}) {
   const http = yield* HttpClient.HttpClient;
   const cache = new Map<string, { readonly at: number; readonly icon: string | undefined }>();
   const checkUrl = options.checkUrl ?? McpWebhookTransport.make([]).check;
-  const candidatesForDomain = options.candidatesForDomain ?? defaultCandidates;
+  const urlForDomain =
+    options.urlForDomain ?? ((domain: string) => new URL(`https://${domain}/favicon.ico`));
 
   const lookUp = Effect.fn("LogoIcons.lookUp")(
     function* (domain: string) {
-      for (const candidate of candidatesForDomain(domain)) {
-        if (!URL.canParse(candidate)) continue;
-        const url = new URL(candidate);
-        const allowed = yield* checkUrl(url).pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
-        );
-        if (!allowed) continue;
-        const icon = yield* fetchIconImage(http, candidate).pipe(
-          Effect.orElseSucceed(() => undefined),
-        );
-        if (icon !== undefined) return icon;
-      }
-      return undefined;
+      const url = urlForDomain(domain);
+      yield* checkUrl(url);
+      return yield* fetchIconImage(http, url.href);
     },
     Effect.timeout(LOOKUP_TIMEOUT),
     Effect.orElseSucceed(() => undefined),

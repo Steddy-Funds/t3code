@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 
 import * as LogoIcons from "./LogoIcons.ts";
+import { WebhookAddressRejected } from "./mcp/McpWebhookTransport.ts";
 
 const makeServer = (
   handler: (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => void,
@@ -36,6 +37,20 @@ it.effect("refuses non-public and invalid domains under the default public layer
     assert.isUndefined(yield* logos.logoFor("example.com:8443"));
     assert.isUndefined(yield* logos.logoFor("app.localhost"));
   }).pipe(Effect.provide(LogoIcons.layer)),
+);
+
+it.effect("a denied subdomain does not fall back to a parent the question never named", () =>
+  Effect.gen(function* () {
+    const checked: string[] = [];
+    const logos = yield* LogoIcons.make({
+      checkUrl: (url) => {
+        checked.push(url.href);
+        return Effect.fail(new WebhookAddressRejected({ message: "Denied" }));
+      },
+    });
+    assert.isUndefined(yield* logos.logoFor("customer.example.com"));
+    assert.deepStrictEqual(checked, ["https://customer.example.com/favicon.ico"]);
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
 it.effect("fetches, caches, and enforces same-origin redirects, media type, and size cap", () =>
@@ -86,7 +101,7 @@ it.effect("fetches, caches, and enforces same-origin redirects, media type, and 
 
     const logos = yield* LogoIcons.make({
       checkUrl: () => Effect.void,
-      candidatesForDomain: (domain) => (routeByDomain[domain] ? [routeByDomain[domain]] : []),
+      urlForDomain: (domain) => new URL(routeByDomain[domain]!),
     });
 
     const expected = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`;

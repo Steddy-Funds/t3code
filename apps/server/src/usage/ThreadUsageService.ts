@@ -84,7 +84,7 @@ const sumOf = (totals: UsageTokenTotals) =>
   totals.cacheCreationTokens +
   totals.outputTokens;
 
-const appsByLabel = (rows: ReadonlyArray<ThreadUsageApp>) => {
+export const appsByLabel = (rows: ReadonlyArray<ThreadUsageApp>) => {
   const apps = new Map<string, ThreadUsageApp>();
   for (const row of rows) {
     const same = apps.get(row.label);

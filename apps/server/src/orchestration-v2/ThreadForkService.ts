@@ -117,6 +117,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         handoff: _handoff,
+        budget: _budget,
+        budgetsAbove: _budgetsAbove,
         pause: _pause,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
@@ -176,6 +178,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         autoSettleDisabledAt: null,
         // A guest link belongs to the thread it was made for.
         guestShare: null,
+        quickActions: null,
         lastVisitedAt: null,
         // A fork is a new thread; it does not inherit how often the source was opened.
         opens: null,

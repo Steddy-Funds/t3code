@@ -38,6 +38,7 @@
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "macos-after-pack.ts",
+        "mailbox-gate/gate-agent.ts",
         "mobile-behavior/fake-fx.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",

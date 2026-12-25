@@ -25844,6 +25844,11 @@
   "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " nie jest online w T3 Code."],
   "8b02d3cdb4d6ac64": "Uruchom tam T3 Code, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "308cc6f4ce992c57": [
+    "Stare powiązanie nadal jest na ",
+    ["label"],
+    ". Odwołaj je tam w Ustawienia → Udostępnianie i dostęp."
+  ],
   "fa895ba7c209a3e5": [
     "Twoja sesja na ",
     {

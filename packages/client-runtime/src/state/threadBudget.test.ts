@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- A typed due date is read on the calendar of the device.
 import {
+  AuthSessionId,
   EnvironmentId,
   type ThreadBudget,
   type ThreadBudgetAgent,
@@ -264,7 +265,18 @@ describe("a stopped thread", () => {
         HERE,
         {
           pause: cause(ABOVE),
-          budgetsAbove: [{ id: ABOVE, from, stopUsd: null, dueAt: null, revision: 1 }],
+          budgetsAbove: [
+            {
+              id: ABOVE,
+              from,
+              title: null,
+              startedAt: at("2027-01-05T12:00:00Z"),
+              stopUsd: null,
+              dueAt: null,
+              revision: 1,
+              linkSessionId: AuthSessionId.make("session:link"),
+            },
+          ],
         },
         new Map(),
       ),

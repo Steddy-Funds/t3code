@@ -15,6 +15,7 @@ import {
   type OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpFailure,
   type PeerLink,
+  type PeerLinkCreated,
   PeerLinkError,
   PeerLinkRequestError,
   type PeerLinkRequestAnswerInput,
@@ -52,7 +53,12 @@ type LinkRequestWake = {
 /** What a card update may change. */
 type LinkRequestOutcome = Pick<
   LinkRequestItem,
-  "linkStatus" | "linkedEnvironmentId" | "linkedLabel" | "linkedAccess" | "failure"
+  | "linkStatus"
+  | "linkedEnvironmentId"
+  | "linkedLabel"
+  | "linkedAccess"
+  | "oldLinkLeftThere"
+  | "failure"
 >;
 
 const errorMessage = (error: unknown) =>
@@ -137,11 +143,12 @@ const make = Effect.gen(function* () {
       ...(answeringTurnItemIds === undefined ? {} : { answeringTurnItemIds }),
     });
 
-  const linkedOutcome = (linked: PeerLink): LinkRequestOutcome => ({
+  const linkedOutcome = (linked: PeerLinkCreated): LinkRequestOutcome => ({
     linkStatus: "linked",
     linkedEnvironmentId: linked.environmentId,
     linkedLabel: linked.label,
     linkedAccess: linked.access,
+    ...(linked.oldLinkLeftThere && { oldLinkLeftThere: true }),
   });
 
   // One answer per card at a time: two answers racing on one card must not
@@ -461,8 +468,9 @@ const outcomeNotice = (
   switch (outcome.linkStatus) {
     case "linked": {
       const label = outcome.linkedLabel ?? target;
+      const oldLink = outcome.oldLinkLeftThere ? ` ${PeerLinks.oldLinkLeftText(label)}` : "";
       return {
-        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there: to run a task there and report back in this conversation, use delegate_task with target.environmentId ${outcome.linkedEnvironmentId}. Use t3_thread_handoff only when the user asks to move this conversation there.`,
+        text: `The user linked ${label} with ${outcome.linkedAccess} access. Pass environmentId ${outcome.linkedEnvironmentId} to act there: to run a task there and report back in this conversation, use delegate_task with target.environmentId ${outcome.linkedEnvironmentId}. Use t3_thread_handoff only when the user asks to move this conversation there.${oldLink}`,
         notification: {
           source: { kind: "background_task" },
           outcome: "completed",

@@ -1636,6 +1636,104 @@
   "6783923ca6581fcb": "Próbowano odczytać TalkTo",
   "75d7bfffbbe16453": "Opuszczono TalkTo",
   "519f58bd17a2e607": "Próbowano opuścić TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wysłano ", ["count"], " maile"],
+        "many": ["Wysłano ", ["count"], " maili"],
+        "one": ["Wysłano ", ["count"], " mail"],
+        "other": ["Wysłano ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano wysłać ", ["count"], " maile"],
+        "many": ["Próbowano wysłać ", ["count"], " maili"],
+        "one": ["Próbowano wysłać ", ["count"], " mail"],
+        "other": ["Próbowano wysłać ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Wylistowano maile",
+  "3c16b46f6baa45a2": "Próbowano wylistować maile",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odczytano ", ["count"], " maile"],
+        "many": ["Odczytano ", ["count"], " maili"],
+        "one": ["Odczytano ", ["count"], " mail"],
+        "other": ["Odczytano ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano odczytać ", ["count"], " maile"],
+        "many": ["Próbowano odczytać ", ["count"], " maili"],
+        "one": ["Próbowano odczytać ", ["count"], " mail"],
+        "other": ["Próbowano odczytać ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odpowiedziano na ", ["count"], " maile"],
+        "many": ["Odpowiedziano na ", ["count"], " maili"],
+        "one": ["Odpowiedziano na ", ["count"], " mail"],
+        "other": ["Odpowiedziano na ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano odpowiedzieć na ", ["count"], " maile"],
+        "many": ["Próbowano odpowiedzieć na ", ["count"], " maili"],
+        "one": ["Próbowano odpowiedzieć na ", ["count"], " mail"],
+        "other": ["Próbowano odpowiedzieć na ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wycofano ", ["count"], " maile"],
+        "many": ["Wycofano ", ["count"], " maili"],
+        "one": ["Wycofano ", ["count"], " mail"],
+        "other": ["Wycofano ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano wycofać ", ["count"], " maile"],
+        "many": ["Próbowano wycofać ", ["count"], " maili"],
+        "one": ["Próbowano wycofać ", ["count"], " mail"],
+        "other": ["Próbowano wycofać ", ["count"], " maila"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -6744,6 +6842,12 @@
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
+  "852432dcf5037edc": "Wyślij mail",
+  "10501b2cd3dcfe70": "Sprawdź maile",
+  "e167afd759e33c58": "Wylistuj maile",
+  "04884b7e5b417233": "Odczytaj mail",
+  "845e465e5c37631b": "Odpowiedz na mail",
+  "46e5832c32461557": "Wycofaj mail",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Wpis licencji ", ["number"], " nie jest obiektem."],
   "2b05c9878fcc5d2a": ["Wpis licencji ", ["number"], " ma nieprawidłowy kształt."],

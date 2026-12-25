@@ -2,6 +2,7 @@ import {
   type ThreadBudget,
   type ThreadBudgetAlerts,
   type ThreadBudgetAmounts,
+  type ThreadBudgetId,
   type ThreadBudgetNotice,
   type ThreadBudgetSettings,
   type ThreadId,
@@ -214,9 +215,28 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.map((all) => all.flat()));
   });
 
+  const recordStop = Effect.fn("ThreadBudgetWorker.recordStop")(function* (
+    one: Budgeted,
+    isStopped: ReadonlySet<string>,
+    settings: ThreadBudgetSettings,
+  ) {
+    const { thread, budget, standing } = one;
+    if (!isOut(one)) return one;
+    const reached = stepsReached(standing, settings);
+    const isNewStep =
+      reached.usd > budget.warnedPercent.usd || reached.due > budget.warnedPercent.due;
+    const isStopping = !isStopped.has(pairKey({ threadId: thread.id, budgetId: budget.id }));
+    if (!isNewStep && !(isStopping && standing.usedUsd > budget.usedUsd)) return one;
+    const next = { ...budget, usedUsd: standing.usedUsd, warnedPercent: reached };
+    yield* write(thread.id, budget, next);
+    return { ...one, budget: next };
+  });
+
   const stopAll = Effect.fn("ThreadBudgetWorker.stopAll")(function* (
     out: ReadonlyArray<Budgeted>,
+    isOutNow: ReadonlySet<ThreadBudgetId>,
     stopped: ReadonlyArray<BudgetPauses.BudgetStoppedThread>,
+    isStopped: ReadonlySet<string>,
   ) {
     const wanted = new Map(
       out.flatMap((one) =>
@@ -228,8 +248,6 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    const isStopped = new Set(stopped.map(pairKey));
-    const isOutNow = new Set(out.map(({ budget }) => budget.id));
     yield* Effect.forEach(
       stopped.filter(({ budgetId }) => !isOutNow.has(budgetId)),
       (at) => pauses.goOn(at).pipe(quietly(at.threadId)),
@@ -329,16 +347,7 @@ export const make = Effect.gen(function* () {
   ) {
     const { thread, standing, isTop, isAtWork } = one;
     let { budget } = one;
-    if (isOut(one)) {
-      const reached = stepsReached(standing, settings);
-      const isNewStep =
-        reached.usd > budget.warnedPercent.usd || reached.due > budget.warnedPercent.due;
-      if (isNewStep) {
-        const next = { ...budget, usedUsd: standing.usedUsd, warnedPercent: reached };
-        yield* write(thread.id, budget, next);
-        budget = next;
-      }
-    } else if (!isStoppedAbove) {
+    if (!isOut(one) && !isStoppedAbove) {
       budget = yield* warn(one, settings, now);
       if (!isTop) yield* wakeManager(tree, one, now);
     }
@@ -368,10 +377,21 @@ export const make = Effect.gen(function* () {
         stopAt: standing.stopAt,
       })),
     );
-    const out = all.filter(isOut);
-    const outIds = new Set<ThreadId>(out.map(({ thread }) => thread.id));
+    const isStopped = new Set(stopped.map(pairKey));
+    const outNow = all.filter(isOut);
+    const outIds = new Set(outNow.map(({ thread }) => thread.id));
+    const recorded = yield* Effect.forEach(all, (one) =>
+      recordStop(one, isStopped, settings).pipe(
+        Effect.map((after) => [after]),
+        Effect.catch((error) =>
+          Effect.logWarning("thread-budget.stop-waits", { threadId: one.thread.id, error }).pipe(
+            Effect.as([]),
+          ),
+        ),
+      ),
+    ).pipe(Effect.map((some) => some.flat()));
     yield* Effect.forEach(
-      all,
+      recorded,
       (one) =>
         handle(
           tree,
@@ -382,7 +402,12 @@ export const make = Effect.gen(function* () {
         ).pipe(quietly(one.thread.id)),
       { discard: true },
     );
-    yield* stopAll(out, stopped);
+    yield* stopAll(
+      recorded.filter(isOut),
+      new Set(outNow.map(({ budget }) => budget.id)),
+      stopped,
+      isStopped,
+    );
   });
 
   const refresh = Effect.gen(function* () {

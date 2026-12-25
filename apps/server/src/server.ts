@@ -153,6 +153,7 @@ import * as GatewayBudgetClient from "./gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnection.ts";
 import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
+import * as AppKeys from "./appKeys/AppKeys.ts";
 import * as GatewayKeys from "./gatewayBudget/GatewayKeys.ts";
 import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
@@ -823,6 +824,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
+  Layer.provide(AppKeys.layerNone),
   Layer.provide(GatewayKeyBudget.layer),
   Layer.provideMerge(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provide(layerTaskFolders),

@@ -107,6 +107,7 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "send-to-user"
+  | "quick-actions"
   | "talkto-register"
   | "talkto-send"
   | "talkto-read"
@@ -523,6 +524,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  t3_quick_actions: tool(["Offer", "Offering", "Offered", "quick actions"], "quick-actions"),
   t3_talkto_register: tool(
     ["Register", "Registering", "Registered", "on TalkTo"],
     "talkto-register",

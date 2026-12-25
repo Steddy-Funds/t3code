@@ -449,6 +449,68 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
   ),
 );
 
+it.effect("offers quick actions on the calling thread's own running turn only", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const idleThreadId = ThreadId.make("mcp-core-idle-thread");
+  const activeRunId = RunId.make("run:mcp-core");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const offer = (caller: ThreadId, args: Record<string, unknown>) =>
+      server.callTool({ name: "t3_quick_actions", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          thread: { ...scope.thread!, threadId: caller },
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    const actions = [
+      { label: " Merge it ", says: "Yes, merge the change." },
+      { label: "Not yet", says: "Not yet" },
+    ];
+    expect((yield* offer(threadId, { actions })).structuredContent).toEqual({ offered: 2 });
+    expect(declaredFailure(yield* offer(idleThreadId, { actions }))).toMatchObject({
+      code: "parent_not_active",
+    });
+    expect(
+      yield* offer(threadId, { actions, threadId: idleThreadId }).pipe(Effect.flip),
+    ).toMatchObject({ message: expect.stringContaining('Unknown argument "threadId"') });
+    expect(dispatched).toMatchObject([
+      {
+        type: "thread.quick-actions.set",
+        threadId,
+        runId: activeRunId,
+        actions: [{ label: "Merge it", says: "Yes, merge the change." }, { label: "Not yet" }],
+      },
+    ]);
+    yield* offer(threadId, { actions });
+    const ids = dispatched.flatMap((command) =>
+      command.type === "thread.quick-actions.set" ? command.actions.map(({ id }) => id) : [],
+    );
+    expect(new Set(ids).size).toBe(4);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerQuickActionsToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          layerCoreSupport({
+            seedThreads: [
+              McpToolAccessTestkit.liveThreadShell(threadId, { activeRunId }),
+              McpToolAccessTestkit.liveThreadShell(idleThreadId, { activeRunId: null }),
+            ],
+            wrapThreads: () => ({
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatched.push(command);
+                  return { sequence: 1, storedEvents: [] };
+                }),
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {
   const dispatched: Array<unknown> = [];
   return Effect.gen(function* () {

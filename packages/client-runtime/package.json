@@ -644,6 +644,10 @@
       "types": "./src/state/threadWorkflows.ts",
       "default": "./src/state/threadWorkflows.ts"
     },
+    "./state/quick-actions": {
+      "types": "./src/state/quickActions.ts",
+      "default": "./src/state/quickActions.ts"
+    },
     "./state/composer-dispatch": {
       "types": "./src/state/composerDispatch.ts",
       "default": "./src/state/composerDispatch.ts"

@@ -143,6 +143,8 @@ import {
 import { useReviewCommentSends, useReviewSendNotices } from "./reviewCommentSend";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
+import { isQuickActionStale } from "@t3tools/client-runtime/operations";
+import { quickActionMessage } from "@t3tools/shared/quickActions";
 import {
   FORK_UNAVAILABLE,
   type ComposerDispatchMode,
@@ -517,9 +519,12 @@ export function useComposerSend(input: ComposerSendInput) {
     e?.preventDefault();
     const directAnnotation = direct?.kind === "preview-annotation" ? direct : undefined;
     const reviewSend = direct?.kind === "review-comments" ? direct : undefined;
+    const quickAction = direct?.kind === "quick-action" ? direct : undefined;
     const detachedReview = reviewSend !== undefined && detachedOverride !== undefined;
     const refuse = (reason: string, alreadyShown = false): ReviewSendOutcome => {
       if (reviewSend && !alreadyShown) reviewSendNotices.kept(reason, reviewSend);
+      if (quickAction && !alreadyShown)
+        toastManager.add(stackedThreadToast({ type: "warning", title: reason }));
       return { status: "refused", reason };
     };
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -654,7 +659,10 @@ export function useComposerSend(input: ComposerSendInput) {
           }),
         );
       }
-      return refuse(m(msg("Another message is still being sent.")), reviewSend?.keepOutOfDraft);
+      return refuse(
+        m(msg("Another message is still being sent.")),
+        reviewSend?.keepOutOfDraft || quickAction !== undefined,
+      );
     }
     if (needsLoadBalancing) {
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -704,7 +712,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    const heldForImages = direct ? null : holdComposerSend(composerDraftTarget);
+    const heldForImages = direct && !quickAction ? null : holdComposerSend(composerDraftTarget);
     if (heldForImages) {
       if ((await heldForImages).status === "cancelled") return;
       const draftAfterHold = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -907,7 +915,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ? (thread?.hasPendingApprovals ??
         (detachedRequests?.approvals ?? pendingApprovals).length > 0)
       : approvals.length > 0;
-    if (reviewSend && hasApprovals) {
+    if ((reviewSend || quickAction) && hasApprovals) {
       return refuse(m(msg("Answer the pending approval first.")));
     }
     if (!sendCtx?.providerAvailable) {
@@ -990,7 +998,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing && !detachedReview) {
-      if (reviewSend) return refuse(m(msg("Finish editing the queued message first.")));
+      if (reviewSend || quickAction)
+        return refuse(m(msg("Finish editing the queued message first.")));
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
         toastManager.add(
@@ -1040,6 +1049,7 @@ export function useComposerSend(input: ComposerSendInput) {
         composerEnvironmentContexts.length,
     });
     const feedbackCommand =
+      !quickAction &&
       ctxSelectedProvider === "codex" &&
       composerImages.length === 0 &&
       composerFiles.length === 0 &&
@@ -1112,7 +1122,12 @@ export function useComposerSend(input: ComposerSendInput) {
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null;
-    if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
+    if (
+      freshSessionAvailable &&
+      !quickAction &&
+      composerHoldsOnlyText &&
+      isClearComposerCommand(trimmed)
+    ) {
       armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
@@ -1126,7 +1141,7 @@ export function useComposerSend(input: ComposerSendInput) {
       freshSessionAvailable && !reviewSend?.keepOutOfDraft
         ? readFreshSessionArm(routeThreadKey)
         : undefined;
-    if (!hasSendableContent) {
+    if (!hasSendableContent && !quickAction) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1235,7 +1250,7 @@ export function useComposerSend(input: ComposerSendInput) {
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
       resumeCompactionTokens,
-      keepFullHistory,
+      keepFullHistory: keepFullHistory || quickAction !== undefined,
       phase,
       dispatchMode,
       freshContext: freshArm !== undefined,
@@ -1312,18 +1327,23 @@ export function useComposerSend(input: ComposerSendInput) {
           attachmentId: attachmentIds[index] ?? attachment.id,
         })),
       });
-    const outgoingMessageContext = buildOutgoingMessageContext(
+    const composedMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    const outgoingMessageText = formatOutgoingPrompt({
-      provider: ctxSelectedProvider,
-      model: ctxSelectedModel,
-      models: ctxSelectedProviderModels,
-      effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-    });
+    const { text: outgoingMessageText, context: outgoingMessageContext } = quickAction
+      ? quickActionMessage(quickAction.action, messageTextForSend, composedMessageContext)
+      : {
+          text: formatOutgoingPrompt({
+            provider: ctxSelectedProvider,
+            model: ctxSelectedModel,
+            models: ctxSelectedProviderModels,
+            effort: ctxSelectedPromptEffort,
+            text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+          }),
+          context: composedMessageContext,
+        };
     // A review send holds references only, and must not clear an error shown for typed text.
     if (
       !reviewSend &&
@@ -1476,7 +1496,7 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : [];
     if (approvalsToDecline.length > 0 || approvalFeedbackTarget !== undefined) {
-      if (reviewSend) {
+      if (reviewSend || quickAction) {
         sendInFlightRef.current = false;
         return refuse(m(msg("Answer the pending approval first.")));
       }
@@ -1849,7 +1869,7 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
-              text: outgoingMessageText,
+              text: quickAction ? messageTextForSend : outgoingMessageText,
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
               ),
@@ -1861,6 +1881,16 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(quickAction
+            ? {
+                quickAction: {
+                  ...quickAction.reading,
+                  offer: quickAction.offer,
+                  actionId: quickAction.action.id,
+                  typed: messageTextForSend,
+                },
+              }
+            : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },
@@ -1975,8 +2005,14 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       // A restored draft clones its images, so the sent copies are no longer used.
       optimisticBlobPreviews.release(optimisticMessage);
+      const sentWithoutDraft =
+        quickAction !== undefined &&
+        sendSnapshot.draftText === "" &&
+        composerAttachmentsSnapshot.length === 0 &&
+        (outgoingMessageContext?.records ?? []).length === 0;
+      const cameFromComposer = !reviewSend && !sentWithoutDraft;
       if (
-        !reviewSend &&
+        cameFromComposer &&
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
@@ -2084,7 +2120,7 @@ export function useComposerSend(input: ComposerSendInput) {
               : {}),
           }),
         );
-      } else if (!reviewSend) {
+      } else if (cameFromComposer) {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
@@ -2103,10 +2139,17 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
+        if (isQuickActionStale(error)) {
+          toastManager.add({
+            type: "info",
+            title: thrownErrorMessage(error, m) ?? error.message,
+          });
+        } else {
+          setThreadError(
+            threadIdForSend,
+            thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+          );
+        }
         if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)

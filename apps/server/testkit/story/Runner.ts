@@ -7,6 +7,7 @@ import {
   type OrchestrationV2StoredEvent,
   ProjectId,
   ProviderInstanceId,
+  TextGenerationError,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Quiescence from "@t3tools/shared/Quiescence";
@@ -22,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
@@ -33,6 +35,7 @@ import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAda
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as UsageLimitRecoveryWorker from "../../src/orchestration-v2/UsageLimitRecoveryWorker.ts";
 import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/GatewayKeyBudget.ts";
+import * as BudgetPauseNotices from "../../src/gatewayBudget/BudgetPauseNotices.ts";
 import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -68,7 +71,7 @@ export interface StoryOptions extends Pick<
   readonly defaultModel?: ModelSelection;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
   /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
-  readonly gatewayCause?: () => RefusalCause;
+  readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -116,18 +119,48 @@ const run = Effect.fn("Story.run")(function* (
     : undefined;
 
   const layerDatabase = SqlitePersistence.layerMemory;
-  const instanceBehindGateway = (instanceId: ProviderInstanceId) =>
-    ({
+  const causeNow = (instanceId: ProviderInstanceId) =>
+    Effect.map(Clock.currentTimeMillis, (now): RefusalCause => {
+      const cause = gatewayCause?.(instanceId) ?? { by: "unknown" };
+      return cause.by === "keyBudget" && (cause.opensAt ?? 0) <= now ? { by: "unknown" } : cause;
+    });
+  const storyKey = Redacted.make("story-key");
+  const gatewayUrlOf = (instanceId: ProviderInstanceId) => `https://${instanceId}.gateway.example`;
+  const instanceBehindGateway = (instanceId: ProviderInstanceId) => {
+    const driver = adapters.find((adapter) => adapter.instanceId === instanceId)?.driver;
+    return {
       instanceId,
-      driverKind: adapters.find((adapter) => adapter.instanceId === instanceId)?.driver,
+      driverKind: driver,
+      auth: { credentialBinding: { owner: "provider", key: instanceId } },
       snapshot: {
-        getSnapshot: Effect.succeed({ instanceId, auth: { status: "unknown" }, models: [] }),
+        getSnapshot: Effect.succeed({
+          instanceId,
+          driver,
+          auth: {
+            status: "authenticated",
+            type: "customEndpoint",
+            endpoint: gatewayUrlOf(instanceId),
+          },
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          models: [],
+        }),
       },
-      gatewayAccess: Effect.succeed({
-        url: "https://gateway.example",
-        key: Redacted.make("story-key"),
-      }),
-    }) as unknown as ProviderInstance;
+      textGeneration: {
+        generateThreadTitle: () =>
+          Effect.flatMap(causeNow(instanceId), (cause) =>
+            cause.by === "keyBudget" || cause.by === "usedUpLogins"
+              ? Effect.fail(
+                  new TextGenerationError({
+                    operation: "generateThreadTitle",
+                    detail: "Codex CLI command failed: ERROR: You've hit your usage limit.",
+                  }),
+                )
+              : Effect.succeed({ title: "Hello" }),
+          ),
+      },
+      gatewayAccess: Effect.succeed({ url: gatewayUrlOf(instanceId), key: storyKey }),
+    } as unknown as ProviderInstance;
+  };
   const instancesBehindGateway = {
     getInstance: (instanceId: ProviderInstanceId) =>
       Effect.succeed(instanceBehindGateway(instanceId)),
@@ -139,7 +172,11 @@ const run = Effect.fn("Story.run")(function* (
   const layerSweeps =
     gatewayCause === undefined
       ? Layer.empty
-      : Layer.merge(UsageLimitRecoveryWorker.layer, LimitCauseReads.layer).pipe(
+      : Layer.mergeAll(
+          UsageLimitRecoveryWorker.layer,
+          LimitCauseReads.layer,
+          BudgetPauseNotices.layer,
+        ).pipe(
           Layer.provide(
             Layer.succeed(Scheduler.Scheduler, {
               register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
@@ -162,12 +199,17 @@ const run = Effect.fn("Story.run")(function* (
             ),
           ),
         );
+  const instanceAt = (url: string) =>
+    ProviderInstanceId.make(new URL(url).hostname.split(".")[0] ?? "");
   const layerGateway =
     gatewayCause === undefined
       ? Layer.empty
       : Layer.succeed(GatewayKeyBudget, {
-          refusalOf: () => Effect.undefined,
-          causeOf: () => Effect.sync(gatewayCause),
+          refusalOf: ({ url }) =>
+            Effect.map(causeNow(instanceAt(url)), (cause) =>
+              cause.by === "keyBudget" || cause.by === "usedUpLogins" ? cause : undefined,
+            ),
+          causeOf: ({ url }) => causeNow(instanceAt(url)),
         });
   const runtime = yield* Layer.build(
     Layer.merge(

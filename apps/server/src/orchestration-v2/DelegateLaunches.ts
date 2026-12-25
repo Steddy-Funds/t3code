@@ -602,6 +602,7 @@ function limitedUntil(account: Account, model: string | undefined, now: number) 
     model && holdsModel(id, hold, model) ? [hold.reset] : [],
   );
   const out = outBlocking(account, model, now);
+  if (out?.kind === "key_budget" && out.resetsAt !== undefined) return out.resetsAt;
   const until =
     Math.max(quotaDeadline(quota), out?.resetsAt ?? 0, ...resets) || (out?.nextAt ?? Infinity);
   return models && model ? Math.min(until, endpointModel(account, model, now).askAt) : until;

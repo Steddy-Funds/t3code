@@ -39,16 +39,22 @@ const recovery = { runId: run.id, resetAt, autoResume: true };
 it.each([
   ["before T3 has armed it", {}, failure, "paused"],
   ["once armed", { limitRecovery: recovery }, failure, "paused"],
-  ["after a stop", { limitRecovery: { ...recovery, autoResume: false } }, failure, "stopped"],
+  ["after a stop", { limitRecovery: { ...recovery, autoResume: false } }, failure, undefined],
+  [
+    "after its day is over",
+    { limitRecovery: { ...recovery, autoResume: false, expired: true } },
+    failure,
+    "stopped",
+  ],
   [
     "after a stop of an earlier turn",
     { limitRecovery: { ...recovery, runId: RunId.make("run:earlier"), autoResume: false } },
     failure,
     "paused",
   ],
-  ["settled", { settledOverride: "settled" }, failure, "stopped"],
-  ["archived", { archivedAt: at(2) }, failure, "stopped"],
-  ["moved", { modelSelection: { ...modelSelection, model: "other" } }, failure, "stopped"],
+  ["settled", { settledOverride: "settled" }, failure, undefined],
+  ["archived", { archivedAt: at(2) }, failure, undefined],
+  ["moved", { modelSelection: { ...modelSelection, model: "other" } }, failure, undefined],
   ["without a time", {}, { ...failure, resetAt: null }, "stopped"],
   ["with an unread cause", {}, { ...unmarked, causeUnread: true }, "checking"],
   [
@@ -60,4 +66,13 @@ it.each([
   ["under a provider's own limit", {}, unmarked, undefined],
 ] as const)("a turn our budget stopped, %s", (_name, change, itsFailure, state) => {
   assert.equal(budgetStopOf({ ...thread, ...change }, run, itsFailure)?.state, state);
+});
+
+it("a start that waits for our budget is paused, and one that waits for a login's limit is not", () => {
+  const held = { ...run, status: "starting" as const, limitedUntil: at(30) };
+  assert.deepEqual(budgetStopOf(thread, { ...held, limitedByBudget: true }, null), {
+    state: "paused",
+    until: resetAt,
+  });
+  assert.isUndefined(budgetStopOf(thread, held, null));
 });

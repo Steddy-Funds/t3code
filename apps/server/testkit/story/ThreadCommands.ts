@@ -527,6 +527,7 @@ export const Thread = {
     options: {
       readonly as?: ThreadId;
       readonly completionWake?: "always" | "settled_only";
+      readonly modelSelection?: ModelSelection;
     } = {},
   ): CommandBuilder => {
     const alias = options.as;
@@ -548,7 +549,7 @@ export const Thread = {
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId,
           task,
-          modelSelection: ctx.defaultModel,
+          modelSelection: options.modelSelection ?? ctx.defaultModel,
           runtimeMode: "full-access" as const,
           interactionMode: "default" as const,
           completionWake: options.completionWake ?? "always",

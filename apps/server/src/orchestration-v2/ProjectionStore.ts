@@ -13,6 +13,7 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
+import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
@@ -1020,6 +1021,7 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
+  readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   readonly getUnreadLimitCauses: Effect.Effect<
     ReadonlyArray<UnreadLimitCause>,
     ProjectionStoreV2Error
@@ -2489,6 +2491,11 @@ export function threadShellFromProjection(
     }
   }
   const latestUserMessage = userMessages[0] ?? null;
+  const budgetStop = budgetStopOf(
+    projection.thread,
+    latestRun,
+    latestRootProviderFailure(latestRun, projection.turnItems),
+  );
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -2581,6 +2588,7 @@ export function threadShellFromProjection(
       latestRootProviderFailure(latestRun, projection.turnItems),
       providerSession?.lastError ?? null,
     ),
+    ...(budgetStop && { budgetStop }),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
@@ -2788,6 +2796,7 @@ type ShellThreadState = {
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
+  readonly budgetStop: OrchestrationV2ThreadShell["budgetStop"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
@@ -2884,6 +2893,7 @@ function shellFromState(input: {
     lastErrorClass: input.state.lastErrorClass,
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
+    ...(input.state.budgetStop && { budgetStop: input.state.budgetStop }),
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
@@ -7119,6 +7129,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         INDEXED BY orchestration_v2_projection_runs_recovery_idx
       WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
     `;
+
+    const getThreadsHeldByBudget = sql<{ readonly thread_id: string }>`
+      SELECT DISTINCT held.thread_id FROM (${recoveryRuns}) AS held
+      WHERE held.status = 'starting' AND CASE WHEN json_valid(held.payload_json)
+        THEN json_extract(held.payload_json, '$.limitedByBudget') = 1 ELSE 0 END
+    `.pipe(
+      Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id))),
+      Effect.withSpan("ProjectionStore.getThreadsHeldByBudget"),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
 
     // An OR here parses every idle thread's payload. Collect rowids from the two
     // indexes so SQLite reads each matching provider thread once, in table order.
@@ -12982,6 +13002,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : DateTime.makeUnsafe(row.blocking_run_completed_at);
           }
         }
+        const failure = terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null;
+        const mayBeBudgetStop =
+          latestRunStatus === "starting" ||
+          failure?.outage === "key_budget" ||
+          failure?.causeUnread === true;
+        const budgetStop =
+          latestRunId !== null && mayBeBudgetStop
+            ? budgetStopOf(thread, (yield* getRun(thread.id, latestRunId)) ?? null, failure)
+            : undefined;
         const providerThreads = providerThreadsByThreadId.get(thread.id) ?? [];
         const pendingTurnItems = pendingTurnItemsByThreadId.get(thread.id) ?? [];
         const latestRunForBackground =
@@ -13028,10 +13057,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }),
           handoffBlocked: row.handoff_blocked === 1,
           ...shellActivity(row),
-          ...threadErrorSummary(
-            terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
-            row.last_error,
-          ),
+          ...threadErrorSummary(failure, row.last_error),
+          budgetStop,
           pendingRuntimeRequest,
           latestUserMessageAt:
             row.latest_user_message_at === null
@@ -14119,6 +14146,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
+      getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
       getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),

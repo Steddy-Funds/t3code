@@ -211,6 +211,7 @@ import {
   latestRestartContinuation,
   runOutcome,
 } from "./RestartBackgroundNote.ts";
+import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetStopOf, goesOnByItself } from "../gatewayBudget/budgetStop.ts";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
@@ -2925,6 +2926,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (["completed", "failed", "cancelled", "interrupted"].includes(task.status)) return true;
     // The linked task's follower withdraws its wake when the request closes there.
     if (childThreadId === null) return task.remoteChild === undefined;
+    if (isBudgetPauseMessage(messageId)) {
+      const shell = yield* projectionStore
+        .getThreadShell(childThreadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
+          ),
+        );
+      return shell?.budgetStop?.state !== "paused";
+    }
     const child = yield* projectionStore
       .getThreadRecords(childThreadId, ["runtimeRequests"])
       .pipe(
@@ -4104,7 +4115,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: held.providerInstanceId,
         occurredAt: now,
       };
-      const { limitedUntil: _limitedUntil, ...unlimited } = held;
+      const { limitedUntil: _limitedUntil, limitedByBudget: _limitedByBudget, ...unlimited } = held;
       // What restart recovery writes for a start it returns to the queue.
       const events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> = [
         ...attempts.map((attempt) => ({
@@ -21016,7 +21027,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "thread.metadata.update",
             commandId: CommandId.make(`budget-pause-ends:${thread.id}:${runId}:${resetAt}`),
             threadId: thread.id,
-            limitRecovery: { runId, resetAt, autoResume: false, snooze: false },
+            limitRecovery: { runId, resetAt, autoResume: false, snooze: false, expired: true },
           });
         else {
           const command = limitRecoveryCommand(thread, false, nowMs);

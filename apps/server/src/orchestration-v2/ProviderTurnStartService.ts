@@ -4262,7 +4262,17 @@ export const layer: Layer.Layer<
                     { runIds: [input.runId] },
                   );
                   if (!runs[0]) return;
-                  const { limitedUntil: _limitedUntil, ...current } = runs[0];
+                  const {
+                    limitedUntil: _limitedUntil,
+                    limitedByBudget: _limitedByBudget,
+                    ...current
+                  } = runs[0];
+                  const isOurBudget =
+                    until !== null &&
+                    (yield* launches.isBudgetClosed(
+                      run.providerInstanceId,
+                      run.modelSelection.model,
+                    ));
                   const occurredAt = yield* DateTime.now;
                   yield* eventSink.writeIfRunCurrent({
                     threadId: input.threadId,
@@ -4280,6 +4290,7 @@ export const layer: Layer.Layer<
                         payload: {
                           ...current,
                           ...(until !== null && { limitedUntil: DateTime.makeUnsafe(until) }),
+                          ...(isOurBudget && { limitedByBudget: true as const }),
                         },
                       },
                     ],

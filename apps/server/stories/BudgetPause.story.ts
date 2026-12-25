@@ -12,6 +12,8 @@ const refusedByCodex = {
 } as const;
 const ourBudget: RefusalCause = { by: "keyBudget", opensAt: 30 * MINUTE_MS };
 
+const open: RefusalCause = { by: "unknown" };
+
 const budgetStory = (name: string, gatewayCause: () => RefusalCause = () => ourBudget) =>
   Story.make({ name, continueThreadsAfterServerUpdate: false, gatewayCause });
 
@@ -187,6 +189,138 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       Story.runs(child, ["failed", "failed", "completed"]),
       Story.runs(parent, ["completed", "completed"]),
     );
+  });
+
+  describe("tells the parent of a longer pause", () => {
+    const codex = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-test" };
+    const claude = { instanceId: ProviderInstanceId.make("claude"), model: "claude-test" };
+    const onTwoProviders = (name: string, gatewayCause: (instance: string) => RefusalCause) =>
+      Story.make({
+        name,
+        defaultModel: claude,
+        continueThreadsAfterServerUpdate: false,
+        gatewayCause,
+        providers: { claude: { driver: "claudeAgent" }, codex: { driver: "codex" } },
+      });
+    const closedUntil = (minute: number): RefusalCause => ({
+      by: "keyBudget",
+      opensAt: minute * MINUTE_MS,
+    });
+    const refusedUntil = (minute: number) => ({
+      ...refusedByCodex,
+      resetInMs: minute * MINUTE_MS,
+    });
+    const childOnCodex = [
+      ...Story.runningTurn(parent, "Delegate the work"),
+      Story.when(
+        Thread.delegate(parent, "Do the work", {
+          as: child,
+          completionWake: "always",
+          modelSelection: codex,
+        }),
+      ),
+      ...Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+    ];
+
+    it.effect("once, with the time and how to take the piece back, and not for a short one", () => {
+      let opensAt = 40;
+      return onTwoProviders("budget-told-once", (id) =>
+        id === "codex" ? closedUntil(opensAt) : open,
+      )(
+        childOnCodex,
+        Story.emit(Provider.turnFailed(child, refusedUntil(40))),
+        Story.runs(parent, ["completed"]),
+        Story.advance("5 seconds"),
+        Story.turnStarts(
+          parent,
+          /is paused.*around 1970-01-01 00:40 UTC.*task_cancel \{"taskId":"[^"]+","onlyIfPaused":true\}/s,
+        ),
+        Story.emit(Provider.turnCompleted(parent)),
+        isOpenFor(parent),
+        Story.advance("20 minutes"),
+        Story.reconcile("startup"),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "completed"]),
+        Story.advance("20 minutes"),
+        Story.turnStarts(child, "Continue where you left off."),
+        Story.projection(child, () => {
+          opensAt = 70;
+        }),
+        Story.emit(Provider.turnFailed(child, refusedUntil(28))),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "completed"]),
+        isOpenFor(parent),
+      );
+    });
+
+    it.effect("not when the budget opens within a quarter of an hour", () =>
+      onTwoProviders("budget-short", (id) => (id === "codex" ? closedUntil(14) : open))(
+        childOnCodex,
+        Story.emit(Provider.turnFailed(child, refusedUntil(14))),
+        Story.advance("5 minutes"),
+        Story.runs(parent, ["completed"]),
+        isOpenFor(parent),
+      ),
+    );
+
+    it.effect("only once the parent itself can run", () => {
+      let isParentClosed = true;
+      return onTwoProviders("budget-parent-closed-too", (id) =>
+        id === "codex" ? closedUntil(120) : isParentClosed ? closedUntil(60) : open,
+      )(
+        childOnCodex,
+        Story.when(Thread.send(parent, "Look at it yourself too")),
+        Story.turnStarts(parent),
+        Story.emit(Provider.turnFailed(parent, refusedUntil(60))),
+        Story.emit(Provider.turnFailed(child, refusedUntil(120))),
+        Story.advance("5 minutes"),
+        Story.runs(parent, ["completed", "failed"]),
+        Story.projection(parent, () => {
+          isParentClosed = false;
+        }),
+        Story.advance("56 minutes"),
+        Story.turnStarts(parent, "Continue where you left off."),
+        Story.advance("1 minute"),
+        Story.call(Provider.steerTurn, { threadId: parent, text: /is paused/ }),
+        Story.succeed(Provider.steerTurn),
+      );
+    });
+
+    it.effect("a second and last time an hour after the first time given", () => {
+      let opensAt = 40;
+      return onTwoProviders("budget-told-twice", (id) =>
+        id === "codex" ? closedUntil(opensAt) : open,
+      )(
+        childOnCodex,
+        Story.emit(Provider.turnFailed(child, refusedUntil(40))),
+        Story.advance("5 seconds"),
+        Story.turnStarts(parent, /is paused/),
+        Story.projection(child, () => {
+          opensAt = 300;
+        }),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("41 minutes"),
+        Story.projection(child, (p) => {
+          assert.deepEqual(
+            p.runs.map((run) => run.status),
+            ["failed", "starting"],
+          );
+          assert.isTrue(p.runs[1]?.limitedByBudget);
+        }),
+        Story.advance("57 minutes"),
+        Story.runs(parent, ["completed", "completed"]),
+        Story.advance("3 minutes"),
+        Story.turnStarts(parent, /is still paused.*around 1970-01-01 05:00 UTC/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("2 hours"),
+        Story.runs(parent, ["completed", "completed", "completed"]),
+        isOpenFor(parent),
+        Story.advance("90 minutes"),
+        goesOnAndReports(parent, child, "WORK_DONE"),
+        Story.runs(child, ["failed", "completed"]),
+      );
+    });
   });
 
   it.effect.each([

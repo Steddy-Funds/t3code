@@ -41,6 +41,7 @@ import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  ThreadGatewayKey,
   ThreadGroup,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -888,6 +889,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     environmentId: EnvironmentId,
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
   }),
   /** A No project move carries its folder as a pending tar upload instead of a project. */
   projectId: Schema.optional(ProjectId),

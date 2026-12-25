@@ -164,8 +164,13 @@ export const connect = Effect.fn("ComputeCodex.connect")(
 
 type Bridge = Effect.Success<ReturnType<typeof connect>>;
 
-export const startParams = (model: string, tools: Bridge["tools"]) => ({
+export const startParams = (
+  model: string,
+  tools: Bridge["tools"],
+  config: Readonly<Record<string, string>> = {},
+) => ({
   model,
+  ...(Object.keys(config).length > 0 && { config }),
   isolatedDynamicTools: true,
   ephemeral: true,
   // An ephemeral thread writes no transcript, so the run's log is made of these.
@@ -209,9 +214,10 @@ export const start = (
   client: CodexClient.CodexAppServerClient["Service"],
   bridge: Bridge,
   model: string,
+  config?: Readonly<Record<string, string>>,
 ) =>
   client.raw
-    .request("thread/start", startParams(model, bridge.tools))
+    .request("thread/start", startParams(model, bridge.tools, config))
     .pipe(Effect.flatMap(acceptStart));
 
 export const keepLog = (client: CodexClient.CodexAppServerClient["Service"], log: RunLog) =>

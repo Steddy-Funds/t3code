@@ -213,6 +213,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetStopOf, goesOnByItself } from "../gatewayBudget/budgetStop.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
   isBufferedProviderNotification,
@@ -2060,6 +2061,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
+  const gatewayKeys = yield* GatewayKeys.GatewayKeys;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
     runtimePolicy
@@ -5180,6 +5182,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ],
           }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.gatewayKey && { gatewayKey: command.gatewayKey }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -7684,6 +7687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         modelSelection: command.modelSelection,
         ...(group === undefined ? {} : { group }),
+        gatewayKey: command.gatewayKey,
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
@@ -12027,6 +12031,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        ...((yield* gatewayKeys.nameForStart({ threadId: command.parentThreadId })) === "spare" && {
+          gatewayKey: "spare",
+        }),
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,

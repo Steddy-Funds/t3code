@@ -1,3 +1,4 @@
+import { markOfStart } from "../../../gatewayBudget/spareStart.ts";
 import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
@@ -317,6 +318,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ...(input.sideChat === true ? { sideChat: true } : {}),
               runtimeMode: within.runtimeMode,
               ...(within.runtimeModeReason && { modelSelection: within.modelSelection }),
+              ...(yield* markOfStart({
+                callerId: (yield* McpInvocationContext.McpInvocationContext).thread?.threadId,
+              })),
               createdBy: "agent",
               creationSource: "mcp",
             })

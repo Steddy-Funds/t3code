@@ -6,7 +6,7 @@ import {
 
 type NamedFile = Pick<MailFile, "name" | "mimeType" | "mobile" | "page" | "group">;
 
-export const MAIL_FILE_LINK = "mail-file";
+const MAIL_FILE_LINK = "mail-file";
 
 const INLINE_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 

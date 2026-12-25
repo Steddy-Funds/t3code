@@ -24,7 +24,7 @@ export function isSidebarUtilityPage(pathname: string) {
   );
 }
 
-export const isMailPage = (pathname: string) =>
+const isMailPage = (pathname: string) =>
   pathname === "/mailbox" || pathname.startsWith("/mailbox/");
 
 // Pages the root route always renders without the app shell, so they are never

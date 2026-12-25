@@ -6659,6 +6659,7 @@
   "9cf217639b7829ef": "Alternar barra lateral principal",
   "5a5871ff4f304d82": ["Alternar barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "e591f7d67f74fbea": "Lista de mensagens",
   "9ca05b5fe661652d": "Pesquisar refs...",
   "ed84bc1fcb047d58": "Criar worktree a partir do remoto",
   "abe09be0859888d6": "atual",
@@ -6944,6 +6945,7 @@
   "6e63446be265174c": "Abrir issues",
   "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
   "c4a57796810f295b": "Abrir workflows",
+  "287377b47ec9a0d7": "Abrir mensagens",
   "cb786d50180baabf": "Abrir uso",
   "43bf8f748f083289": "Focar a próxima área do workspace",
   "b67bb846c01caafa": "Focar a área anterior do workspace",
@@ -13216,6 +13218,146 @@
   "c9cae7bac5f42342": "Carregar mais",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues atribuídas a mim",
+  "bd9f449016e9688c": ["Retirada por ", ["agent"]],
+  "5cd690ed3dbf0105": "Respondida no seu celular",
+  "1cf3a866e3da00f6": "Respondida no app para desktop",
+  "13efc633951ba973": "Respondida no app web",
+  "b38afbf590682e5b": "Pronto",
+  "6081ff2efec6491e": "Pronto",
+  "5daa9a144a0994cf": [["agent"], " escreveu"],
+  "da40b3b52a1803dc": [["percent"], "%"],
+  "711b5ef4236cd575": ["Responder a ", ["agent"]],
+  "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
+  "472d997acb54860e": "Esta conexão pode ler as mensagens, mas não responder",
+  "e3ab2e2511c53475": "Enviando",
+  "f31917b6fa995267": "Enviar",
+  "cd510d9826cff631": "Pergunta",
+  "cd3b0a50129211f8": ["Vai para ", ["machine"], " quando ela voltar"],
+  "ae71490018d87d78": "Foi para o novo local da thread",
+  "b71e29e3014e6d88": "Não chegou a ninguém: a thread foi excluída",
+  "0635f8341438f70c": ["Aguarda aqui até ", ["agent"], " olhar"],
+  "b54f1f020eab0cbe": "Detalhes da solicitação",
+  "7f8c6929439f7ed5": "Externo",
+  "98c079c44da88468": ["diz se chamar ", ["name"]],
+  "71afb70242b2766b": "Risco",
+  "a4a08b77eb4a1229": "Diretrizes de gastos",
+  "cf75cef28f6e1670": "Chegando",
+  "bc4dbb36f324bf16": ["Ainda em ", ["machine"], ": não há espaço aqui"],
+  "021fef50c7e57fbe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem"],
+        "other": [["count"], " imagens"]
+      }
+    ]
+  ],
+  "7c8917d2c83215d7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
+  ],
+  "9eb31446fd7be8ff": "Não chegou",
+  "61a3d1ef248832b0": ["Baixar ", ["name"]],
+  "edc466b402d35029": "Não chegou",
+  "8ff27aa69c646f8b": "Não foi possível carregar",
+  "d81bca7296f8b278": "Nenhuma destas",
+  "b5f87080ee35357e": ["Selecione pelo menos ", ["count"]],
+  "65ad422d24f5314e": "Selecione todas as que se aplicam",
+  "08ded25461220abe": ["Escolha pelo menos ", ["count"], ", ou nenhuma destas."],
+  "cf0f7a25b321a21a": ["Sua resposta para \"", ["question"], "\""],
+  "d14a3f2d3a50b89b": "Ou digite uma resposta…",
+  "c004c3f562f4b092": "Digite uma resposta…",
+  "75231e5de78863d0": [["count"], " de ", ["agent"]],
+  "dc39128e395b598d": "Mensagens à sua espera",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
+  ],
+  "94df02aeba320b1d": [["count"], " perguntas"],
+  "3e6762f90d586d60": "Carregando mensagens",
+  "4d469b3fe2d61e01": {
+    "t": "strong",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " aguardando"
+    ]
+  },
+  "d3cefa3c951eb2b9": "Escrevendo…",
+  "2d975d1454c5c380": "Enviada",
+  "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
+  "93e59a2de869c814": "Nenhuma das suas máquinas roda um T3 Code com caixa de mensagens. Atualize uma para receber mensagens.",
+  "30e84c0696a5f8d9": [
+    ["machine"],
+    " precisa de uma versão mais recente do T3 Code para guardar suas mensagens."
+  ],
+  "c5d43eebe657e264": "A máquina da caixa de mensagens",
+  "9eab6ab5ab182768": "Caixa de mensagens vazia",
+  "c7c7f07e4ddbb290": "Ainda não há caixa de mensagens",
+  "918ec910e93c36af": "Não foi possível abrir as mensagens",
+  "dbfbc746335ae5ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " está conectada, mas a caixa de mensagens não respondeu."
+  ],
+  "7843964187f63ff3": "Máquina da caixa de mensagens inacessível",
+  "790bcd0c15dfc0db": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não está respondendo. Verifique se está online e tente novamente."
+  ],
+  "b8f83def5d505f33": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não está conectada a este app. Conecte-a ou escolha outra máquina nas configurações."
+  ],
+  "81353cccfb7acd83": "Mensagens",
+  "87f6533b148f5a72": "Mensagens",
+  "46dd1c4eaaa202a0": "Abrir configurações",
+  "95c13ce1ac77056b": [["machine"], " está inacessível. Ela recebe sua resposta quando voltar."],
+  "3436a02646a56762": "Esta mensagem não está mais na caixa",
+  "45d50b3776eed903": "Não foi possível abrir esta mensagem",
+  "18b1ef0daf7b31df": "A caixa de mensagens não respondeu.",
+  "260967cda133a309": "Sendo resumida. Até lá, esta é a mensagem do próprio agente.",
+  "a4c443c472b57f99": "Mensagens ou threads",
+  "fb026022fd9b1dc6": ["Mensagens, ", ["count"], " aguardando"],
+  "871fb342962363b1": [["mailbox"], " não responde. Elas saem quando ela voltar."],
+  "ebe3477ac28e88c4": [["machine"], " não tem vínculo com ", ["mailbox"], "."],
+  "c7ad4361c5498a0a": [["mailbox"], " não aceita mais o vínculo de ", ["machine"], "."],
+  "dbaab74eea17a386": ["O vínculo de ", ["machine"], " para ", ["mailbox"], " só permite leitura."],
+  "81c67441d144d672": [["mailbox"], " precisa de uma versão mais recente do T3 Code."],
+  "264279d1a57e78f0": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 mensagem não consegue chegar a ", ["mailbox"]],
+        "other": [["count"], " mensagens não conseguem chegar a ", ["mailbox"]]
+      }
+    ]
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Acesso",
   "11940688ec3a7047": "Conectar",
@@ -16201,14 +16343,12 @@
   "2f0c483a5aea8b35": "Arte",
   "e1ade8e1d15f6e0d": "Arte do Nightly",
   "e37677a15b1dc4dc": "Arte do Dev",
-  "83e9890e28774019": "Pílula de versão",
   "fa19d6dfe885a810": "Confortável",
   "82489df317cb56f7": "Larga",
   "238e97d628be7d44": "Total",
   "3030dbd27556b44d": "Igual ao chat",
   "6e884c1f8bd20472": "Palavra",
   "355a2fee28a2a337": "Barras",
-  "9d870d19f23c6721": "Só os temas integrados mostram arte, então este tema mostra a pílula de versão.",
   "054c67007b708d88": "Só os temas integrados mostram arte.",
   "ad0aa38ee9fe8b32": "Escolha como os ambientes Dev e Nightly são identificados.",
   "ae855c2abea26b43": "Mostra a arte do Dev ou do Nightly no cabeçalho da barra lateral.",
@@ -21688,6 +21828,34 @@
   "aba29d437ae25c42": "Preferências",
   "6eefc4a4a2fea182": "Código",
   "b35682794f0edef1": "Conexões",
+  "5fac5e419e94a519": "Esta mensagem não está mais na caixa.",
+  "f5f355356878111f": "Esta mensagem já está encerrada.",
+  "198afe5127d6ff6d": "Esta mensagem já foi respondida. Você ainda pode enviar texto.",
+  "2b33a063653213f9": "A caixa de mensagens não aceitou esta resposta.",
+  "649e8e2b8b49244d": "Esta mensagem tem perguntas, então ela se encerra com uma resposta.",
+  "eebcd3c27d5ad8ac": "É tarde demais para desfazer isto.",
+  "05303e71b9cebafe": "Você escreveu de novo depois disto. Desfaça primeiro a mensagem mais recente.",
+  "4ff8905e63fe9eb5": "A máquina da caixa de mensagens está inacessível.",
+  "5ce9fa24a90f4e04": "Não funcionou. Tente novamente.",
+  "532d0b25e77cdaf6": [
+    "Escolha pelo menos ",
+    ["count"],
+    " para \"",
+    ["question"],
+    "\", ou nenhuma."
+  ],
+  "ca495b7c8e6e3d1f": ["Uma mensagem aceita no máximo ", ["count"], " arquivos. Envie em duas."],
+  "6e5b1baadd95b27b": ["Dois arquivos se chamam \"", ["name"], "\". Remova um deles."],
+  "d6098471463b3107": "É longo demais para uma mensagem. Envie em duas.",
+  "a342226d493ca101": "Este servidor não aceita arquivos.",
+  "d1a544b5c08bbcdd": "Este arquivo está vazio.",
+  "9f08d187cf69c56d": [["agent"], " escreveu primeiro"],
+  "b82ebee3ef6fbd2b": "Nada foi enviado. Leia a nova mensagem e envie de novo.",
+  "7e853af046707486": "A conexão caiu durante o envio",
+  "3c0f5314690e24bb": "Sua resposta pode já ter sido enviada. Se ela ainda estiver no editor de mensagens, envie de novo: ela não vai duas vezes.",
+  "b78789e7942142e6": ["\"", ["mail"], "\": não enviada"],
+  "8ed8a113b325f411": ["Não foi possível anexar \"", ["name"], "\""],
+  "840c75e5d83611c3": "Não desfeito",
   "b9ffed6cd6a28aed": ["Contas e token do ", ["label"]],
   "867dca6444e71536": ["Credenciais do ", ["label"]],
   "02c2801b9dccd002": "quaisquer arquivos locais alterações sem commit arquivos rastreados editados ignorados env saída de build limpeza",
@@ -21897,6 +22065,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
+  "c0809d1fb167900a": "caixa de mensagens correio entrada agentes perguntas resposta máquina que guarda as mensagens",
   "e20f0878193be8ee": "adicionar parear backend host código ssh config agente túnel salvo t3 connect",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
@@ -21978,9 +22147,6 @@
       }
     ]
   ],
-  "2fbd421139ce3c29": "Voltar",
-  "c4828c33d09ed09c": "Avançar",
-  "18600b36873c0a35": "Início do T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -25149,6 +25315,13 @@
   "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
   "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
   "52fe98fc446f2fc9": "No provider available.",
+  "832789e41f965679": "Uma máquina à qual este app não está conectado",
+  "63253bb70c7ccfda": ["Não foi possível alterar a caixa de mensagens em ", ["machines"]],
+  "8db7666cfd8bc4cc": "Máquina da caixa de mensagens",
+  "8c4766b24b183e3d": ["As mensagens de ", ["machines"], " vão para outro lugar"],
+  "52e04b62c0d20338": ["Enviar para ", ["machine"]],
+  "5831cec892d0a443": "Máquina da caixa de mensagens",
+  "1f4cded149616ea9": "Os agentes de todas as máquinas enviam suas mensagens para cá.",
   "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
   "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
   "bc766de3278dbb46": "Machine becomes stressed",

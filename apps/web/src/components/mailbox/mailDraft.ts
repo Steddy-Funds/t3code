@@ -97,7 +97,7 @@ function saveIn(ref: MailRef, wait: number) {
   );
 }
 
-export async function saveMailDraft(ref: MailRef): Promise<void> {
+async function saveMailDraft(ref: MailRef): Promise<void> {
   const key = keyOf(ref);
   clearTimeout(timers.get(key));
   timers.delete(key);

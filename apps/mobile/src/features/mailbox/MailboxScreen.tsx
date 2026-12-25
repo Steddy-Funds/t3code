@@ -1,0 +1,484 @@
+import { useAtomRefresh } from "@effect/atom-react";
+import {
+  mailAgentName,
+  mailCrowd,
+  mailQueue,
+  mailQueueTime,
+  mailTag,
+  type MailboxView,
+} from "@t3tools/client-runtime/state/mailbox";
+import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
+import { useNavigation } from "@react-navigation/native";
+import { part, plural, T, useGT, useMessages } from "gt-react-native";
+import { use, useState } from "react";
+import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { RelativeTime } from "../../components/RelativeTime";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { usePaneRole } from "../../components/ui/Pane";
+import { RefreshControl } from "../../components/ui/RefreshControl";
+import { useContentTopInset } from "../../components/ui/useBarInset";
+import { environmentCatalog } from "../../connection/catalog";
+import { cn } from "../../lib/cn";
+import { relativeTime } from "../../lib/time";
+import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
+import { openSettings } from "../settings/settings-navigation";
+import {
+  mailboxEnvironment,
+  type MailboxState,
+  useMailboxState,
+  useStuckMail,
+} from "./mailboxState";
+import { MailIcon } from "./MailIcon";
+import { MailUndoNotice } from "./MailUndoNotice";
+import { StuckMailNotice } from "./StuckMailNotice";
+
+export function MailboxScreen(props: {
+  readonly sidebar?: boolean;
+  readonly selectedMailKey?: string | null;
+}) {
+  const gt = useGT();
+  const primaryColumn = use(NativePrimaryColumnContext);
+  const paneRole = usePaneRole();
+  const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
+  const selectedKey = props.selectedMailKey ?? primaryColumn?.selectedMailKey ?? null;
+  const mailbox = useMailboxState();
+  const stuck = useStuckMail();
+  const workspace = useWorkspaceTabControls();
+  const insets = useSafeAreaInsets();
+  const contentTopInset = useContentTopInset();
+  const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
+  const bottomSafeArea =
+    Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
+  const bottomPadding = Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 16;
+  const [refreshing, setRefreshing] = useState(false);
+  const retryNow = useAtomCommand(environmentCatalog.retryNow);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (mailbox.state === "ready") {
+        appAtomRegistry.refresh(mailboxEnvironment.mailbox(mailbox.environmentId));
+      } else if (mailbox.state === "unreachable" && mailbox.inThisApp) {
+        await retryNow(mailbox.environmentId);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
+
+  return (
+    <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+      <ScrollComponent
+        alwaysBounceVertical
+        showsVerticalScrollIndicator={Platform.OS !== "android"}
+        contentInsetAdjustmentBehavior="never"
+        contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: Platform.OS === "ios" ? 12 : 12,
+          paddingHorizontal: sidebar ? 12 : 16,
+          paddingBottom: bottomPadding,
+          gap: 12,
+        }}
+        refreshControl={
+          mailbox.state === "ready" || (mailbox.state === "unreachable" && mailbox.inThisApp) ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void handleRefresh()}
+              progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
+            />
+          ) : undefined
+        }
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
+        {stuck.map((entry) => (
+          <StuckMailNotice key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
+        ))}
+        {mailbox.state === "loading" ? (
+          <LoadingRows />
+        ) : mailbox.state === "ready" ? (
+          <MailQueueContent
+            environmentId={mailbox.environmentId}
+            view={mailbox.view}
+            sidebar={sidebar}
+            selectedKey={selectedKey}
+          />
+        ) : (
+          <MailboxAway mailbox={mailbox} />
+        )}
+      </ScrollComponent>
+      <MailUndoNotice bottom={Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 8} />
+      {mailbox.state === "ready" && mailbox.reconnecting ? (
+        <View
+          accessibilityLiveRegion="polite"
+          className="px-4 pb-2"
+          style={{ position: "absolute", top: Platform.OS === "ios" ? contentTopInset + 4 : 4, right: 0 }}
+        >
+          <Text textRole="caption" className="text-foreground-muted">
+            {gt`Reconnecting…`}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function MailQueueContent(props: {
+  readonly environmentId: EnvironmentId;
+  readonly view: MailboxView;
+  readonly sidebar: boolean;
+  readonly selectedKey: string | null;
+}) {
+  const gt = useGT();
+  const selectDetail = useSelectWorkspaceDetail();
+  const mails = mailQueue(props.view.mails);
+  const crowd = mailCrowd(mails);
+
+  if (mails.length === 0) {
+    return (
+      <View className="flex-1 items-center justify-center py-20">
+        <View className="items-center gap-4">
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            className="size-13 items-center justify-center rounded-2xl border border-border bg-card"
+          >
+            <SymbolView name="checkmark" size={22} tintColorClassName="accent-success-foreground" />
+          </View>
+          <Text textRole="title" className="text-center font-t3-bold text-foreground">
+            <T>Mailbox empty</T>
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View className="gap-2">
+      {crowd ? (
+        <View
+          accessible
+          accessibilityRole="text"
+          accessibilityLiveRegion="polite"
+          className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2"
+        >
+          <SymbolView
+            name="exclamationmark.circle"
+            size={14}
+            tintColorClassName="accent-icon-muted"
+          />
+          <Text textRole="caption" numberOfLines={1} className="min-w-0 flex-1 text-foreground-muted">
+            <Text textRole="caption" className="font-t3-semibold text-foreground">
+              {gt`${{ count: crowd.waiting }} waiting`}
+            </Text>
+            {crowd.busiest
+              ? ` · ${gt`${{ count: crowd.busiest.count }} from ${{ agent: crowd.busiest.name }}`}`
+              : ""}
+          </Text>
+        </View>
+      ) : null}
+      <View
+        accessibilityRole="list"
+        accessibilityLabel={gt`Mail waiting for you`}
+        className={
+          props.sidebar
+            ? "gap-0.5"
+            : "overflow-hidden rounded-2xl border border-border bg-card"
+        }
+      >
+        {mails.map((mail, index) => {
+          const mailKey = `${props.environmentId}:${mail.id}`;
+          const isOpen = props.selectedKey === mailKey;
+          const icon = mail.iconId === undefined ? null : props.view.icons[mail.iconId];
+          return (
+            <View
+              key={mail.id}
+              style={
+                !props.sidebar && index > 0
+                  ? { borderTopWidth: StyleSheet.hairlineWidth }
+                  : undefined
+              }
+              className={!props.sidebar && index > 0 ? "border-border" : undefined}
+            >
+              <MailQueueRow
+                mail={mail}
+                icon={icon}
+                isOpen={isOpen}
+                sidebar={props.sidebar}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  selectDetail({
+                    name: "Mail",
+                    params: {
+                      environmentId: String(props.environmentId),
+                      mailId: String(mail.id),
+                    },
+                  });
+                }}
+              />
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function MailQueueRow(props: {
+  readonly mail: MailSummary;
+  readonly icon: MailProjectIcon | null | undefined;
+  readonly isOpen: boolean;
+  readonly sidebar: boolean;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { mail, icon, isOpen, sidebar } = props;
+  const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
+  const agent = mailAgentName(mail.origin);
+  const tagLabel = useMailTagLabel(mail);
+  const ageLabel = beingWritten ? gt`Writing…` : relativeTime(mailQueueTime(mail), undefined, m);
+  const accessibilityLabel = [mail.title, agent, tagLabel, ageLabel].filter(Boolean).join(", ");
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: isOpen }}
+      onPress={props.onPress}
+      className={cn(
+        "min-h-14 flex-row items-start gap-3 px-4 py-3.5",
+        sidebar && "rounded-xl px-3 py-2.5",
+        isOpen ? "bg-subtle" : "active:bg-subtle/70",
+      )}
+    >
+      <View className="mt-0.5 shrink-0">
+        <MailIcon icon={icon} origin={mail.origin} size={sidebar ? 20 : 22} />
+      </View>
+      <View className="min-w-0 flex-1 gap-1">
+        <View className="flex-row items-center gap-2">
+          <Text
+            textRole="body"
+            numberOfLines={1}
+            className={cn(
+              "min-w-0 flex-1",
+              beingWritten
+                ? "text-foreground-muted"
+                : mail.opened
+                  ? "text-foreground/80"
+                  : "font-t3-semibold text-foreground",
+            )}
+          >
+            {mail.title}
+          </Text>
+          <Text
+            textRole="caption"
+            numberOfLines={1}
+            className="shrink-0 tabular-nums text-foreground-muted"
+          >
+            {beingWritten ? <T>Writing…</T> : <RelativeTime timestamp={mailQueueTime(mail)} />}
+          </Text>
+        </View>
+        <View className="flex-row items-center gap-2">
+          <Text
+            textRole="footnote"
+            numberOfLines={1}
+            className="min-w-0 shrink text-foreground-muted"
+          >
+            {agent}
+          </Text>
+          {tagLabel !== null ? (
+            <View className="shrink-0 rounded-md bg-subtle px-1.5 py-0.5">
+              <Text
+                textRole="caption"
+                numberOfLines={1}
+                className="font-t3-medium text-foreground-muted"
+              >
+                {tagLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+export function useMailTagLabel(mail: MailSummary): string | null {
+  const gt = useGT();
+  const tag = mailTag(mail);
+  if (tag === null) return null;
+  if (tag.kind === "amount") return tag.amount;
+  if (tag.kind === "external") {
+    return gt({ context: "mail from an agent outside this app" })`External`;
+  }
+  if (tag.kind === "pictures") {
+    return gt`${plural(
+      { count: tag.count },
+      { "=1": "1 shot", other: part`${{ count: tag.count }} shots` },
+    )}`;
+  }
+  return gt`${{ count: tag.count }} asks`;
+}
+
+const SKELETON_ROWS = [
+  { id: "r1", titleWidth: "78%", subWidth: "36%" },
+  { id: "r2", titleWidth: "64%", subWidth: "42%" },
+  { id: "r3", titleWidth: "72%", subWidth: "32%" },
+  { id: "r4", titleWidth: "56%", subWidth: "38%" },
+] as const;
+
+function LoadingRows() {
+  const gt = useGT();
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={gt`Loading mail`}
+      className="overflow-hidden rounded-2xl border border-border bg-card"
+    >
+      {SKELETON_ROWS.map((row, index) => (
+        <View
+          key={row.id}
+          style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
+          className={cn("flex-row items-start gap-3 px-4 py-3.5", index > 0 && "border-border")}
+        >
+          <View className="mt-0.5 size-5 rounded-md bg-subtle-strong" />
+          <View className="flex-1 gap-2 pt-0.5">
+            <View className="h-3.5 rounded bg-subtle-strong" style={{ width: row.titleWidth }} />
+            <View className="h-3 rounded bg-subtle" style={{ width: row.subWidth }} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function MailboxAway({ mailbox }: { readonly mailbox: Exclude<MailboxState, { state: "ready" }> }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  if (mailbox.state === "too_old") {
+    return (
+      <View className="flex-1 items-center justify-center px-6 py-16">
+        <View className="max-w-[360px] items-center gap-3">
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            className="size-13 items-center justify-center rounded-2xl border border-border bg-card"
+          >
+            <SymbolView name="arrow.up.circle" size={24} tintColorClassName="accent-icon-muted" />
+          </View>
+          <Text textRole="title" className="text-center font-t3-bold text-foreground">
+            <T>No mailbox yet</T>
+          </Text>
+          <Text textRole="body" className="text-center text-foreground-muted">
+            {mailbox.name === null
+              ? gt`None of your machines runs a T3 Code with a mailbox. Update one to get mail.`
+              : gt`${{ machine: mailbox.name }} needs a newer T3 Code to hold your mail.`}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+  if (mailbox.state === "failed") {
+    return <MailboxFailedCard mailbox={mailbox} />;
+  }
+  return (
+    <MailboxUnreachableCard
+      mailbox={mailbox}
+      onOpenSettings={() => openSettings(navigation, "SettingsEnvironments")}
+    />
+  );
+}
+
+function MailboxFailedCard({
+  mailbox,
+}: {
+  readonly mailbox: Extract<MailboxState, { state: "failed" }>;
+}) {
+  const gt = useGT();
+  const retry = useAtomRefresh(mailboxEnvironment.mailbox(mailbox.environmentId));
+  return (
+    <MailboxErrorCard
+      title={gt`Mail couldn't be opened`}
+      detail={gt`${{ machine: mailbox.name }} is connected, but its mailbox didn't answer.`}
+      actionLabel={gt`Retry`}
+      onAction={retry}
+    />
+  );
+}
+
+function MailboxUnreachableCard({
+  mailbox,
+  onOpenSettings,
+}: {
+  readonly mailbox: Extract<MailboxState, { state: "unreachable" }>;
+  readonly onOpenSettings: () => void;
+}) {
+  const gt = useGT();
+  const retryNow = useAtomCommand(environmentCatalog.retryNow);
+  const name = mailbox.name ?? gt`The mailbox machine`;
+  return (
+    <MailboxErrorCard
+      title={gt`Mailbox machine unreachable`}
+      detail={
+        mailbox.inThisApp
+          ? gt`${{ machine: name }} isn't responding. Check that it's online and try again.`
+          : gt`${{ machine: name }} isn't connected to this app. Connect it, or pick another machine in Settings.`
+      }
+      actionLabel={mailbox.inThisApp ? gt`Retry` : gt`Open settings`}
+      onAction={
+        mailbox.inThisApp ? () => void retryNow(mailbox.environmentId) : onOpenSettings
+      }
+    />
+  );
+}
+
+export function MailboxErrorCard(props: {
+  readonly title: string;
+  readonly detail: string;
+  readonly actionLabel: string;
+  readonly onAction: () => void;
+}) {
+  return (
+    <View className="flex-1 justify-center py-12">
+      <View
+        accessible
+        accessibilityRole="alert"
+        className="gap-3.5 rounded-2xl border border-danger-border bg-danger p-4"
+      >
+        <View className="flex-row items-start gap-3">
+          <View className="pt-0.5" accessible={false} importantForAccessibility="no-hide-descendants">
+            <SymbolView
+              name="wifi.slash"
+              size={18}
+              tintColorClassName="accent-danger-foreground"
+            />
+          </View>
+          <View className="min-w-0 flex-1 gap-1">
+            <Text textRole="body" className="font-t3-semibold text-danger-foreground">
+              {props.title}
+            </Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {props.detail}
+            </Text>
+          </View>
+        </View>
+        <Button label={props.actionLabel} tone="secondary" fullWidth onPress={props.onAction} />
+      </View>
+    </View>
+  );
+}

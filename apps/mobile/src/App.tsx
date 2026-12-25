@@ -128,6 +128,7 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { installPinSounds } from "./features/pin-sounds/installPinSounds";
+import { installMailDraftPersistence } from "./features/mailbox/mailDraft";
 import { markLaunchSettled } from "./lib/launchSettled";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
@@ -264,6 +265,7 @@ const appServiceDisposers = [
   installAppUpdateChecks(),
   machineIndicator.startMachineStatus(appAtomRegistry),
   installPinSounds(),
+  installMailDraftPersistence(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {

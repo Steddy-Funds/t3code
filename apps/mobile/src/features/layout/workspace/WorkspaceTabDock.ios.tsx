@@ -10,10 +10,12 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { useWaitingMailCount } from "../../mailbox/mailboxState";
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
     tabs: readonly string[];
+    tabBadges?: Readonly<Record<string, string>>;
     selectedTab: string;
     selectedColor: string;
     appearance: string;
@@ -36,6 +38,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const { width: windowWidth } = useWindowDimensions();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
+  const mailCount = useWaitingMailCount();
   const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
@@ -70,6 +73,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       <NativeSidebarTabBar
         key={tabBarKey}
         tabs={tabs}
+        tabBadges={mailCount > 0 ? { mail: String(mailCount) } : {}}
         selectedTab={selectedNavigationTab(
           order,
           workspace.state.selectedTab,

@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
@@ -13,6 +13,7 @@ import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useWaitingMailCount } from "../../mailbox/mailboxState";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -22,6 +23,7 @@ export function WorkspaceTabToolbarButtons() {
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
+  const mailCount = useWaitingMailCount();
   const workspace = useWorkspaceTabs()!;
   const selectTab = useSelectWorkspaceTab();
   const selected = selectedNavigationTab(
@@ -37,7 +39,17 @@ export function WorkspaceTabToolbarButtons() {
         <Toolbar.Button
           key={tab}
           identifier={`workspace-tab-${tab}`}
-          accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
+          accessibilityLabel={
+            tab === "mail" && mailCount > 0
+              ? gt`${plural(
+                  { count: mailCount },
+                  {
+                    one: part`Mail, ${{ count: mailCount }} waiting`,
+                    other: part`Mail, ${{ count: mailCount }} waiting`,
+                  },
+                )}`
+              : m(WORKSPACE_TAB_LABELS[tab])
+          }
           icon={
             tab === "pullRequests"
               ? { type: "image", source: PULL_REQUEST_ICON, tinted: true }

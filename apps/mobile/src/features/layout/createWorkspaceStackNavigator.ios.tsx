@@ -41,6 +41,7 @@ import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
+import { selectedMailKeyOf } from "../mailbox/mailRouteParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
@@ -101,6 +102,7 @@ function ColumnScreen(props: {
   readonly primary?: boolean;
   readonly attached?: boolean;
   readonly animatesPush?: boolean;
+  readonly selectedMailKey?: string | null;
   readonly selectedThreadKey?: string | null;
   readonly selectedPullRequestKey?: string | null;
   readonly selectedIssueKey?: string | null;
@@ -126,6 +128,7 @@ function ColumnScreen(props: {
   const primaryColumn = props.primary
     ? {
         presented,
+        selectedMailKey: props.selectedMailKey ?? null,
         selectedThreadKey: props.selectedThreadKey ?? null,
         selectedPullRequestKey: props.selectedPullRequestKey ?? null,
         selectedIssueKey: props.selectedIssueKey ?? null,
@@ -295,6 +298,9 @@ function WorkspaceColumns(
       ? `${pullRequestParams.environmentId}:${pullRequestParams.host}:${pullRequestParams.repository}:${pullRequestParams.number}`
       : null;
   const selectedIssueKey = selectedIssueKeyOf(props.detail.findLast(isIssueRoute)?.params);
+  const selectedMailKey = selectedMailKeyOf(
+    props.detail.findLast((route) => route.name === "Mail")?.params,
+  );
   const selectedThreadKey =
     threadParams &&
     "environmentId" in threadParams &&
@@ -388,6 +394,7 @@ function WorkspaceColumns(
             descriptor={primary}
             primary
             footer={deviceType === "pad" ? <WorkspaceTabDock placement="column" /> : undefined}
+            selectedMailKey={selectedMailKey}
             selectedThreadKey={selectedThreadKey}
             selectedPullRequestKey={selectedPullRequestKey}
             selectedIssueKey={selectedIssueKey}

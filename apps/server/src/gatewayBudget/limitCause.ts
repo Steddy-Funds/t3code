@@ -1,20 +1,30 @@
-import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderFailure, ProviderInstanceId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 
-import type { RefusalCause } from "./GatewayKeyBudget.ts";
+import type { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
+import type { GatewayKeyBudget, RefusalCause } from "./GatewayKeyBudget.ts";
 
-export const REFUSED_BEFORE_THE_END_MS = 60_000;
+const REFUSED_BEFORE_THE_END_MS = 60_000;
 const SOONEST_MS = 5_000;
 const UNDATED_MS = 60_000;
 
-export const namesOf = ({ snapshot }: Pick<ProviderInstance, "snapshot">, model: string) =>
-  Effect.map(snapshot.getSnapshot, ({ models }) => {
-    const slug = models.find(({ aliases }) => aliases?.includes(model))?.slug;
-    return slug === undefined || slug === model ? [model] : [model, slug];
-  });
+export const limitCauseOf = Effect.fn("GatewayBudget.limitCauseOf")(function* (
+  instances: ProviderInstanceRegistry["Service"],
+  keyBudget: Pick<Effect.Success<typeof GatewayKeyBudget>, "causeOf">,
+  run: { readonly providerInstanceId: ProviderInstanceId; readonly model: string },
+  failedAtMs: number,
+) {
+  const { providerInstanceId, model } = run;
+  const instance = yield* instances.getInstance(providerInstanceId);
+  const access = yield* instance?.gatewayAccess ?? Effect.undefined;
+  if (instance === undefined || access === undefined)
+    return { by: "unknown" } satisfies RefusalCause;
+  const { models } = yield* instance.snapshot.getSnapshot;
+  const slug = models.find(({ aliases }) => aliases?.includes(model))?.slug ?? model;
+  const names = [...new Set([model, slug])];
+  return yield* keyBudget.causeOf(access, names, failedAtMs - REFUSED_BEFORE_THE_END_MS);
+});
 
 export function withBudgetReset(
   failure: OrchestrationV2ProviderFailure,

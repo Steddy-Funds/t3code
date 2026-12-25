@@ -14,12 +14,7 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import { GatewayKeyBudget } from "./GatewayKeyBudget.ts";
-import {
-  namesOf,
-  REFUSED_BEFORE_THE_END_MS,
-  withBudgetReset,
-  withLimitCause,
-} from "./limitCause.ts";
+import { limitCauseOf, withBudgetReset, withLimitCause } from "./limitCause.ts";
 
 const READ_EVERY_MS = 15_000;
 const GIVE_UP_AFTER_MS = 10 * 60_000;
@@ -76,16 +71,12 @@ const makeSweep = Effect.gen(function* () {
   ) {
     const { item, run } = unread;
     const failedAt = DateTime.toEpochMillis(item.completedAt ?? item.updatedAt);
-    const instance = yield* instances.getInstance(run.providerInstanceId);
-    const access = yield* instance?.gatewayAccess ?? Effect.undefined;
-    const cause =
-      access === undefined || instance === undefined
-        ? ({ by: "unknown" } as const)
-        : yield* keyBudget.causeOf(
-            access,
-            yield* namesOf(instance, run.modelSelection.model),
-            failedAt - REFUSED_BEFORE_THE_END_MS,
-          );
+    const cause = yield* limitCauseOf(
+      instances,
+      keyBudget,
+      { providerInstanceId: run.providerInstanceId, model: run.modelSelection.model },
+      failedAt,
+    );
     if (cause.by !== "unread") yield* settle(item.threadId, unread, cause);
     else if (nowMs - failedAt >= GIVE_UP_AFTER_MS)
       yield* settle(item.threadId, unread, { by: "unknown" });

@@ -75,6 +75,8 @@ export interface StoryOptions extends Pick<
   };
   /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
   readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
+  /** Instances that sign in to their provider itself, so T3 has no gateway key to ask with. */
+  readonly withoutGateway?: ReadonlyArray<string>;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -99,6 +101,7 @@ const run = Effect.fn("Story.run")(function* (
     providers,
     settings,
     gatewayCause,
+    withoutGateway = [],
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -163,7 +166,9 @@ const run = Effect.fn("Story.run")(function* (
               : Effect.succeed({ title: "Hello" }),
           ),
       },
-      gatewayAccess: Effect.succeed({ url: gatewayUrlOf(instanceId), key: storyKey }),
+      ...(!withoutGateway.includes(instanceId) && {
+        gatewayAccess: Effect.succeed({ url: gatewayUrlOf(instanceId), key: storyKey }),
+      }),
     } as unknown as ProviderInstance;
   };
   const instancesBehindGateway = {

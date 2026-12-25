@@ -594,6 +594,23 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
     ),
   );
 
+  it.effect("tells a limit of an account's own sign-in at once, whatever the budget says", () =>
+    Story.make({
+      name: "budget-own-account",
+      continueThreadsAfterServerUpdate: false,
+      gatewayCause: () => ourBudget,
+      withoutGateway: ["codex"],
+    })(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      showsStop(child, undefined),
+      Story.turnStarts(parent, /usage limit/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("2 hours"),
+      Story.runs(child, ["failed"]),
+    ),
+  );
+
   it.effect("waits with an unread cause, and pauses once the gateway names the budget", () => {
     let cause: RefusalCause = { by: "unread" };
     return budgetStory("budget-read-later", () => cause)(

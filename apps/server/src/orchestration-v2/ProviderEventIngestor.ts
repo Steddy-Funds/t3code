@@ -37,12 +37,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
-import {
-  namesOf,
-  REFUSED_BEFORE_THE_END_MS,
-  withBudgetReset,
-  withLimitCause,
-} from "../gatewayBudget/limitCause.ts";
+import { limitCauseOf, withBudgetReset, withLimitCause } from "../gatewayBudget/limitCause.ts";
 import * as EventSink from "./EventSink.ts";
 import { asUsageLimit } from "./ModelOutages.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -909,23 +904,18 @@ export const layer: Layer.Layer<
                   (yield* projections.getThread(input.threadId)).modelSelection
                 ).model;
               });
-              const instance =
-                told.class === "usage_limit" && told.outage === undefined
-                  ? yield* instances.getInstance(input.providerInstanceId)
-                  : undefined;
-              const gatewayAccess = yield* instance?.gatewayAccess ?? Effect.undefined;
               const reported =
-                gatewayAccess === undefined || instance === undefined
+                told.class !== "usage_limit" || told.outage !== undefined
                   ? told
                   : withLimitCause(
                       told,
                       yield* failingModel.pipe(
-                        Effect.flatMap((model) => namesOf(instance, model)),
-                        Effect.flatMap((models) =>
-                          keyBudget.causeOf(
-                            gatewayAccess,
-                            models,
-                            DateTime.toEpochMillis(occurredAt) - REFUSED_BEFORE_THE_END_MS,
+                        Effect.flatMap((model) =>
+                          limitCauseOf(
+                            instances,
+                            keyBudget,
+                            { providerInstanceId: input.providerInstanceId, model },
+                            DateTime.toEpochMillis(occurredAt),
                           ),
                         ),
                         Effect.orElseSucceed(() => ({ by: "unknown" }) as const),

@@ -507,6 +507,20 @@ export const Thread = {
     }),
   }),
 
+  autoSettle: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.auto-settle",
+    threadId,
+    build: Effect.fn("Story.Thread.autoSettle")(function* (ctx, tid) {
+      return {
+        type: "thread.auto-settle" as const,
+        commandId: ctx.nextCommandId("auto-settle"),
+        threadId: tid,
+        snapshotAt: yield* DateTime.now,
+      };
+    }),
+  }),
+
   unsettle: (threadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: "thread.unsettle",
@@ -527,6 +541,7 @@ export const Thread = {
     options: {
       readonly as?: ThreadId;
       readonly completionWake?: "always" | "settled_only";
+      readonly modelSelection?: ModelSelection;
     } = {},
   ): CommandBuilder => {
     const alias = options.as;
@@ -548,7 +563,7 @@ export const Thread = {
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId,
           task,
-          modelSelection: ctx.defaultModel,
+          modelSelection: options.modelSelection ?? ctx.defaultModel,
           runtimeMode: "full-access" as const,
           interactionMode: "default" as const,
           completionWake: options.completionWake ?? "always",

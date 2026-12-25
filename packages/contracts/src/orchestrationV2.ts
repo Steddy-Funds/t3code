@@ -527,14 +527,22 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
+  expired: Schema.optionalKey(Schema.Literal(true)),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
+
+export const OrchestrationV2BudgetStop = Schema.Struct({
+  state: Schema.Literals(["checking", "paused", "stopped"]),
+  until: Schema.optionalKey(IsoDateTime),
+});
+export type OrchestrationV2BudgetStop = typeof OrchestrationV2BudgetStop.Type;
 
 export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
   runId: RunId,
   resetAt: IsoDateTime,
   autoResume: Schema.optional(Schema.Boolean),
   snooze: Schema.optional(Schema.Boolean),
+  expired: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
     (update) =>
@@ -1060,6 +1068,7 @@ export const OrchestrationV2Run = Schema.Struct({
   queueHeld: Schema.optional(Schema.Boolean),
   /** While it is starting: the provider refuses new work, and T3 tries again at this time. */
   limitedUntil: Schema.optional(Schema.DateTimeUtc),
+  limitedByBudget: Schema.optional(Schema.Literal(true)),
   /**
    * While it is queued: its start was held by a limit and made way for the provider's own turn.
    * That turn failing, or a restart, does not hold it, since it already left the queue once.
@@ -2129,6 +2138,7 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
   outage: ForwardCompatibleOptional(OrchestrationV2ProviderFailureOutage),
+  causeUnread: Schema.optionalKey(Schema.Literal(true)),
   /** The sandbox the run was to start in, and why it didn't. `message` says it in English. */
   sandbox: Schema.optionalKey(ComputeSandboxStart),
 });
@@ -2997,6 +3007,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  budgetStop: Schema.optional(OrchestrationV2BudgetStop),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
@@ -3096,6 +3107,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   lastErrorClass: OrchestrationV2ThreadShell.fields.lastErrorClass,
   lastErrorCode: OrchestrationV2ThreadShell.fields.lastErrorCode,
   usageLimitResetAt: OrchestrationV2ThreadShell.fields.usageLimitResetAt,
+  budgetStop: OrchestrationV2ThreadShell.fields.budgetStop,
   pendingRuntimeRequest: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),

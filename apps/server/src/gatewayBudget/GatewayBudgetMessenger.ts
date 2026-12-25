@@ -1,4 +1,4 @@
-import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { isLive } from "../talkto/TalkToDeliveries.ts";
@@ -14,7 +15,14 @@ import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 import * as GatewayBudgetFirstRead from "./GatewayBudgetFirstRead.ts";
 import * as GatewayBudgetOpenings from "./GatewayBudgetOpenings.ts";
-import { budgetNews, whatIsOpen, type BudgetNews } from "./gatewayBudgetNews.ts";
+import {
+  budgetNews,
+  isToldIn,
+  leftStoppedNews,
+  whatIsOpen,
+  type BudgetNews,
+  type LeftStoppedThread,
+} from "./gatewayBudgetNews.ts";
 import * as GatewayLoginsState from "./GatewayLoginsState.ts";
 
 const READ_EVERY_MS = 60_000;
@@ -42,6 +50,7 @@ export const make = Effect.gen(function* () {
   const openings = yield* GatewayBudgetOpenings.GatewayBudgetOpenings;
   const logins = yield* GatewayLoginsState.GatewayLoginsState;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const scope = yield* Effect.scope;
 
@@ -50,6 +59,7 @@ export const make = Effect.gen(function* () {
   let readerKey: { readonly url: string; readonly key: string; readonly atMs: number } | null =
     null;
   let settled: ReadonlySet<string> = new Set();
+  const toldStops = new Set<RunId>();
   const openBefore = new Map<string, ReadonlySet<string>>();
 
   const inTrouble = Effect.fnUntraced(function* (reason: string, details: object = {}) {
@@ -131,6 +141,33 @@ export const make = Effect.gen(function* () {
     return isAllTold;
   });
 
+  const leftStopped = Effect.fn("GatewayBudgetMessenger.leftStopped")(function* (
+    managingThreadId: ThreadId,
+  ) {
+    const stopped: Array<LeftStoppedThread> = [];
+    for (const { threadId, runId } of yield* projections.getThreadsLeftByBudget) {
+      if (threadId === managingThreadId || toldStops.has(runId)) continue;
+      const shell = yield* threads.getThreadShell(threadId);
+      if (
+        shell?.budgetStop?.state !== "stopped" ||
+        shell.latestRunId !== runId ||
+        shell.latestRunCompletedAt == null
+      )
+        continue;
+      stopped.push({ threadId, runId, title: shell.title, stoppedAt: shell.latestRunCompletedAt });
+    }
+    if (stopped.length === 0) return [];
+    const { messages } = yield* projections.getThreadRecords(managingThreadId, ["messages"]);
+    const texts = messages.flatMap(({ creationSource, text }) =>
+      creationSource === "server" ? [text] : [],
+    );
+    for (const thread of stopped) if (isToldIn(texts, thread)) toldStops.add(thread.runId);
+    return leftStoppedNews(
+      managingThreadId,
+      stopped.filter(({ runId }) => !toldStops.has(runId)),
+    );
+  });
+
   const look = Effect.fn("GatewayBudgetMessenger.look")(function* (nowMs: number) {
     const current = yield* connection.current;
     if (current._tag === "NotConfigured") {
@@ -174,9 +211,9 @@ export const make = Effect.gen(function* () {
     const firstReadAt = yield* firstRead.of(url, budgets.now);
     const waitsForTheUser =
       thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing";
-    if (waitsForTheUser || (yield* tell(threadId, budgetNews(budgets, firstReadAt), key, nowMs))) {
-      yield* outOfTrouble;
-    }
+    if (waitsForTheUser) return yield* outOfTrouble;
+    const news = [...budgetNews(budgets, firstReadAt), ...(yield* leftStopped(threadId))];
+    if (yield* tell(threadId, news, key, nowMs)) yield* outOfTrouble;
   });
 
   const poll = Effect.gen(function* () {

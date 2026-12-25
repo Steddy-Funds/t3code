@@ -197,6 +197,7 @@ export const OrchestratorMcpDelegatedTaskStatus = Schema.Literals([
   "queued",
   "starting",
   "running",
+  "paused",
   "waiting",
   "completed",
   "failed",
@@ -324,7 +325,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   childNodeId: NodeId,
   status: OrchestratorMcpDelegatedTaskStatus.annotate({
     description:
-      "starting means the child's provider has not started its turn yet, so no work has begun.",
+      "starting means the child's provider has not started its turn yet, so no work has begun. paused means the gateway's budget stopped it and T3 goes on with it by itself: it has not failed.",
   }),
   workState: Schema.Literals(["working", "waiting_for_children", "result_available"]),
   hasPendingChildRuns: Schema.Boolean,
@@ -363,6 +364,12 @@ export type OrchestratorMcpTaskStatusInput = typeof OrchestratorMcpTaskStatusInp
 
 export const OrchestratorMcpTaskCancelInput = Schema.Struct({
   taskId: NodeId,
+  onlyIfPaused: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True to take back a paused task: cancels it only while it is still paused, and otherwise changes nothing and answers already_running or its final status.",
+    }),
+  ),
   reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
@@ -370,7 +377,14 @@ export type OrchestratorMcpTaskCancelInput = typeof OrchestratorMcpTaskCancelInp
 
 export const OrchestratorMcpTaskCancelResult = Schema.Struct({
   taskId: NodeId,
-  status: Schema.Literals(["cancel_requested", "completed", "failed", "cancelled", "interrupted"]),
+  status: Schema.Literals([
+    "cancel_requested",
+    "already_running",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ]),
 });
 export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelResult.Type;
 
@@ -501,6 +515,11 @@ export const OrchestratorMcpThreadBackgroundTask = Schema.Struct({
 });
 export type OrchestratorMcpThreadBackgroundTask = typeof OrchestratorMcpThreadBackgroundTask.Type;
 
+const OrchestratorMcpBudgetStop = Schema.optional(Schema.Literals(["paused", "stopped"])).annotate({
+  description:
+    "The gateway's budget stopped it. paused: goes on by itself. stopped: waits for somebody.",
+});
+
 export const OrchestratorMcpThreadListItem = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -527,6 +546,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   backgrounded: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
+  budgetStop: OrchestratorMcpBudgetStop,
   /** Load management may pause only low-priority threads. Absent from older servers. */
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
@@ -622,6 +642,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   backgrounded: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
+  budgetStop: OrchestratorMcpBudgetStop,
   /** Load management may pause only low-priority threads. Absent from older servers. */
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */

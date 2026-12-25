@@ -73,6 +73,13 @@ export function isSentByPerson(
   );
 }
 
+export const isStartedByAgent = (
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
+  >,
+) => message.createdBy === "agent" && !isBufferedProviderNotification(message);
+
 export function isBufferedProviderNotification(
   message: Pick<
     OrchestrationV2ConversationMessage,

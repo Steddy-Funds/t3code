@@ -56,6 +56,10 @@ If your CLIProxyAPI gateway gives each key a budget, connect it so agents can se
 3. Pick the **Managing thread**, the only thread that can change budgets.
 4. Click **Check connection**.
 
+**When a key's budget runs out**: A thread it stops is paused, not failed, and goes on by itself once the budget opens, whatever **Resume after usage limits** says. What agents start meanwhile waits too; what you type goes out at once. An agent whose task is paused for longer than 15 minutes hears so with the time and how to take the task back, and once more if it is still paused an hour after that time. A thread you stop, settle, archive or move to another model stays as you left it. A day after the opening T3 Code starts nothing by itself anymore: the agent above hears that the task failed, and the managing thread hears of threads with nobody above them.
+
+An agent on another linked machine isn't told of a pause, only of the result. For threads left stopped on a machine without the managing thread, ask an agent to list them: `t3_thread_list` shows them as `stopped`.
+
 **When a login at the gateway needs you**: With a manager key, T3 Code shows a notice when one of the gateway's logins needs a new sign-in or its provider blocked it, even while the other logins still answer. You need no managing thread for this. **Sign in** opens the gateway's dashboard. A dismissed notice stays away until that login works again, and **Settings → Providers → Gateway budget** keeps listing the login. It needs a gateway version that reports this.
 
 **Add the key without typing it** (Linux and macOS): Save the key on one line in `<t3-home>/userdata/gateway-budget.key` on the environment's machine, as the user T3 Code runs as, with mode `600`. Save the gateway URL first. T3 Code stores the key and deletes the file within a minute, or when you click **Check connection**, which also tells you if the file was not accepted. A new file replaces the saved key.

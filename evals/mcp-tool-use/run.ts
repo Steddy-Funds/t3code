@@ -52,6 +52,7 @@ import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSc
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
+  NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   orchestratorMcpHeldTaskNext,
   PullRequestState,
@@ -124,6 +125,7 @@ import {
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
+import { budgetPauseText } from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
 import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gatewayBudget/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -445,6 +447,8 @@ const McpToolUseWorld = Schema.StructWithRest(
   Rest,
 );
 
+const ProductPrompt = Schema.Literals(["machine-buckets", "budget-pause"]);
+
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
@@ -510,6 +514,7 @@ export const McpToolUseCase = Schema.Struct({
         Schema.Struct({
           role: Schema.Literals(["user", "assistant"]),
           text: Schema.optional(Schema.String),
+          productPrompt: Schema.optional(ProductPrompt),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
         }),
       ),
@@ -577,7 +582,7 @@ export const McpToolUseCase = Schema.Struct({
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
   /** Runs a shipped prompt, such as a built-in task's, in place of `prompt`. */
-  productPrompt: Schema.optional(Schema.Literals(["machine-buckets"])),
+  productPrompt: Schema.optional(ProductPrompt),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -595,11 +600,33 @@ export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
 const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
-const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
-const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
-  testCase.productPrompt === undefined
-    ? testCase
-    : { ...testCase, prompt: PRODUCT_PROMPTS[testCase.productPrompt] };
+const PRODUCT_PROMPTS = {
+  "machine-buckets": MACHINE_BUCKETS_PROMPT,
+  "budget-pause": budgetPauseText(
+    [
+      {
+        task: { id: NodeId.make("task-1"), title: "Review the cache migration" },
+        until: "2026-12-25T14:05:00.000Z",
+      },
+    ],
+    "first",
+  ),
+};
+const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
+  const { priorTurns } = testCase.setup;
+  return {
+    ...testCase,
+    ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
+    ...(priorTurns !== undefined && {
+      setup: {
+        ...testCase.setup,
+        priorTurns: priorTurns.map(({ productPrompt: said, ...turn }) =>
+          said === undefined ? turn : { ...turn, text: PRODUCT_PROMPTS[said] },
+        ),
+      },
+    }),
+  };
+};
 const AnyBlock = Schema.StructWithRest(
   Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
   Rest,

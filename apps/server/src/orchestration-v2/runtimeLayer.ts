@@ -1,6 +1,8 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
+import * as BudgetPauseNotices from "../gatewayBudget/BudgetPauseNotices.ts";
+import * as LimitCauseReads from "../gatewayBudget/LimitCauseReads.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -467,6 +469,12 @@ export const layerProduction = Layer.mergeAll(
   SandboxTurnStop.layer.pipe(Layer.provide(layerEventSink)),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
+  ),
+  BudgetPauseNotices.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, DelegateLaunches.layer)),
+  ),
+  LimitCauseReads.layer.pipe(
+    Layer.provide(Layer.mergeAll(layerOrchestratorProvided, layerEventSink, IdAllocator.layer)),
   ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,

@@ -27,6 +27,8 @@ import { type CommandBuilder, Thread } from "./ThreadCommands.ts";
 
 export type RunStatusSpec = OrchestrationV2Run["status"] | `${OrchestrationV2Run["status"]}:held`;
 
+export type TurnEvents = (threadId: ThreadId, text: string) => ReadonlyArray<ProviderEventBuilder>;
+
 export type RejectionTag = Orchestrator.OrchestratorV2Error["_tag"];
 
 export type Step =
@@ -40,6 +42,7 @@ export type Step =
       readonly answer: (calls: Calls) => Effect.Effect<void, StepFailed>;
     }
   | { readonly _tag: "Emit"; readonly event: ProviderEventBuilder }
+  | { readonly _tag: "RunTurns"; readonly eventsOf: TurnEvents }
   | {
       readonly _tag: "Projection";
       readonly threadId: ThreadId;
@@ -67,7 +70,7 @@ export type Step =
       readonly expected: boolean;
     }
   | { readonly _tag: "ResumeQueuedRuns" }
-  | { readonly _tag: "Advance"; readonly by: Duration.Input }
+  | { readonly _tag: "Advance"; readonly by: Duration.Input; readonly asleep?: true }
   | {
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
@@ -128,6 +131,9 @@ export const fail = <Name extends ProviderOpName>(
 
 export const emit = (event: ProviderEventBuilder): Step => ({ _tag: "Emit", event });
 
+/** Starts every turn the provider was asked for, in any order, and those that follow from them. */
+export const runTurns = (eventsOf: TurnEvents): Step => ({ _tag: "RunTurns", eventsOf });
+
 export const projection = (
   threadId: ThreadId,
   check: (projection: OrchestrationV2ThreadProjection) => void,
@@ -164,6 +170,9 @@ export const browserFocus = (threadId: ThreadId, expected: boolean): Step => ({
 export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 
 export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
+
+/** Time passes while no server runs, so nothing that falls due is looked at. */
+export const advanceAsleep = (by: Duration.Input): Step => ({ _tag: "Advance", by, asleep: true });
 
 /** `abortInFlightCalls` models a process death: in-flight provider calls never return. */
 export const reconcile = (

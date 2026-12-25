@@ -4,6 +4,17 @@ import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
+export const isBudgetPauseOverdue = (
+  thread: Pick<
+    ProjectionStore.ProjectionLimitRecoveryCandidate,
+    "isOurBudget" | "usageLimitResetAt"
+  >,
+  nowMs: number,
+) =>
+  thread.isOurBudget === true &&
+  thread.usageLimitResetAt != null &&
+  nowMs - Date.parse(thread.usageLimitResetAt) > MAX_OVERDUE_ARM_MS;
+
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
   autoResume: boolean,
@@ -20,6 +31,13 @@ export function limitRecoveryCommand(
     thread.pendingRuntimeRequest !== null
   )
     return null;
+  if (
+    thread.isOurBudget &&
+    (thread.hasMovedModel ||
+      (thread.limitRecovery?.runId === thread.latestRunId && !thread.limitRecovery.autoResume))
+  )
+    return null;
+  const resumes = autoResume || thread.isOurBudget === true;
   const resetMs = Date.parse(thread.usageLimitResetAt);
   // An already-expired window reported with a fresh failure cannot start a retry loop.
   if (
@@ -31,7 +49,7 @@ export function limitRecoveryCommand(
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
-    if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
+    if (!resumes && (!snooze || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",
       commandId: CommandId.make(`limit-arm:${identity}`),
@@ -39,7 +57,7 @@ export function limitRecoveryCommand(
       limitRecovery: {
         runId: thread.latestRunId,
         resetAt: thread.usageLimitResetAt,
-        autoResume,
+        autoResume: resumes,
         snooze: snooze && resetMs > nowMs,
       },
     };
@@ -47,6 +65,7 @@ export function limitRecoveryCommand(
   if (
     !recovery.autoResume ||
     resetMs > nowMs ||
+    (thread.isOurBudget && nowMs - resetMs > MAX_OVERDUE_ARM_MS) ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   )
     return null;

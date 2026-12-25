@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CommandId,
   MessageId,
@@ -6,7 +7,8 @@ import {
   type OrchestrationV2StoredEvent,
   ProjectId,
   ProviderInstanceId,
-  type ThreadId,
+  TextGenerationError,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Cause from "effect/Cause";
@@ -21,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
@@ -30,12 +33,22 @@ import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as UsageLimitRecoveryWorker from "../../src/orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/GatewayKeyBudget.ts";
+import * as BudgetPauseNotices from "../../src/gatewayBudget/BudgetPauseNotices.ts";
+import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
+import * as Redacted from "effect/Redacted";
+import * as Scheduler from "../../src/scheduling/Scheduler.ts";
+import * as ServerSettings from "../../src/serverSettings.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
 import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
 import { describeStep, renderReport, StepFailed, type StepReport, StoryFailure } from "./Report.ts";
-import type { Step, Steps } from "./Step.ts";
+import { emit, type Step, type Steps, turnStarts } from "./Step.ts";
 import * as StubAdapter from "./StubAdapter.ts";
 import { type CommandContext, projectionOf } from "./ThreadCommands.ts";
 
@@ -56,7 +69,15 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
-  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  readonly settings?: {
+    readonly backgroundCompactionEnabled?: boolean;
+    readonly autoResumeLimitedThreads?: boolean;
+    readonly snoozeLimitedThreads?: boolean;
+  };
+  /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
+  readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
+  /** Instances that sign in to their provider itself, so T3 has no gateway key to ask with. */
+  readonly withoutGateway?: ReadonlyArray<string>;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -80,6 +101,8 @@ const run = Effect.fn("Story.run")(function* (
     defaultModel,
     providers,
     settings,
+    gatewayCause,
+    withoutGateway = [],
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -103,29 +126,132 @@ const run = Effect.fn("Story.run")(function* (
     : undefined;
 
   const layerDatabase = SqlitePersistence.layerMemory;
+  const causeNow = (instanceId: ProviderInstanceId) =>
+    Effect.map(Clock.currentTimeMillis, (now): RefusalCause => {
+      const cause = gatewayCause?.(instanceId) ?? { by: "unknown" };
+      return cause.by === "keyBudget" && (cause.opensAt ?? Infinity) <= now
+        ? { by: "unknown" }
+        : cause;
+    });
+  const storyKey = Redacted.make("story-key");
+  const gatewayUrlOf = (instanceId: ProviderInstanceId) => `https://${instanceId}.gateway.example`;
+  const instanceBehindGateway = (instanceId: ProviderInstanceId) => {
+    const driver = adapters.find((adapter) => adapter.instanceId === instanceId)?.driver;
+    return {
+      instanceId,
+      driverKind: driver,
+      auth: { credentialBinding: { owner: "provider", key: instanceId } },
+      snapshot: {
+        getSnapshot: Effect.succeed({
+          instanceId,
+          driver,
+          auth: {
+            status: "authenticated",
+            type: "customEndpoint",
+            endpoint: gatewayUrlOf(instanceId),
+          },
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          models: [],
+        }),
+      },
+      textGeneration: {
+        generateThreadTitle: () =>
+          Effect.flatMap(causeNow(instanceId), (cause) =>
+            cause.by === "keyBudget" || cause.by === "usedUpLogins"
+              ? Effect.fail(
+                  new TextGenerationError({
+                    operation: "generateThreadTitle",
+                    detail: "Codex CLI command failed: ERROR: You've hit your usage limit.",
+                  }),
+                )
+              : Effect.succeed({ title: "Hello" }),
+          ),
+      },
+      ...(!withoutGateway.includes(instanceId) && {
+        gatewayAccess: Effect.succeed({ url: gatewayUrlOf(instanceId), key: storyKey }),
+      }),
+    } as unknown as ProviderInstance;
+  };
+  const instancesBehindGateway = {
+    getInstance: (instanceId: ProviderInstanceId) =>
+      Effect.succeed(instanceBehindGateway(instanceId)),
+    listInstances: Effect.succeed(
+      adapters.map(({ instanceId }) => instanceBehindGateway(instanceId)),
+    ),
+  };
+  const sweeps: Array<Effect.Effect<void>> = [];
+  const layerSweeps =
+    gatewayCause === undefined
+      ? Layer.empty
+      : Layer.mergeAll(
+          UsageLimitRecoveryWorker.layer,
+          LimitCauseReads.layer,
+          BudgetPauseNotices.layer,
+        ).pipe(
+          Layer.provide(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.map(Effect.context<R>(), (context) => {
+                  sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+                }),
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+              ServerSettings.layerTest(settings),
+              Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  ...instancesBehindGateway,
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+            ),
+          ),
+        );
+  const instanceAt = (url: string) =>
+    ProviderInstanceId.make(new URL(url).hostname.split(".")[0] ?? "");
+  const layerGateway =
+    gatewayCause === undefined
+      ? Layer.empty
+      : Layer.succeed(GatewayKeyBudget, {
+          refusalOf: ({ url }) =>
+            Effect.map(causeNow(instanceAt(url)), (cause) =>
+              cause.by === "keyBudget" || cause.by === "usedUpLogins" ? cause : undefined,
+            ),
+          causeOf: ({ url }) => causeNow(instanceAt(url)),
+        });
   const runtime = yield* Layer.build(
     Layer.merge(
       layerDatabase,
-      ProviderReplayHarness.layerWithRegistry(
-        { name: storyName },
-        ProviderAdapterRegistry.layerFromAdapters(
-          adapters,
-          continuationKeys === undefined ? undefined : { continuationKeys },
-        ),
-        // Stories drive the effect worker one claim at a time instead of running its daemon.
-        {
-          ...harnessOptions,
-          databaseLayer: layerDatabase,
-          runEffectWorker: false,
-          settings: {
-            ...settings,
-            providerInstances: Object.fromEntries(
-              adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
-            ),
+      Layer.provideMerge(
+        layerSweeps,
+        ProviderReplayHarness.layerWithRegistry(
+          { name: storyName },
+          ProviderAdapterRegistry.layerFromAdapters(
+            adapters,
+            continuationKeys === undefined ? undefined : { continuationKeys },
+          ),
+          // Stories drive the effect worker one claim at a time instead of running its daemon.
+          {
+            ...harnessOptions,
+            databaseLayer: layerDatabase,
+            runEffectWorker: false,
+            ...(gatewayCause !== undefined && { providerInstances: instancesBehindGateway }),
+            settings: {
+              ...settings,
+              providerInstances: Object.fromEntries(
+                adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+              ),
+            },
           },
-        },
+        ),
       ),
-    ).pipe(Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker))),
+    ).pipe(
+      Layer.provide(layerGateway),
+      Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker)),
+    ),
   ).pipe(Effect.orDie);
   const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
   const eventSink = Context.get(runtime, EventSink.EventSinkV2);
@@ -227,7 +353,9 @@ const run = Effect.fn("Story.run")(function* (
   let lastOutcome: StepOutcome | undefined;
   let unasserted: { readonly step: number; readonly error: string } | undefined;
 
-  const execute = Effect.fn("Story.execute")(function* (step: Step, index: number) {
+  const execute: (step: Step, index: number) => Effect.Effect<void, StepFailed> = Effect.fn(
+    "Story.execute",
+  )(function* (step, index) {
     if (unasserted !== undefined && step._tag !== "Rejected") {
       return yield* new StepFailed({
         message: `step ${unasserted.step} was rejected with ${unasserted.error}, which no step asserts`,
@@ -309,6 +437,17 @@ const run = Effect.fn("Story.run")(function* (
         else if (built.end !== undefined) yield* Queue.fail(turn.session, built.end);
         if (built.ingested !== undefined) yield* awaitRecorded(afterSequence, built.ingested);
         return yield* settle;
+      }
+      case "RunTurns": {
+        for (;;) {
+          const next = calls.pending().find(({ op, checked }) => op === "startTurn" && !checked);
+          if (next?.op !== "startTurn") return;
+          const { threadId: startedId, text } = next.view;
+          const alias = [...aliases].find(([, threadId]) => threadId === startedId)?.[0];
+          const threadId = alias === undefined ? startedId : ThreadId.make(alias);
+          const turn = [...turnStarts(threadId), ...step.eventsOf(threadId, text).map(emit)];
+          for (const part of turn) yield* execute(part, index);
+        }
       }
       case "Projection": {
         const threadId = resolve(step.threadId);
@@ -422,6 +561,8 @@ const run = Effect.fn("Story.run")(function* (
       }
       case "Advance": {
         yield* TestClock.adjust(step.by);
+        yield* settle;
+        if (step.asleep !== true) for (const sweep of sweeps) yield* sweep;
         return yield* settle;
       }
       case "Reconcile": {

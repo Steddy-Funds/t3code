@@ -16,19 +16,26 @@ import {
   type Step,
 } from "./scenarios/fakeBudgetGateway.ts";
 
-const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <checkout>] [--first-app <checkout>] [--auto-resume] [--provider codex] [--keep-bodies] [--cause budget|login|listedLogin|providerLimit|error]
+const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <checkout>] [--first-app <checkout>] [--auto-resume] [--provider codex] [--codex-key env|login|loginAndHeader] [--keep-bodies] [--cause budget|login|listedLogin|providerLimit|error]
 
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
 refuses on a key budget, and prints what each thread did.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
-pieces, piecesRestart, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult. The last two stop single threads and check what the thread above
+pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult. The last two stop single threads and check what the thread above
 hears; with --first-app the server starts on that checkout and restarts on --app.
 A server from before the fix told of queuedMessage under --cause error too, so skip that pair.
 
-The pieces cases need --auto-resume: every piece of work notes its start and its end in a file, and each
-must be there once after the budget closed in the middle of them. repeatedPiece makes a piece run
+With --codex-key login the key is only in the auth.json of the instance's shadow home. With loginAndHeader
+the shared config.toml and auth.json carry another key besides, and the instance's own must count.
+
+In the pieces cases every piece of work notes its start and its end in a file, and each
+must be there once after the budget closed in the middle of them. piecesCutOff restarts the server while
+pieces run: only those may run again. repeatedPiece makes a piece run
 twice and checks that the count shows it.`;
 
+const OWN_KEY = "scenario-key";
+const SHARED_KEY = "shared-key";
+const CODEX_KEYS = ["env", "login", "loginAndHeader"] as const;
 const FORECAST_MS = 62_000;
 const WATCH_MS = 75_000;
 const ROLES = ["R", "C", "B1", "B2"] as const;
@@ -40,6 +47,7 @@ interface Options {
   readonly keepBodies: boolean;
   readonly cause: ClosedBy;
   readonly provider: "claudeAgent" | "codex";
+  readonly codexKey: (typeof CODEX_KEYS)[number];
 }
 
 const freePort = () =>
@@ -119,17 +127,35 @@ class Machine {
     this.gateway.piecesFile = NodePath.join(this.home, "pieces.log");
     NodeFS.writeFileSync(this.gateway.piecesFile, "");
     if (this.options.keepBodies) this.gateway.bodiesFile = NodePath.join(this.home, "bodies.jsonl");
-    const { provider, autoResume } = this.options;
+    const { provider, autoResume, codexKey } = this.options;
+    this.gateway.ownKey = OWN_KEY;
     const own = NodePath.join(this.home, "user");
     const config = NodePath.join(own, provider === "codex" ? ".codex" : ".claude");
     const project = NodePath.join(this.home, "project");
     for (const folder of [config, project, NodePath.join(this.home, "t3/userdata")])
       NodeFS.mkdirSync(folder, { recursive: true });
-    if (provider === "codex")
+    const shadow = NodePath.join(own, "codex-shadow");
+    if (provider === "codex") {
+      const signIn = {
+        env: 'env_key = "FAKE_KEY"',
+        login: "requires_openai_auth = true",
+        loginAndHeader: `requires_openai_auth = true\nhttp_headers = { X-Api-Key = "${SHARED_KEY}" }`,
+      }[codexKey];
       NodeFS.writeFileSync(
         NodePath.join(config, "config.toml"),
-        `model_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${url}/v1"\nwire_api = "responses"\nenv_key = "FAKE_KEY"\n`,
+        `model_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${url}/v1"\nwire_api = "responses"\n${signIn}\n`,
       );
+      const signInWith = (home: string, key: string) =>
+        NodeFS.writeFileSync(
+          NodePath.join(home, "auth.json"),
+          JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: key }),
+        );
+      if (codexKey !== "env") {
+        NodeFS.mkdirSync(shadow, { recursive: true });
+        signInWith(shadow, OWN_KEY);
+      }
+      if (codexKey === "loginAndHeader") signInWith(config, SHARED_KEY);
+    }
     NodeFS.writeFileSync(NodePath.join(project, "README.md"), "");
     for (const args of [
       ["init", "--quiet", "--initial-branch=main"],
@@ -148,10 +174,12 @@ class Machine {
       NodeChildProcess.execFileSync("git", args, { cwd: project });
     const environment =
       provider === "codex"
-        ? [{ name: "FAKE_KEY", value: "scenario-key" }]
+        ? codexKey === "env"
+          ? [{ name: "FAKE_KEY", value: OWN_KEY }]
+          : []
         : [
             { name: "ANTHROPIC_BASE_URL", value: url },
-            { name: "ANTHROPIC_AUTH_TOKEN", value: "scenario-key" },
+            { name: "ANTHROPIC_AUTH_TOKEN", value: OWN_KEY },
           ];
     const others = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
     NodeFS.writeFileSync(
@@ -163,7 +191,15 @@ class Machine {
           others.map((driver) => [
             driver,
             driver === provider
-              ? { driver, enabled: true, environment }
+              ? {
+                  driver,
+                  enabled: true,
+                  environment,
+                  ...(provider === "codex" &&
+                    codexKey !== "env" && {
+                      config: { homePath: config, shadowHomePath: shadow },
+                    }),
+                }
               : { driver, enabled: false },
           ]),
         ),
@@ -318,6 +354,13 @@ class Machine {
         result: String(result ?? "").slice(0, 400),
       };
     });
+  }
+
+  resultsTo(role: string) {
+    return this.#rows<{ text: string }>(
+      `SELECT json_extract(payload_json, '$.text') AS text FROM orchestration_v2_projection_messages
+       WHERE thread_id = '${this.threadOf(role)}' AND json_extract(payload_json, '$.delegatedCompletion') IS NOT NULL`,
+    ).map(({ text }) => text);
   }
 
   timesOf(when: "start" | "end") {
@@ -482,7 +525,10 @@ const toldAboveOnce = async (machine: Machine, above: string, stopped: string) =
 
 const piecesOnce = async (
   machine: Machine,
-  { closings, restarts }: { readonly closings: number; readonly restarts: boolean },
+  {
+    closings,
+    restart,
+  }: { readonly closings: number; readonly restart?: "once they stopped" | "while they run" },
 ) => {
   const { gateway } = machine;
   const builders = ["B1", "B2", "B3", "B4"];
@@ -500,6 +546,7 @@ const piecesOnce = async (
       piece(`${role}.3`, 5),
       say(`${role} result: built`),
     ]);
+  const cutOff: Array<string> = [];
   await machine.startRoot();
   for (let closing = 1; closing <= closings; closing++) {
     const awaited = `B2.${closing + 1}`;
@@ -508,7 +555,11 @@ const piecesOnce = async (
     const running = machine.piecesWith((starts, ends) => starts > ends);
     machine.note(`budget closed while these ran: ${running.join(", ")}`);
     machine.check(`closing ${closing}: a piece ran when the refusal came`, running.length > 0);
-    if (restarts) {
+    if (restart === "while they run") {
+      cutOff.push(...running);
+      await machine.restart();
+    }
+    if (restart === "once they stopped") {
       await until(
         "they have ended",
         () => machine.piecesWith((starts, ends) => starts > ends).length === 0,
@@ -530,10 +581,33 @@ const piecesOnce = async (
   );
   await NodeTimersPromises.setTimeout(10_000);
   machine.report("all pieces have ended");
-  const again = machine.piecesWith((starts, ends) => starts !== 1 || ends !== 1);
+  const again = machine
+    .piecesWith((starts, ends) => starts !== 1 || ends !== 1)
+    .filter((name) => !cutOff.includes(name));
+  const others = cutOff.length > 0 ? "every piece the restart left alone" : "every piece";
   machine.check(
-    `every piece ran once${again.length > 0 ? `, but ${again.join(", ")}` : ""}`,
+    `${others} ran once${again.length > 0 ? `, but ${again.join(", ")}` : ""}`,
     again.length === 0,
+  );
+  if (machine.options.provider === "codex")
+    machine.check(
+      "T3 asks for the budgets with the instance's own key alone",
+      [...gateway.budgetsAskedWith].join() === OWN_KEY,
+    );
+  if (cutOff.length === 0) return;
+  machine.check(
+    "a piece the restart cut off ran twice at most",
+    !machine.piecesWith((starts) => starts > 2).some((name) => cutOff.includes(name)),
+  );
+  machine.check(
+    "every task is completed",
+    machine.tasks().every(({ status }) => status === "completed"),
+  );
+  const toldC = machine.resultsTo("C").join("\n");
+  machine.check(
+    "C hears each builder's result once, and of no failure",
+    builders.every((role) => toldC.split(`${role} result: built`).length === 2) &&
+      !/\[(?:failed|cancelled|interrupted)\]/u.test(toldC),
   );
 };
 
@@ -637,9 +711,10 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     machine.close();
     await closeAndOpen(machine, FORECAST_MS + 40_000);
   },
-  pieces: (machine) => piecesOnce(machine, { closings: 1, restarts: false }),
-  piecesRestart: (machine) => piecesOnce(machine, { closings: 1, restarts: true }),
-  piecesTwoClosings: (machine) => piecesOnce(machine, { closings: 2, restarts: false }),
+  pieces: (machine) => piecesOnce(machine, { closings: 1 }),
+  piecesRestart: (machine) => piecesOnce(machine, { closings: 1, restart: "once they stopped" }),
+  piecesCutOff: (machine) => piecesOnce(machine, { closings: 1, restart: "while they run" }),
+  piecesTwoClosings: (machine) => piecesOnce(machine, { closings: 2 }),
   repeatedPiece: async (machine) => {
     const { gateway } = machine;
     gateway.play("R", [piece("R.1", 1), piece("R.2", 4), say("R report: all done")]);
@@ -764,11 +839,13 @@ const has = (flag: string) => {
 };
 const cause = valueOf("--cause") ?? "budget";
 const firstApp = valueOf("--first-app");
+const codexKey = valueOf("--codex-key") ?? "env";
 const options: Options = {
   cause: CAUSES.find((known) => known === cause) ?? "budget",
   app: NodePath.resolve(valueOf("--app") ?? NodePath.join(import.meta.dirname, "..")),
   firstApp: firstApp === undefined ? undefined : NodePath.resolve(firstApp),
   provider: valueOf("--provider") === "codex" ? "codex" : "claudeAgent",
+  codexKey: CODEX_KEYS.find((known) => known === codexKey) ?? "env",
   autoResume: has("--auto-resume"),
   keepBodies: has("--keep-bodies"),
 };

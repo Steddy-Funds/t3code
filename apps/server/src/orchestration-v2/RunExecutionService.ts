@@ -64,6 +64,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as TokenBurnRates from "../usage/TokenBurnRates.ts";
 import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
+import { isStartedByAgent } from "./NotificationMailbox.ts";
 import { isStartTimeout, type StartLimit } from "./StartLimit.ts";
 import {
   isProviderStartFault,
@@ -1992,6 +1993,8 @@ export const layer: Layer.Layer<
           }
           return { event, accepted };
         });
+        const isAgentsStart =
+          isDelegatedAppThread(input.appThread) || isStartedByAgent(input.message);
         const timedRetries = new Map<string, number>();
         // Per-event ingestion avoids adding a span for every provider snapshot.
         const ingestDelivered = Effect.fnUntraced(function* (
@@ -2078,7 +2081,7 @@ export const layer: Layer.Layer<
                     (event.type === "turn_item.updated" && event.retryModel) ||
                     input.run.modelSelection.model,
                   options: input.run.modelSelection.options,
-                  isDelegated: isDelegatedAppThread(input.appThread),
+                  isDelegated: isAgentsStart,
                   isProviderSubagent:
                     event.type === "turn_item.updated" &&
                     event.turnItem.providerThreadId !== null &&
@@ -2348,7 +2351,7 @@ export const layer: Layer.Layer<
                     startedAt: nativeStart
                       ? Math.min(turnRequestedAt, DateTime.toEpochMillis(nativeStart))
                       : turnRequestedAt,
-                    isDelegated: isDelegatedAppThread(input.appThread),
+                    isDelegated: isAgentsStart,
                   }
                 : undefined,
             );

@@ -693,7 +693,9 @@ describe("reading the gateway budget", () => {
         enforce: "off",
         providers: [{ ...empty, enforcing: false }],
       };
-      assert.include(yield* answer({ action: "status" }), "claude: Not enforced: limited keys");
+      const unenforced = yield* answer({ action: "status" });
+      assert.include(unenforced, "claude: Not enforced: limited keys");
+      assert.include(unenforced, "\nLimits are off: no provider enforces yet.");
     }).pipe(Effect.provide(layerHandlers));
   });
 

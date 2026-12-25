@@ -36,6 +36,8 @@ import {
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
+import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
+import { limitCauseOf, withBudgetReset, withLimitCause } from "../gatewayBudget/limitCause.ts";
 import * as EventSink from "./EventSink.ts";
 import { asUsageLimit } from "./ModelOutages.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -305,6 +307,7 @@ export const layer: Layer.Layer<
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
+    const keyBudget = yield* GatewayKeyBudget;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
 
@@ -885,9 +888,39 @@ export const layer: Layer.Layer<
                 return ended;
               }
               const occurredAt = yield* DateTime.now;
-              const reported = (yield* agentScope.oomKilled(input.threadId))
+              const told = (yield* agentScope.oomKilled(input.threadId))
                 ? { ...input.event.failure, message: "Killed: out of memory.", code: "oom_kill" }
                 : input.event.failure;
+              const failingModel = Effect.gen(function* () {
+                // The failing run's model, which may differ from a selection changed mid-turn.
+                const { runs } =
+                  input.runId === undefined
+                    ? { runs: [] }
+                    : yield* projections.getThreadRecords(input.threadId, ["runs"], {
+                        runIds: [input.runId],
+                      });
+                return (
+                  runs[0]?.modelSelection ??
+                  (yield* projections.getThread(input.threadId)).modelSelection
+                ).model;
+              });
+              const reported =
+                told.class !== "usage_limit" || told.outage !== undefined
+                  ? told
+                  : withLimitCause(
+                      told,
+                      yield* failingModel.pipe(
+                        Effect.flatMap((model) =>
+                          limitCauseOf(
+                            instances,
+                            keyBudget,
+                            { providerInstanceId: input.providerInstanceId, model },
+                            DateTime.toEpochMillis(occurredAt),
+                          ),
+                        ),
+                        Effect.orElseSucceed(() => ({ by: "unknown" }) as const),
+                      ),
+                    );
               // A proxied CLI can drop the reset time; the hub still knows when its pool refills.
               const isUndatedLimit = reported.class === "usage_limit" && reported.resetAt == null;
               const gatewayOpensIn = isUndatedLimit
@@ -905,19 +938,7 @@ export const layer: Layer.Layer<
               const hubResetAt =
                 endpoint === undefined
                   ? null
-                  : yield* Effect.gen(function* () {
-                      // The failing run's model, which may differ from a selection changed mid-turn.
-                      const { runs } =
-                        input.runId === undefined
-                          ? { runs: [] }
-                          : yield* projections.getThreadRecords(input.threadId, ["runs"], {
-                              runIds: [input.runId],
-                            });
-                      return (
-                        runs[0]?.modelSelection ??
-                        (yield* projections.getThread(input.threadId)).modelSelection
-                      ).model;
-                    }).pipe(
+                  : yield* failingModel.pipe(
                       Effect.orElseSucceed(() => null),
                       Effect.flatMap((model) =>
                         usageLimitResets.resetAt(input.event.driver, endpoint, model),
@@ -927,7 +948,10 @@ export const layer: Layer.Layer<
                 gatewayOpensIn === undefined
                   ? hubResetAt
                   : DateTime.formatIso(DateTime.addDuration(occurredAt, gatewayOpensIn));
-              const failure = resetAt === null ? reported : asUsageLimit(reported, resetAt);
+              const failure = withBudgetReset(
+                resetAt === null ? reported : asUsageLimit(reported, resetAt),
+                occurredAt,
+              );
               return [
                 ...ended,
                 yield* makeDomainEvent(input, {

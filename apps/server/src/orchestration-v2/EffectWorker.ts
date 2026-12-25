@@ -1211,6 +1211,11 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
           if (free <= 1) return "foreground" as const;
           if (free === 2 && config.hardCap > 2) return launches ? yield* launches.quotaBlocks : [];
         });
+        const budgetBlocks = Effect.fnUntraced(function* (free: number) {
+          return lane === "turns" && config.hardCap > 1 && free <= 2 && launches
+            ? yield* launches.budgetBlocks
+            : [];
+        });
         let inFlight = 0;
 
         const runWorker = Effect.gen(function* () {
@@ -1227,6 +1232,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                     .runOnce({
                       lane,
                       delegateFilter: yield* delegateFilter(free),
+                      budgetBlocks: yield* budgetBlocks(free),
                       launchSlot:
                         lane === "turns"
                           ? {
@@ -1284,6 +1290,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
               .nextClaimableAt({
                 lane,
                 delegateFilter: yield* delegateFilter(config.hardCap - inFlight),
+                budgetBlocks: yield* budgetBlocks(config.hardCap - inFlight),
               })
               .pipe(
                 Effect.catchCause((cause) =>

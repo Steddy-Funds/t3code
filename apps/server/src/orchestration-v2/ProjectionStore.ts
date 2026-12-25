@@ -13,6 +13,7 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
+import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
@@ -266,7 +267,15 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "limitRecovery"
   | "loadPause"
   | "snoozedUntil"
->;
+> & {
+  readonly isOurBudget?: boolean;
+  readonly hasMovedModel?: boolean;
+};
+
+export interface UnreadLimitCause {
+  readonly item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
+  readonly run: OrchestrationV2Run;
+}
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
@@ -1011,6 +1020,15 @@ export interface ProjectionStoreV2Shape {
     readonly autoResume: boolean;
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
+  readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly getThreadsLeftByBudget: Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
+    ProjectionStoreV2Error
+  >;
+  readonly getUnreadLimitCauses: Effect.Effect<
+    ReadonlyArray<UnreadLimitCause>,
+    ProjectionStoreV2Error
+  >;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
@@ -2477,6 +2495,11 @@ export function threadShellFromProjection(
     }
   }
   const latestUserMessage = userMessages[0] ?? null;
+  const budgetStop = budgetStopOf(
+    projection.thread,
+    latestRun,
+    latestRootProviderFailure(latestRun, projection.turnItems),
+  );
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -2569,6 +2592,7 @@ export function threadShellFromProjection(
       latestRootProviderFailure(latestRun, projection.turnItems),
       providerSession?.lastError ?? null,
     ),
+    ...(budgetStop && { budgetStop }),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
@@ -2776,6 +2800,7 @@ type ShellThreadState = {
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
+  readonly budgetStop: OrchestrationV2ThreadShell["budgetStop"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
@@ -2872,6 +2897,7 @@ function shellFromState(input: {
     lastErrorClass: input.state.lastErrorClass,
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
+    ...(input.state.budgetStop && { budgetStop: input.state.budgetStop }),
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
@@ -5180,14 +5206,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT run_id FROM orchestration_v2_projection_runs
           WHERE +thread_id = ${threadId} AND run_id IN (${knownIds})
           UNION
-          SELECT (
+          SELECT COALESCE((
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
               INDEXED BY orchestration_v2_projection_runs_restart_continuation_idx
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
               AND json_extract(continuation.payload_json, '$.restartContinuationOfRunId') = +run_chain.run_id
             ORDER BY continuation.ordinal ASC LIMIT 1
-          ) FROM run_chain WHERE run_chain.run_id IS NOT NULL
+          ), CASE WHEN (
+            SELECT status FROM orchestration_v2_projection_runs WHERE run_id = +run_chain.run_id
+          ) = 'failed' THEN (
+            SELECT continuation.run_id
+            FROM orchestration_v2_projection_runs AS continuation
+            WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
+              AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
+            ORDER BY continuation.status = 'cancelled'
+              AND json_extract(continuation.payload_json, '$.startedAt') IS NULL,
+              continuation.ordinal ASC LIMIT 1
+          ) END) FROM run_chain WHERE run_chain.run_id IS NOT NULL
         )
         SELECT run_id FROM run_chain WHERE run_id IS NOT NULL
       )`;
@@ -6893,10 +6929,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
           readonly run_model: string;
+          readonly is_our_budget: number | null;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
+            json_extract(item.payload_json, '$.failure.outage') = 'key_budget' AS is_our_budget,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -6954,6 +6992,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
                 : sql`julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+            AND json_extract(item.payload_json, '$.failure.causeUnread') IS NOT 1
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND (
@@ -6979,6 +7018,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
                 AND (
                   ${booleanInt(options.autoResume)}
+                  OR json_extract(item.payload_json, '$.failure.outage') = 'key_budget'
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
@@ -6994,10 +7034,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
               )
             )
-            AND NOT EXISTS (
+            AND (json_extract(item.payload_json, '$.failure.outage') IS 'key_budget' OR NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
-            )`
+            ))`
             }
           ORDER BY t.thread_id
         `;
@@ -7018,6 +7058,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
+            ...(row.is_our_budget === 1 && {
+              isOurBudget: true,
+              hasMovedModel: thread.modelSelection.model !== row.run_model,
+            }),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,
@@ -7031,6 +7075,73 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
         return candidates;
       },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getThreadsLeftByBudget = sql<{
+      readonly thread_id: string;
+      readonly run_id: string;
+    }>`
+      SELECT DISTINCT run.thread_id, run.run_id
+      FROM orchestration_v2_projection_turn_items item
+      INNER JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
+      INNER JOIN orchestration_v2_projection_threads thread ON thread.thread_id = run.thread_id
+      WHERE item.type = 'error' AND item.status = 'failed'
+        AND CASE WHEN json_valid(item.payload_json) THEN
+          json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+          ELSE 0 END
+        AND json_extract(item.payload_json, '$.failure.outage') = 'key_budget'
+        AND run.status = 'failed'
+        AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+        AND CASE WHEN json_valid(thread.payload_json) THEN
+          json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled'
+          AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+          AND (
+            json_extract(thread.payload_json, '$.limitRecovery.expired') = 1
+            OR json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+            OR julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(run.completed_at)
+          )
+          ELSE 0 END
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs later
+          WHERE later.thread_id = run.thread_id AND later.ordinal > run.ordinal
+            AND later.status NOT IN ('queued', 'cancelled')
+        )
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map(({ thread_id, run_id }) => ({
+          threadId: ThreadId.make(thread_id),
+          runId: RunId.make(run_id),
+        })),
+      ),
+      Effect.withSpan("ProjectionStore.getThreadsLeftByBudget"),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getUnreadLimitCauses = Effect.gen(function* () {
+      const rows = yield* sql<{ readonly item_json: string; readonly run_json: string }>`
+        SELECT item.payload_json AS item_json, run.payload_json AS run_json
+        FROM orchestration_v2_projection_turn_items item
+        INNER JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
+        WHERE item.type = 'error' AND item.status = 'failed'
+          AND CASE WHEN json_valid(item.payload_json) THEN
+            json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            ELSE 0 END
+          AND json_extract(item.payload_json, '$.failure.causeUnread') = 1
+      `;
+      return yield* Effect.forEach(rows, ({ item_json, run_json }) =>
+        Effect.all({
+          item: decodeTurnItemPayload(item_json),
+          run: decodeRunPayload(run_json),
+        }).pipe(
+          Effect.map(({ item, run }) => (item.type === "error" ? [{ item, run }] : [])),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Skipped an unreadable usage limit", { cause }).pipe(Effect.as([])),
+          ),
+        ),
+      ).pipe(Effect.map((causes) => causes.flat()));
+    }).pipe(
+      Effect.withSpan("ProjectionStore.getUnreadLimitCauses"),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
@@ -7069,6 +7180,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         INDEXED BY orchestration_v2_projection_runs_recovery_idx
       WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
     `;
+
+    const getThreadsHeldByBudget = sql<{ readonly thread_id: string }>`
+      SELECT DISTINCT held.thread_id FROM (${recoveryRuns}) AS held
+      WHERE held.status = 'starting' AND CASE WHEN json_valid(held.payload_json)
+        THEN json_extract(held.payload_json, '$.limitedByBudget') = 1 ELSE 0 END
+    `.pipe(
+      Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id))),
+      Effect.withSpan("ProjectionStore.getThreadsHeldByBudget"),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
 
     // An OR here parses every idle thread's payload. Collect rowids from the two
     // indexes so SQLite reads each matching provider thread once, in table order.
@@ -12932,6 +13053,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : DateTime.makeUnsafe(row.blocking_run_completed_at);
           }
         }
+        const failure = terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null;
+        const mayBeBudgetStop =
+          latestRunStatus === "starting" ||
+          failure?.outage === "key_budget" ||
+          failure?.causeUnread === true;
+        const budgetStop =
+          latestRunId !== null && mayBeBudgetStop
+            ? budgetStopOf(thread, (yield* getRun(thread.id, latestRunId)) ?? null, failure)
+            : undefined;
         const providerThreads = providerThreadsByThreadId.get(thread.id) ?? [];
         const pendingTurnItems = pendingTurnItemsByThreadId.get(thread.id) ?? [];
         const latestRunForBackground =
@@ -12978,10 +13108,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }),
           handoffBlocked: row.handoff_blocked === 1,
           ...shellActivity(row),
-          ...threadErrorSummary(
-            terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
-            row.last_error,
-          ),
+          ...threadErrorSummary(failure, row.last_error),
+          budgetStop,
           pendingRuntimeRequest,
           latestUserMessageAt:
             row.latest_user_message_at === null
@@ -14069,6 +14197,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
+      getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
+      getThreadsLeftByBudget: getThreadsLeftByBudget.pipe(NodeSqliteClient.readOnly),
+      getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),

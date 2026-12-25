@@ -81,7 +81,7 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import { outageSentence } from "./outageWords.ts";
 import { isStartTimeout, makeStartLimits, type ProviderStartTimeoutError } from "./StartLimit.ts";
 import * as EventSink from "./EventSink.ts";
-import { isBufferedProviderNotification, withMessageReferences } from "./NotificationMailbox.ts";
+import { isStartedByAgent, withMessageReferences } from "./NotificationMailbox.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -4216,7 +4216,17 @@ export const layer: Layer.Layer<
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
-          if (input.launchSlot && isDelegatedAppThread(thread)) {
+          const isDelegated = isDelegatedAppThread(thread);
+          const [starting] = runs;
+          if (
+            input.launchSlot &&
+            (isDelegated ||
+              (starting !== undefined &&
+                (yield* launches.isBudgetClosed(
+                  starting.providerInstanceId,
+                  starting.modelSelection.model,
+                ))))
+          ) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
               input.threadId,
               ["runs", "messages"],
@@ -4233,9 +4243,8 @@ export const layer: Layer.Layer<
               messages.some(
                 (message) =>
                   message.id === run.userMessageId &&
-                  message.createdBy === "agent" &&
-                  // The provider is already doing this turn: a hold would only hide it.
-                  !isBufferedProviderNotification(message),
+                  // The provider is already doing a buffered turn: a hold would only hide it.
+                  isStartedByAgent(message),
               )
             ) {
               const { activeAttemptId } = run;
@@ -4253,7 +4262,17 @@ export const layer: Layer.Layer<
                     { runIds: [input.runId] },
                   );
                   if (!runs[0]) return;
-                  const { limitedUntil: _limitedUntil, ...current } = runs[0];
+                  const {
+                    limitedUntil: _limitedUntil,
+                    limitedByBudget: _limitedByBudget,
+                    ...current
+                  } = runs[0];
+                  const isOurBudget =
+                    until !== null &&
+                    (yield* launches.isBudgetClosed(
+                      run.providerInstanceId,
+                      run.modelSelection.model,
+                    ));
                   const occurredAt = yield* DateTime.now;
                   yield* eventSink.writeIfRunCurrent({
                     threadId: input.threadId,
@@ -4271,6 +4290,7 @@ export const layer: Layer.Layer<
                         payload: {
                           ...current,
                           ...(until !== null && { limitedUntil: DateTime.makeUnsafe(until) }),
+                          ...(isOurBudget && { limitedByBudget: true as const }),
                         },
                       },
                     ],
@@ -4284,7 +4304,7 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                { ...input.launchSlot, setLimitedUntil },
+                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined

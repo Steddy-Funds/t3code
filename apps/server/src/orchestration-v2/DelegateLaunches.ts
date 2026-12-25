@@ -190,6 +190,7 @@ export interface LaunchSlot {
   readonly setResendWaiting?: (waiting: boolean) => Effect.Effect<void, EffectOutboxError>;
   /** Hears until when a provider's limit holds the start, and null once it no longer does. */
   readonly setLimitedUntil?: (until: number | null) => Effect.Effect<void>;
+  readonly waitsForBudgetOnly?: boolean;
 }
 
 interface Job {
@@ -501,6 +502,24 @@ const heardUntil = ({ answers, looks }: Account) =>
 const isBlocked = (account: Account, model: string | undefined, now: number) =>
   isHeld(account, model, now) || outEnding(account, model, now) !== undefined;
 
+const budgetHolds = (account: Account, model: string | undefined, now: number) =>
+  outBlocking(account, model, now)?.kind === "key_budget";
+
+const isJobBlocked = (
+  account: Account,
+  { model, slot }: Pick<Job, "model" | "slot">,
+  now: number,
+) => (slot.waitsForBudgetOnly ? budgetHolds(account, model, now) : isBlocked(account, model, now));
+
+const isPastTheGate = (
+  account: Account,
+  { model, slot }: Pick<Job, "model" | "slot">,
+  now: number,
+) =>
+  slot.waitsForBudgetOnly === true &&
+  !budgetHolds(account, model, now) &&
+  isBlocked(account, model, now);
+
 function endpointModel({ models, limitedAt }: Account, model: string, now: number) {
   const known = models?.get(model);
   if (known) return known;
@@ -586,6 +605,8 @@ function limitedUntil(account: Account, model: string | undefined, now: number) 
     model && holdsModel(id, hold, model) ? [hold.reset] : [],
   );
   const out = outBlocking(account, model, now);
+  if (out?.kind === "key_budget" && out.resetsAt !== undefined && out.resetsAt > now)
+    return out.resetsAt;
   const end = Math.max(quotaDeadline(quota), out?.resetsAt ?? 0, ...resets);
   const until = end > now ? end : (out?.nextAt ?? Infinity);
   return models && model ? Math.min(until, endpointModel(account, model, now).askAt) : until;
@@ -597,7 +618,7 @@ function nextJob(account: Account, waiting: ReadonlySet<string>, now: number) {
   let retry: Job | undefined;
   for (const job of account.pending) {
     if (job.checkout && waiting.has(job.checkout)) continue;
-    if (isBlocked(account, job.model, now)) continue;
+    if (isJobBlocked(account, job, now)) continue;
     if (job.grantOrder !== undefined) {
       if (job.grantOrder < (retry?.grantOrder ?? Infinity)) retry = job;
       continue;
@@ -617,6 +638,11 @@ export class DelegateLaunches extends Context.Service<
   DelegateLaunches,
   {
     readonly quotaBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
+    readonly budgetBlocks: Effect.Effect<readonly [ProviderInstanceId, string | null][]>;
+    readonly isBudgetClosed: (
+      instanceId: ProviderInstanceId,
+      model: string,
+    ) => Effect.Effect<boolean>;
     readonly acquire: (
       instanceId: ProviderInstanceId,
       parent: ThreadId,
@@ -1388,6 +1414,13 @@ const make = Effect.gen(function* () {
       }
       for (const out of account.outs.values()) addDue(out.nextAt, account, key, out.ask);
       for (const job of pending) {
+        if (!isPastTheGate(account, job, now)) continue;
+        pending.delete(job);
+        launches.set(job.attemptId, { launchedAt: now, phase: "granted", checkout: job.checkout });
+        yield* Deferred.succeed(job.ready, undefined);
+      }
+      for (const job of pending) {
+        if (job.slot.waitsForBudgetOnly) continue;
         const { instanceId, model, options } = job;
         const ending = outEnding(account, model, now);
         const ask = model ? { instanceId, model, options } : ending?.ask;
@@ -1803,6 +1836,26 @@ const make = Effect.gen(function* () {
       }
       return blocked;
     }),
+    budgetBlocks: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const blocked: [ProviderInstanceId, string | null][] = [];
+      for (const { instanceId, driverKind, snapshot } of yield* instances.listInstances) {
+        const { key } = yield* accountKey(instanceId);
+        if (driverKind !== "opencode" && !accounts.get(key)?.outs.size) continue;
+        for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models) {
+          const account = accounts.get(launchKey(key, slug));
+          if (account && budgetHolds(account, slug, now))
+            for (const model of [slug, ...aliases]) blocked.push([instanceId, model]);
+        }
+      }
+      return blocked;
+    }),
+    isBudgetClosed: Effect.fn("DelegateLaunches.isBudgetClosed")(function* (instanceId, requested) {
+      const model = yield* canonicalModel(instanceId, requested);
+      const { key } = yield* accountKey(instanceId);
+      const account = accounts.get(launchKey(key, model));
+      return account !== undefined && budgetHolds(account, model, yield* Clock.currentTimeMillis);
+    }),
     acquire: Effect.fn("DelegateLaunches.acquire")(
       function* (instanceId, parent, attemptId, slot, requested, checkout, options) {
         const model = yield* canonicalModel(instanceId, requested);
@@ -1883,7 +1936,12 @@ const make = Effect.gen(function* () {
           if (current.provider) updateLogin(account, current.provider);
           const now = yield* Clock.currentTimeMillis;
           const launch = account.launches.get(attemptId);
-          if (!launch || launch.phase === "stale" || isBlocked(account, model, now)) return false;
+          if (!launch || launch.phase === "stale" || isJobBlocked(account, job, now)) return false;
+          if (isPastTheGate(account, job, now)) {
+            launch.phase = "starting";
+            launch.checkout = undefined;
+            return true;
+          }
           if (launch.phase === "starting") return true;
           const { pressure } = account;
           if (

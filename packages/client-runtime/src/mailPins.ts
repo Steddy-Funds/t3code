@@ -41,6 +41,8 @@ export interface CommentedMailPicture extends MailPicturePlace {
 
 type PictureComment = MailComment & { readonly on: { readonly what: "picture" } };
 
+const placeKey = ({ seq, file }: MailPicturePlace) => JSON.stringify([seq, file]);
+
 const isPictureComment = (comment: MailComment): comment is PictureComment =>
   comment.on.what === "picture";
 
@@ -57,10 +59,11 @@ const pinOf = ({ id, text, on: { x, y, pin } }: PictureComment): MailPin => ({
   pin,
 });
 
+const sentComments = (messages: MailMessages): ReadonlyArray<MailComment> =>
+  messages.flatMap((said) => (said.by === "user" ? said.reply.comments : []));
+
 const sentPinsOn = (messages: MailMessages, place: MailPicturePlace): ReadonlyArray<MailPin> =>
-  messages.flatMap((said) =>
-    said.by === "user" ? said.reply.comments.filter(isOn(place)).map(pinOf) : [],
-  );
+  sentComments(messages).filter(isOn(place)).map(pinOf);
 
 const highestPin = (pins: ReadonlyArray<MailPin>) => Math.max(0, ...pins.map(({ pin }) => pin));
 
@@ -153,7 +156,7 @@ function numberMailPins(
   return comments.map((comment) => {
     if (!isPictureComment(comment)) return comment;
     const place = { seq: comment.seq, file: comment.on.file };
-    const key = JSON.stringify([place.seq, place.file]);
+    const key = placeKey(place);
     const pin = (latest.get(key) ?? highestPin(sentPinsOn(messages, place))) + 1;
     latest.set(key, pin);
     return comment.on.pin === pin ? comment : { ...comment, on: { ...comment.on, pin } };
@@ -170,6 +173,48 @@ export function mailPinsOn(
     waiting: numberMailPins(messages, comments.filter(isOn(place)))
       .filter(isPictureComment)
       .map(pinOf),
+  };
+}
+
+export interface MailPinCounts {
+  readonly waiting: number;
+  readonly sent: number;
+}
+
+function commentsPerPlace(
+  comments: ReadonlyArray<MailComment>,
+): (place: MailPicturePlace) => number {
+  const counts = new Map<string, number>();
+  for (const { seq, on } of comments) {
+    if (on.what !== "picture") continue;
+    const key = placeKey({ seq, file: on.file });
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return (place) => counts.get(placeKey(place)) ?? 0;
+}
+
+export function mailPinCounts(
+  messages: MailMessages,
+  comments: ReadonlyArray<MailComment>,
+): (place: MailPicturePlace) => MailPinCounts {
+  const waiting = commentsPerPlace(comments);
+  const sent = commentsPerPlace(sentComments(messages));
+  const phones = new Map(
+    messages.flatMap((said) =>
+      said.by === "agent"
+        ? [...phoneVersions(said.files)].map(
+            ([file, phone]) =>
+              [placeKey({ seq: said.seq, file }), { seq: said.seq, file: phone.name }] as const,
+          )
+        : [],
+    ),
+  );
+  return (place) => {
+    const phone = phones.get(placeKey(place));
+    return {
+      waiting: waiting(place) + (phone === undefined ? 0 : waiting(phone)),
+      sent: sent(place) + (phone === undefined ? 0 : sent(phone)),
+    };
   };
 }
 
@@ -214,7 +259,7 @@ export function withMailPin(
 ): MailReply {
   const { id, seq, file, x, y } = pin;
   const text = pin.text.trim().slice(0, MAIL_COMMENT_MAX_CHARS);
-  if (text === "") return reply;
+  if (text === "" || sentComments(messages).some((comment) => comment.id === id)) return reply;
   if (reply.comments.some((comment) => comment.id === id)) {
     return withComments(
       messages,
@@ -245,7 +290,7 @@ export function withMailCommentsBack(
   reply: MailReply,
   removed: ReadonlyArray<MailComment>,
 ): MailReply {
-  const present = new Set(reply.comments.map(({ id }) => id));
+  const present = new Set([...sentComments(messages), ...reply.comments].map(({ id }) => id));
   return withComments(
     messages,
     reply,
@@ -263,7 +308,7 @@ export function commentedMailPictures(
   const pictures = new Map<string, CommentedMailPicture>();
   for (const comment of comments.filter(isPictureComment)) {
     const place = { seq: comment.seq, file: comment.on.file };
-    const key = JSON.stringify([place.seq, place.file]);
+    const key = placeKey(place);
     if (pictures.has(key)) continue;
     const source = messages
       .flatMap((said) => (said.by === "agent" && said.seq === place.seq ? said.files : []))

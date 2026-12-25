@@ -38,7 +38,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { MAIL_SURFACE } from "./mailSend";
+import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
@@ -190,7 +190,11 @@ function MailPage({
         messages={mail.messages}
         comments={control.reply.comments}
         canComment={control.canReply && !control.sending}
-        onChange={(update) => changeMailDraft(mailRef, update)}
+        onChange={(update) => {
+          if (isMailSending(mailRef)) return false;
+          changeMailDraft(mailRef, update);
+          return true;
+        }}
       >
         <div
           className="@container/mail min-h-0 flex-1"

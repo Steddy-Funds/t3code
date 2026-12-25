@@ -1,4 +1,4 @@
-import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
+import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
@@ -141,7 +141,16 @@ function UserMessage({
           size="xs"
           variant="ghost"
           disabled={undoing}
-          onClick={() => void undo({ ...mailRef, messageId: message.id, reply: message.reply })}
+          onClick={() =>
+            void undo({
+              ...mailRef,
+              messageId: message.id,
+              reply: withoutMarkedCopies(
+                messages.filter(({ id }) => id !== message.id),
+                message.reply,
+              ),
+            })
+          }
         >
           {gt`Undo`}
         </Button>

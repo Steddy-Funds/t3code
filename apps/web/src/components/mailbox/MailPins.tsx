@@ -2,8 +2,8 @@ import {
   type MailPicturePlace,
   type MailPin,
   mailCommentPlace,
-  mailPicturesOf,
-  mailPinsOn,
+  type MailPinCounts,
+  mailPinCounts,
   withMailCommentsBack,
   withMailPin,
   withoutMailComments,
@@ -24,13 +24,10 @@ export interface MailPins {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly open: (seq: number, file: string, pinId?: string) => void;
-  readonly countOf: (
-    seq: number,
-    file: string,
-  ) => { readonly waiting: number; readonly sent: number };
+  readonly countOf: (place: MailPicturePlace) => MailPinCounts;
   readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => void;
   readonly remove: (ids: ReadonlyArray<string>) => void;
-  readonly putBack: (comments: ReadonlyArray<MailComment>) => void;
+  readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
 }
 
 export interface OpenedMailPicture extends MailPicturePlace {
@@ -56,11 +53,12 @@ export function MailPinsProvider({
   onChange,
   children,
 }: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
-  readonly onChange: (update: (reply: MailReply) => MailReply) => void;
+  readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
   readonly children: ReactNode;
 }) {
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
   const { mailId } = mailRef;
+  if (opened !== null && opened.mailId !== mailId) setOpened(null);
   const pins: MailPins = {
     mailRef,
     machine,
@@ -69,18 +67,9 @@ export function MailPinsProvider({
     canComment,
     open: (seq, file, pinId) =>
       setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 })),
-    countOf: (seq, name) => {
-      const picture = mailPicturesOf(messages, seq).find(({ file }) => file.name === name);
-      const sides = [name, ...(picture?.mobile === undefined ? [] : [picture.mobile.name])].map(
-        (file) => mailPinsOn(messages, comments, { seq, file }),
-      );
-      return {
-        waiting: sides.reduce((count, { waiting }) => count + waiting.length, 0),
-        sent: sides.reduce((count, { sent }) => count + sent.length, 0),
-      };
-    },
-    save: (pin) => onChange((reply) => withMailPin(messages, reply, pin)),
-    remove: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
+    countOf: mailPinCounts(messages, comments),
+    save: (pin) => void onChange((reply) => withMailPin(messages, reply, pin)),
+    remove: (ids) => void onChange((reply) => withoutMailComments(messages, reply, ids)),
     putBack: (removed) => onChange((reply) => withMailCommentsBack(messages, reply, removed)),
   };
   return (
@@ -110,7 +99,7 @@ export function useMailCommentPlaceName(comment: MailComment): string {
 
 export function MailPinCount({ seq, file }: { readonly seq: number; readonly file: string }) {
   const gt = useGT();
-  const { waiting, sent } = useMailPins().countOf(seq, file);
+  const { waiting, sent } = useMailPins().countOf({ seq, file });
   const count = waiting || sent;
   if (count === 0) return null;
   return (

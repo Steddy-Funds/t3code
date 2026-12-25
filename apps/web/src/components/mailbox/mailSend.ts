@@ -87,6 +87,9 @@ const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmen
 export const useIsMailSending = (ref: MailRef): boolean =>
   useSendingMails(({ mails }) => mails.has(keyOf(ref)));
 
+export const isMailSending = (ref: MailRef): boolean =>
+  useSendingMails.getState().mails.has(keyOf(ref));
+
 export type MailSendResult =
   | { readonly state: "sent" }
   | { readonly state: "sending" }
@@ -100,7 +103,7 @@ async function oneAtATime(
 ): Promise<MailSendResult> {
   const key = keyOf(ref);
   const { mails } = useSendingMails.getState();
-  if (mails.has(key)) return { state: "sending" };
+  if (isMailSending(ref)) return { state: "sending" };
   useSendingMails.setState({ mails: new Set([...mails, key]) });
   try {
     return await send();
@@ -131,6 +134,8 @@ export const sendMailReply = (
       before !== undefined &&
       before.message.lastSeen === lastSeen &&
       Equal.equals(before.typed, typed);
+    const typedProblem = again ? null : replyProblem(mail.messages, typed);
+    if (typedProblem !== null) return { state: "refused", why: typedProblem };
     const message = again
       ? before.message
       : {

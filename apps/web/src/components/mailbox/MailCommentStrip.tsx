@@ -31,8 +31,7 @@ export function MailCommentStrip() {
         actionProps: {
           children: gt`Undo`,
           onClick: () => {
-            putBack(comments);
-            toastManager.close(toast);
+            if (putBack(comments)) toastManager.close(toast);
           },
         },
       }),

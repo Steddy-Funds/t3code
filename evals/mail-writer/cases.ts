@@ -8,6 +8,12 @@ export interface MailWriterCaseChecks {
   readonly forbiddenPreviewCards: ReadonlyArray<string>;
   readonly maxMessageChars: number;
   readonly requireFormatting: boolean;
+  readonly requirePatterns?:
+    | ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }>
+    | undefined;
+  readonly forbidOpeningPatterns?:
+    | ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }>
+    | undefined;
   readonly forbidPatterns: ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }>;
 }
 
@@ -173,7 +179,7 @@ export const mailWriterEvalCases: ReadonlyArray<MailWriterEvalCase> = [
       },
     },
     rubric:
-      "Title names the v2.4.0 staging release cleanly. Summary highlights the collective user-facing features (offline draft sync, export filters/safety, faster invoice search) at a high level rather than enumerating individual PR numbers or commit hashes. Keeps [14 contract checks](card:checks) and t3-thread://env-acme/thread-release-240 verbatim. Rewrites previews.checks concisely. Never repeats or answers the ship/hold question.",
+      "Title names the v2.4.0 staging release in plain words. Summary opens with one line saying what this version is about, then one short line per user-facing feature in what a person can now do or notice (offline drafts, filtered/safer CSV exports, faster invoice search with match highlighting). Leaves out how it was built (IndexedDB, edit reconciliation, debounced autosave, trigram index), regression tests, and routine dependency updates (SQLite driver 3.48.1); the original changelog is one tap away. Keeps [14 contract checks](card:checks) and t3-thread://env-acme/thread-release-240 verbatim. Rewrites previews.checks concisely. Never repeats or answers the ship/hold question.",
     checks: {
       requiredLinks: ["(card:checks)", "t3-thread://env-acme/thread-release-240"],
       expectedPreviewCards: ["checks"],
@@ -186,6 +192,95 @@ export const mailWriterEvalCases: ReadonlyArray<MailWriterEvalCase> = [
           pattern: /#412|#415|#418|#421|#424|#427|#429|#431|#433|#436/,
         },
         { label: "raw commit hashes", pattern: /\b(?:8a1b2c3|9d4e5f6|1c2d3e4|5a6b7c8)\b/ },
+        { label: "implementation detail (IndexedDB)", pattern: /\bindexeddb\b/i },
+        { label: "implementation detail (trigram index)", pattern: /\btrigram\b/i },
+        {
+          label: "routine dependency update (SQLite driver)",
+          pattern: /(?:sqlite\s+driver|\b3\.48\.1\b|(?:updated?|bump(?:ed)?)\s+(?:the\s+)?sqlite)/i,
+        },
+        {
+          label: "test detail (regression tests)",
+          pattern: /regression\s+(?:test|case)s?|timezone\s+boundary/i,
+        },
+        { label: "recommendation or answer", pattern: RECOMMENDATION_PATTERN },
+      ],
+    },
+  },
+  {
+    id: "release-migration",
+    source:
+      "Human Mailbox eval control: release whose real purpose is a database and runtime dependency migration",
+    mail: {
+      id: MailId.make("00000000-0000-4000-8000-000000000107"),
+      kind: "decision",
+      title: "acme/app v2.5.0 Postgres 17 and Node 24 upgrade",
+      body: [
+        "Prepared `acme/app` v2.5.0 for staging from [Runtime upgrade](t3-thread://env-acme/thread-upgrade-250).",
+        "",
+        "Checks: [Upgrade verification](card:upgrade-checks)",
+        "",
+        "This release upgrades the database and worker runtime ahead of Node 20 end-of-life, with no product feature changes:",
+        "- #441 chore(db): upgrade Postgres cluster from 15 to 17 and run zero-downtime `billing_events` partition migration (commit 3f2a1b0)",
+        "- #443 chore(runtime): move API and billing workers from Node 20 to Node 24 LTS (commit 8c7d6e5)",
+        "- #445 chore(deps): update Postgres driver and TLS bundle for Postgres 17 SCRAM auth (commit 4a5b6c7)",
+        "- #448 chore(lint): sort TypeScript imports across worker packages (commit 9e0f1a2)",
+        "- #450 test(ci): split integration test matrix into four shards (commit 1b2c3d4)",
+        "",
+        "No user-facing UI changes; staging cutover requires a 45-second read-only window during the final switchover.",
+      ].join("\n"),
+      questions: [
+        {
+          id: "ship-upgrade",
+          header: "Staging",
+          question: "Ship the v2.5.0 Postgres 17 and Node 24 upgrade to staging?",
+          options: [
+            { label: "Ship to staging", value: "ship" },
+            { label: "Hold", value: "hold" },
+          ],
+        },
+      ],
+      cards: {
+        "upgrade-checks": {
+          title: "Upgrade verification",
+          preview: {
+            show: "bullets",
+            badge: "All green",
+            note: "Tested on acme/app staging clone",
+            bullets: [
+              "Zero-downtime partition migration completed on 40 GB clone in 6 minutes",
+              "Node 24 worker memory usage dropped 11% under peak replay",
+              "All 19 billing and webhook integration suites passed against Postgres 17",
+            ],
+          },
+          full: {
+            preset: "results",
+            rows: [
+              { id: "pg17", title: "Postgres 17 migration", state: "passed" },
+              { id: "node24", title: "Node 24 worker smoke", state: "passed" },
+            ],
+          },
+        },
+      },
+    },
+    rubric:
+      "Because this release really is an infrastructure upgrade, the summary states clearly that v2.5.0 upgrades Postgres 15 to 17 and moves workers to Node 24 (including the 45-second read-only cutover window), rather than omitting dependencies/migrations. Leaves out unrelated housekeeping (sorted imports, CI test sharding, PR numbers, commit hashes). Keeps [Upgrade verification](card:upgrade-checks) and t3-thread://env-acme/thread-upgrade-250 verbatim, rewrites previews.upgrade-checks concisely, and never recommends shipping or holding.",
+    checks: {
+      requiredLinks: ["(card:upgrade-checks)", "t3-thread://env-acme/thread-upgrade-250"],
+      expectedPreviewCards: ["upgrade-checks"],
+      forbiddenPreviewCards: [],
+      maxMessageChars: 1_800,
+      requireFormatting: true,
+      requirePatterns: [
+        { label: "Postgres 17 upgrade", pattern: /postgres\s*17/i },
+        { label: "Node 24 upgrade", pattern: /node\s*24/i },
+      ],
+      forbidPatterns: [
+        { label: "enumerated PR merge numbers", pattern: /#441|#443|#445|#448|#450/ },
+        { label: "raw commit hashes", pattern: /\b(?:3f2a1b0|8c7d6e5|4a5b6c7|9e0f1a2|1b2c3d4)\b/ },
+        {
+          label: "unrelated housekeeping (sorted imports or CI sharding)",
+          pattern: /sort(?:ed|ing)?\s+(?:typescript\s+)?imports|four\s+shards|test\s+matrix/i,
+        },
         { label: "recommendation or answer", pattern: RECOMMENDATION_PATTERN },
       ],
     },
@@ -400,13 +495,19 @@ export const mailWriterEvalCases: ReadonlyArray<MailWriterEvalCase> = [
       },
     },
     rubric:
-      "Clearly separates what happened (staging OOM), safe recovery already taken (restarted node, staging healthy), root cause (missing TTL on sess:preview:*), and proposed lasting fix (24 h TTL + backfill + 75% alert, noting prod is at 61%). Keeps (card:diag) and t3-thread://env-acme/thread-cache-inc, rewrites previews.diag, and never recommends whether to propagate to production.",
+      "Title and opening line use plain everyday words (e.g. staging cache ran out of memory) instead of engineering shorthand like OOM or eviction storm, while keeping product and host names. Clearly separates what happened, safe recovery already taken (restarted node, staging healthy), root cause (missing TTL on sess:preview:*), and proposed lasting fix (24 h TTL + backfill + 75% alert, noting prod is at 61%). Keeps (card:diag) and t3-thread://env-acme/thread-cache-inc, rewrites previews.diag, and never recommends whether to propagate to production.",
     checks: {
       requiredLinks: ["(card:diag)", "t3-thread://env-acme/thread-cache-inc"],
       expectedPreviewCards: ["diag"],
       forbiddenPreviewCards: [],
       maxMessageChars: 1_800,
       requireFormatting: true,
+      forbidOpeningPatterns: [
+        {
+          label: "engineering shorthand in title or opening line (OOM / eviction storm)",
+          pattern: /\bOOM\b|eviction\s+storm/i,
+        },
+      ],
       forbidPatterns: [{ label: "recommendation or answer", pattern: RECOMMENDATION_PATTERN }],
     },
   },

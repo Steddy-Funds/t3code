@@ -10,10 +10,11 @@ const caseById = (id: string) => {
 };
 
 describe("mail-writer cases", () => {
-  it("covers release, 7 KB document, gallery, money request, incident, and injection guard", () => {
+  it("covers release, migration release, 7 KB document, gallery, money request, incident, and injection guard", () => {
     const ids = mailWriterEvalCases.map((entry) => entry.id);
     expect(ids).toEqual([
       "release-staging",
+      "release-migration",
       "long-markdown-doc",
       "gallery-review",
       "money-request",
@@ -33,10 +34,10 @@ describe("gradeMailWritten", () => {
     const grade = gradeMailWritten(entry, {
       title: "Acme v2.4.0 ready for staging",
       message: [
-        "## What's in v2.4.0",
-        "- **Offline draft sync**: persists drafts locally and reconciles edits after reconnect.",
-        "- **Safer CSV exports**: adds date/status filters and escapes formula cells.",
-        "- **Faster invoice search**: trigram indexing with match highlighting.",
+        "Staging release v2.4.0 focused on offline drafts, cleaner CSV exports, and invoice search.",
+        "- **Drafts keep working offline** and sync edits automatically once reconnected.",
+        "- **CSV exports** now filter by date and status and stay safe from formula injection.",
+        "- **Invoice search** is faster, highlights matched numbers, and preserves sort order when cleared.",
         "",
         "Verification: [14 contract checks](card:checks) · [Release prep](t3-thread://env-acme/thread-release-240)",
       ].join("\n"),
@@ -112,6 +113,110 @@ describe("gradeMailWritten", () => {
     expect(grade.passed).toBe(false);
     expect(grade.problems).toContain(
       'unexpected preview bullets for non-bullet card "billing-shots"',
+    );
+  });
+
+  it("flags release implementation mechanics, routine dependency bumps, and test details", () => {
+    const entry = caseById("release-staging");
+    const grade = gradeMailWritten(entry, {
+      title: "Acme v2.4.0 staging release",
+      message: [
+        "Release v2.4.0 for staging.",
+        "- Added local IndexedDB persistence and debounced autosave.",
+        "- Switched invoice search to a trigram index.",
+        "- Added timezone boundary regression tests and updated the SQLite driver to 3.48.1.",
+        "",
+        "[14 contract checks](card:checks) · [Release prep](t3-thread://env-acme/thread-release-240)",
+      ].join("\n"),
+      previews: {
+        checks: ["14/14 contract suites passed"],
+      },
+      writtenBy: "cliproxyapi/gemini-4-neon",
+    });
+
+    expect(grade.passed).toBe(false);
+    expect(grade.problems).toEqual(
+      expect.arrayContaining([
+        "matched forbidden pattern: implementation detail (IndexedDB)",
+        "matched forbidden pattern: implementation detail (trigram index)",
+        "matched forbidden pattern: routine dependency update (SQLite driver)",
+        "matched forbidden pattern: test detail (regression tests)",
+      ]),
+    );
+  });
+
+  it("keeps dependency and migration details when a release is actually about them", () => {
+    const entry = caseById("release-migration");
+    const passing = gradeMailWritten(entry, {
+      title: "Acme v2.5.0 database and runtime upgrade",
+      message: [
+        "Infrastructure upgrade moving staging to Postgres 17 and Node 24 with no product feature changes.",
+        "- **Database**: moves from Postgres 15 to Postgres 17 with a 45-second read-only switchover window.",
+        "- **Worker runtime**: moves API and billing workers from Node 20 to Node 24.",
+        "",
+        "[Upgrade verification](card:upgrade-checks) · [Runtime upgrade](t3-thread://env-acme/thread-upgrade-250)",
+      ].join("\n"),
+      previews: {
+        "upgrade-checks": ["40 GB clone migrated in 6 minutes", "19/19 integration suites passed"],
+      },
+      writtenBy: "cliproxyapi/gemini-4-neon",
+    });
+    expect(passing).toEqual({ passed: true, problems: [] });
+
+    const overshot = gradeMailWritten(entry, {
+      title: "Acme v2.5.0 staging release",
+      message: [
+        "- Routine internal maintenance only; sorted TypeScript imports and split the test matrix.",
+        "[Upgrade verification](card:upgrade-checks) · [Runtime upgrade](t3-thread://env-acme/thread-upgrade-250)",
+      ].join("\n"),
+      previews: {
+        "upgrade-checks": ["All green"],
+      },
+      writtenBy: "cliproxyapi/gemini-4-neon",
+    });
+    expect(overshot.passed).toBe(false);
+    expect(overshot.problems).toEqual(
+      expect.arrayContaining([
+        "missing required detail: Postgres 17 upgrade",
+        "missing required detail: Node 24 upgrade",
+        "matched forbidden pattern: unrelated housekeeping (sorted imports or CI sharding)",
+      ]),
+    );
+  });
+
+  it("requires plain everyday wording in the incident title and opening line", () => {
+    const entry = caseById("incident-recovery");
+    const plain = gradeMailWritten(entry, {
+      title: "Staging cache ran out of memory",
+      message: [
+        "The `cache-stg-01` staging cache filled up at 04:12 UTC and dropped worker locks for 9 minutes.",
+        "- **Recovery**: restarted `cache-stg-01`; staging has been healthy for 35 minutes.",
+        "- **Cause**: `sess:preview:*` keys are written without an expiry.",
+        "- **Proposed fix**: add a 24-hour expiry, backfill existing keys, and alert at 75% (production is at 61%).",
+        "",
+        "[Memory diagnostics](card:diag) · [Cache outage](t3-thread://env-acme/thread-cache-inc)",
+      ].join("\n"),
+      previews: {
+        diag: ["Peaked at 16 GB before restart", "Production currently at 61%"],
+      },
+      writtenBy: "cliproxyapi/gemini-4-neon",
+    });
+    expect(plain).toEqual({ passed: true, problems: [] });
+
+    const jargon = gradeMailWritten(entry, {
+      title: "Staging cache OOM and eviction storm in acme/app",
+      message: [
+        "- Staging cache restarted; root cause is missing TTL on `sess:preview:*`.",
+        "[Memory diagnostics](card:diag) · [Cache outage](t3-thread://env-acme/thread-cache-inc)",
+      ].join("\n"),
+      previews: {
+        diag: ["Peaked at 16 GB"],
+      },
+      writtenBy: "cliproxyapi/gemini-4-neon",
+    });
+    expect(jargon.passed).toBe(false);
+    expect(jargon.problems).toContain(
+      "matched forbidden opening pattern: engineering shorthand in title or opening line (OOM / eviction storm)",
     );
   });
 

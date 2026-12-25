@@ -68,6 +68,26 @@ export function gradeMailWritten(
     }
   }
 
+  const messageLines = message
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const openingLines =
+    messageLines[0]?.startsWith("#") === true ? messageLines.slice(0, 2) : messageLines.slice(0, 1);
+  const opening = [title, ...openingLines].join("\n");
+  for (const { label, pattern } of entry.checks.forbidOpeningPatterns ?? []) {
+    if (pattern.test(opening)) {
+      problems.push(`matched forbidden opening pattern: ${label}`);
+    }
+  }
+
+  const titleAndMessage = `${title}\n${message}`;
+  for (const { label, pattern } of entry.checks.requirePatterns ?? []) {
+    if (!pattern.test(titleAndMessage)) {
+      problems.push(`missing required detail: ${label}`);
+    }
+  }
+
   const combined = `${title}\n${message}\n${Object.values(previews).flat().join("\n")}`;
   for (const { label, pattern } of entry.checks.forbidPatterns) {
     if (pattern.test(combined)) {

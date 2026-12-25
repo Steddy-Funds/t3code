@@ -670,10 +670,10 @@ export function buildMailMessagePrompt(input: MailMessagePromptInput) {
       ? "Return a JSON object with keys: title, message, previews."
       : "Return a JSON object with keys: title, message.",
     "Rules:",
-    "- title: concise, plain sentence case (prefer under 70 characters, max 300), naming what the mail is actually about. No Markdown syntax, surrounding quotes, trailing period, urgency labels, or recommendations.",
-    "- message: short, clear Markdown the reader can scan at a glance. Use headings, **bold**, and brief bullet lists where they help; keep very short mails simple.",
+    '- title: concise sentence case (prefer under 70 characters, max 300) naming what the mail is about in plain everyday words rather than engineering shorthand (e.g. "Payments worker stopped processing jobs", not "Worker OOM / deadlock storm"), keeping product and machine names. No Markdown, quotes, trailing period, urgency labels, or recommendations.',
+    "- message: short, clear Markdown the reader can scan at a glance, opening in plain everyday words. Use headings, **bold**, and brief bullet lists where they help; keep very short mails simple.",
     "- Keep every `card:` link (`[label](card:id)`) and every thread link (`t3-thread://...`, `t3-context://...`, or Markdown links to threads and pages) from `<mail_body>` verbatim so the reader can open them.",
-    "- For a release: summarize the collective features and user-visible changes at a high level, not individual pull requests, merges, or commit hashes.",
+    '- For a release: start with one line saying what this version is about, then one short line per feature phrased in what a person can now do or notices (e.g. "Reports export reliably on slow connections", "Contact search handles partial matches"). Leave out how it was built, tests, refactors, and dependency updates unless the release is actually about them; the full original is one tap away.',
     "- For a long document (spec, design, plan, report, large table, or checklist): the full document stays whole under the summary or one tap away, so summarize only the key takeaways, scope, and tradeoffs briefly; never repeat or reproduce the document, full tables, or checklists.",
     "- For an incident (`went_wrong`): separate what happened, any safe recovery step already taken, the root cause, and the proposed lasting fix.",
     "- For a gallery (`gallery`): summarize what the set shows and what changed or differs at a glance without enumerating every image.",

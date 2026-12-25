@@ -66,10 +66,23 @@ const agent = decodeAgentMessage({
         ],
       },
     },
+    terms: {
+      title: "The terms",
+      preview: { show: "bullets", bullets: ["Clause 2 is new"] },
+      full: {
+        preset: "before_after",
+        pairs: [
+          { title: "Clause 2", before: "old.md", after: "new.md" },
+          { before: "phone.png", after: "home.png" },
+        ],
+      },
+    },
   },
   files: [
     { ...file("home.png"), caption: "The home page", mobile: "phone.png" },
     file("phone.png"),
+    file("old.md"),
+    file("new.md"),
   ],
 });
 
@@ -174,6 +187,33 @@ describe("the message a thread gets for a reply", () => {
     expect(read).toContain(`source: file phone.png of message 1 in mail ${mailId}`);
     expect(read).toContain('the phone version of "home.png"');
     expect(read).toContain(`"gone.png": it couldn't be attached`);
+  });
+
+  it("says which side of a pair a comment is on, for a text and for a picture", () => {
+    const { read } = intoThread({
+      comments: [
+        {
+          id: "c",
+          text: "Keep this",
+          seq: 1,
+          on: {
+            what: "text",
+            file: "old.md",
+            heading: "Fees",
+            quote: "No fee",
+            start: 0,
+            end: 6,
+            prefix: "",
+            suffix: "",
+          },
+        },
+        { ...pin({ file: "home.png" }), id: "c2" },
+      ],
+    });
+    expect(read).toContain(
+      'a passage of "old.md", "before" of "Clause 2" in "The terms", under "Fees"',
+    );
+    expect(read).toContain('caption "The home page", "after" in "The terms"');
   });
 
   it("reads a commented result from the sender's own copy", () => {

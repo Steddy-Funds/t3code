@@ -18,7 +18,7 @@ import {
 } from "./baseSchemas.ts";
 import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ComposerAction } from "./composerAction.ts";
-import { ComposerPanel, ComposerPanelFile, ComposerPanelInput } from "./composerPanel.ts";
+import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
 import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
 import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
@@ -140,7 +140,10 @@ const MailInstant = Schema.String.check(isInstantWithOffset).pipe(
   ),
 );
 
-const MailPanel = Schema.Struct({ ...ComposerPanel.fields, page: ComposerPanelFile });
+const MailPanel = Schema.Struct({
+  ...ComposerPanel.fields,
+  page: Schema.Struct({ file: MailFileName }),
+});
 export type MailPanel = typeof MailPanel.Type;
 
 const MailDraftAction = Schema.Struct({

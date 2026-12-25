@@ -40,6 +40,9 @@ export class BudgetFigures extends Context.Service<
     readonly letGoOn: (threadId: ThreadId) => Effect.Effect<void>;
     readonly beforeTurn: (threadId: ThreadId) => Effect.Effect<void>;
     readonly turnsWaiting: Stream.Stream<Deferred.Deferred<void>>;
+    readonly letTurnsStart: (
+      waiting: ReadonlyArray<Deferred.Deferred<void>>,
+    ) => Effect.Effect<void>;
     readonly changes: Stream.Stream<ThreadBudgetsSnapshot>;
   }
 >()("t3/budget/BudgetFigures") {}
@@ -63,6 +66,7 @@ export const make = Effect.gen(function* () {
   });
   const asked = yield* Ref.make(false);
   const goingOn = new Set<ThreadId>();
+  let hasLookedSinceStart = false;
   const turnsWaiting = yield* Queue.unbounded<Deferred.Deferred<void>>();
   const machineCosts = yield* Ref.make<ReadonlyMap<ThreadBudgetId, MachineCosts>>(new Map());
   const usedUsd = Effect.fn("BudgetFigures.usedUsd")(function* (
@@ -78,12 +82,19 @@ export const make = Effect.gen(function* () {
       Effect.sync(() => goingOn.add(threadId)),
     ),
     beforeTurn: Effect.fn("BudgetFigures.beforeTurn")(function* (threadId) {
-      if (!goingOn.delete(threadId)) return;
+      const isGoingOn = goingOn.delete(threadId);
+      if (hasLookedSinceStart && !isGoingOn) return;
       const looked = yield* Deferred.make<void>();
       yield* Queue.offer(turnsWaiting, looked);
       yield* Deferred.await(looked).pipe(Effect.timeoutOption(LONGEST_WAIT));
     }),
     turnsWaiting: Stream.fromQueue(turnsWaiting),
+    letTurnsStart: Effect.fn("BudgetFigures.letTurnsStart")(function* (waiting) {
+      hasLookedSinceStart = true;
+      yield* Effect.forEach(waiting, (looked) => Deferred.succeed(looked, undefined), {
+        discard: true,
+      });
+    }),
     amounts,
     usedUsd,
     useOf: Effect.fn("BudgetFigures.useOf")(function* (budget, count) {

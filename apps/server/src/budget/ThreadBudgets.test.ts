@@ -32,6 +32,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -1894,6 +1895,41 @@ describe("what is used", () => {
         yield* click(top, (yield* offerSeenOn(top))!);
         yield* server.lookBeforeTurns([]);
         assert.isAbove((yield* server.figures.amounts(budgetId))?.stopUsd ?? 0, 11);
+      }),
+    ),
+  );
+
+  it.effect("is known to the first turn after a restart, and no later turn waits", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+        yield* spend(world, top, 4);
+        yield* server.refresh;
+
+        const { figures, lookBeforeTurns } = yield* startServer(world);
+        const firstTurn = yield* figures.beforeTurn(top).pipe(Effect.forkScoped);
+        yield* lookBeforeTurns(Option.toArray(yield* Stream.runHead(figures.turnsWaiting)));
+        yield* Fiber.join(firstTurn);
+        assert.equal((yield* figures.amounts((yield* budgetOf(top))!.id))?.stopUsd, 10);
+        yield* figures.beforeTurn(top);
+      }),
+    ),
+  );
+
+  it.effect("is not written for other threads before a turn", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 1);
+        yield* server.refresh;
+        const { writes } = world;
+        yield* server.lookBeforeTurns([]);
+        assert.equal(world.writes, writes);
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 1);
       }),
     ),
   );

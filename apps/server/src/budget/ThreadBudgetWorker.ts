@@ -221,10 +221,11 @@ export const make = Effect.gen(function* () {
   const readBudgets = Effect.fn("ThreadBudgetWorker.readBudgets")(function* (
     tree: BudgetTree,
     budgetIds: ReadonlyArray<ThreadId>,
-    { asked, counts }: Counted,
+    counted: Counted,
     settings: ThreadBudgetSettings,
     now: DateTime.Utc,
   ) {
+    const { asked, counts } = counted;
     const children = childrenOf(tree);
     return yield* Effect.forEach(budgetsIn(tree, budgetIds), ({ thread }) =>
       Effect.gen(function* () {
@@ -249,7 +250,7 @@ export const make = Effect.gen(function* () {
             isPartial:
               count?.isPartial ??
               (isAsked || (yield* figures.amounts(budget.id))?.usedIsPartial !== false),
-            isCountShort,
+            isCountShort: counted !== NOTHING_COUNTED && isCountShort,
             there: count ?? null,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
@@ -529,12 +530,7 @@ export const make = Effect.gen(function* () {
   }).pipe(oneCountAtATime.withPermits(1), quietlyRead);
 
   const lookBeforeTurns = (waiting: ReadonlyArray<Deferred.Deferred<void>>) =>
-    lookWith(NOTHING_COUNTED).pipe(
-      quietlyRead,
-      Effect.ensuring(
-        Effect.forEach(waiting, (looked) => Deferred.succeed(looked, undefined), { discard: true }),
-      ),
-    );
+    lookWith(NOTHING_COUNTED).pipe(quietlyRead, Effect.ensuring(figures.letTurnsStart(waiting)));
 
   const poll = Effect.fn("ThreadBudgetWorker.poll", { attributes: routineSpan })(function* () {
     const sinceMs = (yield* DateTime.now).epochMilliseconds - (lastReadMs ?? -Infinity);

@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { budgetPauseNotice } from "@t3tools/client-runtime/state/thread-status";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -73,7 +74,8 @@ function UsageLimitRecoveryCardContent(props: {
       ? thread.snoozedUntil
       : resetAt;
   const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
-  const code = thread.runtime?.lastErrorCode;
+  const budgetStop = thread.source.budgetStop;
+  const code = goesOnByItself(budgetStop) ? undefined : thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;
@@ -87,7 +89,6 @@ function UsageLimitRecoveryCardContent(props: {
   const resumesUpcoming = canSchedule && scheduled && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
-  const budgetStop = thread.source.budgetStop;
   const budgetPause = budgetPauseNotice(
     budgetStop,
     budgetStop?.until === undefined || resetPassed ? null : formatResetDate(budgetStop.until),

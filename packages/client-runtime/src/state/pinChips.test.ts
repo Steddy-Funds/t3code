@@ -280,7 +280,11 @@ describe("resolvePinChips", () => {
         shell("checking", { overrides: { ...limit, budgetStop: { state: "checking" } } }),
         shell("stopped", { overrides: { ...limit, budgetStop: { state: "stopped" } } }),
       ]);
-      expect(chipOf(chips, "pin").owed).toEqual([key("stopped")]);
+      expect(chipOf(chips, "pin")).toMatchObject({
+        working: [key("paused"), key("checking")],
+        attention: [key("stopped")],
+        owed: [key("stopped")],
+      });
     });
 
     it("owes nothing for a run that completed after an earlier usage limit", () => {

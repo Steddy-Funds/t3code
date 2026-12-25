@@ -9,6 +9,7 @@ import {
   PLAIN_PIN_TAG_DEFINITION,
   type ServerConfig,
 } from "@t3tools/contracts";
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 
@@ -17,6 +18,7 @@ import { arrayElementsEqual, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { resolveThreadRequest } from "./threadStatus.ts";
 
 /** Members are `environmentId:threadId` keys (scopedThreadKey), so a chip holds no thread objects. */
 export interface PinChip {
@@ -122,8 +124,7 @@ function isPinnedShelfThread(
 function runNeedsUser(thread: EnvironmentThreadShell): boolean {
   const run = thread.latestRun;
   if (run === null || run.completedAt === null) return false;
-  const budgetStop = thread.source.budgetStop?.state;
-  if (budgetStop === "paused" || budgetStop === "checking") return false;
+  if (goesOnByItself(thread.source.budgetStop)) return false;
   if (run.status === "interrupted" || run.status === "cancelled") return false;
   return (
     run.status === "failed" ||
@@ -229,6 +230,8 @@ export function resolvePinChips(
       chip.working.push(key);
     } else if (effectiveSnoozed(thread, { now: options.now })) {
       chip.snoozed.push(key);
+    } else if (goesOnByItself(thread.source.budgetStop) && resolveThreadRequest(thread) === null) {
+      chip.working.push(key);
     } else {
       chip.attention.push(key);
       const owed = owedEntries(thread, options.lastVisitedAt(thread));

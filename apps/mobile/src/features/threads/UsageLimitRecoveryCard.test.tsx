@@ -109,6 +109,10 @@ describe("UsageLimitRecoveryCard", () => {
       ...failedThread(resetAt),
       limitRecovery: { runId: "run-1", resetAt, autoResume: budgetStop.state !== "stopped" },
       source: { budgetStop },
+      runtime: {
+        ...failedThread(resetAt).runtime,
+        lastErrorCode: budgetStop.state === "checking" ? CHATGPT_USAGE_LIMIT_CODE : null,
+      },
       snoozedUntil: snoozedUntil ?? null,
     } as unknown as EnvironmentThreadShell;
     const container = document.createElement("div");

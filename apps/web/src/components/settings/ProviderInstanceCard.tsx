@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { outagesOfProvider, providerOutageLabel } from "@t3tools/client-runtime/provider-outages";
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -64,6 +65,8 @@ import {
   seedRowsDraft,
 } from "./ProviderSettingsForm";
 import { ProviderModelsSection } from "./ProviderModelsSection";
+import { ProviderOutageStatusRow } from "./ProviderOutageStatus";
+import { OutageDot } from "../outages/OutageDot";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
@@ -1107,6 +1110,14 @@ export function ProviderInstanceCard({
       <span className={cn("size-1.5 shrink-0 rounded-full", statusStyle.dot)} aria-hidden />
     ) : null;
   const needsAttention = statusKey === "warning" || statusKey === "error";
+  const [firstOutage, ...otherOutages] =
+    enabled && liveProvider?.installed && environmentId !== undefined
+      ? outagesOfProvider({ environmentId, label: displayName }, liveProvider)
+      : [];
+  const outageLabel =
+    firstOutage === undefined || liveProvider === undefined
+      ? null
+      : providerOutageLabel(liveProvider);
   const statusDiagnostic = hasCompatibilityWarning && needsAttention ? summary.detail : null;
   const inlineStatusDetail = hasCompatibilityWarning
     ? compatibility?.status === "broken"
@@ -1272,8 +1283,10 @@ export function ProviderInstanceCard({
               {versionAdvisoryNode}
             </span>
             <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground/80">
-              {statusDotNode && !updateProgress ? (
-                <span className="flex h-[1.45em] shrink-0 items-center">{statusDotNode}</span>
+              {(firstOutage || statusDotNode) && !updateProgress ? (
+                <span className="flex h-[1.45em] shrink-0 items-center">
+                  {firstOutage ? <OutageDot tone={firstOutage.tone} /> : statusDotNode}
+                </span>
               ) : null}
               <ProviderStatusDiagnostic detail={statusDiagnostic}>
                 <span
@@ -1283,6 +1296,8 @@ export function ProviderInstanceCard({
                 >
                   {updateProgress ? (
                     gt`Updating · ${{ progress: updateProgress }}`
+                  ) : outageLabel ? (
+                    m(outageLabel)
                   ) : (
                     <>
                       {summary.headline}
@@ -1362,14 +1377,16 @@ export function ProviderInstanceCard({
   // Provider status gets its own row instead of hanging under the name field.
   const statusContent = (
     <>
-      <ProviderStatusDiagnostic detail={statusDiagnostic}>
-        <div
-          tabIndex={statusDiagnostic ? 0 : undefined}
-          className="flex min-w-0 flex-wrap items-baseline gap-x-1.5"
-        >
-          {editorStatusNode}
-        </div>
-      </ProviderStatusDiagnostic>
+      {firstOutage && !hasCompatibilityWarning ? null : (
+        <ProviderStatusDiagnostic detail={statusDiagnostic}>
+          <div
+            tabIndex={statusDiagnostic ? 0 : undefined}
+            className="flex min-w-0 flex-wrap items-baseline gap-x-1.5"
+          >
+            {editorStatusNode}
+          </div>
+        </ProviderStatusDiagnostic>
+      )}
       {restartNotice ? (
         <p aria-live="polite" className="text-xs leading-snug [overflow-wrap:anywhere]">
           {restartNotice}
@@ -1446,7 +1463,20 @@ export function ProviderInstanceCard({
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
-        <SettingsRow title={gt`Status`} status={statusContent} />
+        {firstOutage ? (
+          <ProviderOutageStatusRow
+            title={gt`Status`}
+            causes={[firstOutage, ...otherOutages]}
+            readOnly={readOnly}
+            offersSignIn={
+              instance.driver !== "codex" || readCodexSetupMode(instance.config) !== "managed"
+            }
+          >
+            {statusContent}
+          </ProviderOutageStatusRow>
+        ) : (
+          <SettingsRow title={gt`Status`} status={statusContent} />
+        )}
         <SettingsRow
           title={gt`Display name`}
           control={
@@ -1608,6 +1638,7 @@ export function ProviderInstanceCard({
               canWritePreferences={canWriteSettings}
               instanceId={instanceId}
               driverKind={driverKind}
+              provider={firstOutage ? liveProvider : undefined}
               models={modelsForDisplay}
               customModels={customModels}
               hiddenModels={hiddenModels}

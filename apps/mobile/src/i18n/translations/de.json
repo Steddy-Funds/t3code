@@ -2639,6 +2639,7 @@
   "51a4f2af5676c203": ["Mit ", ["method"], " anmelden"],
   "dee7577532a78229": "Konto wechseln",
   "d2c60c72dce56502": "Anmelden",
+  "10f7496b4760e1b9": "Abrechnung",
   "e0aa6fd386bfdbbc": "Neuer Thread bei jeder Ausführung",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
@@ -3019,6 +3020,7 @@
   "7ad97e99a67c320a": "wiederherstellen",
   "dbe4d4294fc7cffa": "aus archiv holen",
   "851798a4c85015c2": "Wird geprüft",
+  "5e3c4ceedbdccae0": "Prüfen",
   "776b57ff6b80a04d": "Einstellungen durchsuchen",
   "a2e7c3bdcb180f43": ["Keine Einstellungen für „", ["query"], "“ gefunden."],
   "92d06a062c5b5236": "Umgebung hinzufügen",
@@ -3770,6 +3772,7 @@
   "b3aad2dbbbd74823": "Gastnachricht konnte nicht gesendet werden",
   "3bb3bdfb5d4897f5": "Gastnachricht konnte nicht geschlossen werden",
   "a9c009ddc444e832": "Verwerfen",
+  "3fc73e1c135f838e": "Gerade geprüft",
   "aadab1f6c517e860": "Neu starten",
   "d2643e3da0f25665": ["Zu ", ["machine"], " wechseln"],
   "07e1ec06abd2c4fd": "Senden",
@@ -4797,6 +4800,29 @@
     ["variable"],
     " auf dem Server."
   ],
+  "fc0a92e3d0565472": "Aufgaben von Agenten und Nutzungslimits",
+  "c68479290d273524": "Eine Aufgabe für ein Modell, dessen Nutzungslimit innerhalb dieser Zeit endet, wartet und startet dann. Bei einem längeren Limit wird die Aufgabe abgelehnt, und der Agent erfährt, wann es endet.",
+  "a81fa6c95c3af27b": "Nicht warten",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 Stunde",
+        "other": [["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 Minute",
+        "other": [["minutes"], " Minuten"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Wartet im ursprünglichen Thread",
   "ba8d5d38bac36bdf": "Gesendet",
   "d9fb5f81e4193e31": "Nicht gesendet",
@@ -4966,12 +4992,17 @@
   "f1db5aba0c2017ff": [["label"], " antwortet ", ["via"], " nicht"],
   "961568ec31c542e9": [["first"], " und ", ["second"]],
   "ece098da718ddc46": [["first"], " und ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " oder ", ["second"]],
+  "47bb35494d9554bf": [["first"], " oder ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " an"],
   "c3ebf54d06929c29": [["label"], " aus"],
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
+  "e968b80a38a09e77": ["Seit ", ["time"]],
+  "8f061692e703803d": ["Bis ", ["time"]],
+  "8c03077982024eb2": ["Bis etwa ", ["time"]],
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -13006,6 +13037,7 @@
   "42fe2a15ae1a545c": "vorschau-browser",
   "04999b7c7a17727c": "erledigen",
   "fdd539ba2fe4dd04": "zurückstellen",
+  "57e6431f84386644": "aufgaben von agenten",
   "c574c9ec59fa6145": "nutzungslimits",
   "0fd8b9a4441ca901": "automatisch fortsetzen",
   "4fa5f8de74277060": "thread-verhalten",
@@ -16092,6 +16124,66 @@
   ],
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
+  "32f61b4fa30d9d3e": ["Bei ", ["host"], " anmelden"],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Anmeldung für ", ["provider"], " bei ", ["host"], " erforderlich"],
+        "other": ["Anmeldung für ", ["provider"], " bei ", ["host"], " erforderlich"]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " braucht eine Zahlung"],
+  "66e5508000ed6d10": ["Zahlung bei ", ["host"], " erforderlich"],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " braucht bei ", ["host"], " eine Zahlung"],
+        "other": [["provider"], " brauchen bei ", ["host"], " eine Zahlung"]
+      }
+    ]
+  ],
+  "617eacd73691e907": [["provider"], " hat kein Kontingent mehr"],
+  "2300594b588a7aff": ["Kein Kontingent mehr bei ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " hat bei ", ["host"], " kein Kontingent mehr"],
+        "other": [["provider"], " haben bei ", ["host"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " startet nicht"],
+  "6e53b3a52efda434": ["Kein Login für ", ["provider"], " funktioniert"],
+  "5480cf5032f86bc9": ["Kein Login funktioniert bei ", ["host"]],
+  "d56c9618dc61559d": ["Kein Login für ", ["provider"], " funktioniert bei ", ["host"]],
+  "0fdd5cdc6cf5adf9": "Der Endpunkt nennt keinen Grund. Das Kontingent kann aufgebraucht, der Login abgemeldet oder nach Fehlern pausiert sein.",
+  "685c2360361b4244": [["count"], " laufen nicht"],
+  "bca47fde04306cd2": [["provider"], " ist auf ", ["machine"], " abgemeldet"],
+  "50015ff782515c86": [["provider"], " braucht auf ", ["machine"], " eine Zahlung"],
+  "fb2bdd7fe90d8bce": [["provider"], " hat auf ", ["machine"], " kein Kontingent mehr"],
+  "b0917bc4c4767252": [["provider"], " startet auf ", ["machine"], " nicht"],
+  "8dfcf58a6a5b614f": [["provider"], " ist auf ", ["count"], " Rechnern abgemeldet"],
+  "51da4cd21fceeb66": [["provider"], " braucht auf ", ["count"], " Rechnern eine Zahlung"],
+  "6540bc35ff2fea34": [["provider"], " hat auf ", ["count"], " Rechnern kein Kontingent mehr"],
+  "00f73d05f767083e": [["provider"], " startet auf ", ["count"], " Rechnern nicht"],
+  "1a7478004efc9163": ["Alle Modelle auf ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " auf ", ["machines"]],
+        "other": [["count"], " Modelle auf ", ["machines"]]
+      }
+    ]
+  ],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
   "18df38bcaa1e2e2a": [
     "Die letzten Starts von ",
@@ -16350,6 +16442,7 @@
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "16d131ad0de999e7": "Sandbox stoppen",
   "2de369b3318ad385": [["sandbox"], " stoppen?"],
+  "acc5ab7fd03631f4": "Diese Verbindung kann auf diesem Rechner keine Prüfung starten.",
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
   "44e48f2bee56fafc": "Die Sandbox-Größe dieses Projekts passt nicht",
@@ -16643,6 +16736,158 @@
   ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
+  "24fcbb05d0a2c24e": "Anmeldung erforderlich",
+  "fe84dc5ee88196ab": "Zahlung erforderlich",
+  "751ee64e5a493f47": "Kein Kontingent mehr",
+  "e0941ff9058799bf": "Startet nicht",
+  "0d2499ce34c00616": "Kein Login funktioniert",
+  "204f2736f39abaf1": "Budget des Schlüssels aufgebraucht",
+  "2ef8dc97c180df99": "Abgeschaltet",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Modell ausgefallen"],
+        "other": [["count"], " Modelle ausgefallen"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Abgemeldet seit ", ["time"]],
+  "d38328c72d5ca8d8": ["Anmeldung bei ", ["host"], " erforderlich, seit ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Anmeldung, seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Anmeldung, seit ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Anmeldung bei ", ["host"], ", seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Anmeldung bei ", ["host"], ", seit ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Zahlung, seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Zahlung, seit ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Zahlung erforderlich seit ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat kein Kontingent mehr, seit ", ["time"]],
+        "other": [["count"], " Modelle haben kein Kontingent mehr, seit ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Kein Kontingent mehr seit ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat bis ", ["time"], " kein Kontingent mehr"],
+        "other": [["count"], " Modelle haben bis ", ["time"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Kein Kontingent bis ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat bis etwa ", ["time"], " kein Kontingent mehr"],
+        "other": [["count"], " Modelle haben bis etwa ", ["time"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Kein Kontingent bis etwa ", ["time"]],
+  "c2cb1f5bbb806636": [
+    "Startet seit ",
+    ["time"],
+    " nicht. Die letzten 2 Starts sind fehlgeschlagen."
+  ],
+  "10a14053f644901b": ["Kein Login für ", ["provider"], " funktioniert, seit ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kein Login funktioniert bei ", ["host"], " für ", ["model"], ", seit ", ["time"]],
+        "other": [
+          "Kein Login funktioniert bei ",
+          ["host"],
+          " für ",
+          ["count"],
+          " Modelle, seit ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Kein Login funktioniert bei ", ["host"], ", seit ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Kein Login für ",
+          ["provider"],
+          " funktioniert bei ",
+          ["host"],
+          " für ",
+          ["model"],
+          ", seit ",
+          ["time"]
+        ],
+        "other": [
+          "Kein Login für ",
+          ["provider"],
+          " funktioniert bei ",
+          ["host"],
+          " für ",
+          ["count"],
+          " Modelle, seit ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "Kein Login für ",
+    ["provider"],
+    " funktioniert bei ",
+    ["host"],
+    ", seit ",
+    ["time"]
+  ],
+  "5ad25b4374fa14d4": ["Das Budget dieses Schlüssels ist seit ", ["time"], " aufgebraucht"],
+  "c50de4820e63e39f": ["Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab ", ["time"]],
+  "d03404fb3df8fdd7": [
+    "Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab etwa ",
+    ["time"]
+  ],
+  "c970055802c18e88": "Login abgeschaltet",
+  "a9ca7617462be623": ["Login bei ", ["host"], " abgeschaltet"],
+  "f532a1f0257eb92c": [["provider"], " ist auf ", ["machine"], " seit ", ["time"], " abgemeldet"],
   "57a22d22bafcb893": "Keine Antwort",
   "8721281582dcfc14": "Läuft nicht",
   "dbc0086c962f29f7": "Nicht installiert",

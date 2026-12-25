@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { providerOutageChecks } from "@t3tools/client-runtime/provider-outages";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -6,6 +7,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   AuthProvidersManageScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type EnvironmentId,
   type ServerProvider,
@@ -76,6 +78,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
+  const checkProviderOutages = useAtomCommand(serverEnvironment.checkProviderOutages);
   const [connectionExpanded, setConnectionExpanded] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const pendingRef = useRef(false);
@@ -376,6 +379,16 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           environmentId,
                           input: { refreshModels: true, reloadSecrets: true },
                         });
+                        if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+                          const providers = appAtomRegistry.get(
+                            serverEnvironment.providersValueAtom(environmentId),
+                          );
+                          await Promise.all(
+                            providerOutageChecks(environmentId, providers ?? []).map((target) =>
+                              checkProviderOutages(target),
+                            ),
+                          );
+                        }
                         if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
                         setNotice(gt`Provider status refreshed.`);
                       });

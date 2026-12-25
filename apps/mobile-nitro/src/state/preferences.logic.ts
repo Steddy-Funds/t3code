@@ -3,6 +3,7 @@ import {
   ThreadSwipePreferences,
 } from "@t3tools/client-runtime/state/thread-list";
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { DismissedOutage, OutageDismissals } from "@t3tools/client-runtime/provider-outages";
 import {
   PullRequestListControls,
   PullRequestSavedView,
@@ -293,6 +294,7 @@ const Preferences = Schema.Struct({
   workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
+  providerOutageDismissals: OutageDismissals,
   /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
@@ -357,6 +359,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
   hostPressureDismissals: [],
+  providerOutageDismissals: [],
   connectDevicesSeenThrough: {},
   microphones: [],
   dictationEnabled: true,
@@ -577,6 +580,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Array.isArray(record.hostPressureDismissals) && record.hostPressureDismissals.length > 0
         ? record.hostPressureDismissals.filter(cachedSchemaIs(HostPressureDismissal))
         : DEFAULT_PREFERENCES.hostPressureDismissals,
+    providerOutageDismissals:
+      Array.isArray(record.providerOutageDismissals) && record.providerOutageDismissals.length > 0
+        ? record.providerOutageDismissals.filter(cachedSchemaIs(DismissedOutage))
+        : DEFAULT_PREFERENCES.providerOutageDismissals,
     connectDevicesSeenThrough:
       typeof record.connectDevicesSeenThrough === "object" &&
       record.connectDevicesSeenThrough !== null &&

@@ -150,7 +150,7 @@ import {
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
-import { HostPressurePill } from "./HostPressurePill.tsx";
+import { HomeNotices } from "./HomeNotices.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
@@ -1813,7 +1813,7 @@ function ChatsContent() {
           onClearanceChange={setNoticeClearance}
         />
       ) : (
-        <HostPressurePill
+        <HomeNotices
           onClearanceChange={setNoticeClearance}
           onOpenThread={(target) =>
             selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {

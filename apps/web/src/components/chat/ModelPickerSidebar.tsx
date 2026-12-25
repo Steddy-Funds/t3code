@@ -1,9 +1,11 @@
 import { Toolbar } from "@base-ui/react/toolbar";
+import { providerOutageLabel, providerOutageTone } from "@t3tools/client-runtime/provider-outages";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { OutageDot } from "../outages/OutageDot";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -68,11 +70,16 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const outageTone = providerOutageTone(props.entry.snapshot);
+  const outageLabel = outageTone && providerOutageLabel(props.entry.snapshot);
+  const name = outageLabel
+    ? `${props.entry.displayName} · ${props.messageResolver(outageLabel)}`
+    : props.entry.displayName;
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      : name;
 
   const button = (
     <Toolbar.Button
@@ -98,26 +105,29 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={tooltip}
     >
-      <ProviderInstanceIcon
-        driverKind={props.entry.driverKind}
-        displayName={props.entry.displayName}
-        accentColor={props.entry.accentColor}
-        acpRegistryAgentId={props.entry.acpRegistryAgentId}
-        acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
-        showBadge={showInstanceBadge}
-        badgeText={props.badgeText}
-        className="size-6 z-30"
-        iconClassName="size-5"
-        indicatorBackground={
-          props.hovered && !isDisabled
-            ? "var(--muted)"
-            : props.selected
-              ? "var(--background)"
-              : "color-mix(in oklab, var(--muted) 30%, transparent)"
-        }
-      />
+      <span className="relative inline-flex">
+        <ProviderInstanceIcon
+          driverKind={props.entry.driverKind}
+          displayName={props.entry.displayName}
+          accentColor={props.entry.accentColor}
+          acpRegistryAgentId={props.entry.acpRegistryAgentId}
+          acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
+          showBadge={showInstanceBadge}
+          badgeText={props.badgeText}
+          className="size-6 z-30"
+          iconClassName="size-5"
+          indicatorBackground={
+            props.hovered && !isDisabled
+              ? "var(--muted)"
+              : props.selected
+                ? "var(--background)"
+                : "color-mix(in oklab, var(--muted) 30%, transparent)"
+          }
+        />
+        {outageTone ? <OutageDot tone={outageTone} corner /> : null}
+      </span>
     </Toolbar.Button>
   );
 

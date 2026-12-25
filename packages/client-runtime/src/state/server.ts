@@ -84,6 +84,7 @@ import { mSource, msg, select, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import * as EnvironmentServers from "./environmentServers.ts";
 import {
   EMPTY_SERVER_LIFECYCLE_STATE,
@@ -1027,6 +1028,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly omitRefreshedProviders?: boolean;
   },
 ) {
+  const sessions = createEnvironmentSessionAtoms(runtime);
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   // A manual Refresh holds its own query's reads until new rates land, then forces them past the
@@ -1132,6 +1134,20 @@ export function createServerEnvironmentAtoms<R, E>(
       ),
     ).pipe(Atom.withLabel(`environment-data:server:config:${environmentId}`));
   });
+  const connectedProvidersAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ServerConfig["providers"] | null => {
+      const projection = AsyncResult.getOrElse(
+        get(configProjection({ environmentId, input: {} })),
+        () => null,
+      );
+      const session = AsyncResult.getOrElse(get(sessions.transportSessionAtom(environmentId)), () =>
+        Option.none<RpcSession>(),
+      );
+      return Option.isSome(session) && projection?.snapshotSession === session.value
+        ? projection.config.providers
+        : null;
+    }).pipe(Atom.withLabel(`environment-data:server:connected-providers:${environmentId}`)),
+  );
   const updateStateValueAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) =>
       serverUpdateStateForServerVersion(
@@ -1495,6 +1511,7 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    connectedProvidersAtom,
     skillMentionsAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",

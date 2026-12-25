@@ -135,6 +135,14 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS/Linux only).
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show or hide rows. [Git actions](./source-control.md#show-git-actions) is hidden by default on web and desktop.
 
+## When a model can't run
+
+T3 Code tells you once when a model can't run because of a sign-in, a bill, a usage limit, an agent that doesn't start, or an endpoint with no working login. The notice sits at the bottom of the sidebar, or of the thread list on mobile. One notice covers every model and machine with the same cause.
+
+- **Fix it**: Use **Sign in**, **Billing**, or **Details** on the notice. **Check again** asks the model at once, which can use a small amount of your plan or key. The notice goes away by itself when the model answers.
+- **Dismiss it**: It stays away until the model has worked again on every machine and then stops working once more.
+- **See everything that is out**: **Settings → Providers** says what is out and since when, and the model picker marks each model. A red dot needs you, a grey ring ends by itself. You can still pick a marked model and send to it.
+
 ## Open a thread beside the one you are in
 
 On web and desktop, subagents, side chats, and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) open as a tab in the right panel by default so your main thread stays visible.

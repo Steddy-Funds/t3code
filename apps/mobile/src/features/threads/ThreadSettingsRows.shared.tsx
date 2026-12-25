@@ -1,6 +1,8 @@
+import type { OutageTone } from "@t3tools/client-runtime/provider-outages";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { OutageDot } from "../../components/outages/OutageDot";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -15,6 +17,7 @@ export type ModelRowProps = {
   readonly favoritesLoaded: boolean;
   readonly onToggleFavorite: () => void;
   readonly showProvider?: boolean;
+  readonly outage?: { readonly tone: OutageTone; readonly label: string } | null;
 };
 
 type RowSelectionProps = {
@@ -48,6 +51,7 @@ export function ModelRowContent(
           props.option.label,
           props.showProvider ? props.option.providerLabel : null,
           props.option.subtitle,
+          props.outage?.label,
         ]
           .filter(Boolean)
           .join(", ")}
@@ -119,13 +123,16 @@ export function ModelRowContent(
               </Text>
             ) : null}
           </View>
-          {subtitle ? (
-            <Text
-              className="text-xs text-foreground-muted"
-              numberOfLines={props.labelNumberOfLines}
-            >
-              {subtitle}
-            </Text>
+          {subtitle || props.outage ? (
+            <View className="flex-row items-center gap-1.5">
+              {props.outage ? <OutageDot tone={props.outage.tone} /> : null}
+              <Text
+                className="min-w-0 shrink text-xs text-foreground-muted"
+                numberOfLines={props.labelNumberOfLines}
+              >
+                {[props.outage?.label, subtitle].filter(Boolean).join(" · ")}
+              </Text>
+            </View>
           ) : null}
         </View>
         {props.trailingSelection}

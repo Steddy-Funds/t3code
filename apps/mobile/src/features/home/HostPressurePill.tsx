@@ -65,15 +65,17 @@ const CollapseWarning = createContext<() => void>(() => {});
  */
 export function HostPressurePill(props: {
   readonly onOpenThread: OpenThread;
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
   readonly onCollapsedHeightChange: (height: number) => void;
 }) {
+  const { expanded, onExpandedChange: setExpanded } = props;
   const m = useMessages();
   const configs = useServerConfigs();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const now = useNowMinuteMs();
-  const [expanded, setExpanded] = useState(false);
   // Until preferences load it is unknown what was hidden, so nothing shows rather than flashing.
   const dismissals = AsyncResult.isSuccess(preferences)
     ? (preferences.value.hostPressureDismissals ?? [])

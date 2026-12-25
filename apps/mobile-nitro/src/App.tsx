@@ -57,6 +57,7 @@ import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
+import { installOutageDismissalSettling } from "./state/providerOutages.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
 import { onAppStateChange } from "./platform/deviceSignals.ts";
@@ -174,9 +175,11 @@ export function App() {
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
+    const stopOutageSettling = installOutageDismissalSettling();
     return () => {
       stopDraftFlush();
       stopAgentRowLayout();
+      stopOutageSettling();
       stopShortcuts();
       stopIntents();
       stopShares();

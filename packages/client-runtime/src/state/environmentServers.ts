@@ -34,7 +34,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { resolveProviderSkillSourceKind } from "../providerSkills.ts";
-import { subscribe, subscribeDynamicWithSession } from "../rpc/client.ts";
+import { subscribeDynamicWithSession } from "../rpc/client.ts";
 import { type RpcSession, ServerConfigSubscription } from "../rpc/session.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import * as EnvironmentSessions from "./environmentSessions.ts";
@@ -261,7 +261,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       typeof subscription.environmentThemes === "function"
         ? subscription.environmentThemes(supervisor.target)
         : subscription.environmentThemes === true;
-    const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
+    const configInput = {
       ...(subscription.omitKeybindings === true ? { omitKeybindings: true } : {}),
       ...(keybindingsOverridesOnly
         ? {
@@ -283,9 +283,20 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
       ...(subscription.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
       ...(subscription.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
-    }).pipe(
-      Stream.map((event): Update => (current) => {
-        const next = applyServerConfigProjection(current, event);
+    };
+    const configUpdates = subscribeDynamicWithSession(WS_METHODS.subscribeServerConfig, () =>
+      Effect.succeed(configInput),
+    ).pipe(
+      Stream.map(([session, event]): Update => (current) => {
+        const snapshotSession =
+          event.type === "snapshot" || event.type === "compactSnapshot"
+            ? session
+            : Option.getOrUndefined(current)?.snapshotSession;
+        const next = Option.map(applyServerConfigProjection(current, event), (projection) =>
+          projection.snapshotSession === snapshotSession
+            ? projection
+            : { ...projection, snapshotSession },
+        );
         return fetchedCatalogs.length === 0
           ? next
           : Option.map(next, (projection) =>

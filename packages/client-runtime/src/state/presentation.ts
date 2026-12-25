@@ -21,6 +21,7 @@ import {
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
+import { outageCauses, sameOutageMachines, type OutageMachine } from "../providerOutages.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -115,6 +116,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly connectedProvidersAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<ServerProvider> | null>;
 }) {
   const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -240,6 +244,26 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-presentations-with-providers"));
 
+  const outageMachinesAtom = Atom.make((get): ReadonlyArray<OutageMachine> => {
+    const next = [...get(presentationsWithProvidersAtom)].map(
+      ([environmentId, { entry, serverConfig }]): OutageMachine => {
+        const providers = get(input.connectedProvidersAtom(environmentId));
+        return {
+          environmentId,
+          label: serverConfig?.environment.label ?? entry.target.label,
+          connected: providers !== null,
+          providers: (providers ?? []).filter((provider) => (provider.outages?.length ?? 0) > 0),
+        };
+      },
+    );
+    const previous = Option.getOrNull(get.self<ReadonlyArray<OutageMachine>>());
+    return previous !== null && sameOutageMachines(previous, next) ? previous : next;
+  }).pipe(Atom.withLabel("environment-outage-machines"));
+
+  const outageCausesAtom = Atom.make((get) => outageCauses(get(outageMachinesAtom))).pipe(
+    Atom.withLabel("environment-outage-causes"),
+  );
+
   return {
     presentationAtom,
     connectionAtom,
@@ -248,6 +272,8 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     serverConfigsAtom,
     providersByEnvironmentAtom,
     presentationsWithProvidersAtom,
+    outageMachinesAtom,
+    outageCausesAtom,
   };
 }
 

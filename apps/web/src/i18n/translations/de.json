@@ -153,6 +153,29 @@
     ["variable"],
     " auf dem Server."
   ],
+  "fc0a92e3d0565472": "Aufgaben von Agenten und Nutzungslimits",
+  "c68479290d273524": "Eine Aufgabe für ein Modell, dessen Nutzungslimit innerhalb dieser Zeit endet, wartet und startet dann. Bei einem längeren Limit wird die Aufgabe abgelehnt, und der Agent erfährt, wann es endet.",
+  "a81fa6c95c3af27b": "Nicht warten",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 Stunde",
+        "other": [["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 Minute",
+        "other": [["minutes"], " Minuten"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Wartet im ursprünglichen Thread",
   "ba8d5d38bac36bdf": "Gesendet",
   "d9fb5f81e4193e31": "Nicht gesendet",
@@ -324,6 +347,8 @@
   "f1db5aba0c2017ff": [["label"], " antwortet ", ["via"], " nicht"],
   "961568ec31c542e9": [["first"], " und ", ["second"]],
   "ece098da718ddc46": [["first"], " und ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " oder ", ["second"]],
+  "47bb35494d9554bf": [["first"], " oder ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " an"],
@@ -331,6 +356,9 @@
   "b6bcd5a674924f68": "Pull Requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
+  "e968b80a38a09e77": ["Seit ", ["time"]],
+  "8f061692e703803d": ["Bis ", ["time"]],
+  "8c03077982024eb2": ["Bis etwa ", ["time"]],
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -9967,6 +9995,42 @@
     " zurückgesetzt"
   ],
   "617eacd73691e907": [["provider"], " hat kein Kontingent mehr"],
+  "2300594b588a7aff": ["Kein Kontingent mehr bei ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " hat bei ", ["host"], " kein Kontingent mehr"],
+        "other": [["provider"], " haben bei ", ["host"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " startet nicht"],
+  "6e53b3a52efda434": ["Kein Login für ", ["provider"], " funktioniert"],
+  "5480cf5032f86bc9": ["Kein Login funktioniert bei ", ["host"]],
+  "d56c9618dc61559d": ["Kein Login für ", ["provider"], " funktioniert bei ", ["host"]],
+  "0fdd5cdc6cf5adf9": "Der Endpunkt nennt keinen Grund. Das Kontingent kann aufgebraucht, der Login abgemeldet oder nach Fehlern pausiert sein.",
+  "685c2360361b4244": [["count"], " laufen nicht"],
+  "bca47fde04306cd2": [["provider"], " ist auf ", ["machine"], " abgemeldet"],
+  "50015ff782515c86": [["provider"], " braucht auf ", ["machine"], " eine Zahlung"],
+  "fb2bdd7fe90d8bce": [["provider"], " hat auf ", ["machine"], " kein Kontingent mehr"],
+  "b0917bc4c4767252": [["provider"], " startet auf ", ["machine"], " nicht"],
+  "8dfcf58a6a5b614f": [["provider"], " ist auf ", ["count"], " Rechnern abgemeldet"],
+  "51da4cd21fceeb66": [["provider"], " braucht auf ", ["count"], " Rechnern eine Zahlung"],
+  "6540bc35ff2fea34": [["provider"], " hat auf ", ["count"], " Rechnern kein Kontingent mehr"],
+  "00f73d05f767083e": [["provider"], " startet auf ", ["count"], " Rechnern nicht"],
+  "1a7478004efc9163": ["Alle Modelle auf ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " auf ", ["machines"]],
+        "other": [["count"], " Modelle auf ", ["machines"]]
+      }
+    ]
+  ],
   "8e06c110d8bdbf7b": [["model"], " verwenden"],
   "2609a5de095121e5": "Hinweis zum Ersatzmodell schließen",
   "5050d02bde9c371f": "Sichtbarkeit der Kontobezeichnung umschalten",
@@ -13311,6 +13375,28 @@
   "7b87ecd5d1497d56": "die Anmeldeseite",
   "e960190b2d7ffefd": [["host"], " geöffnet"],
   "32f61b4fa30d9d3e": ["Bei ", ["host"], " anmelden"],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Anmeldung für ", ["provider"], " bei ", ["host"], " erforderlich"],
+        "other": ["Anmeldung für ", ["provider"], " bei ", ["host"], " erforderlich"]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " braucht eine Zahlung"],
+  "66e5508000ed6d10": ["Zahlung bei ", ["host"], " erforderlich"],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " braucht bei ", ["host"], " eine Zahlung"],
+        "other": [["provider"], " brauchen bei ", ["host"], " eine Zahlung"]
+      }
+    ]
+  ],
   "f1163af4ee00a757": [
     "Schließe die Anmeldung bei ",
     ["host"],
@@ -13604,6 +13690,8 @@
     " hinzu."
   ],
   "f5d986fad54b4670": "Zu PATH hinzufügen",
+  "5e3c4ceedbdccae0": "Prüfen",
+  "acc5ab7fd03631f4": "Diese Verbindung kann auf diesem Rechner keine Prüfung starten.",
   "7f5a37821edc1814": "Erlaubt",
   "86a2917f997a6e61": "Erlauben",
   "7293917d0331ceb3": "Berechtigungen konnten nicht geprüft werden. Wir versuchen es automatisch erneut.",
@@ -18519,6 +18607,7 @@
   "aabe73827bb155fc": "In der Auswahl angezeigt",
   "703c4066fe412be9": [["name"], " aus Favoriten entfernen"],
   "ff2683cc0fc0098e": [["name"], " zu Favoriten hinzufügen"],
+  "279a3c537364c80e": "Ausgefallen",
   "f3f28e2408689268": "benutzerdefiniert",
   "6b8b811cc2ca7614": [["name"], " in der Modellauswahl anzeigen"],
   "1f52ac7bf9eba697": "Benutzerdefiniertes Modell hinzufügen",
@@ -18526,6 +18615,8 @@
   "f3208165e06efd92": "Nach unten",
   "b6ad307ba765d6f4": "Name und Optionen bearbeiten",
   "082c6baa31baf1c7": "Benutzerdefiniertes Modell entfernen",
+  "3fc73e1c135f838e": "Gerade geprüft",
+  "600433e7972a7e75": "Abrechnung",
   "6dd647ab5f06aad0": "Startargumente",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR-Pfad",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
@@ -18599,6 +18690,7 @@
   "f5e6fabea1e206a2": "Anbietereinstellungen sind nicht verfügbar",
   "716c9edf77921ec7": "Es wird geprüft, was diese Sitzung ändern darf.",
   "a86874fadf5bd02d": ["Warte auf die Konfiguration von ", ["environment"], "."],
+  "0094e091e78b507a": "braucht Aufmerksamkeit",
   "d9a5354fa8141ace": "Gerät nicht verfügbar",
   "048f85ecd7dc17b2": "Verbinde dieses Gerät erneut, um seinen Anbieter einzurichten, oder wähle ein anderes Gerät.",
   "1270f500ab82a525": "Keine verbundenen Geräte",
@@ -21472,6 +21564,8 @@
   "5930c9e40418961b": "Aufgaben von Agenten auf dem Rechner",
   "c7cc3cd514a558e4": "Subagent untergeordneter Thread Grenze höchste Berechtigungen Laufzeitmodus",
   "fab797610f6e1fe3": "Aufgaben von Agenten in Sandboxes",
+  "cd19901ce59764de": "Minuten, die Aufgaben von Agenten auf ein Nutzungslimit warten",
+  "c6228500ba1b2b95": "delegate subagent aufgabe agent thread nutzung nutzungslimit kontingent warten start zurücksetzen",
   "07b88f0e514ec75b": "Farbschema",
   "814fc53dfb629524": "darstellung hell dunkel system modus",
   "8892e553d5365d77": "Designs",
@@ -25111,6 +25205,7 @@
   "677caf80530e2f73": "Bis morgen",
   "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
   "cf32214a4f037913": "Threads",
+  "7de81d1e9977dcf1": "Ausblenden, bis es vorbei ist",
   "62580a33fad60aa7": [["count"], " snoozed"],
   "30a448765ff98f35": [["label"], ": ", ["counts"]],
   "88275480dffe412d": [["label"], ", ", ["count"]],
@@ -27113,6 +27208,158 @@
   ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
+  "24fcbb05d0a2c24e": "Anmeldung erforderlich",
+  "fe84dc5ee88196ab": "Zahlung erforderlich",
+  "751ee64e5a493f47": "Kein Kontingent mehr",
+  "e0941ff9058799bf": "Startet nicht",
+  "0d2499ce34c00616": "Kein Login funktioniert",
+  "204f2736f39abaf1": "Budget des Schlüssels aufgebraucht",
+  "2ef8dc97c180df99": "Abgeschaltet",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Modell ausgefallen"],
+        "other": [["count"], " Modelle ausgefallen"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Abgemeldet seit ", ["time"]],
+  "d38328c72d5ca8d8": ["Anmeldung bei ", ["host"], " erforderlich, seit ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Anmeldung, seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Anmeldung, seit ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Anmeldung bei ", ["host"], ", seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Anmeldung bei ", ["host"], ", seit ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " braucht eine Zahlung, seit ", ["time"]],
+        "other": [["count"], " Modelle brauchen eine Zahlung, seit ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Zahlung erforderlich seit ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat kein Kontingent mehr, seit ", ["time"]],
+        "other": [["count"], " Modelle haben kein Kontingent mehr, seit ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Kein Kontingent mehr seit ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat bis ", ["time"], " kein Kontingent mehr"],
+        "other": [["count"], " Modelle haben bis ", ["time"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Kein Kontingent bis ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " hat bis etwa ", ["time"], " kein Kontingent mehr"],
+        "other": [["count"], " Modelle haben bis etwa ", ["time"], " kein Kontingent mehr"]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Kein Kontingent bis etwa ", ["time"]],
+  "c2cb1f5bbb806636": [
+    "Startet seit ",
+    ["time"],
+    " nicht. Die letzten 2 Starts sind fehlgeschlagen."
+  ],
+  "10a14053f644901b": ["Kein Login für ", ["provider"], " funktioniert, seit ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kein Login funktioniert bei ", ["host"], " für ", ["model"], ", seit ", ["time"]],
+        "other": [
+          "Kein Login funktioniert bei ",
+          ["host"],
+          " für ",
+          ["count"],
+          " Modelle, seit ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Kein Login funktioniert bei ", ["host"], ", seit ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Kein Login für ",
+          ["provider"],
+          " funktioniert bei ",
+          ["host"],
+          " für ",
+          ["model"],
+          ", seit ",
+          ["time"]
+        ],
+        "other": [
+          "Kein Login für ",
+          ["provider"],
+          " funktioniert bei ",
+          ["host"],
+          " für ",
+          ["count"],
+          " Modelle, seit ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "Kein Login für ",
+    ["provider"],
+    " funktioniert bei ",
+    ["host"],
+    ", seit ",
+    ["time"]
+  ],
+  "5ad25b4374fa14d4": ["Das Budget dieses Schlüssels ist seit ", ["time"], " aufgebraucht"],
+  "c50de4820e63e39f": ["Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab ", ["time"]],
+  "d03404fb3df8fdd7": [
+    "Das Budget dieses Schlüssels ist aufgebraucht. Wieder offen ab etwa ",
+    ["time"]
+  ],
+  "c970055802c18e88": "Login abgeschaltet",
+  "a9ca7617462be623": ["Login bei ", ["host"], " abgeschaltet"],
+  "f532a1f0257eb92c": [["provider"], " ist auf ", ["machine"], " seit ", ["time"], " abgemeldet"],
   "57a22d22bafcb893": "Keine Antwort",
   "8721281582dcfc14": "Läuft nicht",
   "dbc0086c962f29f7": "Nicht installiert",

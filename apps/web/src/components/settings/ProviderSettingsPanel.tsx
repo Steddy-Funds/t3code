@@ -3,10 +3,16 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@t3tools/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  machineNeedsAction,
+  providerOutageChecks,
+  withRefusedSignIn,
+} from "@t3tools/client-runtime/provider-outages";
 import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import {
   errorDisplayMessage,
@@ -73,6 +79,7 @@ import {
 } from "../../state/server";
 import { useEnvironmentSessionState } from "../../state/session";
 import { useProjects } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import {
@@ -85,6 +92,7 @@ import {
   isProviderUpdateActive,
   type ProviderSettingsUpdateCandidate,
 } from "../ProviderUpdateLaunchNotification.logic";
+import { OutageDot } from "../outages/OutageDot";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
 import {
@@ -351,6 +359,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
   const { environments, isReady } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const searchTargetId = useSettingsSearchTargetId();
+  const outageMachines = useAtomValue(environmentPresentations.outageMachinesAtom);
   const options = buildProviderEnvironmentOptions(
     environments,
     primaryEnvironmentId,
@@ -420,6 +429,13 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
           }}
         >
           {options.map((environment) => {
+            const needsAction =
+              environment.connection.phase === "connected" &&
+              machineNeedsAction(
+                outageMachines.find(
+                  ({ environmentId }) => environmentId === environment.environmentId,
+                )?.providers ?? [],
+              );
             const machine = resolveEnvironmentMachineKind(environment.serverConfig);
             const detail = providerEnvironmentDetail(environment, m);
             const statusText = connectionStatusTitle(environment.connection, m);
@@ -440,9 +456,12 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
                         dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
                         pingClassName={connectionPhasePingClassName(environment.connection.phase)}
                       />
+                    ) : needsAction ? (
+                      <OutageDot tone="act" />
                     ) : null}
                     <span className="sr-only">
                       {detail}, {statusText}
+                      {needsAction ? `, ${gt`needs attention`}` : null}
                     </span>
                   </Toggle>
                 }
@@ -608,6 +627,9 @@ export function EnvironmentProviderSettings({
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const checkProviderOutages = useAtomCommand(serverEnvironment.checkProviderOutages, {
+    reportFailure: false,
+  });
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
     reportFailure: false,
   });
@@ -686,6 +708,14 @@ export function EnvironmentProviderSettings({
         environmentId: refreshedEnvironmentId,
         input: { refreshModels: true, reloadSecrets: true },
       });
+      if (readEnvironmentScope(refreshedEnvironmentId, AuthOrchestrationOperateScope)) {
+        const checks = providerOutageChecks(
+          refreshedEnvironmentId,
+          registry.get(serverEnvironment.providersValueAtom(refreshedEnvironmentId)) ??
+            EMPTY_SERVER_PROVIDERS,
+        );
+        await Promise.all(checks.map((target) => checkProviderOutages(target)));
+      }
       refreshingRef.current = false;
       setIsRefreshingProviders(false);
       if (result._tag === "Success") {
@@ -1393,6 +1423,7 @@ function ProviderInstanceRow({
     mode === "editor" && liveProvider?.driver === "acpRegistry"
       ? allProjects.filter((project) => project.environmentId === environmentId)
       : undefined;
+  const signInProvider = liveProvider && withRefusedSignIn(liveProvider);
   const instance = explicitInstance ?? { driver };
   const driverOption = providerClients.get(driver);
   const updateCandidate =
@@ -1460,7 +1491,7 @@ function ProviderInstanceRow({
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
-            provider={liveProvider}
+            provider={signInProvider}
             binaryPath={configuredBinaryPath(instance.config)}
             authMethod={readAntigravityAuthMethod(instance.config)}
             enabled={resolveProviderInstanceEnabled(instance)}
@@ -1473,7 +1504,7 @@ function ProviderInstanceRow({
           <CodexSetupSection
             environmentId={environmentId}
             instanceId={instanceId}
-            provider={liveProvider}
+            provider={signInProvider}
             mode={codexSetupMode}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
@@ -1497,7 +1528,7 @@ function ProviderInstanceRow({
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
-            provider={liveProvider}
+            provider={signInProvider}
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
@@ -1505,15 +1536,15 @@ function ProviderInstanceRow({
           />
         ) : mode === "editor" &&
           !readOnly &&
-          liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
-            (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
+          signInProvider &&
+          (signInProvider.setup?.canAuthenticate ||
+            (signInProvider.driver === "acpRegistry" && signInProvider.installed)) ? (
           <ProviderAuthenticationSection
             key={`${environmentId}:${instanceId}`}
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
-            provider={liveProvider}
+            provider={signInProvider}
             readOnly={readOnly}
           />
         ) : mode === "editor" &&

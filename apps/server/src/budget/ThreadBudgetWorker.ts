@@ -18,9 +18,14 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import { withFigures } from "./budgetChange.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
+import { isHeldOut, withoutLoops } from "./budgetLines.ts";
+import * as BudgetLinesHere from "./BudgetLinesHere.ts";
+import * as BudgetLinks from "./BudgetLinks.ts";
+import type { LinkedCount } from "./budgetMachines.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import {
@@ -35,20 +40,31 @@ import {
   userEventsOf,
   warningOf,
 } from "./budgetPolicy.ts";
+import { leftUsdOf, oversOf } from "./budgetSets.ts";
+import {
+  type BudgetStop,
+  lineStopsOf,
+  lineThreadsOf,
+  pairKey,
+  stopsOf,
+  stoppedThreadsByLink,
+} from "./budgetStops.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 import {
   changedText,
   dueNoticeOf,
   lateAgentText,
   moneyOf,
-  stopLine,
   warningSummary,
   warningText,
 } from "./budgetText.ts";
 import {
+  areAtRest,
   type BudgetThread,
   type BudgetTree,
   childrenOf,
+  COUNT_AT_REST_EVERY_MS,
+  countedAtRest,
   dueAboveOf,
   isTopThread,
   managersOf,
@@ -57,7 +73,6 @@ import {
 import { type WriteBudget, writeBudgetWith } from "./budgetWrites.ts";
 
 const READ_EVERY_MS = 30_000;
-const COUNT_AT_REST_EVERY_MS = 10 * 60_000;
 const KEEP_SHARE = 0.05;
 const KEEP_USD_WITHOUT_AMOUNT = 5;
 
@@ -87,6 +102,7 @@ interface Budgeted {
   readonly isTop: boolean;
   readonly isPartial: boolean;
   readonly isCountShort: boolean;
+  readonly there: LinkedCount | null;
   readonly standing: BudgetStanding;
   readonly under: ReadonlyArray<BudgetThread>;
   readonly isAtWork: boolean;
@@ -105,15 +121,15 @@ const noticeParts = (
 const stopParts = (one: Budgeted) =>
   noticeParts(one, { isMoney: one.standing.isOutOfMoney, isDue: one.standing.isOutOfTime });
 
-const pairKey = ({ threadId, budgetId }: BudgetPauses.BudgetStoppedThread) =>
-  `${budgetId} ${threadId}`;
-
 export const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
   const counting = yield* BudgetCounting.BudgetCounting;
   const figures = yield* BudgetFigures.BudgetFigures;
   const messages = yield* BudgetMessages.BudgetMessages;
   const pauses = yield* BudgetPauses.BudgetPauses;
+  const here = yield* BudgetLinesHere.BudgetLinesHere;
+  const links = yield* BudgetLinks.BudgetLinks;
+  const keys = yield* BudgetAppKeys.BudgetAppKeys;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const write = writeBudgetWith(yield* Orchestrator.OrchestratorV2);
@@ -163,9 +179,7 @@ export const make = Effect.gen(function* () {
     });
     const children = childrenOf(tree);
     const isDueForCount = (thread: BudgetThread) => {
-      const isAtRest =
-        (thread.isSettled || thread.isArchived) &&
-        ![thread, ...threadsUnder(children, thread.id)].some(({ isAtWork }) => isAtWork);
+      const isAtRest = areAtRest([thread], threadsUnder(children, thread.id));
       const countedAtMs = countedAt.get(thread.id) ?? -Infinity;
       return !isAtRest || now.epochMilliseconds - countedAtMs >= COUNT_AT_REST_EVERY_MS;
     };
@@ -184,7 +198,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     for (const id of countedAt.keys()) if (!tree.has(id)) countedAt.delete(id);
-    for (const id of counts.keys()) countedAt.set(id, now.epochMilliseconds);
+    for (const [id, count] of counts) countedAt.set(id, countedAtRest(count, now));
     return yield* Effect.forEach(threads, (thread) =>
       Effect.gen(function* () {
         const budget = yield* pullForward(tree, thread, settings, now).pipe(
@@ -209,6 +223,7 @@ export const make = Effect.gen(function* () {
               (toCount.has(thread.id) ||
                 (yield* figures.amounts(budget.id))?.usedIsPartial !== false),
             isCountShort,
+            there: count ?? null,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
             isAtWork: thread.isAtWork || under.some((child) => child.isAtWork),
@@ -250,51 +265,35 @@ export const make = Effect.gen(function* () {
   });
 
   const stopAll = Effect.fn("ThreadBudgetWorker.stopAll")(function* (
-    out: ReadonlyArray<Budgeted>,
-    isOutNow: ReadonlySet<ThreadBudgetId>,
+    stops: ReadonlyArray<BudgetStop>,
+    isStillOut: (at: BudgetPauses.BudgetStoppedThread) => boolean,
     stopped: ReadonlyArray<BudgetPauses.BudgetStoppedThread>,
     isStopped: ReadonlySet<string>,
   ) {
     const wanted = new Map(
-      out.flatMap((one) =>
-        [one.thread, ...one.under]
-          .filter(({ isArchived }) => !isArchived)
-          .toSorted((a, b) => Number(b.isAtWork) - Number(a.isAtWork))
-          .map((thread) => {
-            const at = { threadId: thread.id, budgetId: one.budget.id };
-            return [pairKey(at), { at, one, thread }] as const;
-          }),
-      ),
+      stops
+        .filter(({ thread: { isArchived } }) => !isArchived)
+        .toSorted((a, b) => Number(b.thread.isAtWork) - Number(a.thread.isAtWork))
+        .map((stop) => [pairKey(stop.at), stop] as const),
     );
     yield* Effect.forEach(
-      stopped.filter(({ budgetId }) => !isOutNow.has(budgetId)),
+      stopped.filter((at) => !isStillOut(at)),
       (at) => pauses.goOn(at).pipe(quietly(at.threadId)),
       { discard: true },
     );
     yield* Effect.forEach(
       [...wanted].filter(([key]) => !isStopped.has(key)),
-      ([, { at, one, thread }]) =>
+      ([, { at, thread, key, text, notice }]) =>
         Effect.gen(function* () {
-          const parts = stopParts(one);
-          const above =
-            thread.id === one.thread.id
-              ? null
-              : { environmentId: hereId, threadId: one.thread.id, title: one.thread.title };
-          const notice: ThreadBudgetNotice = {
-            kind: "stopped",
-            budgetId: one.budget.id,
-            ...parts,
-            above,
-          };
           if (thread.isAtWork || !thread.isSettled)
             yield* messages.line(thread.id, {
-              key: `budget-stop:${one.budget.id}:${one.budget.changedAt.epochMilliseconds}`,
+              key,
               title: "Budget",
-              text: stopLine(parts, above),
+              text,
               level: "warning",
               notice,
             });
-          yield* pauses.stop({ ...at, isAtDueDate: parts.money === null });
+          yield* pauses.stop({ ...at, isAtDueDate: notice.money === null && notice.due !== null });
         }).pipe(quietly(at.threadId)),
       { discard: true },
     );
@@ -335,12 +334,15 @@ export const make = Effect.gen(function* () {
     tree: BudgetTree,
     one: Budgeted,
     now: DateTime.Utc,
-  ) {
+  ): Effect.fn.Return<BudgetLinesHere.ManagedElsewhere | null> {
     const { thread, budget, standing, isAtWork } = one;
-    const wake = managerWakeOf(budget, standing);
+    const { linkSessionId } = thread;
     const dueAt = dueOf(budget);
     const manager = managersOf(tree, thread.id).find(({ isArchived }) => !isArchived);
-    if (wake === null || dueAt === null || manager === undefined || !isAtWork) return;
+    const remoteManager = manager === undefined ? thread.remoteManager : null;
+    const managerId = manager?.id ?? remoteManager?.threadId;
+    if (dueAt === null || managerId === undefined || !isAtWork) return null;
+    const wake = managerWakeOf(budget, standing);
     const words = messages.lastWords(thread.id).pipe(
       Effect.map((lastWords) => ({
         text: lateAgentText({
@@ -349,13 +351,23 @@ export const make = Effect.gen(function* () {
           dueAt,
           now,
           usedUsd: standing.usedUsd,
-          isSecond: wake.isSecond,
+          isSecond: wake?.isSecond ?? false,
           lastWords,
         }),
         summary: `"${thread.title}" is late`,
       })),
     );
-    yield* messages.wake(manager.id, wake.key, words);
+    if (remoteManager === null) {
+      if (wake !== null) yield* messages.wake(managerId, wake.key, words);
+      return null;
+    }
+    if (linkSessionId === null) return null;
+    const late =
+      wake === null ? null : { managerThreadId: managerId, key: wake.key, ...(yield* words) };
+    if (remoteManager.environmentId !== hereId)
+      return { linkSessionId, environmentId: remoteManager.environmentId, dueAt, late };
+    if (late !== null) yield* links.wakeManagerHere(linkSessionId, late);
+    return null;
   });
 
   const handle = Effect.fn("ThreadBudgetWorker.handle")(function* (
@@ -367,9 +379,10 @@ export const make = Effect.gen(function* () {
   ) {
     const { thread, standing, isTop, isAtWork, isCountShort } = one;
     let { budget } = one;
+    let managedElsewhere: BudgetLinesHere.ManagedElsewhere | null = null;
     if (!isOut(one) && !isStoppedAbove) {
       budget = yield* warn(one, settings, now);
-      if (!isTop) yield* wakeManager(tree, one, now);
+      if (!isTop) managedElsewhere = yield* wakeManager(tree, one, now);
     }
     if (isTop)
       for (const { kinds, key } of userEventsOf(budget, standing, settings))
@@ -378,14 +391,26 @@ export const make = Effect.gen(function* () {
     const keepEvery = budget.usd === null ? KEEP_USD_WITHOUT_AMOUNT : budget.usd * KEEP_SHARE;
     if (isCountShort || standing.usedUsd - budget.usedUsd >= keepEvery)
       yield* write(thread.id, budget, { ...budget, usedUsd: standing.usedUsd });
+    return managedElsewhere;
   });
 
   const look = Effect.fn("ThreadBudgetWorker.look")(function* () {
-    const [budgetIds, stopped] = yield* Effect.all([store.withBudget, pauses.stopped]);
-    if (budgetIds.length + stopped.length === 0) return yield* figures.keep([]);
+    const [budgetIds, linedIds, stopped] = yield* Effect.all([
+      store.withBudget,
+      here.lined,
+      pauses.stopped,
+    ]);
+    if (budgetIds.length + linedIds.length + stopped.length === 0) {
+      yield* figures.keep([]);
+      yield* here.keepManaged([]);
+      yield* here.keepStopped(new Map());
+      yield* links.sync([]);
+      return yield* keys.sync([]);
+    }
     const { budgets: settings } = yield* serverSettings.getSettings;
     const now = yield* DateTime.now;
-    const tree = yield* store.treeOf(budgetIds);
+    const tree = yield* store.treeOf([...new Set([...budgetIds, ...linedIds])]);
+    const lines = yield* here.held(tree, now);
     const all = yield* readBudgets(tree, budgetIds, settings, now);
     yield* figures.keep(
       all.map(({ thread, budget, standing, isPartial }): ThreadBudgetAmounts => ({
@@ -397,9 +422,21 @@ export const make = Effect.gen(function* () {
         stopAt: standing.stopAt,
       })),
     );
+    const held = withoutLoops(
+      hereId,
+      lines,
+      new Map(
+        all.map(({ budget, standing }) => [
+          budget.id,
+          { ...standing, via: [], changedAt: budget.changedAt, leftUsd: leftUsdOf(standing) },
+        ]),
+      ),
+    );
     const isStopped = new Set(stopped.map(pairKey));
     const outNow = all.filter(isOut);
     const outIds = new Set(outNow.map(({ thread }) => thread.id));
+    const heldOut = held.filter(isHeldOut);
+    const underHeldOut = new Set(heldOut.flatMap(lineThreadsOf).map(({ id }) => id));
     const recorded = yield* Effect.forEach(all, (one) =>
       recordStop(tree, one, isStopped, settings, now).pipe(
         Effect.map((after) => [after]),
@@ -410,24 +447,42 @@ export const make = Effect.gen(function* () {
         ),
       ),
     ).pipe(Effect.map((some) => some.flat()));
-    yield* Effect.forEach(
-      recorded,
-      (one) =>
-        handle(
-          tree,
-          one,
+    const managed = yield* Effect.forEach(recorded, (one) =>
+      handle(
+        tree,
+        one,
+        underHeldOut.has(one.thread.id) ||
           managersOf(tree, one.thread.id).some(({ id }) => outIds.has(id)),
-          settings,
-          now,
-        ).pipe(quietly(one.thread.id)),
-      { discard: true },
+        settings,
+        now,
+      ).pipe(quietly(one.thread.id)),
     );
+    const budgetsOut = new Set<ThreadBudgetId>(outNow.map(({ budget }) => budget.id));
+    const heldPairs = new Set(
+      heldOut.flatMap((one) =>
+        lineThreadsOf(one).map(({ id }) => pairKey({ threadId: id, budgetId: one.line.id })),
+      ),
+    );
+    const stops = [
+      ...recorded
+        .filter(isOut)
+        .flatMap((one) => stopsOf(hereId, { ...one, parts: stopParts(one) })),
+      ...lineStopsOf(held),
+    ];
     yield* stopAll(
-      recorded.filter(isOut),
-      new Set(outNow.map(({ budget }) => budget.id)),
+      stops,
+      (at) => budgetsOut.has(at.budgetId) || heldPairs.has(pairKey(at)),
       stopped,
       isStopped,
     );
+    const heldByLoad = new Set(
+      stopped.filter(({ isHeldByLoad }) => isHeldByLoad).map(({ threadId }) => threadId),
+    );
+    yield* here.keepStopped(stoppedThreadsByLink(stops, (id) => heldByLoad.has(id)));
+    const overs = oversOf(hereId, tree, all, held);
+    yield* here.keepManaged(managed.flatMap((one) => one ?? []));
+    yield* keys.sync(overs);
+    yield* links.sync(overs);
   });
 
   const refresh = Effect.gen(function* () {

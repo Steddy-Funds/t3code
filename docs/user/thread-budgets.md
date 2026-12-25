@@ -35,6 +35,9 @@ The thread shows **Out of budget** or **Past due**, and a line in the chat says 
 
 - **Go on**: Choose **Let it go on** above the composer, or say how much more it gets. Raising the amount or the date does the same.
 - **Just ask something**: Your message still gets an answer. The rest stays stopped.
+- **Stopped by a budget on a linked machine**: It stays stopped when the link runs out. To let it go on without that machine, open **Settings → Sharing & access** where the thread is and revoke the link under **Authorized clients**. In the mobile app, choose **Remove** under **Settings → Connections**.
+- **A linked machine that moved to a new address**: Linking it again leaves the old link on it. Revoke that one there, in **Settings → Sharing & access**. The threads it stopped go on after 2 minutes.
+- **A linked machine with an older T3 Code**: A budget stops the subagents working there, but doesn't count or stop separate threads your agents start there. Update that machine to include them.
 
 ## Agents under a thread
 

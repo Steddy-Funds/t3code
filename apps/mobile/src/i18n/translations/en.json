@@ -11764,6 +11764,36 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "f7b7925a1f069786": "Try again before leaving this screen.",
   "126e9cbfa92cec84": "Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.",
+  "f8d4c476090f9a7f": ["Linked to ", ["environment"]],
+  "4705deaef3d4efeb": "Could not remove the link",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This link ran out but still stops ", ["count"], " thread."],
+        "other": ["This link ran out but still stops ", ["count"], " threads."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget there stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          ["count"],
+          " threads that a budget there stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Remove",
+  "bc8f9473b1100ba6": "Remove",
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "c3aeaa45820bf6e8": "Got it",
@@ -14832,6 +14862,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "652e3e4292197762": "Only when a thread needs you",
   "c484a6192b725afd": "Approvals, questions and failures. Finished turns stay quiet.",
   "733b1f24386eec96": "Couldn't update notifications",
@@ -15165,6 +15200,46 @@
       {
         "one": ["Tried to use machine buckets ", ["count"], " time"],
         "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the thread budget ", ["count"], " time"],
+        "other": ["Read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the thread budget ", ["count"], " time"],
+        "other": ["Tried to read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set the thread budget ", ["count"], " time"],
+        "other": ["Set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set the thread budget ", ["count"], " time"],
+        "other": ["Tried to set the thread budget ", ["count"], " times"]
       }
     ]
   ],

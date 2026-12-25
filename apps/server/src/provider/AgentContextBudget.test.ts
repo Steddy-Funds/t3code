@@ -23,6 +23,8 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
@@ -410,6 +412,8 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerUnbound),
+  Layer.provide(ThreadBudgets.layerNone),
+  Layer.provide(UserClock.layerOf(null)),
   Layer.provide(AppKeys.layerNone),
 );
 

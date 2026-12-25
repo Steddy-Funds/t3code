@@ -72,6 +72,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -83,6 +84,8 @@ import { rawTarget } from "../compute/Policy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import type { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -116,8 +119,13 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import { agentThreadStart } from "./ThreadPlace.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
+import * as McpToolAccess from "./McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+import * as ThreadBudgetHandlers from "./toolkits/threadBudget/handlers.ts";
+import { liveBudgets } from "./toolkits/threadBudget/liveBudgets.testkit.ts";
+import { recordingBudgets } from "./toolkits/threadBudget/recordingBudgets.testkit.ts";
+import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./toolkits/threadBudget/tools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -516,6 +524,19 @@ const layerOrchestratorMcp = (
   return layer;
 };
 
+const newYork = { timeZone: "America/New_York", hour12: true };
+
+type BudgetsLayer = Layer.Layer<
+  ThreadBudgets,
+  never,
+  | EventSink.EventSinkV2
+  | Orchestrator.OrchestratorV2
+  | ProjectionStore.ProjectionStoreV2
+  | ServerEnvironment.ServerEnvironment
+  | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
+>;
+
 const layerIsolatedMcpEnvironment = (options: {
   readonly name: string;
   readonly runtimePolicyOverride?: { readonly cwd?: string };
@@ -530,6 +551,7 @@ const layerIsolatedMcpEnvironment = (options: {
     orchestrator: Orchestrator.OrchestratorV2["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
   readonly checkStart?: DelegateLaunches.DelegateLaunches["Service"]["check"];
+  readonly budgets?: BudgetsLayer;
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
@@ -619,6 +641,8 @@ const layerIsolatedMcpEnvironment = (options: {
     Layer.provide(layerThreads),
     Layer.provide(layerRemote),
     Layer.provide(layerLaunches),
+    Layer.provide(options.budgets ?? Layer.empty),
+    Layer.provide(UserClock.layerOf(newYork)),
     Layer.provideMerge(layerSupport),
     Layer.fresh,
   );
@@ -3909,6 +3933,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
       readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
       readonly signedOut?: ProviderInstanceId;
+      readonly budgets?: BudgetsLayer;
     }) => {
       const instanceIds = [
         codexInstanceId,
@@ -3919,6 +3944,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       return layerIsolatedMcpEnvironment({
         name: options.name,
         checkStart: options.checkStart,
+        ...(options.budgets && { budgets: options.budgets }),
         adapters: instanceIds.map((id) => makeStubAdapter(id, driver)),
         settings: {
           providerInstances: Object.fromEntries(
@@ -4249,6 +4275,171 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(yield* threadsMade, 3);
       }).pipe(Effect.provide(layerOut({ name: "mcp-out-replay", ...outAt(outages) })));
     });
+
+    const refusingBudgets = recordingBudgets({
+      refuse: ({ input }) => (input.usd === 90 ? "noRoomAbove" : undefined),
+    });
+    it.effect("a refused start names one reason, its budget or its model, and makes nothing", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const tooMuch = { target: named, usd: 90 };
+        const refused = [
+          yield* service.delegateTask(scope, { ...task, ...tooMuch }).pipe(Effect.flip),
+          yield* service
+            .createThreads(scope, {
+              threads: [
+                { prompt: "Look around.", ...tooMuch },
+                { prompt: "Look around.", target: named, usd: 5 },
+              ],
+            })
+            .pipe(Effect.flip),
+        ];
+        for (const { message } of refused)
+          assert.equal(message, "Only $4.20 is left above. Nothing was started.");
+        const unread = yield* service
+          .delegateTask(scope, { ...task, target: named, due: "tonight" })
+          .pipe(Effect.flip);
+        assert.include(unread.message, `T3 can't read the due date "tonight"`);
+        const modelOut = yield* service
+          .delegateTask(scope, { ...task, target: named, usd: 5 })
+          .pipe(Effect.flip);
+        assert.include(modelOut.message, "Nothing was started");
+        assert.notInclude(modelOut.message, "left above");
+        assert.equal(yield* threadsMade, 0);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-budget-refused",
+            ...outAt({ codex: noLogin }),
+            budgets: refusingBudgets.layer,
+          }),
+        ),
+      ),
+    );
+
+    const givenBudgets = recordingBudgets();
+    it.effect("a retried start keeps its one child with the one budget it was given", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const due = "2026-01-31T18:00:00+01:00";
+        const request = { ...task, target: named, usd: 5, due, clientRequestId: "child" };
+        const threads = {
+          threads: [{ prompt: "Look around.", target: named, usd: 7 }, { target: named }],
+          clientRequestId: "threads",
+        };
+        const { childThreadId } = yield* service.delegateTask(scope, request);
+        const created = yield* service.createThreads(scope, threads);
+        assert.equal((yield* service.delegateTask(scope, request)).childThreadId, childThreadId);
+        assert.deepEqual(yield* service.createThreads(scope, threads), created);
+
+        const by = { type: "agent", threadId: parentThreadId } as const;
+        const dueAt = DateTime.makeUnsafe("2026-01-31T17:00:00.000Z");
+        assert.deepEqual(givenBudgets.calls, [
+          { method: "first", by, input: { parentThreadId, usd: 5, dueAt } },
+          { method: "first", by, input: { parentThreadId, usd: 7 } },
+        ]);
+        const budgetOf = (threadId: ThreadId) =>
+          service.readThread(scope, { threadId }).pipe(Effect.map(({ thread }) => thread.budget));
+        assert.deepInclude(yield* budgetOf(childThreadId!), {
+          usd: 5,
+          usedUsd: 0,
+          dueAt: "Sat, Jan 31, 2026, 12:00 PM America/New_York",
+        });
+        assert.deepInclude(yield* budgetOf(created.threads[0]!.threadId), { usd: 7, dueAt: null });
+        assert.isUndefined(yield* budgetOf(created.threads[1]!.threadId));
+        assert.equal(yield* threadsMade, 3);
+      }).pipe(
+        Effect.provide(
+          layerOut({ name: "mcp-budget-given", ...outAt({}), budgets: givenBudgets.layer }),
+        ),
+      ),
+    );
+
+    const usedUsd = new Map<ThreadId, number>();
+    const budgets = liveBudgets(usedUsd);
+    it.effect("an agent raises budgets under its own, and its own once the user has written", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const layerTool = McpToolAccess.HandlersLayer.layer(ThreadBudgetHandlers.layer).pipe(
+          Layer.provide(Layer.merge(budgets, UserClock.layerOf(newYork))),
+        );
+        const by = (threadId: ThreadId) => (input: ThreadBudgetToolInput) =>
+          TestClock.adjust("1 minute").pipe(
+            Effect.andThen(ThreadBudgetToolkit),
+            Effect.flatMap((kit) =>
+              kit
+                .handle("t3_thread_budget", input as Schema.Json)
+                .pipe(Stream.unwrap, Stream.runCollect),
+            ),
+            Effect.map((results) => results.at(-1)?.result),
+            Effect.provideService(McpInvocationContext, {
+              ...scope,
+              thread: { ...scope.thread!, threadId },
+            }),
+            Effect.provide(layerTool),
+          );
+        const parent = by(parentThreadId);
+        assert.deepInclude(yield* parent({ action: "read" }), { budget: null });
+        yield* parent({ action: "set", usd: 100, due: "1970-01-01T06:00:00Z" });
+        const own = yield* parent({ action: "set", usd: 200 });
+        assert.deepInclude(own, { code: "capability_denied" });
+        assert.include(JSON.stringify(own), "Only the user may raise this budget");
+
+        const late = yield* service
+          .delegateTask(scope, { ...task, target: named, due: "1970-01-01T07:00:00Z" })
+          .pipe(Effect.flip);
+        assert.include(late.message, "is due at 1970-01-01T06:00:00.000Z, so this can't be due");
+        assert.equal(yield* threadsMade, 0);
+        const { childThreadId } = yield* service.delegateTask(scope, {
+          ...task,
+          target: named,
+          usd: 20,
+          due: "1970-01-01T05:00:00Z",
+        });
+        usedUsd.set(childThreadId!, 25).set(parentThreadId, 110);
+        const child = by(childThreadId!);
+        assert.include(
+          JSON.stringify(yield* child({ action: "go_on" })),
+          "An agent does not raise its own budget",
+        );
+        assert.include(
+          JSON.stringify(yield* child({ action: "set", threadId: parentThreadId, usd: 10 })),
+          "an agent above it may change this budget",
+        );
+        assert.include(
+          JSON.stringify(yield* parent({ action: "set", threadId: childThreadId!, usd: 50 })),
+          "The budget above has $15.00 left, so this can go up to $40.00.",
+        );
+        assert.nestedInclude(
+          yield* parent({ action: "go_on", threadId: childThreadId!, usd: 40 }),
+          { "budget.stopUsd": 40, "nearestAbove.leftUsd": 15 },
+        );
+        yield* parent({ action: "go_on", threadId: childThreadId!, due: "1970-01-01T05:30:00Z" });
+        const { thread } = yield* service.readThread(scope, { threadId: childThreadId! });
+        assert.deepInclude(thread.budget, {
+          usd: 20,
+          dueAt: "Thu, Jan 1, 1970, 12:30 AM America/New_York",
+        });
+
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* TestClock.adjust("1 minute");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:raise"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("parent:raise"),
+          text: "Make it $200.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        assert.nestedInclude(yield* parent({ action: "set", usd: 200 }), { "budget.usd": 200 });
+        assert.deepInclude(yield* parent({ action: "set", usd: 300 }), {
+          code: "capability_denied",
+        });
+      }).pipe(Effect.provide(layerOut({ name: "mcp-budget-live", ...outAt({}), budgets }))),
+    );
 
     it.effect("the list and each start say what the logins behind the models have left", () =>
       Effect.gen(function* () {

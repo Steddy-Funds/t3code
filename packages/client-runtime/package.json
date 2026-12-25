@@ -1032,6 +1032,10 @@
       "types": "./src/state/servedSites.ts",
       "default": "./src/state/servedSites.ts"
     },
+    "./state/roadmap": {
+      "types": "./src/state/roadmap.ts",
+      "default": "./src/state/roadmap.ts"
+    },
     "./state/code-intel": {
       "types": "./src/state/codeIntel.ts",
       "default": "./src/state/codeIntel.ts"

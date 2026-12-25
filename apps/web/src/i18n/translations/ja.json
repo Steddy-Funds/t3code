@@ -6494,6 +6494,7 @@
   "6e63446be265174c": "Issue を開く",
   "c239ef746faef305": "他のアプリで T3 Code を使用 (MCP)",
   "c4a57796810f295b": "ワークフローを開く",
+  "fd3e3d58b41e19d0": "Open roadmap",
   "cb786d50180baabf": "使用量を開く",
   "43bf8f748f083289": "次のワークスペース領域にフォーカス",
   "b67bb846c01caafa": "前のワークスペース領域にフォーカス",
@@ -15008,6 +15009,9 @@
   "f52752fa2ecef485": "現在",
   "1def7da6605df6de": "最近のスレッド",
   "8e36744e6d4d7f62": "離して開く",
+  "75d04b62348c9c64": ["Expand ", ["title"]],
+  "e889ecd4b86eec0d": ["Collapse ", ["title"]],
+  "78938fe84d3d5f58": ["Manage threads for ", ["title"]],
   "8ea93270a64cab1d": "プロジェクトの内容を検索…",
   "3a69e037cacc240b": [["project"], " のファイルの内容を検索"],
   "add8167a1410648f": "大文字と小文字を区別する",
@@ -15300,6 +15304,114 @@
   "ac6cda4a07280973": "スレッドのアーカイブを解除できませんでした",
   "d63271c7d563fbea": "削除",
   "a71dbfe78544267d": [["title"], " を削除"],
+  "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "b5b0d0ef71a12e7b": "Initiatives & Threads",
+  "ffb37ba7ae41476e": "Score",
+  "db046871e24073f1": "Today",
+  "bda0cd717098a1a7": "Manage threads",
+  "c58b2f6da18d0b1b": "Edit initiative",
+  "655c1c4ff70a7c5a": "Delete initiative",
+  "2489fbe7f1899613": "No threads registered",
+  "6ec9e75aa947fb02": "Register threads",
+  "0f69931e00c6f1a3": [
+    "Done · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "35c619413910d31a": [
+    "Pending ·",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "6cd5981b306f97b8": "e.g. Q1 Checkout Rewrite",
+  "bddc0f7721ffd33b": "Outcome or scope summary",
+  "b1f4aae6c54cac9b": "Initiative status",
+  "faf8ee7272c49d55": "pts",
+  "8e757bef52493ad8": "Filter threads…",
+  "930e35054cdd2f01": "Planned",
+  "d154c5feaedb2eb9": "Active",
+  "0790e7ed682f390b": "At risk",
+  "fb95d215ac8f531d": "Completed",
+  "53a10fd651612085": "Paused",
+  "b74092f6eabd500c": "New roadmap initiative",
+  "31f88da0df06f370": "Edit roadmap initiative",
+  "6dbdef345dc9cef7": "Initiative title",
+  "373d419fd8a2ff77": "Title is required.",
+  "2775ef1917eb8d8f": "Start date",
+  "201ab27c1017bf39": "Target date",
+  "4945b81335452a66": "Target date must be on or after the start date.",
+  "204167c06dc9fb6e": "Status",
+  "f28e63ef5bd962fb": "Score unit",
+  "c768177365f7c3a3": "Registered threads",
+  "9f4c884dc3743c2f": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " selected"
+  ],
+  "82d19e72f239570e": "No matching threads",
+  "07c796228103b692": "Create initiative",
+  "f1c4eb22b8102be5": "Could not save initiative",
+  "1cdb97665728ecbe": "Could not delete initiative",
+  "682208fa285104d5": "Roadmap breadcrumb",
+  "89604efdead4f095": "Timeline zoom",
+  "c52aa90725eb6943": "Roadmap",
+  "9ddb02fa93a799d3": "Weeks",
+  "99923f19c9f286aa": "Months",
+  "9a71de5d8c6416d7": "New initiative",
+  "fc6bedb9622546af": "Connect to an environment to view roadmap timelines.",
+  "775eb51513ef11b9": "Loading roadmap…",
+  "76f44665f3af8be7": "No roadmap initiatives yet",
+  "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "d04c54f5755d4beb": "Could not update checkpoint",
+  "a20b5f9fbe176d81": "Could not add checkpoint",
+  "cfa7080071fece15": [
+    "Thread progress: ",
+    ["completed"],
+    " of ",
+    ["total"],
+    " ",
+    ["unit"],
+    ", ",
+    ["percent"],
+    "%"
+  ],
+  "61619078622b91cc": "Checkpoint label",
+  "b32cafbfe4d10514": "Points",
+  "e4b5c99ad0087175": "Completed",
+  "0220e05bdb2165dd": "In progress",
+  "2c6e306631fe4555": "Blocked",
+  "dd8e6c48f1e6b655": "Not started",
+  "3b26f5bed6c5db6b": "Direct thread score",
+  "aa0346eeaf56b293": [
+    "Checkpoints (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
   "e2bc2d1444889418": "アーカイブ済みのスレッドの操作に失敗しました",
   "b248f0d328e78d43": "アーカイブ済みのスレッドを読み込んでいます",
   "27c561953cf60eb0": "アーカイブ済みのスレッドを読み込めませんでした",
@@ -17437,6 +17549,52 @@
   "111a44209dc6e701": "削除",
   "daafb41c2b3c066f": "ワークスペースファイルに記載",
   "2c5c798252f91fdc": "追加",
+  "764c2a587cc0f72b": "Child thread rollup",
+  "b8f25cb180174c18": "Roadmap initiatives",
+  "652567f74af69a8b": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " / ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " ·",
+    " ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "%"
+  ],
+  "85113b9d38d92592": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "checkpoints"
+  ],
+  "92daa50d3331d7a1": [
+    "Includes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " child threads"
+  ],
   "7e4d1ce9725c2327": "このプロジェクトのマシン上の任意の場所にあるリポジトリまたはフォルダーを追跡します。",
   "477d4252dc7c3df4": "フォルダーのパス",
   "d00aa47a947923ee": "フォルダーを読み込んでいます…",
@@ -20953,6 +21111,7 @@
   "2fbd421139ce3c29": "戻る",
   "c4828c33d09ed09c": "進む",
   "18600b36873c0a35": "T3 Code ホーム",
+  "2bb5dc5a189602bb": "Roadmap",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

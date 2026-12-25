@@ -93,6 +93,8 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ServedSitesToolkit } from "./toolkits/servedSites/tools.ts";
 import * as ServedSitesHandlers from "./toolkits/servedSites/handlers.ts";
+import { RoadmapToolkit } from "./toolkits/roadmap/tools.ts";
+import * as RoadmapHandlers from "./toolkits/roadmap/handlers.ts";
 import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
 import * as ThreadRecordHandlers from "./toolkits/threadRecord/handlers.ts";
 import * as ThreadRecords from "../threadRecords/ThreadRecords.ts";
@@ -1730,6 +1732,8 @@ const layerServedSitesToolkit = servedToolkitRegistration(
   ServedSitesHandlers.layer,
 );
 
+const layerRoadmapToolkit = servedToolkitRegistration(RoadmapToolkit, RoadmapHandlers.layer);
+
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
 );
@@ -1837,6 +1841,7 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerServedSitesToolkit,
+  layerRoadmapToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

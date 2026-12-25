@@ -368,6 +368,7 @@ import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
+import { roadmapHandlers } from "./wsHandlers/roadmap.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -3671,6 +3672,7 @@ const layerWsRpc = (
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
           ...(yield* servedSitesHandlers),
+          ...(yield* roadmapHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

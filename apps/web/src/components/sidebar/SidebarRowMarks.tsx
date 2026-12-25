@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 
 import { useThreadLiveSiteLines } from "../../state/servedSites";
 import type { SidebarThreadSummary } from "../../types";
+import { ThreadProgressMark } from "../roadmap/ThreadProgressMark";
 import { ThreadSitesIndicator } from "../ThreadStatusIndicators";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -61,9 +62,14 @@ const LiveSitesMark: RowMark = ({ thread }) => (
   />
 );
 
+const ProgressMark: RowMark = ({ thread }) => (
+  <ThreadProgressMark environmentId={thread.environmentId} threadId={thread.id} />
+);
+
 const ROW_MARKS: ReadonlyArray<readonly [id: string, Mark: RowMark]> = [
   ["load-pause", LoadPauseMark],
   ["live-sites", LiveSitesMark],
+  ["thread-progress", ProgressMark],
 ];
 
 /** Marks after a row's title. Each one subscribes for itself, so a change repaints only the mark. */

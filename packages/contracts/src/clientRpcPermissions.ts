@@ -132,6 +132,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
+  [WS_METHODS.roadmapUpdateThreadProgress]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapToggleCheckpoint]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapUpsertInitiative]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapDeleteInitiative]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapSetInitiativeThreads]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,

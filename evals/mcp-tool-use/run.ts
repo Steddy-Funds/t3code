@@ -528,8 +528,7 @@ export const McpToolUseCase = Schema.Struct({
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
      * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. `"$input.<key>"` is what the
-     * call asked for under that key. `{"$productText": "<name>"}`, anywhere in a mock, is a text of
-     * `PRODUCT_TEXTS`. See also `nextMock` and `sandboxWords`.
+     * call asked for under that key. See also `nextMock` and `sandboxWords`.
      */
     mocks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */

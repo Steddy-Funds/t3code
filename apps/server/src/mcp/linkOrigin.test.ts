@@ -144,6 +144,7 @@ const makeTestLayer = () => {
               worktreePath: null,
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.gatewayKey && { gatewayKey: input.gatewayKey }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })

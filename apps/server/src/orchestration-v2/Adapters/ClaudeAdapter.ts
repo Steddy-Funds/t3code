@@ -1,5 +1,6 @@
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { withClaudeKey, withoutOwnClaudeKey } from "../../gatewayBudget/GatewayKeys.ts";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -4498,6 +4499,7 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** `runtimePolicyEnvironmentKey`: a process keeps the variables it started with. */
     readonly environmentKey?: string;
+    readonly gatewayKeyDigest?: string;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4505,6 +4507,7 @@ export function claudeEffectiveQueryPolicyKey(
   return JSON.stringify({
     workspace,
     environment: mcpOverrides.environmentKey ?? "[]",
+    gatewayKey: mcpOverrides.gatewayKeyDigest,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -15637,7 +15640,11 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
-            { ...mcpOverrides, environmentKey },
+            {
+              ...mcpOverrides,
+              environmentKey,
+              gatewayKeyDigest: ProviderAdapter.gatewayKeyDigest(turnInput.runtimePolicy),
+            },
             turnInput.runtimePolicy.workspace,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(queryPolicy, {
@@ -15871,6 +15878,10 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const keyedSettings =
+            turnInput.runtimePolicy.gatewayKey === undefined
+              ? sdkSettings
+              : withoutOwnClaudeKey(sdkSettings);
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -15888,12 +15899,15 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
-            ...(sdkSettings === undefined ? {} : { sdkSettings }),
+            ...(keyedSettings === undefined ? {} : { sdkSettings: keyedSettings }),
             environment: claudeQueryEnvironment(
-              {
-                ...adapterOptions.environment,
-                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-              },
+              withClaudeKey(
+                {
+                  ...adapterOptions.environment,
+                  ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+                },
+                { key: turnInput.runtimePolicy.gatewayKey },
+              ),
               turnInput.appThread,
               !adapterOptions.isolated &&
                 turnInput.appThread.lineage.relationshipToParent === "subagent"

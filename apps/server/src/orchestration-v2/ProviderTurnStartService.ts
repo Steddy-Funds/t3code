@@ -61,6 +61,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -81,7 +82,12 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import { outageSentence } from "./outageWords.ts";
 import { isStartTimeout, makeStartLimits, type ProviderStartTimeoutError } from "./StartLimit.ts";
 import * as EventSink from "./EventSink.ts";
-import { isStartedByAgent, withMessageReferences } from "./NotificationMailbox.ts";
+import {
+  isBufferedProviderNotification,
+  isStartedByAgent,
+  withMessageReferences,
+} from "./NotificationMailbox.ts";
+import { sessionIsBusy } from "./ProviderSessionBusy.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -555,6 +561,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -1661,6 +1668,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          gatewayKey: run.gatewayKey ?? "own",
           openSandbox: true,
         })
         .pipe(Effect.result);
@@ -4122,6 +4130,56 @@ export const layer: Layer.Layer<
       Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
     );
 
+    const keepsLiveSession = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+      const projection = yield* projectionStore.getThreadRecords(
+        run.threadId,
+        ["providerSessions", "providerThreads", "messages"],
+        { messageIds: [run.userMessageId] },
+      );
+      const sessionId = projection.providerThreads.find(
+        ({ id }) => id === run.providerThreadId,
+      )?.providerSessionId;
+      const session = projection.providerSessions.find(({ id }) => id === sessionId);
+      return (
+        projection.messages.some(isBufferedProviderNotification) ||
+        (session !== undefined &&
+          (yield* sessionIsBusy(providerSessions, session, projection.providerThreads)))
+      );
+    });
+
+    const chooseGatewayKey = Effect.fn("ProviderTurnStartService.chooseGatewayKey")(function* (
+      run: OrchestrationV2Run,
+      cwd: string | undefined,
+    ) {
+      const wanted = yield* gatewayKeys.nameFor(run.threadId);
+      const { name } = yield* gatewayKeys.choiceOf(run.providerInstanceId, wanted, cwd);
+      const last = yield* projectionStore.getLastGatewayKey(run);
+      const gatewayKey =
+        last !== undefined && last !== name && (yield* keepsLiveSession(run)) ? last : name;
+      if (run.activeAttemptId === null || gatewayKey === (run.gatewayKey ?? "own")) return;
+      const { runs } = yield* projectionStore.getThreadRecords(run.threadId, ["runs"], {
+        runIds: [run.id],
+      });
+      if (runs[0] === undefined) return;
+      yield* eventSink.writeIfRunCurrent({
+        threadId: run.threadId,
+        runId: run.id,
+        activeAttemptId: run.activeAttemptId,
+        expectedStatus: "starting",
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId: run.threadId }),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...runs[0], gatewayKey },
+          },
+        ],
+      });
+    });
+
     const endStartingRun = Effect.fn("ProviderTurnStartService.endStartingRun")(function* ({
       threadId,
       runId,
@@ -4215,6 +4273,13 @@ export const layer: Layer.Layer<
           // What an agent asked for is in the timeline as the message it goes on with.
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
+          const cwd = sandboxed
+            ? undefined
+            : (thread.worktreePath ??
+              (yield* projects
+                .get(thread.projectId, { includeDeleted: true })
+                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
+          if (runs[0]?.status === "starting") yield* chooseGatewayKey(runs[0], cwd);
           let admission;
           const isDelegated = isDelegatedAppThread(thread);
           const [starting] = runs;
@@ -4313,12 +4378,6 @@ export const layer: Layer.Layer<
               );
             }
           }
-          const cwd = sandboxed
-            ? undefined
-            : (thread.worktreePath ??
-              (yield* projects
-                .get(thread.projectId, { includeDeleted: true })
-                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
           const startAttempt = start(input, captureStartingRun, admission?.valid);

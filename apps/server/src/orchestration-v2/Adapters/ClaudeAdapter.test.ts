@@ -4464,6 +4464,29 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("reopens the conversation when the thread's gateway key changes, and only then", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const keyed = (key: string) => ({ runtimePolicy: { gatewayKey: Redacted.make(key) } });
+      yield* h.startTurn("On the instance's key");
+      yield* h.finishTurn();
+      const own = h.claude.latestOptions()!;
+      assert.notProperty(own.env ?? {}, "ANTHROPIC_AUTH_TOKEN");
+      yield* h.startTurn("On the user's key", keyed("made-up-user-key"));
+      yield* h.finishTurn();
+      const user = h.claude.latestOptions()!;
+      assert.equal(user.env?.ANTHROPIC_AUTH_TOKEN, "made-up-user-key");
+      assert.isUndefined(user.env?.ANTHROPIC_API_KEY);
+      assert.equal(user.resume, own.sessionId);
+      assert.deepInclude(user.settings, { apiKeyHelper: "" });
+      assert.nestedPropertyVal(user.settings, "env.ANTHROPIC_API_KEY", "");
+      assert.notInclude(JSON.stringify({ ...user, env: undefined }), "made-up-user-key");
+      yield* h.startTurn("Still on it", keyed("made-up-user-key"));
+      yield* h.finishTurn();
+      assert.strictEqual(h.claude.latestOptions(), user);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #40477 a changed repository list must not fail as a model/setting change
   it.effect.each(["running", "finished before notification"] as const)(
     "keeps background shell work when the project's repositories change (%s)",

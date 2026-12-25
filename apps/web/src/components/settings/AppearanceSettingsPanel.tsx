@@ -45,7 +45,7 @@ const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, s
   artwork: msg("Artwork"),
   "nightly-artwork": msg("Nightly artwork"),
   "dev-artwork": msg("Dev artwork"),
-  pill: msg("Version pill"),
+  pill: msg("None"),
   none: msg("None"),
 };
 
@@ -58,7 +58,6 @@ function environmentIdentificationOptions(
     return [
       ["artwork", msg("Dev artwork")],
       ["nightly-artwork", msg("Nightly artwork")],
-      ["pill", msg("Version pill")],
       ["none", msg("None")],
     ];
   }
@@ -66,7 +65,6 @@ function environmentIdentificationOptions(
     return [
       ["artwork", msg("Nightly artwork")],
       ["dev-artwork", msg("Dev artwork")],
-      ["pill", msg("Version pill")],
       ["none", msg("None")],
     ];
   }
@@ -123,15 +121,13 @@ export function AppearanceSettingsPanel() {
   );
   const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
   const themeHidesEnvironmentArtwork =
-    effectiveEnvironmentIdentificationMode === "pill" &&
+    effectiveEnvironmentIdentificationMode === "none" &&
     resolveSidebarStageBackdropVariant(
       environmentStageLabel,
       settings.environmentIdentificationMode,
     ) !== null;
   const environmentIdentificationDescription = themeHidesEnvironmentArtwork
-    ? environmentStageVariant
-      ? gt`Only built-in themes show artwork, so this theme shows the version pill.`
-      : gt`Only built-in themes show artwork.`
+    ? gt`Only built-in themes show artwork.`
     : environmentStageVariant
       ? gt`Choose how Dev and Nightly environments are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;

@@ -4,6 +4,7 @@ import {
   THREAD_USAGE_READ_MAX_THREADS,
   ThreadId,
   type ThreadUsage,
+  type ThreadUsageApp,
   type ThreadUsageEntry,
   type ThreadUsageInput,
   type ThreadUsageLargest,
@@ -19,12 +20,14 @@ import * as Arr from "effect/Array";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   type ProjectionThreadUsageRecords,
@@ -69,6 +72,15 @@ const sumOf = (totals: UsageTokenTotals) =>
   totals.cachedInputTokens +
   totals.cacheCreationTokens +
   totals.outputTokens;
+
+const appsByLabel = (rows: ReadonlyArray<ThreadUsageApp>) => {
+  const apps = new Map<string, ThreadUsageApp>();
+  for (const row of rows) {
+    const same = apps.get(row.label);
+    apps.set(row.label, same === undefined ? row : ThreadAppUsage.addAppCalls(same, row));
+  }
+  return [...apps.values()].sort((a, b) => b.usd - a.usd);
+};
 
 interface ModelTotals {
   readonly model: string | null;
@@ -136,7 +148,9 @@ export function turnUsageByModel(
  * selected one.
  */
 export function summarizeThreadUsage(
-  records: Pick<ProjectionThreadUsageRecords, "threads" | "providerTurns" | "toolCalls">,
+  records: Pick<ProjectionThreadUsageRecords, "threads" | "providerTurns" | "toolCalls"> & {
+    readonly apps?: ReadonlyMap<ThreadId, ReadonlyArray<ThreadUsageApp>>;
+  },
   threadIds: ReadonlySet<ThreadId>,
   pricer: Pick<UsagePricer, "price">,
 ): ThreadUsageScope {
@@ -197,6 +211,9 @@ export function summarizeThreadUsage(
   }
   models.sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0));
 
+  const apps = appsByLabel([...threadIds].flatMap((id) => records.apps?.get(id) ?? []));
+  for (const { usd } of apps) costUsd += usd;
+
   let toolCalls = 0;
   for (const threadId of threadIds) toolCalls += records.toolCalls.get(threadId) ?? 0;
 
@@ -205,6 +222,7 @@ export function summarizeThreadUsage(
     totals,
     costUsd,
     models,
+    ...(apps.length === 0 ? {} : { apps }),
     providerTurns,
     unmeasuredTurns,
     unpricedTurns,
@@ -238,11 +256,13 @@ function addThreadUsageScopes(a: ThreadUsageScope, b: ThreadUsageScope): ThreadU
     );
   }
   const rows = [...models.values()].sort((x, y) => (y.costUsd ?? 0) - (x.costUsd ?? 0));
+  const apps = appsByLabel([...(a.apps ?? []), ...(b.apps ?? [])]);
   return {
     threads: a.threads + b.threads,
     totals: addTotals(a.totals, b.totals),
     costUsd: a.costUsd + b.costUsd,
     models: rows,
+    ...(apps.length === 0 ? {} : { apps }),
     providerTurns: a.providerTurns + b.providerTurns,
     unmeasuredTurns: a.unmeasuredTurns + b.unmeasuredTurns,
     unpricedTurns: a.unpricedTurns + b.unpricedTurns,
@@ -310,6 +330,20 @@ const MIN_LINKED_READ_MS = 1_000;
 /** Every view and sweep of a tree shares one read of a linked environment for this long. */
 const LINKED_READ_TTL = Duration.seconds(30);
 
+const endedAfter = <Records extends Pick<ProjectionThreadUsageRecords, "providerTurns">>(
+  records: Records,
+  since: string | undefined,
+): Records => {
+  if (since === undefined) return records;
+  const sinceMs = Date.parse(since);
+  return {
+    ...records,
+    providerTurns: records.providerTurns.filter(
+      ({ completedAt }) => completedAt === null || Date.parse(completedAt) > sinceMs,
+    ),
+  };
+};
+
 export interface ThreadUsageTreesInput {
   readonly threadIds: ReadonlyArray<ThreadId>;
   /** ISO time. Counts turns that ended after it or still run; a turn that spans it counts whole. */
@@ -328,6 +362,10 @@ export class ThreadUsageService extends Context.Service<
     readonly readTrees: (
       input: ThreadUsageTreesInput,
     ) => Effect.Effect<ReadonlyArray<ThreadUsageEntry>, UsageReadError>;
+    readonly turnsUsd: (input: {
+      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly since: string;
+    }) => Effect.Effect<number, UsageReadError>;
   }
 >()("t3/usage/ThreadUsageService") {}
 
@@ -337,6 +375,7 @@ export interface ThreadUsageSources {
   readonly environmentId: EnvironmentId;
   readonly records: ProjectionStoreV2["Service"]["getThreadUsageRecords"];
   readonly corrections: TurnUsageCorrections["Service"]["forThreads"];
+  readonly appCalls: ThreadAppUsage.ThreadAppUsage["Service"]["forThreads"];
   readonly pricer: UsageService["Service"]["pricer"];
   readonly callPeer: PeerMcpClient.PeerMcpClient["Service"]["call"];
 }
@@ -414,10 +453,16 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
   /** The threads' records, each turn with what the provider's logs corrected of its usage. */
   const correctedRecords = Effect.fnUntraced(function* (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone: boolean },
+    { since, ...options }: { readonly alone?: boolean; readonly since?: string | undefined } = {},
   ) {
-    const records = yield* sources.records(threadIds, options);
-    const corrections = yield* sources.corrections([...records.threads.keys()]);
+    const read = yield* sources.records(threadIds, options);
+    const found = [...read.threads.keys()];
+    const apps = yield* sources.appCalls(
+      found,
+      since === undefined ? undefined : Option.getOrUndefined(DateTime.make(since)),
+    );
+    const records = { ...read, apps };
+    const corrections = yield* sources.corrections(found);
     if (corrections.size === 0) return records;
     return {
       ...records,
@@ -432,7 +477,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
 
   const readRecords = Effect.fnUntraced(function* (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone: boolean },
+    options?: { readonly alone?: boolean; readonly since?: string | undefined },
   ) {
     return yield* Effect.all(
       [
@@ -454,17 +499,8 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
 
   const load = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
     const startedMs = yield* Clock.currentTimeMillis;
-    const [all, pricer] = yield* readRecords(input.threadIds);
-    const since = input.since === undefined ? undefined : Date.parse(input.since);
-    const records =
-      since === undefined
-        ? all
-        : {
-            ...all,
-            providerTurns: all.providerTurns.filter(
-              (turn) => turn.completedAt === null || Date.parse(turn.completedAt) > since,
-            ),
-          };
+    const [all, pricer] = yield* readRecords(input.threadIds, { since: input.since });
+    const records = endedAfter(all, input.since);
     const trees = input.threadIds.flatMap((id) =>
       records.threads.has(id) ? [{ id, ...usageTree(records.threads, id) }] : [],
     );
@@ -561,6 +597,19 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     return (yield* load(input)).entries;
   });
 
+  const turnsUsd = Effect.fn("ThreadUsageService.turnsUsd")(function* ({
+    threadIds,
+    since,
+  }: {
+    readonly threadIds: ReadonlyArray<ThreadId>;
+    readonly since: string;
+  }) {
+    if (threadIds.length === 0) return 0;
+    const [records, pricer] = yield* readRecords(threadIds, { alone: true, since });
+    const turns = { ...endedAfter(records, since), apps: new Map() };
+    return summarizeThreadUsage(turns, new Set(threadIds), pricer).costUsd;
+  });
+
   const notFound = (threadId: ThreadId) =>
     new UsageReadError({
       reason: "threadNotFound",
@@ -594,7 +643,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     } satisfies ThreadUsage;
   });
 
-  return ThreadUsageService.of({ read, readTrees });
+  return ThreadUsageService.of({ read, readTrees, turnsUsd });
 });
 
 export const layer = Layer.effect(
@@ -603,12 +652,14 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStoreV2;
     const usage = yield* UsageService;
     const corrections = yield* TurnUsageCorrections;
+    const appUsage = yield* ThreadAppUsage.ThreadAppUsage;
     const peers = yield* PeerMcpClient.PeerMcpClient;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     return yield* make({
       environmentId: yield* environment.getEnvironmentId,
       records: projections.getThreadUsageRecords,
       corrections: corrections.forThreads,
+      appCalls: appUsage.forThreads,
       pricer: usage.pricer,
       callPeer: peers.call,
     });

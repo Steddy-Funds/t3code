@@ -3571,6 +3571,14 @@
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
   "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "6ab220a47fc9da98": "Les shells et d’autres programmes utilisent eux-mêmes ce nom. Choisissez-en un autre.",
+  "7ca8872969111be0": "T3 Code ou un agent utilise lui-même ce nom. Choisissez-en un autre.",
+  "abbcb5a546445722": "Saisissez un chemin qui commence par / et ne contient que des lettres, des chiffres et . _ ~ / -",
+  "d9cd1defd2829680": "La clé propre au fil",
+  "05f2a29daf51d07e": "L’adresse de la passerelle",
+  "d8ba83559e598953": "Une valeur vide",
+  "2ba71d4b421cd138": "T3 Code ne définit pas cette valeur. Utilisez la clé, l’adresse ou rien.",
+  "ce0698ebfef7e6fb": ["L’adresse de la passerelle, puis ", ["path"]],
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "919ef6f81dd41eb6": "En veille",
@@ -6070,6 +6078,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "2e1faaa18f472048": "Appels d'apps",
+  "a4fe0feb7507cc1c": ["Appels d'apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Autres appels d'apps",
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],
@@ -18397,6 +18408,9 @@
   "cd2acbace965052d": "Une ou deux lettres ou chiffres.",
   "fc10b8da35c8560e": "Ou collez n’importe quel emoji",
   "4051af9bdf152942": "Enregistrer l’icône",
+  "1adf67467381f999": "Variables pour les apps",
+  "7ac188b474401a46": "Impossible d’enregistrer les variables",
+  "a8436e3ceab80365": ["Modifier ", ["name"]],
   "b752d257b98e76e8": "Dépôt Git",
   "bf3283f05a785a2d": "Dossier",
   "e9e59cea46148bff": "Introuvable",
@@ -18425,6 +18439,25 @@
   "745ae24b44c20aea": ["Remplacer la valeur de ", ["name"]],
   "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
   "9ae3279ec45de26c": ["Ce projet a déjà ", ["name"], "."],
+  "fd7771222f22f843": "Modifier",
+  "a59881f41996f82a": "Retirer",
+  "18b571e9c92a129a": [
+    "Les variables de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sont désactivées pour ce projet."
+  ],
+  "87ffe02f81c711d3": "Ajouter une variable",
+  "1a7279d9b40bef27": [
+    "Modifier ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Les fils la reçoivent au prochain démarrage de leur agent.",
   "c978eb836bac1834": "Collez l’identifiant ou la clé",
   "9a8be057d0a6aea3": "Ajouter une valeur",
   "b7088cd1c566d9c9": "Remplacer",
@@ -18441,6 +18474,8 @@
   "e178160e3f691fbf": "Ces réglages ne l’afficheront plus jamais. Les agents peuvent s’en servir dès l’enregistrement, pour tout ce que la clé permet. Si une commande l’écrit dans un fichier, les personnes qui peuvent ouvrir les fichiers du fil l’y verront.",
   "d42a5963d29c7bdf": "Révoquez aussi l’ancienne clé là où elle a été créée, car un bac à sable peut encore en contenir une copie.",
   "5e30f0a44711f04a": "Nom",
+  "8927bbb505465027": "Valeur",
+  "5a26ff6ca8c32058": "Chemin après l’adresse (facultatif)",
   "1c7e271fa4073c8d": "Valeur",
   "0aed6e958d5fffcd": "Impossible d’enregistrer la règle de regroupement",
   "15acc9e2fc4d0919": ["Règle de regroupement de ", ["path"], " sur ", ["environment"]],
@@ -21899,6 +21934,7 @@
   "2188f8c4a49df39f": "pull request pr revue guidée guide préférences goût prompt personnalisé",
   "461a015c5a76d153": "commandes scripts configuration exécuter serveur de dev extraction worktree t3.json importer",
   "fa837fdbe5649031": "dossiers suivis multi dépôt espace de travail code-workspace réanalyser ajouter dossier",
+  "d80a2a9cd65693f8": "modèle passerelle clé adresse variable d’environnement eval script coût fil t3.json modelEnv",
   "d842bbb512f50220": "bac à sable secret identifiant clé jeton mot de passe variable d’environnement npm registre privé",
   "56530cce23d87a06": "Icône de l’environnement",
   "1101a5eddb2993e3": "machine glyphe barre latérale mac mini studio portable bureau serveur cloud vm",
@@ -24515,6 +24551,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " clé d’app créée"],
+        "other": [["count"], " clés d’app créées"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de création de ", ["count"], " clé d’app"],
+        "other": ["Tentative de création de ", ["count"], " clés d’app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24599,6 +24655,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Pour une app qui appelle elle-même des modèles, comme une eval ou un script. Le shell d’un agent reçoit ces variables avec une clé de passerelle propre au fil, et les appels de l’app comptent dans ce fil.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24877,6 +24934,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Les appels d'apps à ", ["model"], " n'ont pas de tarif"],
   "0701b4cb498eba8a": "Fils les plus coûteux",
   "6c9aa89730dc32f3": "Par modèle",
   "354ea2435a38c9a8": "unpriced",

@@ -3507,6 +3507,14 @@
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
   "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
   "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "6ab220a47fc9da98": "Skal och andra program använder själva det här namnet. Välj ett annat.",
+  "7ca8872969111be0": "T3 Code eller en agent använder själv det här namnet. Välj ett annat.",
+  "abbcb5a546445722": "Ange en sökväg som börjar med / och bara har bokstäver, siffror och . _ ~ / -",
+  "d9cd1defd2829680": "Trådens egen nyckel",
+  "05f2a29daf51d07e": "Gatewayens adress",
+  "d8ba83559e598953": "Ett tomt värde",
+  "2ba71d4b421cd138": "T3 Code anger inte det här värdet. Använd nyckeln, adressen eller inget.",
+  "ce0698ebfef7e6fb": ["Gatewayens adress, sedan ", ["path"]],
   "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
   "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "919ef6f81dd41eb6": "Vilar",
@@ -6002,6 +6010,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -18186,6 +18197,9 @@
   "cd2acbace965052d": "En eller två bokstäver eller siffror.",
   "fc10b8da35c8560e": "Eller klistra in valfri emoji",
   "4051af9bdf152942": "Spara ikon",
+  "1adf67467381f999": "Variabler för appar",
+  "7ac188b474401a46": "Kunde inte spara variablerna",
+  "a8436e3ceab80365": ["Ändra ", ["name"]],
   "b752d257b98e76e8": "Git-repo",
   "bf3283f05a785a2d": "Mapp",
   "e9e59cea46148bff": "Saknas",
@@ -18214,6 +18228,25 @@
   "745ae24b44c20aea": ["Ersätt värdet för ", ["name"]],
   "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
   "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "fd7771222f22f843": "Ändra",
+  "a59881f41996f82a": "Ta bort",
+  "18b571e9c92a129a": [
+    "Variablerna i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är avstängda för det här projektet."
+  ],
+  "87ffe02f81c711d3": "Lägg till en variabel",
+  "1a7279d9b40bef27": [
+    "Ändra ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Trådar får den nästa gång deras agent startar.",
   "c978eb836bac1834": "Klistra in inloggningen eller nyckeln",
   "9a8be057d0a6aea3": "Lägg till värde",
   "b7088cd1c566d9c9": "Ersätt",
@@ -18230,6 +18263,8 @@
   "e178160e3f691fbf": "De här inställningarna visar det aldrig igen. Agenter kan använda det så snart det har sparats, till allt som nyckeln tillåter. Om ett kommando skriver det till en fil kan alla som får öppna trådens filer se det där.",
   "d42a5963d29c7bdf": "Återkalla även den gamla nyckeln där den skapades, eftersom en sandlåda fortfarande kan ha en kopia.",
   "5e30f0a44711f04a": "Namn",
+  "8927bbb505465027": "Värde",
+  "5a26ff6ca8c32058": "Sökväg efter adressen (valfritt)",
   "1c7e271fa4073c8d": "Värde",
   "0aed6e958d5fffcd": "Kunde inte spara grupperingsregeln",
   "15acc9e2fc4d0919": ["Grupperingsregel för ", ["path"], " på ", ["environment"]],
@@ -21653,6 +21688,7 @@
   "2188f8c4a49df39f": "pull request pr guidad granskning guide inställningar smak prompt anpassad",
   "461a015c5a76d153": "kommandon skript konfiguration kör dev-server utcheckning worktree t3.json importera",
   "fa837fdbe5649031": "spårade mappar multi repo arbetsyta code-workspace skanna om lägg till mapp",
+  "d80a2a9cd65693f8": "modell gateway nyckel adress miljövariabel eval skript kostnad tråd t3.json modelEnv",
   "d842bbb512f50220": "sandlåda hemlighet inloggning nyckel token lösenord miljövariabel npm privat register",
   "56530cce23d87a06": "Miljöns ikon",
   "1101a5eddb2993e3": "dator symbol sidofält mac mini studio laptop skrivbord server moln vm",
@@ -24224,6 +24260,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skapade ", ["count"], " appnyckel"],
+        "other": ["Skapade ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skapa ", ["count"], " appnyckel"],
+        "other": ["Försökte skapa ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24308,6 +24364,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "För en app som själv anropar modeller, till exempel en eval eller ett skript. En agents skal får de här variablerna med en egen gateway-nyckel för tråden, så appens anrop räknas på den tråden.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24586,6 +24643,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "0701b4cb498eba8a": "Dyraste trådarna",
   "6c9aa89730dc32f3": "Per modell",
   "354ea2435a38c9a8": "unpriced",

@@ -41,6 +41,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 import {
   makeDynamicToolItem,
@@ -614,11 +615,39 @@ it.effect.each([false, true])(
         firstActivityAt: null,
         lastActivityAt: null,
       };
+      const appUsage = yield* ThreadAppUsage.ThreadAppUsage.pipe(
+        Effect.provide(ThreadAppUsage.layer),
+      );
+      yield* appUsage.record(
+        [
+          {
+            threadId: agent.id,
+            label: "shell",
+            total: {
+              id: "app-key",
+              label: "shell",
+              used_usd: 40,
+              calls: 3,
+              tokens: {
+                input: 9,
+                cached_input: 0,
+                cache_write_5m: 0,
+                cache_write_1h: 0,
+                output: 9,
+              },
+              unpriced_models: null,
+              counting_since: now,
+            },
+          },
+        ],
+        now,
+      );
       const usage = Effect.gen(function* () {
         const service = yield* ThreadUsageService.make({
           environmentId: here,
           records: projections.getThreadUsageRecords,
           corrections: () => Effect.succeed(new Map()),
+          appCalls: appUsage.forThreads,
           pricer: Effect.succeed({
             pricing: { status: "fresh", source: "openrouter", fetchedAt: null, knownModels: 1 },
             price: (_, totals) => totals.outputTokens,
@@ -649,7 +678,12 @@ it.effect.each([false, true])(
       });
 
       const before = yield* usage;
-      assert.deepInclude(before.tree, { costUsd: 110, unmeasuredTurns: 2, toolCalls: 4 });
+      assert.deepInclude(before.tree, {
+        costUsd: 150,
+        apps: [{ label: "shell", usd: 40, calls: 3, unpricedModels: [] }],
+        unmeasuredTurns: 2,
+        toolCalls: 4,
+      });
       assert.deepInclude(before.launched, { costUsd: 5, unmeasuredTurns: 1, toolCalls: 2 });
       assert.deepEqual(before.uncounted, [
         {

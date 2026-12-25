@@ -33,6 +33,7 @@ export * from "./settings.ts";
 export * from "./managedPolicy.ts";
 export * from "./agentTools.ts";
 export * from "./savedValues.ts";
+export * from "./modelEnv.ts";
 export * from "./git.ts";
 export * from "./vcs.ts";
 export * from "./sourceControl.ts";

@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 
+import type { UnclaimedAppCalls } from "../../../appKeys/AppKeys.ts";
 import type {
   GatewayBudgetChange,
   GatewayBudgetChangeRequest,
@@ -16,6 +17,7 @@ import type {
 
 const MAX_GATEWAY_TEXT = 300;
 const MAX_EVENTS = 10;
+const MAX_STRANGERS = 10;
 
 export const oneLine = (text: string, most = MAX_GATEWAY_TEXT) => {
   const line = text.replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -266,6 +268,31 @@ export const statusText = (status: GatewayBudgetsOn, nameThread: NameThread) => 
         : [oneLine(status.unpriced_models.map((model) => oneLine(model, 80)).join(", "), 600)],
     ),
   ].join("\n\n");
+};
+
+export const onNoThreadText = (unclaimed: UnclaimedAppCalls | null): ReadonlyArray<string> => {
+  if (unclaimed === null) return [];
+  const { usd, partial, strangers } = unclaimed;
+  const largest = strangers.toSorted((left, right) => right.usd - left.usd);
+  const more = largest.length - MAX_STRANGERS;
+  return [
+    [
+      sentence(
+        `On this key, but on no thread: about ${dollars(usd)} today.`,
+        partial &&
+          "A linked machine did not answer or runs an older T3 Code, so some of it can be that machine's threads.",
+      ),
+      ...(largest.length === 0
+        ? []
+        : [
+            "App keys T3 Code did not make, each with all it ever used, not only today:",
+            ...largest
+              .slice(0, MAX_STRANGERS)
+              .map((stranger) => `- ${oneLine(stranger.label, 80)}: ${dollars(stranger.usd)}`),
+            ...(more > 0 ? [`- and ${more} more`] : []),
+          ]),
+    ].join("\n"),
+  ];
 };
 
 export const forecastText = (

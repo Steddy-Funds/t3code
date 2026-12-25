@@ -256,7 +256,7 @@ export const sameTime = (a: DateTime.Utc | null | undefined, b: DateTime.Utc | n
 
 const NO_FIGURES: BudgetFigures = { usd: null, dueAt: null, hard: false, wentOnTo: {} };
 
-export const figuresNamedIn = (
+const figuresNamedIn = (
   { usd, dueAt, hard, wentOnTo }: BudgetFigures,
   named: BudgetFiguresInput,
 ): BudgetFigures => ({

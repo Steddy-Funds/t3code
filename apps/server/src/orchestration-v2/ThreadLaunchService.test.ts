@@ -1014,6 +1014,7 @@ const sandboxGit = {
   repositoryRoot: () => Effect.succeed(process.cwd()),
   resolveCommit: () => Effect.succeed({ commitSha: "a".repeat(40) }),
   hasCommit: () => Effect.succeed(true),
+  currentBranch: () => Effect.succeed(null),
 } satisfies LaunchFixtureOptions["git"];
 const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) {
   const threads = yield* ThreadManagement.ThreadManagementService;

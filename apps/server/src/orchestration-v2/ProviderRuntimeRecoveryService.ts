@@ -174,7 +174,6 @@ const waitsForBudget = (
   message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "delegatedCompletion">,
 ) =>
   run.limitedByBudget === true &&
-  run.usageLimitContinuationOfRunId === undefined &&
   run.restartContinuationOfRunId === undefined &&
   message.createdBy === "agent" &&
   message.delegatedCompletion === undefined;

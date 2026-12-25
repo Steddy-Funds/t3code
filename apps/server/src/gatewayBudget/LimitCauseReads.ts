@@ -14,7 +14,12 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import { GatewayKeyBudget } from "./GatewayKeyBudget.ts";
-import { REFUSED_BEFORE_THE_END_MS, withLimitCause } from "./limitCause.ts";
+import {
+  namesOf,
+  REFUSED_BEFORE_THE_END_MS,
+  withBudgetReset,
+  withLimitCause,
+} from "./limitCause.ts";
 
 const READ_EVERY_MS = 15_000;
 const GIVE_UP_AFTER_MS = 10 * 60_000;
@@ -51,7 +56,14 @@ const makeSweep = Effect.gen(function* () {
           ...(item.nodeId !== null && { nodeId: item.nodeId }),
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...item, failure: withLimitCause(item.failure, cause), updatedAt: now },
+          payload: {
+            ...item,
+            failure: withBudgetReset(
+              withLimitCause(item.failure, cause),
+              item.completedAt ?? item.updatedAt,
+            ),
+            updatedAt: now,
+          },
         },
       ],
     });
@@ -67,16 +79,15 @@ const makeSweep = Effect.gen(function* () {
     const instance = yield* instances.getInstance(run.providerInstanceId);
     const access = yield* instance?.gatewayAccess ?? Effect.undefined;
     const cause =
-      access === undefined
+      access === undefined || instance === undefined
         ? ({ by: "unknown" } as const)
         : yield* keyBudget.causeOf(
             access,
-            run.modelSelection.model,
+            yield* namesOf(instance, run.modelSelection.model),
             failedAt - REFUSED_BEFORE_THE_END_MS,
           );
-    const isNamed = cause.by === "keyBudget" || cause.by === "usedUpLogins";
-    if (isNamed) yield* settle(item.threadId, unread, cause);
-    else if (access === undefined || nowMs - failedAt >= GIVE_UP_AFTER_MS)
+    if (cause.by !== "unread") yield* settle(item.threadId, unread, cause);
+    else if (nowMs - failedAt >= GIVE_UP_AFTER_MS)
       yield* settle(item.threadId, unread, { by: "unknown" });
   });
 

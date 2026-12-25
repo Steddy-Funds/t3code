@@ -1021,7 +1021,7 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
-  readonly getThreadsRefusedByBudget: Effect.Effect<
+  readonly getThreadsLeftByBudget: Effect.Effect<
     ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
     ProjectionStoreV2Error
   >;
@@ -5220,7 +5220,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             FROM orchestration_v2_projection_runs AS continuation
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
               AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
-            ORDER BY continuation.ordinal ASC LIMIT 1
+            ORDER BY continuation.status = 'cancelled'
+              AND json_extract(continuation.payload_json, '$.startedAt') IS NULL,
+              continuation.ordinal ASC LIMIT 1
           ) END) FROM run_chain WHERE run_chain.run_id IS NOT NULL
         )
         SELECT run_id FROM run_chain WHERE run_id IS NOT NULL
@@ -7031,10 +7033,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
               )
             )
-            AND NOT EXISTS (
+            AND (json_extract(item.payload_json, '$.failure.outage') IS 'key_budget' OR NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
-            )`
+            ))`
             }
           ORDER BY t.thread_id
         `;
@@ -7075,7 +7077,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
-    const getThreadsRefusedByBudget = sql<{
+    const getThreadsLeftByBudget = sql<{
       readonly thread_id: string;
       readonly run_id: string;
     }>`
@@ -7092,6 +7094,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
         AND CASE WHEN json_valid(thread.payload_json) THEN
           json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled'
+          AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+          AND (
+            json_extract(thread.payload_json, '$.limitRecovery.expired') = 1
+            OR json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+            OR julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(run.completed_at)
+          )
           ELSE 0 END
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runs later
@@ -7105,7 +7113,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           runId: RunId.make(run_id),
         })),
       ),
-      Effect.withSpan("ProjectionStore.getThreadsRefusedByBudget"),
+      Effect.withSpan("ProjectionStore.getThreadsLeftByBudget"),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
@@ -7121,12 +7129,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND json_extract(item.payload_json, '$.failure.causeUnread') = 1
       `;
       return yield* Effect.forEach(rows, ({ item_json, run_json }) =>
-        Effect.all({ item: decodeTurnItemPayload(item_json), run: decodeRunPayload(run_json) }),
-      ).pipe(
-        Effect.map((causes) =>
-          causes.flatMap(({ item, run }) => (item.type === "error" ? [{ item, run }] : [])),
+        Effect.all({
+          item: decodeTurnItemPayload(item_json),
+          run: decodeRunPayload(run_json),
+        }).pipe(
+          Effect.map(({ item, run }) => (item.type === "error" ? [{ item, run }] : [])),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Skipped an unreadable usage limit", { cause }).pipe(Effect.as([])),
+          ),
         ),
-      );
+      ).pipe(Effect.map((causes) => causes.flat()));
     }).pipe(
       Effect.withSpan("ProjectionStore.getUnreadLimitCauses"),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
@@ -14185,7 +14197,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
-      getThreadsRefusedByBudget: getThreadsRefusedByBudget.pipe(NodeSqliteClient.readOnly),
+      getThreadsLeftByBudget: getThreadsLeftByBudget.pipe(NodeSqliteClient.readOnly),
       getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),

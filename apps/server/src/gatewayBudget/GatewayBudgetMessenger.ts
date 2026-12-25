@@ -145,14 +145,13 @@ export const make = Effect.gen(function* () {
     managingThreadId: ThreadId,
   ) {
     const stopped: Array<LeftStoppedThread> = [];
-    for (const { threadId, runId } of yield* projections.getThreadsRefusedByBudget) {
+    for (const { threadId, runId } of yield* projections.getThreadsLeftByBudget) {
       if (threadId === managingThreadId || toldStops.has(runId)) continue;
       const shell = yield* threads.getThreadShell(threadId);
       if (
         shell?.budgetStop?.state !== "stopped" ||
         shell.latestRunId !== runId ||
-        shell.latestRunCompletedAt == null ||
-        shell.lineage.relationshipToParent === "subagent"
+        shell.latestRunCompletedAt == null
       )
         continue;
       stopped.push({ threadId, runId, title: shell.title, stoppedAt: shell.latestRunCompletedAt });
@@ -163,7 +162,10 @@ export const make = Effect.gen(function* () {
       creationSource === "server" ? [text] : [],
     );
     for (const thread of stopped) if (isToldIn(texts, thread)) toldStops.add(thread.runId);
-    return leftStoppedNews(stopped.filter(({ runId }) => !toldStops.has(runId)));
+    return leftStoppedNews(
+      managingThreadId,
+      stopped.filter(({ runId }) => !toldStops.has(runId)),
+    );
   });
 
   const look = Effect.fn("GatewayBudgetMessenger.look")(function* (nowMs: number) {

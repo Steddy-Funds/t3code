@@ -210,7 +210,7 @@ describe("ProviderEventIngestor failures", () => {
       assert.deepEqual(yield* stored("429 Gateway budget: key one has used its pace.", resetAt), {
         failureClass: "usage_limit",
         outage: "key_budget",
-        resetAt: undefined,
+        resetAt: "1970-01-01T01:01:00.000Z",
       });
     }),
   );

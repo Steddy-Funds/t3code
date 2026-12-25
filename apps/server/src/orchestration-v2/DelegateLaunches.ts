@@ -1839,9 +1839,9 @@ const make = Effect.gen(function* () {
     budgetBlocks: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const blocked: [ProviderInstanceId, string | null][] = [];
-      for (const { instanceId, snapshot } of yield* instances.listInstances) {
+      for (const { instanceId, driverKind, snapshot } of yield* instances.listInstances) {
         const { key } = yield* accountKey(instanceId);
-        if (!accounts.get(key)?.outs.size) continue;
+        if (driverKind !== "opencode" && !accounts.get(key)?.outs.size) continue;
         for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models) {
           const account = accounts.get(launchKey(key, slug));
           if (account && budgetHolds(account, slug, now))

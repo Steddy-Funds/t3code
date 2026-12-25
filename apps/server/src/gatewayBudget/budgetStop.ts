@@ -36,7 +36,10 @@ export function budgetStopOf(
   const { resetAt } = failure;
   const { limitRecovery: recovery } = thread;
   const decided =
-    recovery?.runId === latestRun.id && recovery.resetAt === resetAt ? recovery : undefined;
+    recovery?.runId === latestRun.id &&
+    (recovery.resetAt === resetAt || (!recovery.autoResume && recovery.expired !== true))
+      ? recovery
+      : undefined;
   if (
     thread.archivedAt !== null ||
     thread.deletedAt !== null ||

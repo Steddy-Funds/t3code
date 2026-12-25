@@ -7,7 +7,13 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { parse, stringify } from "smol-toml";
 
-import { harnessHome, HarnessRefused, isRefused, signsInElsewhere } from "./HarnessProfile.ts";
+import {
+  codexSignInKey,
+  harnessHome,
+  HarnessRefused,
+  isRefused,
+  signsInElsewhere,
+} from "./HarnessProfile.ts";
 
 const RouteConfig = Schema.Struct({
   model_provider: Schema.optionalKey(Schema.NonEmptyString),
@@ -103,12 +109,15 @@ export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvide
 
 export const codexGatewayAccess = Effect.fn("Compute.codexGatewayAccess")(
   function* (...input: Parameters<typeof readRoute>) {
-    const [, source] = input;
+    const [fs, source, { homePath }] = input;
     const { model_provider, model_providers } = yield* readRoute(...input);
     const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
     if (typeof table?.base_url !== "string") return undefined;
-    const { env_key, experimental_bearer_token } = yield* decodeTable(table);
-    const key = env_key ? source[env_key] : experimental_bearer_token;
+    const { env_key, experimental_bearer_token, requires_openai_auth } = yield* decodeTable(table);
+    const usesLoginFile = requires_openai_auth && !env_key && !experimental_bearer_token;
+    const loginFile = `${harnessHome("codex", source, homePath)}/auth.json`;
+    const configuredKey = env_key ? source[env_key] : experimental_bearer_token;
+    const key = usesLoginFile ? codexSignInKey(yield* fs.readFileString(loginFile)) : configuredKey;
     return key?.trim() ? { url: table.base_url, key: Redacted.make(key) } : undefined;
   },
   Effect.orElseSucceed(() => undefined),

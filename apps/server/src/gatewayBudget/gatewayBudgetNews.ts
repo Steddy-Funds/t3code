@@ -244,6 +244,7 @@ export const isToldIn = (texts: ReadonlyArray<string>, thread: LeftStoppedThread
   texts.some((text) => text.includes(stopOf(thread)));
 
 export const leftStoppedNews = (
+  managingThreadId: ThreadId,
   threads: ReadonlyArray<LeftStoppedThread>,
 ): ReadonlyArray<BudgetNews> => {
   const ordered = threads.toSorted(
@@ -256,7 +257,7 @@ export const leftStoppedNews = (
   const count = ordered.length === 1 ? "1 thread" : `${ordered.length} threads`;
   return [
     {
-      id: `${LEFT_STOPPED}${last.runId}`,
+      id: `${LEFT_STOPPED}${managingThreadId}:${last.runId}`,
       atMs: last.stoppedAt.epochMilliseconds,
       summary: `Left stopped by the budget: ${count}`,
       text: [

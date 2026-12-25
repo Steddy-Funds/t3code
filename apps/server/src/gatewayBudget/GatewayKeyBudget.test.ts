@@ -49,11 +49,11 @@ it.effect.each([
     return Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
       const { causeOf } = yield* GatewayKeyBudget.GatewayKeyBudget;
-      const cause = yield* causeOf(access, "one", Date.parse(NOW));
+      const cause = yield* causeOf(access, ["alias", "one"], Date.parse(NOW));
       assert.equal(cause.by, by);
       if (cause.by === "keyBudget") {
         assert.equal(cause.opensAt, DateTime.makeUnsafe(OPENS).epochMilliseconds);
-        assert.equal((yield* causeOf(access, "another", Date.parse(NOW))).by, "unknown");
+        assert.equal((yield* causeOf(access, ["another"], Date.parse(NOW))).by, "unknown");
       }
     }).pipe(
       Effect.provide(

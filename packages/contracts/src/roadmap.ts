@@ -189,6 +189,60 @@ export const RoadmapSlipStatus = Schema.Struct({
 });
 export type RoadmapSlipStatus = typeof RoadmapSlipStatus.Type;
 
+export interface RoadmapSlipPredecessorInfo {
+  readonly id: string;
+  readonly kind: "thread" | "initiative";
+  readonly title: string;
+  readonly targetDate: IsoCalendarDate | null;
+  readonly completed: boolean;
+}
+
+export function computeRoadmapSlipStatus(input: {
+  readonly dependentCompleted: boolean;
+  readonly dependentStartDate: IsoCalendarDate | null;
+  readonly predecessors: ReadonlyArray<RoadmapSlipPredecessorInfo>;
+  readonly todayIso: IsoCalendarDate;
+}): RoadmapSlipStatus | null {
+  if (input.dependentCompleted || input.predecessors.length === 0) return null;
+  const causes: Array<RoadmapSlipCause> = [];
+  for (const predecessor of input.predecessors) {
+    if (predecessor.completed || predecessor.targetDate === null) continue;
+    if (predecessor.targetDate < input.todayIso) {
+      causes.push({
+        predecessorId: predecessor.id,
+        predecessorKind: predecessor.kind,
+        predecessorTitle: predecessor.title,
+        kind: "overdue_prerequisite",
+        slipDays: calendarDayDiff(predecessor.targetDate, input.todayIso),
+        predecessorTargetDate: predecessor.targetDate,
+      });
+    }
+    if (input.dependentStartDate !== null && input.dependentStartDate < predecessor.targetDate) {
+      causes.push({
+        predecessorId: predecessor.id,
+        predecessorKind: predecessor.kind,
+        predecessorTitle: predecessor.title,
+        kind: "overlap",
+        slipDays: calendarDayDiff(input.dependentStartDate, predecessor.targetDate),
+        predecessorTargetDate: predecessor.targetDate,
+      });
+    }
+  }
+  if (causes.length === 0) return null;
+  let maxSlipDays = 0;
+  const blockingPredecessorIds = new Set<string>();
+  for (const cause of causes) {
+    if (cause.slipDays > maxSlipDays) maxSlipDays = cause.slipDays;
+    blockingPredecessorIds.add(cause.predecessorId);
+  }
+  return {
+    atRisk: true,
+    maxSlipDays,
+    blockingPredecessorIds: [...blockingPredecessorIds],
+    causes,
+  };
+}
+
 export const ThreadProgressRecord = Schema.Struct({
   threadId: ThreadId,
   managed: Schema.Boolean,
@@ -277,6 +331,8 @@ export const RoadmapInitiativeThreadBar = Schema.Struct({
   percent: ProgressPercent,
   startDate: IsoCalendarDate,
   targetDate: IsoCalendarDate,
+  scheduledStartDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
+  scheduledTargetDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
   checkpoints: Schema.Array(ProgressCheckpoint),
   checkpointsTotal: NonNegativeInt,
   checkpointsCompleted: NonNegativeInt,

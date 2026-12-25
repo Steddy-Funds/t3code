@@ -15354,6 +15354,7 @@
   "b32cafbfe4d10514": "Points",
   "76d11fc7a0fc5699": "초기 체크포인트 추가",
   "cb40574f65000869": "진행률을 업데이트할 수 없습니다",
+  "3d474f4b9b7d7029": "진행률 추적을 중지할 수 없습니다",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
@@ -17501,6 +17502,7 @@
   "5c5be8f4aae9b1cb": "선행 작업",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
+  "5d9b67f37fd89154": "추적 중지",
   "652567f74af69a8b": [
     {
       "i": 1,

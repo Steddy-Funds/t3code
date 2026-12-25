@@ -492,4 +492,100 @@ describe("computeRoadmapSnapshot", () => {
     );
     expect(doneInit?.slip).toBeNull();
   });
+
+  it("keeps Gantt bar slip identical to thread rollup slip when threads have no explicit stored schedule dates", () => {
+    const nodes = [
+      node("undated-prereq", "Undated Prereq"),
+      node("undated-dep", "Undated Dependent"),
+    ];
+    const records = [
+      progress("undated-prereq", {
+        startDate: null,
+        targetDate: null,
+        status: "in_progress",
+      }),
+      progress("undated-dep", {
+        startDate: null,
+        targetDate: null,
+        status: "in_progress",
+        dependsOnThreadIds: [ThreadId.make("undated-prereq")],
+      }),
+    ];
+    const initiatives: ReadonlyArray<RoadmapInitiativeRecord> = [
+      {
+        id: RoadmapInitiativeId.make("init-undated"),
+        title: "Undated Initiative",
+        description: null,
+        startDate: "2026-12-01",
+        targetDate: "2027-01-30",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [ThreadId.make("undated-prereq"), ThreadId.make("undated-dep")],
+        dependsOnInitiativeIds: [],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    const snapshot = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives,
+      threadNodes: nodes,
+      nowIso: NOW,
+    });
+
+    const headerRollup = snapshot.threadProgress.find(
+      (item) => item.threadId === ThreadId.make("undated-dep"),
+    );
+    const ganttBar = snapshot.initiatives[0]?.threads.find(
+      (bar) => bar.threadId === ThreadId.make("undated-dep"),
+    );
+    expect(headerRollup?.slip).toBeNull();
+    expect(ganttBar?.slip).toBeNull();
+    expect(ganttBar?.scheduledStartDate).toBeNull();
+    expect(ganttBar?.scheduledTargetDate).toBeNull();
+  });
+
+  it("evaluates overdue slip against explicit local todayIso rather than UTC date prefix", () => {
+    const nodes = [node("p-local", "Local Prereq"), node("d-local", "Local Dependent")];
+    const records = [
+      progress("p-local", {
+        startDate: "2026-12-20",
+        targetDate: "2026-12-25",
+        status: "in_progress",
+      }),
+      progress("d-local", {
+        startDate: "2026-12-26",
+        targetDate: "2027-01-02",
+        status: "not_started",
+        dependsOnThreadIds: [ThreadId.make("p-local")],
+      }),
+    ];
+
+    const eveningLocal = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives: [],
+      threadNodes: nodes,
+      nowIso: "2026-12-26T01:00:00.000Z",
+      todayIso: "2026-12-25",
+    });
+    expect(
+      eveningLocal.threadProgress.find((item) => item.threadId === ThreadId.make("d-local"))?.slip,
+    ).toBeNull();
+
+    const nextMorningLocal = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives: [],
+      threadNodes: nodes,
+      nowIso: "2026-12-26T13:00:00.000Z",
+      todayIso: "2026-12-26",
+    });
+    expect(
+      nextMorningLocal.threadProgress.find((item) => item.threadId === ThreadId.make("d-local"))
+        ?.slip,
+    ).toMatchObject({
+      atRisk: true,
+      maxSlipDays: 1,
+    });
+  });
 });

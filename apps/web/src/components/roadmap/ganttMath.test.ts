@@ -3,6 +3,7 @@ import {
   RoadmapInitiativeId,
   ThreadId,
   type RoadmapInitiativeSummary,
+  type ThreadProgressRollup,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -16,10 +17,12 @@ import {
   computeBarPlacement,
   computeCheckpointDotOffsets,
   computeDependencyConnectorPath,
+  computeLocalThreadSlip,
   computeSnappedDayDelta,
   dayNumberToIsoDate,
   isoDateToDayNumber,
   localDateToIsoCalendarDate,
+  recomputeInitiativesSlipForToday,
 } from "./ganttMath";
 
 const sampleInitiative: RoadmapInitiativeSummary = {
@@ -243,5 +246,158 @@ describe("ganttMath", () => {
       { x: 200, y: 72, rowHeight: 48 },
     );
     expect(forwardPath.startsWith("M 100 24")).toBe(true);
+  });
+
+  it("ignores fallback dates for undated Gantt dependency edges and recomputes overdue slip against local todayIso", () => {
+    const prereqId = ThreadId.make("t-undated-a");
+    const depId = ThreadId.make("t-undated-b");
+    const undatedInit: RoadmapInitiativeSummary = {
+      ...sampleInitiative,
+      id: RoadmapInitiativeId.make("init-undated"),
+      startDate: "2026-12-01",
+      targetDate: "2027-01-30",
+      registeredThreadIds: [prereqId, depId],
+      threads: [
+        {
+          threadId: prereqId,
+          title: "Undated A",
+          projectId: null,
+          parentThreadId: null,
+          registeredDirectly: true,
+          depth: 0,
+          status: "in_progress",
+          scoreLabel: "pts",
+          pointsTotal: 5,
+          pointsCompleted: 1,
+          percent: 20,
+          startDate: "2026-12-01",
+          targetDate: "2027-01-30",
+          scheduledStartDate: null,
+          scheduledTargetDate: null,
+          checkpoints: [],
+          checkpointsTotal: 0,
+          checkpointsCompleted: 0,
+          dependsOnThreadIds: [],
+          slip: null,
+        },
+        {
+          threadId: depId,
+          title: "Undated B",
+          projectId: null,
+          parentThreadId: null,
+          registeredDirectly: true,
+          depth: 0,
+          status: "in_progress",
+          scoreLabel: "pts",
+          pointsTotal: 5,
+          pointsCompleted: 0,
+          percent: 0,
+          startDate: "2026-12-05",
+          targetDate: "2027-01-30",
+          scheduledStartDate: null,
+          scheduledTargetDate: null,
+          checkpoints: [],
+          checkpointsTotal: 0,
+          checkpointsCompleted: 0,
+          dependsOnThreadIds: [prereqId],
+          slip: null,
+        },
+      ],
+    };
+
+    const geometry = buildGanttTimelineGeometry({
+      initiatives: [undatedInit],
+      todayIso: "2026-12-25",
+      zoom: "weeks",
+    });
+
+    const layout = buildGanttDependencyLayout({
+      initiatives: [undatedInit],
+      collapsedIds: new Set(),
+      geometry,
+      previewDates: new Map(),
+      todayIso: "2026-12-25",
+    });
+    expect(layout.edges).toHaveLength(1);
+    expect(layout.edges[0]?.isBlocking).toBe(false);
+    expect(layout.edges[0]?.slipDays).toBe(0);
+
+    const recomputedUndated = recomputeInitiativesSlipForToday({
+      initiatives: [undatedInit],
+      todayIso: "2026-12-25",
+    });
+    expect(recomputedUndated[0]?.threads[1]?.slip).toBeNull();
+
+    const prereqRollup: ThreadProgressRollup = {
+      threadId: prereqId,
+      title: "Dated Prereq",
+      projectId: null,
+      parentThreadId: null,
+      managed: true,
+      hasScore: true,
+      status: "in_progress",
+      scoreLabel: "pts",
+      ownPointsTotal: 5,
+      ownPointsCompleted: 2,
+      pointsTotal: 5,
+      pointsCompleted: 2,
+      percent: 40,
+      checkpoints: [],
+      checkpointsTotal: 0,
+      checkpointsCompleted: 0,
+      startDate: "2026-12-20",
+      targetDate: "2026-12-25",
+      dependsOnThreadIds: [],
+      slip: null,
+      updatedAt: "2026-12-25T23:00:00.000Z",
+      childContributions: [],
+      initiativeIds: [],
+    };
+    const depRollup: ThreadProgressRollup = {
+      ...prereqRollup,
+      threadId: depId,
+      title: "Dated Dependent",
+      startDate: "2026-12-26",
+      targetDate: "2027-01-02",
+      dependsOnThreadIds: [prereqId],
+      slip: {
+        atRisk: true,
+        maxSlipDays: 1,
+        blockingPredecessorIds: [prereqId],
+        causes: [
+          {
+            predecessorId: prereqId,
+            predecessorKind: "thread",
+            predecessorTitle: "Dated Prereq",
+            kind: "overdue_prerequisite",
+            slipDays: 1,
+            predecessorTargetDate: "2026-12-25",
+          },
+        ],
+      },
+    };
+    const progressById = new Map<ThreadId, ThreadProgressRollup>([
+      [prereqId, prereqRollup],
+      [depId, depRollup],
+    ]);
+
+    expect(
+      computeLocalThreadSlip({
+        rollup: depRollup,
+        threadProgressById: progressById,
+        todayIso: "2026-12-25",
+      }),
+    ).toBeNull();
+
+    expect(
+      computeLocalThreadSlip({
+        rollup: { ...depRollup, slip: null },
+        threadProgressById: progressById,
+        todayIso: "2026-12-26",
+      }),
+    ).toMatchObject({
+      atRisk: true,
+      maxSlipDays: 1,
+    });
   });
 });

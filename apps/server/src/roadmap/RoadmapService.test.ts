@@ -385,4 +385,91 @@ describe("RoadmapService", () => {
         expect(rescheduledParent.targetDate).toBe("2026-12-27");
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+
+  it.effect(
+    "promotes previously scheduled/linked threads to managed on agent score report, respects explicit opt-out, and preserves 0-point completed status on drag/link",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* RoadmapService.RoadmapService;
+        const projectId = ProjectId.make("proj-acme");
+        const scheduledFirst = ThreadId.make("thread-scheduled-first");
+        const zeroDone = ThreadId.make("thread-zero-done");
+        const downstream = ThreadId.make("thread-downstream-zero");
+
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
+          )
+          VALUES
+            (${scheduledFirst}, ${projectId}, 'Scheduled First', 'codex', 'full-access', 'default', NULL, '2026-12-15T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL, '{"lineage":{"parentThreadId":null}}'),
+            (${zeroDone}, ${projectId}, 'Zero Point Done', 'codex', 'full-access', 'default', NULL, '2026-12-15T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL, '{"lineage":{"parentThreadId":null}}'),
+            (${downstream}, ${projectId}, 'Downstream Thread', 'codex', 'full-access', 'default', NULL, '2026-12-15T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL, '{"lineage":{"parentThreadId":null}}')
+        `;
+
+        const scheduled = yield* service.updateThreadProgress({
+          threadId: scheduledFirst,
+          startDate: "2026-12-18",
+          targetDate: "2026-12-29",
+        });
+        expect(scheduled.managed).toBe(false);
+        expect(scheduled.hasScore).toBe(false);
+
+        const promoted = yield* service.updateThreadProgress({
+          threadId: scheduledFirst,
+          pointsTotal: 8,
+          pointsCompleted: 3,
+          checkpoints: [{ label: "Spec", points: 3, done: true }],
+        });
+        expect(promoted.managed).toBe(true);
+        expect(promoted.hasScore).toBe(true);
+        expect(promoted.pointsTotal).toBe(8);
+
+        const stopped = yield* service.updateThreadProgress({
+          threadId: scheduledFirst,
+          managed: false,
+        });
+        expect(stopped.managed).toBe(false);
+        expect(stopped.hasScore).toBe(false);
+
+        const completedZero = yield* service.updateThreadProgress({
+          threadId: zeroDone,
+          pointsTotal: 0,
+          pointsCompleted: 0,
+          status: "completed",
+          startDate: "2026-12-15",
+          targetDate: "2026-12-20",
+        });
+        expect(completedZero.status).toBe("completed");
+        expect(completedZero.percent).toBe(100);
+
+        yield* service.updateThreadProgress({
+          threadId: downstream,
+          pointsTotal: 5,
+          pointsCompleted: 0,
+          startDate: "2026-12-18",
+          targetDate: "2026-12-28",
+          dependsOnThreadIds: [zeroDone],
+        });
+
+        const movedZero = yield* service.updateThreadProgress({
+          threadId: zeroDone,
+          startDate: "2026-12-16",
+          targetDate: "2026-12-21",
+        });
+        expect(movedZero.status).toBe("completed");
+        expect(movedZero.percent).toBe(100);
+
+        const linkedZero = yield* service.updateThreadProgress({
+          threadId: zeroDone,
+          dependsOnThreadIds: [scheduledFirst],
+        });
+        expect(linkedZero.status).toBe("completed");
+        expect(linkedZero.percent).toBe(100);
+
+        const downstreamRollup = yield* service.getThreadProgress(downstream);
+        expect(downstreamRollup?.slip).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
 });

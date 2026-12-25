@@ -1,6 +1,7 @@
 import {
   addCalendarDays,
   calendarDayDiff,
+  computeRoadmapSlipStatus,
   dayNumberToDateParts,
   dayNumberToIsoDate,
   isoDateToDayNumber,
@@ -8,7 +9,10 @@ import {
   type ProgressCheckpoint,
   type RoadmapInitiativeId,
   type RoadmapInitiativeSummary,
+  type RoadmapSlipPredecessorInfo,
   type RoadmapSlipStatus,
+  type ThreadId,
+  type ThreadProgressRollup,
 } from "@t3tools/contracts";
 
 export { addCalendarDays, dayNumberToIsoDate, isoDateToDayNumber };
@@ -108,9 +112,30 @@ export function getLocalTodayIsoDate(): IsoCalendarDate {
   return localDateToIsoCalendarDate(new Date());
 }
 
-export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+function msUntilNextLocalMidnight(now: Date = new Date()): number {
   const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
   return Math.max(1000, nextMidnight.getTime() - now.getTime());
+}
+
+export function subscribeLocalToday(onStoreChange: () => void): () => void {
+  let timerId: number | undefined;
+  const scheduleNextMidnight = () => {
+    timerId = window.setTimeout(() => {
+      onStoreChange();
+      scheduleNextMidnight();
+    }, msUntilNextLocalMidnight());
+  };
+  const onFocusOrVisible = () => {
+    onStoreChange();
+  };
+  scheduleNextMidnight();
+  window.addEventListener("focus", onFocusOrVisible);
+  document.addEventListener("visibilitychange", onFocusOrVisible);
+  return () => {
+    if (timerId !== undefined) window.clearTimeout(timerId);
+    window.removeEventListener("focus", onFocusOrVisible);
+    document.removeEventListener("visibilitychange", onFocusOrVisible);
+  };
 }
 
 function dayOfWeekFromDayNumber(dayNumber: number): number {
@@ -413,9 +438,189 @@ interface PositionedNode {
   readonly rightPx: number;
   readonly centerY: number;
   readonly rowHeight: number;
-  readonly startDate: IsoCalendarDate;
-  readonly targetDate: IsoCalendarDate;
+  readonly effectiveStartDate: IsoCalendarDate | null;
+  readonly effectiveTargetDate: IsoCalendarDate | null;
   readonly completed: boolean;
+}
+
+export function computeLocalThreadSlip(input: {
+  readonly rollup: ThreadProgressRollup;
+  readonly threadProgressById?: ReadonlyMap<ThreadId, ThreadProgressRollup> | undefined;
+  readonly todayIso: IsoCalendarDate;
+}): RoadmapSlipStatus | null {
+  const { rollup, threadProgressById, todayIso } = input;
+  if (rollup.status === "completed" || rollup.dependsOnThreadIds.length === 0) return null;
+
+  const causeByPredecessorId = new Map<
+    string,
+    { readonly title: string; readonly targetDate: IsoCalendarDate }
+  >();
+  for (const cause of rollup.slip?.causes ?? []) {
+    if (!causeByPredecessorId.has(cause.predecessorId)) {
+      causeByPredecessorId.set(cause.predecessorId, {
+        title: cause.predecessorTitle,
+        targetDate: cause.predecessorTargetDate,
+      });
+    }
+  }
+
+  const predecessors: Array<RoadmapSlipPredecessorInfo> = [];
+  for (const depId of rollup.dependsOnThreadIds) {
+    const predRollup = threadProgressById?.get(depId);
+    if (predRollup !== undefined) {
+      predecessors.push({
+        id: depId,
+        kind: "thread",
+        title: predRollup.title,
+        targetDate: predRollup.targetDate,
+        completed: predRollup.status === "completed",
+      });
+      continue;
+    }
+    const fallbackCause = causeByPredecessorId.get(depId);
+    if (fallbackCause !== undefined) {
+      predecessors.push({
+        id: depId,
+        kind: "thread",
+        title: fallbackCause.title,
+        targetDate: fallbackCause.targetDate,
+        completed: false,
+      });
+    }
+  }
+
+  return computeRoadmapSlipStatus({
+    dependentCompleted: false,
+    dependentStartDate: rollup.startDate,
+    predecessors,
+    todayIso,
+  });
+}
+
+export function recomputeInitiativesSlipForToday(input: {
+  readonly initiatives: ReadonlyArray<RoadmapInitiativeSummary>;
+  readonly threadProgressById?: ReadonlyMap<ThreadId, ThreadProgressRollup> | undefined;
+  readonly todayIso: IsoCalendarDate;
+}): ReadonlyArray<RoadmapInitiativeSummary> {
+  const { initiatives, threadProgressById, todayIso } = input;
+  const initiativeById = new Map(initiatives.map((item) => [item.id, item] as const));
+  const barInfoByThreadId = new Map<
+    ThreadId,
+    {
+      readonly title: string;
+      readonly scheduledTargetDate: IsoCalendarDate | null;
+      readonly completed: boolean;
+    }
+  >();
+
+  for (const initiative of initiatives) {
+    for (const thread of initiative.threads) {
+      if (!barInfoByThreadId.has(thread.threadId)) {
+        barInfoByThreadId.set(thread.threadId, {
+          title: thread.title,
+          scheduledTargetDate:
+            thread.scheduledTargetDate !== undefined
+              ? thread.scheduledTargetDate
+              : thread.targetDate,
+          completed: thread.status === "completed",
+        });
+      }
+    }
+  }
+
+  return initiatives.map((initiative) => {
+    const initPredecessors: Array<RoadmapSlipPredecessorInfo> = [];
+    for (const depId of initiative.dependsOnInitiativeIds) {
+      const predInit = initiativeById.get(depId);
+      if (predInit === undefined) continue;
+      initPredecessors.push({
+        id: predInit.id,
+        kind: "initiative",
+        title: predInit.title,
+        targetDate: predInit.targetDate,
+        completed: predInit.status === "completed",
+      });
+    }
+    const initSlip = computeRoadmapSlipStatus({
+      dependentCompleted: initiative.status === "completed",
+      dependentStartDate: initiative.startDate,
+      predecessors: initPredecessors,
+      todayIso,
+    });
+
+    const threads = initiative.threads.map((thread) => {
+      if (thread.dependsOnThreadIds.length === 0) {
+        return thread.slip === null ? thread : { ...thread, slip: null };
+      }
+      const rollup = threadProgressById?.get(thread.threadId);
+      if (rollup !== undefined) {
+        const nextSlip = computeLocalThreadSlip({ rollup, threadProgressById, todayIso });
+        return { ...thread, slip: nextSlip };
+      }
+      const fallbackCauseById = new Map<
+        string,
+        { readonly title: string; readonly targetDate: IsoCalendarDate }
+      >();
+      for (const cause of thread.slip?.causes ?? []) {
+        if (!fallbackCauseById.has(cause.predecessorId)) {
+          fallbackCauseById.set(cause.predecessorId, {
+            title: cause.predecessorTitle,
+            targetDate: cause.predecessorTargetDate,
+          });
+        }
+      }
+      const threadPredecessors: Array<RoadmapSlipPredecessorInfo> = [];
+      for (const depId of thread.dependsOnThreadIds) {
+        const predRollup = threadProgressById?.get(depId);
+        if (predRollup !== undefined) {
+          threadPredecessors.push({
+            id: depId,
+            kind: "thread",
+            title: predRollup.title,
+            targetDate: predRollup.targetDate,
+            completed: predRollup.status === "completed",
+          });
+          continue;
+        }
+        const predBar = barInfoByThreadId.get(depId);
+        if (predBar !== undefined) {
+          threadPredecessors.push({
+            id: depId,
+            kind: "thread",
+            title: predBar.title,
+            targetDate: predBar.scheduledTargetDate,
+            completed: predBar.completed,
+          });
+          continue;
+        }
+        const fallbackCause = fallbackCauseById.get(depId);
+        if (fallbackCause !== undefined) {
+          threadPredecessors.push({
+            id: depId,
+            kind: "thread",
+            title: fallbackCause.title,
+            targetDate: fallbackCause.targetDate,
+            completed: false,
+          });
+        }
+      }
+      const dependentStartDate =
+        thread.scheduledStartDate !== undefined ? thread.scheduledStartDate : thread.startDate;
+      const nextSlip = computeRoadmapSlipStatus({
+        dependentCompleted: thread.status === "completed",
+        dependentStartDate,
+        predecessors: threadPredecessors,
+        todayIso,
+      });
+      return { ...thread, slip: nextSlip };
+    });
+
+    return {
+      ...initiative,
+      slip: initSlip,
+      threads,
+    };
+  });
 }
 
 export function buildGanttDependencyLayout(input: {
@@ -452,8 +657,8 @@ export function buildGanttDependencyLayout(input: {
       rightPx: initPlacement.leftPx + initPlacement.widthPx,
       centerY: yOffset + GANTT_INITIATIVE_ROW_HEIGHT_PX / 2,
       rowHeight: GANTT_INITIATIVE_ROW_HEIGHT_PX,
-      startDate: initRange.startDate,
-      targetDate: initRange.targetDate,
+      effectiveStartDate: initRange.startDate,
+      effectiveTargetDate: initRange.targetDate,
       completed: initiative.status === "completed",
     });
     yOffset += GANTT_INITIATIVE_ROW_HEIGHT_PX;
@@ -465,7 +670,8 @@ export function buildGanttDependencyLayout(input: {
         const localMap = new Map<string, PositionedNode>();
         for (const thread of initiative.threads) {
           const threadNodeKey = `thread:${thread.threadId}`;
-          const threadRange = input.previewDates.get(threadNodeKey) ?? {
+          const previewRange = input.previewDates.get(threadNodeKey);
+          const threadRange = previewRange ?? {
             startDate: thread.startDate,
             targetDate: thread.targetDate,
           };
@@ -474,6 +680,18 @@ export function buildGanttDependencyLayout(input: {
             threadRange.startDate,
             threadRange.targetDate,
           );
+          const effectiveStartDate =
+            previewRange !== undefined
+              ? previewRange.startDate
+              : thread.scheduledStartDate !== undefined
+                ? thread.scheduledStartDate
+                : thread.startDate;
+          const effectiveTargetDate =
+            previewRange !== undefined
+              ? previewRange.targetDate
+              : thread.scheduledTargetDate !== undefined
+                ? thread.scheduledTargetDate
+                : thread.targetDate;
           const node: PositionedNode = {
             nodeKey: threadNodeKey,
             kind: "thread",
@@ -482,8 +700,8 @@ export function buildGanttDependencyLayout(input: {
             rightPx: threadPlacement.leftPx + threadPlacement.widthPx,
             centerY: yOffset + GANTT_THREAD_ROW_HEIGHT_PX / 2,
             rowHeight: GANTT_THREAD_ROW_HEIGHT_PX,
-            startDate: threadRange.startDate,
-            targetDate: threadRange.targetDate,
+            effectiveStartDate,
+            effectiveTargetDate,
             completed: thread.status === "completed",
           };
           localMap.set(thread.threadId, node);
@@ -503,9 +721,15 @@ export function buildGanttDependencyLayout(input: {
   const computeEdgeSlip = (from: PositionedNode, to: PositionedNode): number => {
     if (from.completed || to.completed) return 0;
     const overdue =
-      from.targetDate < input.todayIso ? calendarDayDiff(from.targetDate, input.todayIso) : 0;
+      from.effectiveTargetDate !== null && from.effectiveTargetDate < input.todayIso
+        ? calendarDayDiff(from.effectiveTargetDate, input.todayIso)
+        : 0;
     const overlap =
-      to.startDate < from.targetDate ? calendarDayDiff(to.startDate, from.targetDate) : 0;
+      from.effectiveTargetDate !== null &&
+      to.effectiveStartDate !== null &&
+      to.effectiveStartDate < from.effectiveTargetDate
+        ? calendarDayDiff(to.effectiveStartDate, from.effectiveTargetDate)
+        : 0;
     return Math.max(overdue, overlap);
   };
 

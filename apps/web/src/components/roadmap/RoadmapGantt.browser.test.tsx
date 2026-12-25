@@ -14,7 +14,7 @@ import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import type { GanttZoomLevel } from "./ganttMath";
 import { RoadmapGantt } from "./RoadmapGantt";
 import { RoadmapInitiativeDialog } from "./RoadmapInitiativeDialog";
@@ -536,15 +536,14 @@ describe("RoadmapGantt", () => {
     await expect.element(page.getByTestId("thread-progress-popover")).toBeInTheDocument();
     await page.getByTestId("thread-progress-edit-toggle").click();
     await expect.element(page.getByTestId("thread-progress-inline-editor")).toBeInTheDocument();
+    await userEvent.clear(page.getByLabelText("Total"));
+    await userEvent.type(page.getByLabelText("Total"), "10");
     await page.getByTestId("thread-progress-edit-save").click();
-    expect(onUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        threadId: targetThread,
-        managed: true,
-        pointsTotal: 8,
-        pointsCompleted: 3,
-      }),
-    );
+    expect(onUpdate).toHaveBeenCalledWith({
+      threadId: targetThread,
+      pointsTotal: 10,
+      pointsCompleted: 3,
+    });
 
     await page.getByTestId("thread-checkpoint-delete-cp-2").click({ force: true });
     expect(onDeleteCp).toHaveBeenCalledWith({
@@ -559,5 +558,483 @@ describe("RoadmapGantt", () => {
       threadId: targetThread,
       dependsOnThreadIds: [prereqThread],
     });
+  });
+
+  it("clears optimistic date overrides after save so later server updates appear, accounts for horizontal scroll during drag, suppresses click after Escape, and keeps sticky labels above bars", async () => {
+    const onOpenThread = vi.fn();
+    const onRescheduleInitiative = vi.fn(async () => true);
+    const onRescheduleThread = vi.fn(async () => true);
+
+    function StatefulGantt(props: {
+      readonly initiatives: ReadonlyArray<RoadmapInitiativeSummary>;
+      readonly todayIso?: IsoCalendarDate;
+    }) {
+      const scrollRef = useRef<HTMLDivElement | null>(null);
+      return (
+        <div className="flex h-[520px] w-[760px] flex-col">
+          <RoadmapGantt
+            initiatives={props.initiatives}
+            todayIso={props.todayIso ?? "2026-12-25"}
+            zoom="days"
+            collapsedIds={new Set()}
+            canOperate
+            scrollContainerRef={scrollRef}
+            onToggleCollapse={() => {}}
+            onOpenThread={onOpenThread}
+            onEditInitiative={() => {}}
+            onDeleteInitiative={() => {}}
+            onRescheduleInitiative={onRescheduleInitiative}
+            onRescheduleThread={onRescheduleThread}
+          />
+        </div>
+      );
+    }
+
+    await page.viewport(1280, 900);
+    await using screen = await render(<StatefulGantt initiatives={sampleInitiatives} />);
+
+    const initBar = screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`).element();
+    const initRect = initBar.getBoundingClientRect();
+    initBar.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: initRect.left + 40,
+        clientY: initRect.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: initRect.left + 108,
+        clientY: initRect.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        clientX: initRect.left + 108,
+        clientY: initRect.top + 12,
+      }),
+    );
+    expect(onRescheduleInitiative).toHaveBeenCalledWith(
+      expect.objectContaining({ id: CHECKOUT_INIT_ID }),
+      "2026-12-17",
+      "2027-01-22",
+    );
+
+    const savedInitiatives = sampleInitiatives.map((item) =>
+      item.id === CHECKOUT_INIT_ID
+        ? { ...item, startDate: "2026-12-17", targetDate: "2027-01-22" }
+        : item,
+    );
+    await screen.rerender(<StatefulGantt initiatives={savedInitiatives} />);
+
+    const externalServerUpdate = sampleInitiatives.map((item) =>
+      item.id === CHECKOUT_INIT_ID
+        ? { ...item, startDate: "2027-02-01", targetDate: "2027-02-10" }
+        : item,
+    );
+    await screen.rerender(<StatefulGantt initiatives={externalServerUpdate} />);
+    await expect
+      .element(screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`))
+      .toHaveAttribute("data-start-date", "2027-02-01");
+    await expect
+      .element(screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`))
+      .toHaveAttribute("data-target-date", "2027-02-10");
+
+    let resolveFirstCommit: ((ok: boolean) => void) | null = null;
+    onRescheduleInitiative.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFirstCommit = resolve;
+        }),
+    );
+    const raceBar = screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`).element();
+    const raceRect = raceBar.getBoundingClientRect();
+    raceBar.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: raceRect.left + 40,
+        clientY: raceRect.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: raceRect.left + 74,
+        clientY: raceRect.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        clientX: raceRect.left + 74,
+        clientY: raceRect.top + 12,
+      }),
+    );
+    await expect
+      .element(screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`))
+      .toHaveAttribute("data-start-date", "2027-02-02");
+
+    let resolveSecondCommit: ((ok: boolean) => void) | null = null;
+    onRescheduleInitiative.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSecondCommit = resolve;
+        }),
+    );
+    const raceBar2 = screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`).element();
+    const raceRect2 = raceBar2.getBoundingClientRect();
+    raceBar2.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: raceRect2.left + 40,
+        clientY: raceRect2.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: raceRect2.left + 108,
+        clientY: raceRect2.top + 12,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        clientX: raceRect2.left + 108,
+        clientY: raceRect2.top + 12,
+      }),
+    );
+
+    const firstCommitPromise = onRescheduleInitiative.mock.results.at(-2)?.value as
+      | Promise<boolean>
+      | undefined;
+    const resolveFirst = resolveFirstCommit as ((ok: boolean) => void) | null;
+    if (resolveFirst !== null) resolveFirst(false);
+    await firstCommitPromise;
+    await Promise.resolve();
+    await expect
+      .element(screen.getByTestId(`roadmap-initiative-bar-${CHECKOUT_INIT_ID}`))
+      .toHaveAttribute("data-start-date", "2027-02-04");
+    const resolveSecond = resolveSecondCommit as ((ok: boolean) => void) | null;
+    if (resolveSecond !== null) resolveSecond(true);
+
+    await screen.rerender(<StatefulGantt initiatives={sampleInitiatives} />);
+
+    const scroller = screen.getByTestId("roadmap-gantt-scroll").element() as HTMLDivElement;
+    const threadBar = screen.getByTestId(`roadmap-thread-bar-${THREAD_API}`).element();
+    const barRect = threadBar.getBoundingClientRect();
+    const scrollerRect = scroller.getBoundingClientRect();
+    scroller.scrollLeft = Math.max(0, barRect.left - scrollerRect.left - 30);
+    await vi.waitFor(() => {
+      const stickyRow = screen.getByTestId(`roadmap-thread-row-${THREAD_API}`).element();
+      const stickyLabelBtn = stickyRow.querySelector("button")!;
+      const labelRect = stickyLabelBtn.getBoundingClientRect();
+      const movedBarRect = screen
+        .getByTestId(`roadmap-thread-bar-${THREAD_API}`)
+        .element()
+        .getBoundingClientRect();
+      expect(movedBarRect.left).toBeLessThan(labelRect.right);
+      expect(movedBarRect.right).toBeGreaterThan(labelRect.left);
+      const hitX = Math.min(
+        labelRect.right - 4,
+        Math.max(labelRect.left + 8, movedBarRect.left + 4),
+      );
+      const hit = document.elementFromPoint(hitX, labelRect.top + labelRect.height / 2);
+      expect(hit).not.toBeNull();
+      expect(stickyLabelBtn.contains(hit)).toBe(true);
+    });
+
+    scroller.scrollLeft = 0;
+    await vi.waitFor(() => {
+      expect(scroller.scrollLeft).toBe(0);
+    });
+
+    {
+      using _timers = fakeTimers();
+      const threadBarForEsc = screen.getByTestId(`roadmap-thread-bar-${THREAD_API}`).element();
+      const escRect = threadBarForEsc.getBoundingClientRect();
+      threadBarForEsc.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: escRect.left + 20,
+          clientY: escRect.top + 10,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: escRect.left + 88,
+          clientY: escRect.top + 10,
+        }),
+      );
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      vi.advanceTimersByTime(40);
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          clientX: escRect.left + 88,
+          clientY: escRect.top + 10,
+        }),
+      );
+      (
+        screen
+          .getByRole("button", { name: "Open thread Payment Ledger API" })
+          .element() as HTMLElement
+      ).click();
+      expect(onOpenThread).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(10);
+    }
+
+    onRescheduleThread.mockClear();
+    const threadBarForScroll = screen.getByTestId(`roadmap-thread-bar-${THREAD_API}`).element();
+    const scrollStartRect = threadBarForScroll.getBoundingClientRect();
+    threadBarForScroll.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: scrollStartRect.left + 20,
+        clientY: scrollStartRect.top + 10,
+      }),
+    );
+    scroller.scrollLeft = 68;
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: scrollStartRect.left + 20,
+        clientY: scrollStartRect.top + 10,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        clientX: scrollStartRect.left + 20,
+        clientY: scrollStartRect.top + 10,
+      }),
+    );
+    expect(onRescheduleThread).toHaveBeenCalledWith(THREAD_API, "2026-12-18", "2026-12-30");
+
+    const utcOverdueInit: ReadonlyArray<RoadmapInitiativeSummary> = [
+      {
+        ...sampleInitiatives[0]!,
+        startDate: "2026-12-15",
+        targetDate: "2026-12-25",
+      },
+      {
+        ...sampleInitiatives[1]!,
+        startDate: "2026-12-26",
+        targetDate: "2027-01-10",
+        slip: {
+          atRisk: true,
+          maxSlipDays: 1,
+          blockingPredecessorIds: [FOUNDATION_INIT_ID],
+          causes: [
+            {
+              predecessorId: FOUNDATION_INIT_ID,
+              predecessorKind: "initiative",
+              predecessorTitle: "Core Ledger Foundation",
+              kind: "overdue_prerequisite",
+              slipDays: 1,
+              predecessorTargetDate: "2026-12-25",
+            },
+          ],
+        },
+        threads: [],
+      },
+    ];
+    await screen.rerender(<StatefulGantt initiatives={utcOverdueInit} todayIso="2026-12-25" />);
+    await expect
+      .element(screen.getByTestId(`roadmap-slip-badge-${CHECKOUT_INIT_ID}`))
+      .not.toBeInTheDocument();
+  });
+
+  it("avoids doubling unmanaged parent rollups on date-only edit, omits unchanged status when completing points, preserves existing schedule on Track progress, and supports Stop tracking", async () => {
+    const envId = EnvironmentId.make("env-acme");
+    const parentThread = ThreadId.make("thread-rollup-parent");
+    const childThread = ThreadId.make("thread-rollup-child");
+    const scheduledUnscored = ThreadId.make("thread-scheduled-unscored");
+    const onUpdate = vi.fn(async () => true);
+
+    const unmanagedParentRollup: ThreadProgressRollup = {
+      threadId: parentThread,
+      title: "Parent Feature",
+      projectId: ProjectId.make("proj-acme"),
+      parentThreadId: null,
+      managed: false,
+      hasScore: true,
+      status: "in_progress",
+      scoreLabel: "pts",
+      ownPointsTotal: 0,
+      ownPointsCompleted: 0,
+      pointsTotal: 20,
+      pointsCompleted: 10,
+      percent: 50,
+      checkpoints: [],
+      checkpointsTotal: 0,
+      checkpointsCompleted: 0,
+      startDate: "2026-12-18",
+      targetDate: "2026-12-30",
+      dependsOnThreadIds: [],
+      slip: null,
+      updatedAt: "2026-12-25T12:00:00.000Z",
+      childContributions: [
+        {
+          threadId: childThread,
+          title: "Child Task",
+          status: "in_progress",
+          managed: true,
+          ownPointsTotal: 20,
+          ownPointsCompleted: 10,
+          pointsTotal: 20,
+          pointsCompleted: 10,
+          percent: 50,
+          scoreLabel: "pts",
+          checkpointsTotal: 0,
+          checkpointsCompleted: 0,
+          descendantCount: 0,
+        },
+      ],
+      initiativeIds: [],
+    };
+
+    await page.viewport(1280, 900);
+    await using screen = await render(
+      <ThreadProgressHeaderView
+        environmentId={envId}
+        threadId={parentThread}
+        roadmapSupported
+        canOperate
+        rollup={unmanagedParentRollup}
+        initiatives={[]}
+        allInitiatives={sampleInitiatives}
+        envThreads={[{ id: parentThread, title: "Parent Feature" }]}
+        threadTitleById={new Map([[parentThread, "Parent Feature"]])}
+        threadDependencyGraph={new Map()}
+        onOpenThread={() => {}}
+        onOpenRoadmap={() => {}}
+        onUpdateThreadProgress={onUpdate}
+        onAddCheckpoint={async () => true}
+        onToggleCheckpoint={async () => true}
+        onDeleteCheckpoint={async () => true}
+        onSetInitiativeThreads={async () => true}
+      />,
+    );
+
+    await screen.getByTestId("thread-header-progress-pill").click();
+    await page.getByTestId("thread-progress-edit-toggle").click();
+    await expect.element(page.getByLabelText("Completed")).toHaveValue(0);
+    await expect.element(page.getByLabelText("Total")).toHaveValue(0);
+    await expect.element(page.getByTestId("thread-progress-stop-tracking")).not.toBeInTheDocument();
+
+    await userEvent.fill(page.getByLabelText("Target date"), "2027-01-05");
+    await page.getByTestId("thread-progress-edit-save").click();
+    expect(onUpdate).toHaveBeenCalledWith({
+      threadId: parentThread,
+      targetDate: "2027-01-05",
+    });
+
+    onUpdate.mockClear();
+    const managedRollup: ThreadProgressRollup = {
+      ...unmanagedParentRollup,
+      managed: true,
+      ownPointsTotal: 8,
+      ownPointsCompleted: 3,
+      pointsTotal: 8,
+      pointsCompleted: 3,
+      percent: 38,
+      childContributions: [],
+    };
+    await screen.rerender(
+      <ThreadProgressHeaderView
+        environmentId={envId}
+        threadId={parentThread}
+        roadmapSupported
+        canOperate
+        rollup={managedRollup}
+        initiatives={[]}
+        allInitiatives={sampleInitiatives}
+        envThreads={[{ id: parentThread, title: "Parent Feature" }]}
+        threadTitleById={new Map([[parentThread, "Parent Feature"]])}
+        threadDependencyGraph={new Map()}
+        onOpenThread={() => {}}
+        onOpenRoadmap={() => {}}
+        onUpdateThreadProgress={onUpdate}
+        onAddCheckpoint={async () => true}
+        onToggleCheckpoint={async () => true}
+        onDeleteCheckpoint={async () => true}
+        onSetInitiativeThreads={async () => true}
+      />,
+    );
+
+    await page.getByTestId("thread-progress-edit-toggle").click();
+    await userEvent.clear(page.getByLabelText("Completed"));
+    await userEvent.type(page.getByLabelText("Completed"), "8");
+    await page.getByTestId("thread-progress-edit-save").click();
+    expect(onUpdate).toHaveBeenCalledWith({
+      threadId: parentThread,
+      pointsTotal: 8,
+      pointsCompleted: 8,
+    });
+
+    onUpdate.mockClear();
+    await page.getByTestId("thread-progress-stop-tracking").click();
+    expect(onUpdate).toHaveBeenCalledWith({
+      threadId: parentThread,
+      managed: false,
+    });
+
+    onUpdate.mockClear();
+    const prescheduledUnscoredRollup: ThreadProgressRollup = {
+      ...unmanagedParentRollup,
+      threadId: scheduledUnscored,
+      title: "Prescheduled Unscored",
+      managed: false,
+      hasScore: false,
+      pointsTotal: 0,
+      pointsCompleted: 0,
+      percent: 0,
+      startDate: "2027-01-05",
+      targetDate: "2027-01-19",
+      childContributions: [],
+    };
+    await screen.rerender(
+      <ThreadProgressHeaderView
+        environmentId={envId}
+        threadId={scheduledUnscored}
+        roadmapSupported
+        canOperate
+        rollup={prescheduledUnscoredRollup}
+        initiatives={[]}
+        allInitiatives={sampleInitiatives}
+        envThreads={[{ id: scheduledUnscored, title: "Prescheduled Unscored" }]}
+        threadTitleById={new Map([[scheduledUnscored, "Prescheduled Unscored"]])}
+        threadDependencyGraph={new Map()}
+        onOpenThread={() => {}}
+        onOpenRoadmap={() => {}}
+        onUpdateThreadProgress={onUpdate}
+        onAddCheckpoint={async () => true}
+        onToggleCheckpoint={async () => true}
+        onDeleteCheckpoint={async () => true}
+        onSetInitiativeThreads={async () => true}
+      />,
+    );
+
+    await screen.getByTestId("thread-header-track-progress-button").click();
+    await expect.element(page.getByLabelText("Start date")).toHaveValue("2027-01-05");
+    await expect.element(page.getByLabelText("Target date")).toHaveValue("2027-01-19");
+    await page.getByTestId("thread-progress-enable-button").click();
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: scheduledUnscored,
+        managed: true,
+        startDate: "2027-01-05",
+        targetDate: "2027-01-19",
+      }),
+    );
   });
 });

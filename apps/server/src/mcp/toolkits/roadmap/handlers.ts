@@ -80,13 +80,11 @@ export const layer = McpToolAccess.toLayer(
                   "`toggleCheckpointDone` is required when `toggleCheckpointId` is passed.",
                 );
               }
-              return yield* roadmap
-                .toggleCheckpoint({
-                  threadId,
-                  checkpointId: input.toggleCheckpointId,
-                  done: input.toggleCheckpointDone,
-                })
-                .pipe(Effect.mapError(roadmapFailure));
+              if (input.checkpoints !== undefined) {
+                return yield* invalidRequest(
+                  "Cannot pass both `checkpoints` and `toggleCheckpointId` in one call.",
+                );
+              }
             }
             return yield* roadmap
               .updateThreadProgress({
@@ -99,6 +97,15 @@ export const layer = McpToolAccess.toLayer(
                 ...(input.scoreLabel !== undefined ? { scoreLabel: input.scoreLabel } : {}),
                 ...(input.status !== undefined ? { status: input.status } : {}),
                 ...(input.checkpoints !== undefined ? { checkpoints: input.checkpoints } : {}),
+                ...(input.toggleCheckpointId !== undefined &&
+                input.toggleCheckpointDone !== undefined
+                  ? {
+                      toggleCheckpoint: {
+                        checkpointId: input.toggleCheckpointId,
+                        done: input.toggleCheckpointDone,
+                      },
+                    }
+                  : {}),
                 ...(input.startDate !== undefined ? { startDate: input.startDate } : {}),
                 ...(input.targetDate !== undefined ? { targetDate: input.targetDate } : {}),
                 ...(input.dependsOnThreadIds !== undefined

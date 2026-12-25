@@ -16347,6 +16347,7 @@
   "b32cafbfe4d10514": "Points",
   "76d11fc7a0fc5699": "Ajouter un jalon initial",
   "cb40574f65000869": "Impossible de mettre à jour la progression",
+  "3d474f4b9b7d7029": "Impossible d’arrêter le suivi de progression",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
@@ -18579,6 +18580,7 @@
   "5c5be8f4aae9b1cb": "Dépend de",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
+  "5d9b67f37fd89154": "Arrêter le suivi",
   "652567f74af69a8b": [
     {
       "i": 1,

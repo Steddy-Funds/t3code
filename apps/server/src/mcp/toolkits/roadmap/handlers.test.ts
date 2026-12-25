@@ -264,6 +264,37 @@ describe("Roadmap MCP toolkit", () => {
           })
           .pipe(Stream.unwrap, Stream.runCollect);
         expect(initCycleRefused.at(-1)?.isFailure).toBe(true);
+
+        const combinedToggle = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            toggleCheckpointId: ProgressCheckpointId.make("cp-ui"),
+            toggleCheckpointDone: false,
+            dependsOnThreadIds: [],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(combinedToggle.at(-1)?.isFailure).toBe(false);
+        expect(combinedToggle.at(-1)?.result).toMatchObject({
+          pointsCompleted: 5,
+          dependsOnThreadIds: [],
+        });
+
+        const combinedToggleCycle = yield* toolkit
+          .handle("t3_thread_progress_update", {
+            toggleCheckpointId: ProgressCheckpointId.make("cp-ui"),
+            toggleCheckpointDone: true,
+            dependsOnThreadIds: [callerThreadId],
+          })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(combinedToggleCycle.at(-1)?.isFailure).toBe(true);
+        const afterFailedCombined = yield* toolkit
+          .handle("t3_thread_progress_get", {})
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(afterFailedCombined.at(-1)?.result).toMatchObject({
+          progress: {
+            pointsCompleted: 5,
+            dependsOnThreadIds: [],
+          },
+        });
       }).pipe(Effect.provide(makeLayer())),
   );
 

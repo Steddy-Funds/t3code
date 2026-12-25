@@ -38,34 +38,18 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { getLocalTodayIsoDate, msUntilNextLocalMidnight, type GanttZoomLevel } from "./ganttMath";
+import {
+  getLocalTodayIsoDate,
+  recomputeInitiativesSlipForToday,
+  subscribeLocalToday,
+  type GanttZoomLevel,
+} from "./ganttMath";
 import { RoadmapGantt } from "./RoadmapGantt";
 import {
   RoadmapInitiativeDialog,
   type RoadmapInitiativeFormValue,
   type RoadmapSelectableThread,
 } from "./RoadmapInitiativeDialog";
-
-function subscribeLocalToday(onStoreChange: () => void): () => void {
-  let timerId: number | undefined;
-  const scheduleNextMidnight = () => {
-    timerId = window.setTimeout(() => {
-      onStoreChange();
-      scheduleNextMidnight();
-    }, msUntilNextLocalMidnight());
-  };
-  const onFocusOrVisible = () => {
-    onStoreChange();
-  };
-  scheduleNextMidnight();
-  window.addEventListener("focus", onFocusOrVisible);
-  document.addEventListener("visibilitychange", onFocusOrVisible);
-  return () => {
-    if (timerId !== undefined) window.clearTimeout(timerId);
-    window.removeEventListener("focus", onFocusOrVisible);
-    document.removeEventListener("visibilitychange", onFocusOrVisible);
-  };
-}
 
 export function RoadmapPage() {
   const gt = useGT();
@@ -111,12 +95,17 @@ export function RoadmapPage() {
   );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const initiatives = snapshot?.initiatives ?? [];
+  const rawInitiatives = snapshot?.initiatives ?? [];
   const summaryTotals = snapshot?.summaryTotals ?? [];
   const progressByThreadId = new Map<ThreadId, ThreadProgressRollup>();
   for (const rollup of snapshot?.threadProgress ?? []) {
     progressByThreadId.set(rollup.threadId, rollup);
   }
+  const initiatives = recomputeInitiativesSlipForToday({
+    initiatives: rawInitiatives,
+    threadProgressById: progressByThreadId,
+    todayIso,
+  });
 
   const projectNameById = new Map(
     allProjects

@@ -32,7 +32,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "../../state/entities";
@@ -53,7 +53,13 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { addCalendarDays, formatShortCalendarDate, getLocalTodayIsoDate } from "./ganttMath";
+import {
+  addCalendarDays,
+  computeLocalThreadSlip,
+  formatShortCalendarDate,
+  getLocalTodayIsoDate,
+  subscribeLocalToday,
+} from "./ganttMath";
 import {
   threadProgressPopover,
   useThreadProgressPopoverRequest,
@@ -112,12 +118,44 @@ function statusText(status: ProgressStatus, gt: ReturnType<typeof useGT>): strin
   }
 }
 
+interface EditDetailsBaseline {
+  readonly pointsCompleted: number;
+  readonly pointsTotal: number;
+  readonly scoreLabel: string;
+  readonly status: ProgressStatus;
+  readonly startDate: string;
+  readonly targetDate: string;
+}
+
+function defaultSetupDateRange(
+  rollup: ThreadProgressRollup | null,
+  todayIso: IsoCalendarDate,
+): { readonly startDate: IsoCalendarDate; readonly targetDate: IsoCalendarDate } {
+  const existingStart = rollup?.startDate ?? null;
+  const existingTarget = rollup?.targetDate ?? null;
+  if (existingStart !== null && existingTarget !== null) {
+    return { startDate: existingStart, targetDate: existingTarget };
+  }
+  if (existingStart !== null) {
+    return { startDate: existingStart, targetDate: addCalendarDays(existingStart, 14) };
+  }
+  if (existingTarget !== null) {
+    return {
+      startDate: todayIso <= existingTarget ? todayIso : existingTarget,
+      targetDate: existingTarget,
+    };
+  }
+  return { startDate: todayIso, targetDate: addCalendarDays(todayIso, 14) };
+}
+
 export function ThreadProgressHeaderView(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly roadmapSupported: boolean;
   readonly canOperate: boolean;
   readonly rollup: ThreadProgressRollup | null;
+  readonly todayIso?: IsoCalendarDate | undefined;
+  readonly threadProgressById?: ReadonlyMap<ThreadId, ThreadProgressRollup> | undefined;
   readonly initiatives: ReadonlyArray<RoadmapInitiativeSummary>;
   readonly allInitiatives: ReadonlyArray<RoadmapInitiativeSummary>;
   readonly envThreads: ReadonlyArray<ThreadProgressCandidateThread>;
@@ -148,14 +186,17 @@ export function ThreadProgressHeaderView(props: {
     }
   };
 
-  const todayIso = getLocalTodayIsoDate();
+  const todayIso = props.todayIso ?? getLocalTodayIsoDate();
+  const initialSetupDates = defaultSetupDateRange(props.rollup, todayIso);
   const setupSeedKey = `${props.environmentId}:${props.threadId}:${open ? "open" : "closed"}`;
   const [setupKey, setSetupKey] = useState(setupSeedKey);
   const [setupPointsTotal, setSetupPointsTotal] = useState("8");
   const [setupScoreLabel, setSetupScoreLabel] = useState("");
-  const [setupStartDate, setSetupStartDate] = useState<IsoCalendarDate>(todayIso);
+  const [setupStartDate, setSetupStartDate] = useState<IsoCalendarDate>(
+    initialSetupDates.startDate,
+  );
   const [setupTargetDate, setSetupTargetDate] = useState<IsoCalendarDate>(
-    addCalendarDays(todayIso, 14),
+    initialSetupDates.targetDate,
   );
   const [setupInitiativeId, setSetupInitiativeId] = useState<string>(NO_INITIATIVE_VALUE);
   const [setupCheckpoints, setSetupCheckpoints] = useState<ReadonlyArray<DraftCheckpoint>>([]);
@@ -164,6 +205,7 @@ export function ThreadProgressHeaderView(props: {
   const [savingSetup, setSavingSetup] = useState(false);
 
   const [editingDetails, setEditingDetails] = useState(false);
+  const [editBaseline, setEditBaseline] = useState<EditDetailsBaseline | null>(null);
   const [editPointsCompleted, setEditPointsCompleted] = useState("0");
   const [editPointsTotal, setEditPointsTotal] = useState("0");
   const [editScoreLabel, setEditScoreLabel] = useState("");
@@ -171,6 +213,7 @@ export function ThreadProgressHeaderView(props: {
   const [editStartDate, setEditStartDate] = useState("");
   const [editTargetDate, setEditTargetDate] = useState("");
   const [savingDetails, setSavingDetails] = useState(false);
+  const [stoppingTracking, setStoppingTracking] = useState(false);
 
   const [addingCheckpoint, setAddingCheckpoint] = useState(false);
   const [newLabel, setNewLabel] = useState("");
@@ -186,14 +229,16 @@ export function ThreadProgressHeaderView(props: {
     setSetupKey(setupSeedKey);
     if (!open) {
       setEditingDetails(false);
+      setEditBaseline(null);
       setAddingCheckpoint(false);
       setAddingDep(false);
       setDepSearch("");
     } else {
+      const nextSetupDates = defaultSetupDateRange(props.rollup, todayIso);
       setSetupPointsTotal("8");
       setSetupScoreLabel("");
-      setSetupStartDate(todayIso);
-      setSetupTargetDate(addCalendarDays(todayIso, 14));
+      setSetupStartDate(nextSetupDates.startDate);
+      setSetupTargetDate(nextSetupDates.targetDate);
       setSetupInitiativeId(NO_INITIATIVE_VALUE);
       setSetupCheckpoints([]);
       setSetupCpLabel("");
@@ -514,17 +559,29 @@ export function ThreadProgressHeaderView(props: {
   const completedText = formatScoreNumber(rollup.pointsCompleted);
   const totalText = formatScoreNumber(rollup.pointsTotal);
   const fillClass = barFillClassName(rollup.status, rollup.percent);
-  const blockingDepIdSet = new Set(rollup.slip?.blockingPredecessorIds ?? []);
+  const effectiveSlip = computeLocalThreadSlip({
+    rollup,
+    threadProgressById: props.threadProgressById,
+    todayIso,
+  });
+  const blockingDepIdSet = new Set(effectiveSlip?.blockingPredecessorIds ?? []);
 
   const openInlineEditor = () => {
-    setEditPointsCompleted(
-      String(rollup.managed ? rollup.ownPointsCompleted : rollup.pointsCompleted),
-    );
-    setEditPointsTotal(String(rollup.managed ? rollup.ownPointsTotal : rollup.pointsTotal));
-    setEditScoreLabel(rollup.scoreLabel ?? "");
-    setEditStatus(rollup.status);
-    setEditStartDate(rollup.startDate ?? "");
-    setEditTargetDate(rollup.targetDate ?? "");
+    const baseline: EditDetailsBaseline = {
+      pointsCompleted: rollup.ownPointsCompleted,
+      pointsTotal: rollup.ownPointsTotal,
+      scoreLabel: rollup.scoreLabel ?? "",
+      status: rollup.status,
+      startDate: rollup.startDate ?? "",
+      targetDate: rollup.targetDate ?? "",
+    };
+    setEditBaseline(baseline);
+    setEditPointsCompleted(String(baseline.pointsCompleted));
+    setEditPointsTotal(String(baseline.pointsTotal));
+    setEditScoreLabel(baseline.scoreLabel);
+    setEditStatus(baseline.status);
+    setEditStartDate(baseline.startDate);
+    setEditTargetDate(baseline.targetDate);
     setEditingDetails(true);
   };
 
@@ -539,20 +596,44 @@ export function ThreadProgressHeaderView(props: {
   const editDatesInvalid =
     editStartDate.length === 10 && editTargetDate.length === 10 && editStartDate > editTargetDate;
 
+  const trimmedEditUnit = editScoreLabel.trim();
+  const pointsChanged =
+    editBaseline !== null &&
+    (parsedEditCompleted !== editBaseline.pointsCompleted ||
+      parsedEditTotal !== editBaseline.pointsTotal);
+  const unitChanged = editBaseline !== null && trimmedEditUnit !== editBaseline.scoreLabel;
+  const statusChanged = editBaseline !== null && editStatus !== editBaseline.status;
+  const startDateChanged = editBaseline !== null && editStartDate !== editBaseline.startDate;
+  const targetDateChanged = editBaseline !== null && editTargetDate !== editBaseline.targetDate;
+  const editHasChanges =
+    pointsChanged || unitChanged || statusChanged || startDateChanged || targetDateChanged;
+
   const handleSaveDetails = async () => {
     if (editPointsInvalid || editDatesInvalid || savingDetails) return;
+    if (!editHasChanges) {
+      setEditingDetails(false);
+      setEditBaseline(null);
+      return;
+    }
     setSavingDetails(true);
-    const trimmedUnit = editScoreLabel.trim();
-    const ok = await props.onUpdateThreadProgress({
+    const payload: RoadmapUpdateThreadProgressInput = {
       threadId: props.threadId,
-      managed: true,
-      pointsTotal: parsedEditTotal,
-      pointsCompleted: parsedEditCompleted,
-      scoreLabel: trimmedUnit.length > 0 ? trimmedUnit : null,
-      status: editStatus,
-      startDate: editStartDate.length === 10 ? editStartDate : null,
-      targetDate: editTargetDate.length === 10 ? editTargetDate : null,
-    });
+      ...(pointsChanged
+        ? {
+            pointsTotal: parsedEditTotal,
+            pointsCompleted: parsedEditCompleted,
+          }
+        : {}),
+      ...(unitChanged ? { scoreLabel: trimmedEditUnit.length > 0 ? trimmedEditUnit : null } : {}),
+      ...(statusChanged ? { status: editStatus } : {}),
+      ...(startDateChanged
+        ? { startDate: editStartDate.length === 10 ? editStartDate : null }
+        : {}),
+      ...(targetDateChanged
+        ? { targetDate: editTargetDate.length === 10 ? editTargetDate : null }
+        : {}),
+    };
+    const ok = await props.onUpdateThreadProgress(payload);
     setSavingDetails(false);
     if (!ok) {
       toastManager.add({
@@ -562,6 +643,27 @@ export function ThreadProgressHeaderView(props: {
       return;
     }
     setEditingDetails(false);
+    setEditBaseline(null);
+  };
+
+  const handleStopTracking = async () => {
+    if (!canOperate || !rollup.managed || stoppingTracking) return;
+    setStoppingTracking(true);
+    const ok = await props.onUpdateThreadProgress({
+      threadId: props.threadId,
+      managed: false,
+    });
+    setStoppingTracking(false);
+    if (!ok) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not stop progress tracking`,
+      });
+      return;
+    }
+    setEditingDetails(false);
+    setEditBaseline(null);
+    setOpen(false);
   };
 
   const handleToggleCheckpoint = async (checkpointId: ProgressCheckpointId, done: boolean) => {
@@ -658,7 +760,7 @@ export function ThreadProgressHeaderView(props: {
             aria-label={gt`Thread progress: ${{ completed: completedText }} of ${{ total: totalText }} ${{ unit }}, ${{ percent: rollup.percent }}%`}
             className={cn(
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-2 rounded-md border bg-muted/45 px-2 text-xs text-foreground transition-colors hover:bg-accent/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
-              rollup.slip !== null ? "border-warning/65" : "border-border/70",
+              effectiveSlip !== null ? "border-warning/65" : "border-border/70",
             )}
           />
         }
@@ -678,10 +780,10 @@ export function ThreadProgressHeaderView(props: {
         <span className="text-muted-foreground tabular-nums whitespace-nowrap">
           · {rollup.percent}%
         </span>
-        {rollup.slip !== null ? (
+        {effectiveSlip !== null ? (
           <span className="inline-flex items-center gap-0.5 text-warning-foreground tabular-nums whitespace-nowrap">
             <AlertTriangleIcon aria-hidden className="size-3 text-warning" />+
-            {rollup.slip.maxSlipDays}d
+            {effectiveSlip.maxSlipDays}d
           </span>
         ) : null}
         <ChevronDownIcon aria-hidden className="size-3 text-muted-foreground" />
@@ -735,18 +837,18 @@ export function ThreadProgressHeaderView(props: {
             />
           </div>
 
-          {rollup.slip !== null ? (
+          {effectiveSlip !== null ? (
             <div className="flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs">
               <div className="flex items-center justify-between gap-2 font-medium text-warning-foreground">
                 <span className="inline-flex items-center gap-1.5">
                   <AlertTriangleIcon aria-hidden className="size-3.5 text-warning" />
                   <T>Schedule slip</T>
                 </span>
-                {rollup.slip.causes.length > 1 ? (
-                  <span className="tabular-nums">+{rollup.slip.maxSlipDays}d</span>
+                {effectiveSlip.causes.length > 1 ? (
+                  <span className="tabular-nums">+{effectiveSlip.maxSlipDays}d</span>
                 ) : null}
               </div>
-              {rollup.slip.causes.map((cause) => (
+              {effectiveSlip.causes.map((cause) => (
                 <div
                   key={`${cause.predecessorId}:${cause.kind}`}
                   className="flex items-center justify-between gap-2 text-muted-foreground"
@@ -1243,6 +1345,20 @@ export function ThreadProgressHeaderView(props: {
               </div>
             </div>
           ) : null}
+
+          {canOperate && rollup.managed ? (
+            <div className="flex items-center justify-end border-t border-border/60 pt-2.5">
+              <Button
+                data-testid="thread-progress-stop-tracking"
+                size="micro"
+                variant="ghost-muted"
+                disabled={stoppingTracking}
+                onClick={() => void handleStopTracking()}
+              >
+                <T>Stop tracking</T>
+              </Button>
+            </div>
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>
@@ -1267,6 +1383,11 @@ export function ThreadProgressHeader(props: {
   const { data: snapshot } = useRoadmapSnapshot(props.environmentId);
   const allThreads = useVisibleThreadShells(true);
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const todayIso: IsoCalendarDate = useSyncExternalStore(
+    subscribeLocalToday,
+    getLocalTodayIsoDate,
+    getLocalTodayIsoDate,
+  );
 
   const updateThreadProgress = useOrchestrationCommand(roadmapEnvironment.updateThreadProgress, {
     reportFailure: false,
@@ -1297,8 +1418,10 @@ export function ThreadProgressHeader(props: {
     }
   }
   const threadDependencyGraph = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+  const threadProgressById = new Map<ThreadId, ThreadProgressRollup>();
   for (const item of snapshot?.threadProgress ?? []) {
     threadDependencyGraph.set(item.threadId, item.dependsOnThreadIds);
+    threadProgressById.set(item.threadId, item);
   }
 
   return (
@@ -1308,6 +1431,8 @@ export function ThreadProgressHeader(props: {
       roadmapSupported={roadmapSupported}
       canOperate={canOperate}
       rollup={rollup}
+      todayIso={todayIso}
+      threadProgressById={threadProgressById}
       initiatives={initiatives}
       allInitiatives={snapshot?.initiatives ?? []}
       envThreads={envThreads}

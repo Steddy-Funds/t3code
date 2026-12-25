@@ -50,6 +50,13 @@ const unavailable = (detail: string) => new RoadmapError({ reason: "unavailable"
 
 const roundScore = (value: number): number => Math.round(value * 100) / 100;
 
+export interface RoadmapUpdateThreadProgressWithToggleInput extends RoadmapUpdateThreadProgressInput {
+  readonly toggleCheckpoint?: {
+    readonly checkpointId: ProgressCheckpointId;
+    readonly done: boolean;
+  };
+}
+
 function validateDateRange(
   startDate: IsoCalendarDate | null,
   targetDate: IsoCalendarDate | null,
@@ -153,7 +160,7 @@ export class RoadmapService extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<ThreadProgressRollup | null, RoadmapError>;
     readonly updateThreadProgress: (
-      input: RoadmapUpdateThreadProgressInput,
+      input: RoadmapUpdateThreadProgressWithToggleInput,
     ) => Effect.Effect<ThreadProgressRollup, RoadmapError>;
     readonly addCheckpoint: (
       input: RoadmapAddCheckpointInput,
@@ -190,17 +197,22 @@ const make = Effect.gen(function* () {
     );
 
   const buildSnapshotUnlocked = Effect.fn("RoadmapService.buildSnapshot")(function* () {
-    const [progressRecords, initiatives, threadNodes, now] = yield* Effect.all([
+    const [progressRecords, initiatives, threadNodes, nowDateTime] = yield* Effect.all([
       store.listThreadProgress.pipe(Effect.catch(mapStoreError("listThreadProgress"))),
       store.listInitiatives.pipe(Effect.catch(mapStoreError("listInitiatives"))),
       store.listThreadLineageNodes.pipe(Effect.catch(mapStoreError("listThreadLineageNodes"))),
-      nowIso,
+      DateTime.now,
     ]);
+    const now = DateTime.formatIso(nowDateTime);
+    const todayIso = DateTime.formatIsoDate(
+      DateTime.setZone(nowDateTime, DateTime.zoneMakeLocal()),
+    );
     return computeRoadmapSnapshot({
       progressRecords,
       initiatives,
       threadNodes,
       nowIso: now,
+      todayIso,
     });
   });
 
@@ -253,7 +265,7 @@ const make = Effect.gen(function* () {
   });
 
   const updateThreadProgress = Effect.fn("RoadmapService.updateThreadProgress")(function* (
-    input: RoadmapUpdateThreadProgressInput,
+    input: RoadmapUpdateThreadProgressWithToggleInput,
   ) {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
@@ -263,13 +275,45 @@ const make = Effect.gen(function* () {
         const existing = Option.getOrUndefined(existingOpt);
         const now = yield* nowIso;
 
+        if (input.toggleCheckpoint !== undefined && input.checkpoints !== undefined) {
+          return yield* invalid("Cannot pass both checkpoints and toggleCheckpoint in one update.");
+        }
+
+        let toggledTarget: ProgressCheckpoint | undefined;
+        if (input.toggleCheckpoint !== undefined) {
+          if (existing === undefined) {
+            return yield* notFound(`No progress record found for thread ${input.threadId}.`);
+          }
+          toggledTarget = existing.checkpoints.find(
+            (item) => item.id === input.toggleCheckpoint?.checkpointId,
+          );
+          if (toggledTarget === undefined) {
+            return yield* notFound(
+              `Checkpoint ${input.toggleCheckpoint.checkpointId} was not found on thread ${input.threadId}.`,
+            );
+          }
+        }
+
         const hasScoreFields =
           input.pointsTotal !== undefined ||
           input.pointsCompleted !== undefined ||
           input.scoreLabel !== undefined ||
           input.status !== undefined ||
-          input.checkpoints !== undefined;
-        const managed = input.managed ?? existing?.managed ?? hasScoreFields;
+          input.checkpoints !== undefined ||
+          input.toggleCheckpoint !== undefined;
+        const existingHasExplicitScore =
+          existing !== undefined &&
+          (existing.pointsTotal > 0 ||
+            existing.pointsCompleted > 0 ||
+            existing.checkpoints.length > 0 ||
+            existing.scoreLabel !== null ||
+            existing.status !== "not_started");
+        const managed =
+          input.managed !== undefined
+            ? input.managed
+            : existing?.managed
+              ? true
+              : hasScoreFields && !existingHasExplicitScore;
 
         let dependsOnThreadIds: ReadonlyArray<ThreadId> = existing?.dependsOnThreadIds ?? [];
         if (input.dependsOnThreadIds !== undefined) {
@@ -292,60 +336,134 @@ const make = Effect.gen(function* () {
           }
         }
 
-        const checkpoints =
-          input.checkpoints !== undefined
-            ? yield* normalizeCheckpoints(
-                input.checkpoints,
-                existing?.checkpoints ?? [],
-                now,
-                mintUuid,
-              )
-            : (existing?.checkpoints ?? []);
-        const checkpointTotal = roundScore(checkpoints.reduce((sum, item) => sum + item.points, 0));
-        const checkpointDone = roundScore(
-          checkpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
-        );
-
-        const pointsTotal =
-          input.pointsTotal !== undefined
-            ? roundScore(input.pointsTotal)
-            : input.checkpoints !== undefined && checkpoints.length > 0
-              ? checkpointTotal
-              : (existing?.pointsTotal ?? checkpointTotal);
-        let pointsCompleted =
-          input.pointsCompleted !== undefined
-            ? roundScore(input.pointsCompleted)
-            : input.checkpoints !== undefined && checkpoints.length > 0
-              ? checkpointDone
-              : (existing?.pointsCompleted ?? checkpointDone);
-
-        if (
-          input.status === "completed" &&
-          input.pointsCompleted === undefined &&
-          input.checkpoints === undefined
-        ) {
-          pointsCompleted = pointsTotal;
-        }
-
-        if (input.pointsCompleted !== undefined && pointsCompleted > pointsTotal) {
-          return yield* invalid(
-            `Completed points (${pointsCompleted}) cannot exceed total points (${pointsTotal}).`,
-          );
-        }
-        if (pointsCompleted > pointsTotal) {
-          pointsCompleted = pointsTotal;
-        }
-
         const startDate =
           input.startDate !== undefined ? input.startDate : (existing?.startDate ?? null);
         const targetDate =
           input.targetDate !== undefined ? input.targetDate : (existing?.targetDate ?? null);
         yield* validateDateRange(startDate, targetDate);
 
+        let checkpoints: ReadonlyArray<ProgressCheckpoint>;
+        let pointsTotal: number;
+        let pointsCompleted: number;
+        let status: ProgressStatus;
+
+        if (
+          input.toggleCheckpoint !== undefined &&
+          existing !== undefined &&
+          toggledTarget !== undefined
+        ) {
+          const toggle = input.toggleCheckpoint;
+          checkpoints = existing.checkpoints.map((item) =>
+            item.id === toggle.checkpointId
+              ? { ...item, done: toggle.done, completedAt: toggle.done ? now : null }
+              : item,
+          );
+          const checkpointTotal = roundScore(
+            checkpoints.reduce((sum, item) => sum + item.points, 0),
+          );
+          const checkpointDone = roundScore(
+            checkpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
+          );
+          const delta =
+            toggledTarget.done === toggle.done
+              ? 0
+              : toggle.done
+                ? toggledTarget.points
+                : -toggledTarget.points;
+          pointsTotal =
+            input.pointsTotal !== undefined
+              ? roundScore(input.pointsTotal)
+              : existing.pointsTotal === 0
+                ? checkpointTotal
+                : existing.pointsTotal;
+          pointsCompleted =
+            input.pointsCompleted !== undefined
+              ? roundScore(input.pointsCompleted)
+              : existing.pointsTotal === checkpointTotal || existing.pointsTotal === 0
+                ? checkpointDone
+                : roundScore(Math.max(0, Math.min(pointsTotal, existing.pointsCompleted + delta)));
+          if (input.pointsCompleted !== undefined && pointsCompleted > pointsTotal) {
+            return yield* invalid(
+              `Completed points (${pointsCompleted}) cannot exceed total points (${pointsTotal}).`,
+            );
+          }
+          if (pointsCompleted > pointsTotal) {
+            pointsCompleted = pointsTotal;
+          }
+          const allDone = checkpoints.length > 0 && checkpoints.every((item) => item.done);
+          status =
+            input.status !== undefined
+              ? input.status
+              : allDone && pointsCompleted >= pointsTotal
+                ? "completed"
+                : pointsCompleted > 0
+                  ? existing.status === "blocked"
+                    ? "blocked"
+                    : "in_progress"
+                  : existing.status === "completed"
+                    ? "not_started"
+                    : existing.status;
+        } else {
+          checkpoints =
+            input.checkpoints !== undefined
+              ? yield* normalizeCheckpoints(
+                  input.checkpoints,
+                  existing?.checkpoints ?? [],
+                  now,
+                  mintUuid,
+                )
+              : (existing?.checkpoints ?? []);
+          const checkpointTotal = roundScore(
+            checkpoints.reduce((sum, item) => sum + item.points, 0),
+          );
+          const checkpointDone = roundScore(
+            checkpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
+          );
+
+          pointsTotal =
+            input.pointsTotal !== undefined
+              ? roundScore(input.pointsTotal)
+              : input.checkpoints !== undefined && checkpoints.length > 0
+                ? checkpointTotal
+                : (existing?.pointsTotal ?? checkpointTotal);
+          pointsCompleted =
+            input.pointsCompleted !== undefined
+              ? roundScore(input.pointsCompleted)
+              : input.checkpoints !== undefined && checkpoints.length > 0
+                ? checkpointDone
+                : (existing?.pointsCompleted ?? checkpointDone);
+
+          if (
+            input.status === "completed" &&
+            input.pointsCompleted === undefined &&
+            input.checkpoints === undefined
+          ) {
+            pointsCompleted = pointsTotal;
+          }
+
+          if (input.pointsCompleted !== undefined && pointsCompleted > pointsTotal) {
+            return yield* invalid(
+              `Completed points (${pointsCompleted}) cannot exceed total points (${pointsTotal}).`,
+            );
+          }
+          if (pointsCompleted > pointsTotal) {
+            pointsCompleted = pointsTotal;
+          }
+
+          const pointsOrCheckpointsProvided =
+            input.pointsTotal !== undefined ||
+            input.pointsCompleted !== undefined ||
+            input.checkpoints !== undefined;
+          status =
+            input.status !== undefined
+              ? input.status
+              : pointsOrCheckpointsProvided
+                ? deriveStatusFromPoints(pointsCompleted, pointsTotal, existing?.status)
+                : (existing?.status ?? "not_started");
+        }
+
         const scoreLabel =
           input.scoreLabel !== undefined ? input.scoreLabel : (existing?.scoreLabel ?? null);
-        const status =
-          input.status ?? deriveStatusFromPoints(pointsCompleted, pointsTotal, existing?.status);
 
         const record: ThreadProgressRecord = {
           threadId: input.threadId,

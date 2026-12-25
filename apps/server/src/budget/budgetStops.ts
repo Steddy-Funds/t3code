@@ -7,7 +7,7 @@ import type {
 
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import { type HeldLine, isHeldOut, lineStopText } from "./budgetLines.ts";
-import { stopLine } from "./budgetText.ts";
+import { type SaidDue, stopLine } from "./budgetText.ts";
 import { type BudgetThread, managersOf } from "./budgetTree.ts";
 
 export interface BudgetStop {
@@ -16,7 +16,7 @@ export interface BudgetStop {
   readonly isTop: boolean;
   readonly linkSessionId: AuthSessionId | null;
   readonly key: string;
-  readonly text: string;
+  readonly textWith: (due: SaidDue | null) => string;
   readonly notice: ThreadBudgetNotice;
 }
 
@@ -42,7 +42,7 @@ export const stopsOf = (
       isTop,
       linkSessionId: null,
       key: `budget-stop:${one.budget.id}:${one.budget.changedAt.epochMilliseconds}`,
-      text: stopLine(one.parts, above),
+      textWith: (due) => stopLine({ ...one.parts, due }, above),
       notice: { kind: "stopped", budgetId: one.budget.id, ...one.parts, above },
     };
   });
@@ -69,7 +69,7 @@ export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<Budget
     const stop = {
       linkSessionId: line.linkSessionId,
       key: `budget-stop:${line.id}:${line.linkSessionId}:${line.revision}`,
-      text: lineStopText(one, title),
+      textWith: (due: SaidDue | null) => lineStopText(one, title, due),
       notice: {
         kind: "stopped",
         budgetId: line.id,

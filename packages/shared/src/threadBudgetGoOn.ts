@@ -17,7 +17,7 @@ export const usdText = (usd: number) => {
   return `$${grouped}${cents === undefined ? "" : `.${cents}`}`;
 };
 
-export const utcMinuteText = (at: DateTime.Utc) =>
+const utcMinuteText = (at: DateTime.Utc) =>
   `${DateTime.formatIso(at).slice(0, 16).replace("T", " ")} UTC`;
 
 const isStoppedByOwnBudget = (

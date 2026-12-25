@@ -81,6 +81,7 @@ export class BudgetLinesHere extends Context.Service<
     readonly held: (
       tree: BudgetTree,
       now: DateTime.Utc,
+      from: "a new count" | "the last count",
     ) => Effect.Effect<ReadonlyArray<HeldLine>, ThreadBudgetError>;
     readonly keepManaged: (managed: ReadonlyArray<ManagedElsewhere>) => Effect.Effect<void>;
     readonly keepStopped: (counts: ReadonlyMap<AuthSessionId, number>) => Effect.Effect<void>;
@@ -425,7 +426,11 @@ const make = Effect.gen(function* () {
     return one;
   });
 
-  const held = Effect.fn("BudgetLinesHere.held")(function* (tree: BudgetTree, now: DateTime.Utc) {
+  const held = Effect.fn("BudgetLinesHere.held")(function* (
+    tree: BudgetTree,
+    now: DateTime.Utc,
+    from: "a new count" | "the last count",
+  ) {
     const groups = linedThreadsOf(tree);
     if (groups.length === 0) return [];
     const keys = new Set(groups.map(({ key }) => key));
@@ -433,8 +438,9 @@ const make = Effect.gen(function* () {
     const counts = yield* countOf(
       groups.filter(
         ({ key, threads, under }) =>
-          !areAtRest(threads, under) ||
-          now.epochMilliseconds - (countedAtMs.get(key) ?? -Infinity) >= COUNT_AT_REST_EVERY_MS,
+          from === "a new count" &&
+          (!areAtRest(threads, under) ||
+            now.epochMilliseconds - (countedAtMs.get(key) ?? -Infinity) >= COUNT_AT_REST_EVERY_MS),
       ),
     );
     for (const [key, { there }] of counts) countedAtMs.set(key, countedAtRest(there, now));

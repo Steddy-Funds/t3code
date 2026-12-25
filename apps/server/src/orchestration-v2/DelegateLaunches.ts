@@ -1927,12 +1927,7 @@ const make = Effect.gen(function* () {
     if (providers && held.some(({ account }) => account.quota || account.modelResets.size))
       looks.push(yield* readUsage(providers, instanceId));
     const askFor = ({ gatewayKey, model }: Ask) => `${gatewayKey}\0${model}`;
-    for (const ask of new Map(
-      asks
-        .filter(canAskFor)
-        .toReversed()
-        .map((ask) => [askFor(ask), ask]),
-    ).values()) {
+    for (const ask of new Map(asks.toReversed().map((ask) => [askFor(ask), ask])).values()) {
       const key = launchKey(onKey(binding, ask.gatewayKey), ask.model);
       const account = accountFor(key);
       const state = account.models?.get(ask.model);

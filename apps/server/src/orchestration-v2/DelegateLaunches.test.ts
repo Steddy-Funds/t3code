@@ -142,6 +142,7 @@ const makeLogin = Effect.fnUntraced(function* (
     yield* settle;
   });
   const keysAsked: Array<GatewayKeyName> = [];
+  const instanceReads: Array<ProviderInstanceId> = [];
   const choiceOf = (_id: ProviderInstanceId, name: GatewayKeyName) =>
     Effect.suspend((): Effect.Effect<GatewayKeyChoice> => {
       keysAsked.push(name);
@@ -218,7 +219,10 @@ const makeLogin = Effect.fnUntraced(function* (
           Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
             ...empty,
             getInstance: (id: ProviderInstanceId) =>
-              Effect.succeed(providers.find(({ instanceId }) => instanceId === id)),
+              Effect.sync(() => {
+                instanceReads.push(id);
+                return providers.find(({ instanceId }) => instanceId === id);
+              }),
             listInstances: Effect.succeed(providers),
           })),
         ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
@@ -382,6 +386,7 @@ const makeLogin = Effect.fnUntraced(function* (
     resets,
     outages,
     keysAsked,
+    instanceReads,
     setKeys,
     publish,
     signIn,
@@ -2117,11 +2122,12 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* after("1 hour");
         yield* after("2 minutes");
         slow.add("one on spare-key");
-        yield* check("one", limited, "spare").pipe(Effect.forkScoped);
+        const checked = yield* check("one", limited, "spare").pipe(Effect.forkScoped);
         yield* after("1 second");
         serves.add("one").add("one on spare-key");
         yield* loginsAreBack();
         yield* after("10 seconds");
+        assert.isUndefined(yield* Fiber.join(checked));
         assert.isEmpty(outages());
       }).pipe(Effect.provide(layer));
     }),
@@ -2165,6 +2171,31 @@ describe("where the user's threads have a gateway key of their own", () => {
           .pipe(Effect.forkScoped);
         yield* after("40 seconds");
         assert.isDefined(start.pollUnsafe());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a start held on a key T3 can't read leaves T3 at rest", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, instanceReads, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one on spare-key", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "spare" });
+        yield* settle;
+        yield* setKeys({});
+        const readGatewayKey = Effect.succeed("spare" as const);
+        const slot = { capacity: 4, release: Effect.void, readGatewayKey };
+        const start = yield* launches
+          .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+          .pipe(Effect.forkScoped);
+        yield* after("2 minutes");
+        assert.isUndefined(start.pollUnsafe());
+        instanceReads.length = 0;
+        yield* settle;
+        assert.isEmpty(instanceReads);
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -363,7 +363,7 @@ export type SettingsRoutes = {
   VoiceAdvanced: undefined;
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
-  Providers: undefined;
+  Providers: { readonly environmentId: EnvironmentId } | undefined;
   Compute: undefined;
   /** One provider of sandboxes. */
   ComputeProvider: { readonly environmentId: EnvironmentId; readonly adapterId: string };

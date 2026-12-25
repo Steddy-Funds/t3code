@@ -548,8 +548,9 @@ export function modelOutage(
   provider: ServerProvider | null | undefined,
   slug: string,
 ): ProviderOutage | null {
-  const model = provider?.models.find((candidate) => candidate.slug === slug);
-  const outages = (provider?.outages ?? []).filter(
+  if (!provider?.outages?.length) return null;
+  const model = provider.models.find((candidate) => candidate.slug === slug);
+  const outages = provider.outages.filter(
     (outage) =>
       outage.model === undefined ||
       outage.model === slug ||

@@ -92,6 +92,7 @@ import {
   isModelSelectionUnavailable,
 } from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { WithOutageDot } from "../outages/OutageDot.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   addPastedImages,
@@ -495,7 +496,11 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
         minWidth: 0,
       }}
     >
-      {summary.driver === null ? null : <ProviderIcon driver={summary.driver} size={16} />}
+      {summary.driver === null ? null : (
+        <WithOutageDot tone={summary.outageTone}>
+          <ProviderIcon driver={summary.driver} size={16} />
+        </WithOutageDot>
+      )}
       {props.compact ? null : (
         <Text
           fontSize={13}

@@ -133,6 +133,12 @@ describe("decodePreferences", () => {
           until: 1_800_000_000_000,
         },
       ],
+      providerOutageDismissals: [
+        {
+          cause: "sign_in:gateway.example:codex",
+          machines: [{ environmentId: EnvironmentId.make("env-1"), since: 1_750_000_000_000 }],
+        },
+      ],
       connectDevicesSeenThrough: { "env-1": 1_750_000_000_000 },
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
       dictationEnabled: false,

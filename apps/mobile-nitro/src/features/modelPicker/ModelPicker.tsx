@@ -1,6 +1,13 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
+import {
+  modelOutage,
+  modelOutageLabel,
+  type OutageTone,
+  outageTone,
+  providerOutageTone,
+} from "@t3tools/client-runtime/provider-outages";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import {
@@ -55,6 +62,7 @@ import {
   defaultNewThreadRuntimeMode,
   newChatDraftAtom,
 } from "../../state/newChat.ts";
+import { useOutageFormat } from "../../state/providerOutages.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
   type ComposerSettings,
@@ -69,6 +77,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { OutageDot, WithOutageDot } from "../outages/OutageDot.tsx";
 import { SwitchGlyph } from "../settings/controls.tsx";
 import {
   buildModelOptions,
@@ -159,12 +168,19 @@ const NO_SETTINGS = Atom.make<ComposerSettings>({});
 /** What the composer chip shows: the model's short name and its reasoning effort. */
 export function useModelSummary(ref: ThreadRef) {
   const m = useMessages();
-  const { current, selection } = useThreadPicks(ref);
+  const { config, current, selection } = useThreadPicks(ref);
+  const outage = selection
+    ? modelOutage(
+        config?.providers.find(({ instanceId }) => instanceId === selection.instanceId),
+        current?.selection.model ?? selection.model,
+      )
+    : null;
   const effort = optionDescriptors(current, selection).find(isReasoningSelect);
   return {
     driver: current?.driver ?? null,
     label: current?.shortName ?? selection?.model ?? m(msg("Model")),
     effortLabel: getProviderOptionCurrentLabel(effort, selection),
+    outageTone: outage === null ? null : outageTone(outage),
   };
 }
 
@@ -173,6 +189,7 @@ type RailRowMap = {
     readonly id: Rail;
     readonly driver: string | null;
     readonly selected: boolean;
+    readonly outageTone: OutageTone | null;
   };
 };
 
@@ -187,6 +204,7 @@ type MainRowMap = {
     readonly selected: boolean;
     readonly favorite: boolean;
     readonly showProvider: boolean;
+    readonly outage: { readonly tone: OutageTone; readonly label: string } | null;
   };
   legacyToggle: {
     readonly providerKey: string;
@@ -248,7 +266,9 @@ function RailItemView(props: RailRowMap["rail"]) {
             color={props.selected ? theme.foreground : theme.secondary}
           />
         ) : (
-          <ProviderIcon driver={props.driver} size={24} opacity={props.selected ? 1 : 0.72} />
+          <WithOutageDot tone={props.outageTone}>
+            <ProviderIcon driver={props.driver} size={24} opacity={props.selected ? 1 : 0.72} />
+          </WithOutageDot>
         )}
       </Pressable>
     </View>
@@ -315,49 +335,67 @@ function ModelRowView(props: MainRowMap["model"]) {
           }}
         >
           {props.showProvider ? <ProviderIcon driver={props.option.driver} size={20} /> : null}
-          <Text
-            fontSize={16}
-            fontWeight={props.selected ? "semibold" : "medium"}
-            color={theme.foreground}
-            numberOfLines={1}
-            iosRenderer="label"
-            ellipsizeMode="tail"
-            layout={{ flexShrink: 1 }}
-          >
-            {props.option.label}
-          </Text>
-          {props.option.isDefault ? (
-            <View
-              layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
-              style={{
-                background: themeColorWithAlpha(
-                  theme.foreground,
-                  theme.appearance === "dark" ? 0.09 : 0.07,
-                ),
-                cornerRadius: 6,
-              }}
-            >
-              <Text fontSize={11} fontWeight="semibold" color={theme.muted}>
-                {m(msg({ context: "badge on the default model" })`Default`)}
+          <View layout={{ flexShrink: 1, minWidth: 0, gap: 2, paddingTop: 6, paddingBottom: 6 }}>
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text
+                fontSize={16}
+                fontWeight={props.selected ? "semibold" : "medium"}
+                color={theme.foreground}
+                numberOfLines={1}
+                iosRenderer="label"
+                ellipsizeMode="tail"
+                layout={{ flexShrink: 1 }}
+              >
+                {props.option.label}
               </Text>
+              {props.option.isDefault ? (
+                <View
+                  layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
+                  style={{
+                    background: themeColorWithAlpha(
+                      theme.foreground,
+                      theme.appearance === "dark" ? 0.09 : 0.07,
+                    ),
+                    cornerRadius: 6,
+                  }}
+                >
+                  <Text fontSize={11} fontWeight="semibold" color={theme.muted}>
+                    {m(msg({ context: "badge on the default model" })`Default`)}
+                  </Text>
+                </View>
+              ) : null}
+              {props.option.isLegacy ? (
+                <View
+                  layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
+                  style={{
+                    background: themeColorWithAlpha(
+                      theme.foreground,
+                      theme.appearance === "dark" ? 0.08 : 0.05,
+                    ),
+                    cornerRadius: 6,
+                  }}
+                >
+                  <Text fontSize={11} fontWeight="medium" color={theme.muted}>
+                    {m(msg({ context: "badge on an older model" })`Legacy`)}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-          {props.option.isLegacy ? (
-            <View
-              layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
-              style={{
-                background: themeColorWithAlpha(
-                  theme.foreground,
-                  theme.appearance === "dark" ? 0.08 : 0.05,
-                ),
-                cornerRadius: 6,
-              }}
-            >
-              <Text fontSize={11} fontWeight="medium" color={theme.muted}>
-                {m(msg({ context: "badge on an older model" })`Legacy`)}
-              </Text>
-            </View>
-          ) : null}
+            {props.outage === null ? null : (
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <OutageDot tone={props.outage.tone} />
+                <Text
+                  fontSize={13}
+                  color={theme.secondary}
+                  numberOfLines={1}
+                  iosRenderer="label"
+                  layout={{ flexShrink: 1 }}
+                >
+                  {props.outage.label}
+                </Text>
+              </View>
+            )}
+          </View>
           <View layout={{ flexGrow: 1 }} />
           {props.selected ? <Icon name="checkmark" size={17} color={theme.icon} /> : null}
         </Pressable>
@@ -647,6 +685,7 @@ function ModelPickerContent() {
 
   const favorites = resolveModelPreferences(config?.settings ?? DEFAULT_SERVER_SETTINGS).favorites;
   const providers = config?.providers ?? [];
+  const outageFormat = useOutageFormat();
   // A favorite saved under an alias sits on its catalog row.
   const favoriteKeys = new Set(
     favorites.map(
@@ -773,7 +812,8 @@ function ModelPickerContent() {
           rail: (left, right) =>
             left.data.id === right.data.id &&
             left.data.driver === right.data.driver &&
-            left.data.selected === right.data.selected,
+            left.data.selected === right.data.selected &&
+            left.data.outageTone === right.data.outageTone,
         },
       }),
   );
@@ -793,7 +833,9 @@ function ModelPickerContent() {
             left.data.option.isLegacy === right.data.option.isLegacy &&
             left.data.selected === right.data.selected &&
             left.data.favorite === right.data.favorite &&
-            left.data.showProvider === right.data.showProvider,
+            left.data.showProvider === right.data.showProvider &&
+            left.data.outage?.tone === right.data.outage?.tone &&
+            left.data.outage?.label === right.data.outage?.label,
           legacyToggle: (left, right) =>
             left.data.providerKey === right.data.providerKey &&
             left.data.expanded === right.data.expanded,
@@ -833,17 +875,26 @@ function ModelPickerContent() {
     {
       type: "rail" as const,
       key: "favorites",
-      data: { id: "favorites" as Rail, driver: null, selected: rail === "favorites" },
-    },
-    ...groups.map((group) => ({
-      type: "rail" as const,
-      key: `provider:${group.providerKey}`,
       data: {
-        id: group.providerKey as Rail,
-        driver: group.driver as string | null,
-        selected: rail === group.providerKey,
+        id: "favorites" as Rail,
+        driver: null,
+        selected: rail === "favorites",
+        outageTone: null,
       },
-    })),
+    },
+    ...groups.map((group) => {
+      const provider = providers.find(({ instanceId }) => instanceId === group.providerKey);
+      return {
+        type: "rail" as const,
+        key: `provider:${group.providerKey}`,
+        data: {
+          id: group.providerKey as Rail,
+          driver: group.driver as string | null,
+          selected: rail === group.providerKey,
+          outageTone: provider ? providerOutageTone(provider) : null,
+        },
+      };
+    }),
   ];
 
   useEffect(() => {
@@ -900,6 +951,10 @@ function ModelPickerContent() {
     });
   } else {
     for (const option of visible) {
+      const provider = providers.find(
+        ({ instanceId }) => instanceId === option.selection.instanceId,
+      );
+      const outage = modelOutage(provider, option.selection.model);
       mainItems.push({
         type: "model",
         key: `model:${option.key}`,
@@ -908,6 +963,13 @@ function ModelPickerContent() {
           selected: option.key === current?.key,
           favorite: favoriteKeys.has(option.key),
           showProvider: showProviderOnRow,
+          outage:
+            provider && outage
+              ? {
+                  tone: outageTone(outage),
+                  label: m(modelOutageLabel(provider, outage, outageFormat)),
+                }
+              : null,
         },
       });
     }

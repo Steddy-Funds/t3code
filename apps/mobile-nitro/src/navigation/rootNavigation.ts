@@ -254,6 +254,16 @@ export function openScheduledTask(environmentId: EnvironmentId, taskId: Schedule
   );
 }
 
+export function openProviders(environmentId: EnvironmentId): void {
+  if (container === null || !container.isReady()) return;
+  showDetailInTab(
+    "SettingsTab",
+    { name: "Providers", params: { environmentId } },
+    [],
+    (route) => route.name === "Providers" && routeParams(route).environmentId === environmentId,
+  );
+}
+
 /** Pushes a drill-in detail screen onto `tab`'s stack (used by Command Palette and global shortcuts). */
 export function openTabDetail(tab: keyof TabRoutes, name: string, params?: object): void {
   if (container === null || !container.isReady()) return;

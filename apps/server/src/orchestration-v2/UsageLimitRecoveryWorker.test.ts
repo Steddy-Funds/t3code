@@ -951,35 +951,37 @@ describe("a wake behind a prompt that a limit holds", () => {
       }),
   );
 
-  it.effect("a person's message goes before a held fresh start, which still gets a conversation of its own", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeDelegationLayer({
-        name: "person-before-held-fresh-start",
-        settings: { autoResumeLimitedThreads: false },
-        runEffectWorker: true,
-      });
-      yield* Effect.gen(function* () {
-        const steps = yield* setup(harness, { freshContext: true });
-        yield* steps.orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("person"),
-          threadId: steps.threadId,
-          messageId: MessageId.make("message:person"),
-          text: "person",
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "user",
-          creationSource: "web",
+  it.effect(
+    "a person's message goes before a held fresh start, which still gets a conversation of its own",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "person-before-held-fresh-start",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
         });
-        const person = yield* steps.messageStarted("person");
-        yield* endTurn(person, { status: "completed" });
-        yield* steps.promptHeld(2);
-        yield* TestClock.adjust("61 minutes");
-        const prompt = yield* steps.messageStarted("prompt");
-        assert.notEqual(prompt.turn.providerThread.id, person.turn.providerThread.id);
-        assert.deepEqual(steps.sent(), ["Review the change", "person", "prompt"]);
-      }).pipe(Effect.provide(harness.layer));
-    }),
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness, { freshContext: true });
+          yield* steps.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("person"),
+            threadId: steps.threadId,
+            messageId: MessageId.make("message:person"),
+            text: "person",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const person = yield* steps.messageStarted("person");
+          yield* endTurn(person, { status: "completed" });
+          yield* steps.promptHeld(2);
+          yield* TestClock.adjust("61 minutes");
+          const prompt = yield* steps.messageStarted("prompt");
+          assert.notEqual(prompt.turn.providerThread.id, person.turn.providerThread.id);
+          assert.deepEqual(steps.sent(), ["Review the change", "person", "prompt"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("an agent's message to a child whose start is held waits behind it", () =>

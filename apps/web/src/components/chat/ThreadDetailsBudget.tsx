@@ -439,8 +439,8 @@ function DueRow({
   const label = gt({ context: "label before a thread's due date" })`Due`;
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+        <span className="flex min-h-6 flex-auto items-center gap-1 whitespace-nowrap">
           <T context="a thread's due date, then the date itself">
             Due{" "}
             <Var>
@@ -456,7 +456,7 @@ function DueRow({
             </Var>
           </T>
         </span>
-        <span className="shrink-0">{end}</span>
+        <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>
@@ -522,8 +522,8 @@ function MoneyRow({
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text);
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+        <span className="flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap">
           <T context="money spent, of the amount a thread may spend">
             <Var>{used}</Var> of{" "}
             <Var>
@@ -541,7 +541,7 @@ function MoneyRow({
           </T>
         </span>
         <BudgetBar money={money} isHard={budget.hard} />
-        <span className="shrink-0">{end}</span>
+        <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>

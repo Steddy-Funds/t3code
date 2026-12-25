@@ -343,10 +343,6 @@ export const make = Effect.gen(function* () {
       nextDueAt: next?.dueAt ?? null,
       settings,
     });
-    const isNewDate =
-      next !== null &&
-      next.dueAt !== null &&
-      next.dueAt.epochMilliseconds !== current?.dueAt?.epochMilliseconds;
     const budget =
       next === null
         ? null
@@ -357,12 +353,7 @@ export const make = Effect.gen(function* () {
               at.now,
               yield* countedSinceNow(place.thread.id, at.now),
             )
-          : withFigures(
-              current,
-              next,
-              isNewDate ? yield* countedSinceNow(place.thread.id, at.now) : null,
-              at,
-            );
+          : withFigures(current, next, at);
     yield* write(place.thread.id, current, budget);
     yield* tellAgent(by, place, budget, at.now);
   });

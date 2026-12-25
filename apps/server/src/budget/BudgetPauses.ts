@@ -1,7 +1,11 @@
-import type { ThreadBudgetError, ThreadBudgetId, ThreadId } from "@t3tools/contracts";
+import { ThreadBudgetError, type ThreadBudgetId, type ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+
+import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
+import * as BudgetStore from "./BudgetStore.ts";
 
 export interface BudgetStoppedThread {
   readonly threadId: ThreadId;
@@ -17,8 +21,26 @@ export class BudgetPauses extends Context.Service<
   }
 >()("t3/budget/BudgetPauses") {}
 
-export const layerNone = Layer.succeed(BudgetPauses, {
-  stopped: Effect.succeed([]),
-  stop: Effect.fn("BudgetPauses.stop")(() => Effect.void),
-  goOn: Effect.fn("BudgetPauses.goOn")(() => Effect.void),
+const notDone = (detail: string) => (cause: unknown) =>
+  new ThreadBudgetError({ reason: "failed", detail, cause });
+
+export const make = Effect.gen(function* () {
+  const store = yield* BudgetStore.BudgetStore;
+  const pauses = yield* ThreadPauseService.ThreadPauseService;
+  return BudgetPauses.of({
+    stopped: store.stopped,
+    stop: Effect.fn("BudgetPauses.stop")(function* ({ threadId, budgetId }) {
+      const at = DateTime.formatIso(yield* DateTime.now);
+      yield* pauses
+        .add(threadId, { type: "budget", id: budgetId, at })
+        .pipe(Effect.mapError(notDone("The thread could not be stopped.")));
+    }),
+    goOn: Effect.fn("BudgetPauses.goOn")(function* ({ threadId, budgetId }) {
+      yield* pauses
+        .drop(threadId, budgetId)
+        .pipe(Effect.mapError(notDone("The thread could not go on.")));
+    }),
+  });
 });
+
+export const layer = Layer.effect(BudgetPauses, make);

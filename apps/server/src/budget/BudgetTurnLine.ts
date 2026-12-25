@@ -45,8 +45,7 @@ export const make = Effect.gen(function* () {
         {
           due: timed === undefined ? null : dueNoticeOf(dueOf(timed.budget), timed.standing),
           money: paid === undefined ? null : moneyOf(paid.budget, paid.standing),
-          moneyAbove:
-            paid === undefined || paid.holder.id === threadId ? null : paid.holder.title,
+          moneyAbove: paid === undefined || paid.holder.id === threadId ? null : paid.holder.title,
         },
         now,
       );

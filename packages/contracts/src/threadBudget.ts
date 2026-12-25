@@ -49,6 +49,7 @@ export type ThreadBudgetLinkedMachine = typeof ThreadBudgetLinkedMachine.Type;
 export const ThreadBudget = Schema.Struct({
   id: ThreadBudgetId,
   startedAt: Time,
+  dueFrom: Schema.optional(Time),
   changedAt: Time,
   offsetUsd: Schema.Finite,
   usd: Schema.NullOr(UsdLimit),

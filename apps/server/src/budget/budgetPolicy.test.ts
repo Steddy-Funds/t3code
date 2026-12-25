@@ -180,12 +180,16 @@ describe("who hears", () => {
       },
     });
     const raised = (value: ThreadBudget, usd: number, usedUsd: number, minutes: number) =>
-      withFigures(value, { usd, dueAt: null, hard: false }, null, {
-        now: DateTime.add(now, { minutes }),
-        usedUsd,
-        isTop: true,
-        settings,
-      });
+      withFigures(
+        value,
+        { usd, dueAt: null, hard: false },
+        {
+          now: DateTime.add(now, { minutes }),
+          usedUsd,
+          isTop: true,
+          settings,
+        },
+      );
 
     const over = told(budget({ usd: 100 }), 112);
     expect(heardOf(over, 113)).toEqual([]);

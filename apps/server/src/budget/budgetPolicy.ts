@@ -12,6 +12,14 @@ const GO_ON_PERCENT = 25;
 const SHORTEST_SPAN_MS = 60_000;
 const GO_ON_ROUNDING_MS = 5 * 60_000;
 const USD_PER_CENT = 0.01;
+const MINUTE_MS = 60_000;
+
+const roundUp = (value: number, to: number) => {
+  const perUnit = 1 / to;
+  return to < 1
+    ? Math.ceil(Number((value * perUnit).toFixed(6))) / Math.round(perUnit)
+    : Math.ceil(value / to) * to;
+};
 
 export interface BudgetStops {
   readonly stopUsd: number | null;
@@ -36,8 +44,11 @@ export const stopsOf = (
 export const dueOf = ({ dueAt, wentOnTo }: Pick<ThreadBudget, "dueAt" | "wentOnTo">) =>
   dueAt === null ? null : later(dueAt, wentOnTo.at);
 
-const spanMs = (startedAt: DateTime.Utc, dueAt: DateTime.Utc) =>
-  Math.max(SHORTEST_SPAN_MS, dueAt.epochMilliseconds - startedAt.epochMilliseconds);
+const spanStartOf = ({ startedAt, dueFrom }: Pick<ThreadBudget, "startedAt" | "dueFrom">) =>
+  dueFrom ?? startedAt;
+
+const spanMs = (budget: Pick<ThreadBudget, "startedAt" | "dueFrom">, dueAt: DateTime.Utc) =>
+  Math.max(SHORTEST_SPAN_MS, dueAt.epochMilliseconds - spanStartOf(budget).epochMilliseconds);
 
 export interface BudgetStanding extends BudgetStops {
   readonly usedUsd: number;
@@ -56,15 +67,15 @@ export const standingOf = (
     readonly settings: ThreadBudgetSettings;
   },
 ): BudgetStanding => {
-  const { usd, startedAt } = budget;
+  const { usd } = budget;
   const dueAt = dueOf(budget);
   const stops = stopsOf(budget, at.isTop, at.settings);
-  const goneMs = at.now.epochMilliseconds - startedAt.epochMilliseconds;
+  const goneMs = at.now.epochMilliseconds - spanStartOf(budget).epochMilliseconds;
   return {
     ...stops,
     usedUsd: at.usedUsd,
     usdPercent: usd === null ? 0 : (at.usedUsd * 100) / usd,
-    duePercent: dueAt === null ? 0 : (goneMs * 100) / spanMs(startedAt, dueAt),
+    duePercent: dueAt === null ? 0 : (goneMs * 100) / spanMs(budget, dueAt),
     isOutOfMoney: stops.stopUsd !== null && at.usedUsd >= stops.stopUsd,
     isOutOfTime: stops.stopAt !== null && DateTime.isGreaterThanOrEqualTo(at.now, stops.stopAt),
   };
@@ -179,18 +190,19 @@ export const goOnTargetOf = (
   { overPercent }: ThreadBudgetSettings,
 ): ThreadBudgetStop => {
   const share = (overPercent || GO_ON_PERCENT) / 100;
-  const { usd, dueAt, startedAt } = budget;
+  const { usd, dueAt } = budget;
   const usdStep = usd === null ? 0 : usd * share;
   const steps = stopUsd === null ? 0 : Math.max(1, Math.floor((usedUsd - stopUsd) / usdStep) + 1);
   const from = stopAt === null ? 0 : stopAt.epochMilliseconds;
-  const onTime = dueAt === null ? 0 : from + spanMs(startedAt, dueAt) * share;
+  const onTime = dueAt === null ? 0 : from + spanMs(budget, dueAt) * share;
   const isStillAhead = onTime > now.epochMilliseconds;
-  const afterNow = dueAt === null ? 0 : now.epochMilliseconds + spanMs(startedAt, dueAt) * share;
+  const afterNow = dueAt === null ? 0 : now.epochMilliseconds + spanMs(budget, dueAt) * share;
   return {
-    ...(isOutOfMoney && stopUsd !== null && { usd: stopUsd + steps * usdStep }),
+    ...(isOutOfMoney &&
+      stopUsd !== null && { usd: roundUp(stopUsd + steps * usdStep, USD_PER_CENT) }),
     ...(isOutOfTime && {
       at: DateTime.makeUnsafe(
-        isStillAhead ? onTime : Math.ceil(afterNow / GO_ON_ROUNDING_MS) * GO_ON_ROUNDING_MS,
+        isStillAhead ? roundUp(onTime, MINUTE_MS) : roundUp(afterNow, GO_ON_ROUNDING_MS),
       ),
     }),
   };
@@ -202,7 +214,7 @@ export interface BudgetFigures {
   readonly hard: boolean;
 }
 
-const sameTime = (a: DateTime.Utc | null, b: DateTime.Utc | null) =>
+export const sameTime = (a: DateTime.Utc | null, b: DateTime.Utc | null) =>
   a?.epochMilliseconds === b?.epochMilliseconds;
 
 export const figuresAfter = (

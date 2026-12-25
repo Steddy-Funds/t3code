@@ -137,12 +137,16 @@ export const make = Effect.gen(function* () {
     const due = dueOf(budget);
     if (limit === null || due === null || DateTime.isLessThanOrEqualTo(due, limit)) return budget;
     const usedUsd = yield* figures.usedUsd(budget);
-    const pulled = withFigures(budget, { usd: budget.usd, dueAt: limit, hard: budget.hard }, null, {
-      now,
-      usedUsd,
-      isTop: false,
-      settings,
-    });
+    const pulled = withFigures(
+      budget,
+      { usd: budget.usd, dueAt: limit, hard: budget.hard },
+      {
+        now,
+        usedUsd,
+        isTop: false,
+        settings,
+      },
+    );
     yield* write(id, budget, pulled);
     if (isAtWork) {
       const text = changedText(pulled, "T3 Code");
@@ -217,7 +221,7 @@ export const make = Effect.gen(function* () {
     const wanted = new Map(
       out.flatMap((one) =>
         [one.thread, ...one.under]
-          .filter((thread) => !thread.isSettled || thread.isAtWork)
+          .filter(({ isArchived, isSettled, isAtWork }) => !isArchived && (!isSettled || isAtWork))
           .map((thread) => {
             const at = { threadId: thread.id, budgetId: one.budget.id };
             return [pairKey(at), { at, one, thread }] as const;
@@ -391,7 +395,8 @@ export const make = Effect.gen(function* () {
 
   const poll = Effect.fn("ThreadBudgetWorker.poll", { attributes: routineSpan })(function* () {
     const sinceMs = (yield* DateTime.now).epochMilliseconds - (lastReadMs ?? -Infinity);
-    if (sinceMs >= 0 && sinceMs < READ_EVERY_MS) return;
+    const isAsked = yield* figures.wasAskedToLook;
+    if (!isAsked && sinceMs >= 0 && sinceMs < READ_EVERY_MS) return;
     yield* refresh;
   });
 

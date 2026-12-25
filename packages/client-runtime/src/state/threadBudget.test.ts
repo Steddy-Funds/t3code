@@ -554,9 +554,39 @@ describe("a typed due date", () => {
     ]);
   });
 
-  it("reads back what it writes", () => {
-    for (const due of [new Date(2027, 0, 5, 18, 1), new Date(2027, 0, 9, 7, 5)]) {
-      expect(readTypedDue(dueAsTyped(due, now), now)).toEqual({ type: "at", at: due });
-    }
+  it.each(["en", "de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"])(
+    "reads back the time it writes on the clock of %s",
+    (language) => {
+      for (const hour12 of [true, false]) {
+        const clock = new Intl.DateTimeFormat(language, {
+          hour: "numeric",
+          minute: "2-digit",
+          hour12,
+        });
+        for (const locale of [language, "en"]) {
+          const monthAndDay = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
+          for (const [due, day] of [
+            [new Date(2027, 0, 5, 19, 26), ""],
+            [new Date(2027, 0, 6, 0, 5), ""],
+            [new Date(2027, 0, 6, 12, 5), ""],
+            ...Array.from({ length: 12 }, (_, month) => {
+              const at = new Date(2027, month, 19, 19, 26);
+              return [at, `${monthAndDay.format(at)} `] as const;
+            }),
+            [new Date(2028, 1, 19, 7, 5), "2028-02-19 "],
+          ] as const) {
+            const shownTime = clock.format(due);
+            const written = dueAsTyped(due, now, { shownTime, locale });
+            expect(written).toBe(`${day}${shownTime}`);
+            expect(readTypedDue(written, now, locale)).toEqual({ type: "at", at: due });
+          }
+        }
+      }
+    },
+  );
+
+  it("writes the plain time where it can't read the shown one", () => {
+    const due = new Date(2027, 0, 5, 19, 26);
+    expect(dueAsTyped(due, now, { shownTime: "19 h 26", locale: "en" })).toBe("19:26");
   });
 });

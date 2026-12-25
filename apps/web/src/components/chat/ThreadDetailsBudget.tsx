@@ -42,6 +42,7 @@ import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
@@ -49,6 +50,7 @@ import { serverEnvironment } from "../../state/server";
 import { threadBudgets, useBudgetMoment, useThreadBudgetView } from "../../state/threadBudget";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useStoppedAboveLine } from "../ThreadBudgetMark";
 import { InlineButton } from "../ui/button";
@@ -476,6 +478,7 @@ function DueRow({
   const m = useMessages();
   const locale = useLocale();
   const noteId = useId();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const momentOf = useBudgetMoment(nowMs);
   const read = (text: string, now: Date): TypedEdit => {
     const typed = readTypedDue(text, now, locale);
@@ -508,7 +511,10 @@ function DueRow({
   const edit = useBudgetEdit({
     threadRef,
     budget,
-    typed: dueAsTyped(DateTime.toDateUtc(due.at), new Date(nowMs)),
+    typed: dueAsTyped(DateTime.toDateUtc(due.at), new Date(nowMs), {
+      shownTime: formatShortTimestamp(DateTime.formatIso(due.at), timestampFormat),
+      locale,
+    }),
     read,
   });
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text, new Date(nowMs));

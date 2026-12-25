@@ -20,7 +20,10 @@ import {
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
-import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
+import {
+  isTopThread,
+  stopsWithoutAmount,
+} from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
@@ -189,10 +192,11 @@ async function takeUsdOff(thread: ScopedThreadRef, m: MessageResolver): Promise<
   const shell = readShell(thread);
   const budget = shell?.source.budget;
   const stops =
+    shell !== null &&
     budget != null &&
     stopsWithoutAmount(budget, {
       overPercent: readOverPercent(thread),
-      isTopThread: shell?.source.lineage.parentThreadId == null,
+      isTopThread: isTopThread(shell.source),
       nowMs: readServerNowMs(thread),
     });
   const isSure =

@@ -46,6 +46,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const files = filesWithoutMarkedCopies(reply);
   const { seen, send, awayReason } = control;
   const locked = sending || !canReply;
+  const questionCount = <MailQuestionCount control={control} />;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
     ownerKey: JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId]),
@@ -117,10 +118,10 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         onAction={act}
         disabledReason={actionsDisabledReason}
       />
-      {reply.comments.length > 0 ? null : <MailQuestionCount control={control} />}
+      {reply.comments.length > 0 ? null : questionCount}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <MailCommentStrip control={control} />
+          <MailCommentStrip>{questionCount}</MailCommentStrip>
           <div className={composerMainSurfaceClassName()}>
             <form
               tabIndex={-1}

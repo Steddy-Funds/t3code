@@ -1,7 +1,7 @@
 import type { MailComment } from "@t3tools/contracts";
 import { plural, part, T, useGT } from "gt-react";
 import { MapPinIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 
@@ -9,12 +9,10 @@ import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
-import { MailQuestionCount } from "./MailQuestionCount";
-import type { MailReplyControl } from "./useMailReply";
 
 const SHOWN_AT_FIRST = 2;
 
-export function MailCommentStrip({ control }: { readonly control: MailReplyControl }) {
+export function MailCommentStrip({ children }: { readonly children?: ReactNode }) {
   const gt = useGT();
   const { canComment, comments, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
@@ -53,7 +51,7 @@ export function MailCommentStrip({ control }: { readonly control: MailReplyContr
             </span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
-            <MailQuestionCount control={control} />
+            {children}
             {canComment ? (
               <Button size="xs" variant="ghost-muted" onClick={clear}>
                 <T context="verb, removes every waiting comment">Clear</T>

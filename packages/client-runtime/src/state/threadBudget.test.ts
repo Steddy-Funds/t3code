@@ -3,6 +3,7 @@ import {
   AuthSessionId,
   EnvironmentId,
   type ThreadBudget,
+  type ThreadBudgetAbove,
   type ThreadBudgetAgent,
   type ThreadBudgetAmounts,
   ThreadBudgetId,
@@ -65,6 +66,18 @@ const budget = (fields: Partial<ThreadBudget> = {}): ThreadBudget => ({
   linked: [],
   ...fields,
 });
+
+const FROM = { environmentId: ELSEWHERE, threadId: MANAGER };
+const above: ThreadBudgetAbove = {
+  id: ABOVE,
+  from: FROM,
+  title: "Manager",
+  startedAt: at("2027-01-05T08:00:00Z"),
+  stopUsd: null,
+  dueAt: null,
+  revision: 1,
+  linkSessionId: AuthSessionId.make("session:link"),
+};
 
 const amounts = (fields: Partial<ThreadBudgetAmounts> = {}): ThreadBudgetAmounts => ({
   threadId: THREAD,
@@ -163,12 +176,10 @@ describe("where a budget stops", () => {
   });
 
   it("counts a thread as top only when nothing here or on another machine is above it", () => {
-    const from = { environmentId: ELSEWHERE, threadId: MANAGER };
-    const above = { id: ABOVE, from, stopUsd: null, dueAt: null, revision: 1 };
     const lineage = { ...v2ThreadShell.lineage, parentThreadId: MANAGER };
     expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [] })).toBe(true);
     expect(isTopThread({ ...v2ThreadShell, lineage })).toBe(false);
-    expect(isTopThread({ ...v2ThreadShell, delegatedFrom: { ...from, title: "Manager" } })).toBe(
+    expect(isTopThread({ ...v2ThreadShell, delegatedFrom: { ...FROM, title: "Manager" } })).toBe(
       false,
     );
     expect(
@@ -259,28 +270,16 @@ describe("a stopped thread", () => {
         new Map([[ABOVE, MANAGER]]),
       ),
     ).toEqual({ by: "above", thread: { environmentId: HERE, threadId: MANAGER } });
-    const from = { environmentId: ELSEWHERE, threadId: MANAGER };
     expect(
       threadBudgetStopped(
         HERE,
         {
           pause: cause(ABOVE),
-          budgetsAbove: [
-            {
-              id: ABOVE,
-              from,
-              title: null,
-              startedAt: at("2027-01-05T12:00:00Z"),
-              stopUsd: null,
-              dueAt: null,
-              revision: 1,
-              linkSessionId: AuthSessionId.make("session:link"),
-            },
-          ],
+          budgetsAbove: [above],
         },
         new Map(),
       ),
-    ).toEqual({ by: "above", thread: from });
+    ).toEqual({ by: "above", thread: FROM });
     expect(threadBudgetStopped(HERE, { pause: cause(ABOVE) }, new Map())).toEqual({
       by: "above",
       thread: null,

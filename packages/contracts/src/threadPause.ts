@@ -99,6 +99,16 @@ export const isPaused = (thread: MaybePaused): boolean => pauseOf(thread) !== nu
 export const loadPauseCauseOf = (thread: MaybePaused): OrchestrationV2LoadPauseCause | undefined =>
   pauseOf(thread)?.causes.find((cause) => cause.type === "load");
 
+export const isStoppedByBudget = (thread: MaybePaused): boolean =>
+  pauseOf(thread)?.causes.some(({ type }) => type === "budget") === true;
+
+export const pauseForThreadUnder = (
+  parent: MaybePaused,
+): OrchestrationV2ThreadPause | undefined => {
+  const causes = pauseOf(parent)?.causes.filter(({ type }) => type === "budget") ?? [];
+  return causes.length === 0 ? undefined : { cutRunId: null, causes };
+};
+
 const legacyLoadPauseFrom = (
   pause: OrchestrationV2ThreadPause | null | undefined,
 ): OrchestrationV2LegacyLoadPause | undefined => {

@@ -297,6 +297,34 @@ const newThread = (
     return threadId;
   });
 
+const launchOf = (name: string) => ({
+  type: "thread.create" as const,
+  commandId: CommandId.make(`create:${name}`),
+  threadId: ThreadId.make(name),
+  projectId: ProjectId.make("project"),
+  title: name,
+  modelSelection,
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+  branch: null,
+  worktreePath: null,
+  createdBy: "agent" as const,
+  creationSource: "mcp" as const,
+});
+
+const firstWords = (name: string) => ({
+  messageId: MessageId.make(`message:${name}`),
+  text: "work",
+  attachments: [],
+});
+
+const emptyLaunch = (name: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(launchOf(name));
+    return ThreadId.make(name);
+  });
+
 const setRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -667,6 +695,88 @@ describe("the worker", () => {
           assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 150);
         }),
       ),
+  );
+
+  it.effect("starts nothing under a stopped thread, from the user's one turn either", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* setRun(top, "completed");
+        yield* saySomething(top, "more");
+        yield* setRun(top, "running");
+        const prepared = yield* emptyLaunch("prepared");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 125);
+        yield* server.refresh;
+        yield* setRun(top, "interrupted");
+        yield* saySomething(top, "why");
+        yield* setRun(top, "running");
+
+        const [first, ...later] = yield* runsOf(top);
+        const turn = later.at(-1);
+        const delegate = (key: string) =>
+          orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`delegate:${key}`),
+            parentThreadId: top,
+            parentRunId: turn!.id,
+            parentNodeId: turn!.rootNodeId!,
+            task: "look into it",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        const launch = (key: string) =>
+          orchestrator.dispatch({
+            ...launchOf(`launch:${key}`),
+            initialMessage: { ...firstWords(`launch:${key}`), senderThreadId: top },
+          });
+        const fork = (key: string, createdBy: "agent" | "user") =>
+          orchestrator.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`fork:${key}`),
+            sourceThreadId: top,
+            targetThreadId: ThreadId.make(`fork:${key}`),
+            sourcePoint: { type: "run", runId: first!.id },
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+          });
+        const start = orchestrator.dispatch({
+          ...firstWords("prepared"),
+          type: "message.dispatch",
+          commandId: CommandId.make("start:prepared"),
+          threadId: prepared,
+          senderThreadId: top,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        for (const refused of [delegate("held"), launch("held"), fork("held", "agent"), start])
+          assert.include(String((yield* Effect.flip(refused)).cause), 'A budget stopped "top"');
+        assert.deepEqual(yield* runsOf(prepared), []);
+
+        yield* fork("mine", "user");
+        const mine = ThreadId.make("fork:mine");
+        world.managerOf.set(mine, top);
+        assert.isTrue(yield* isStopped(mine));
+        assert.isNull((yield* threadOf(mine)).pause?.cutRunId ?? null);
+        yield* saySomething(mine, "in the fork");
+        const [asked] = yield* runsOf(mine);
+        assert.notEqual(asked?.status, "queued");
+        yield* server.refresh;
+        assert.equal((yield* runsOf(mine))[0]?.status, asked?.status);
+
+        yield* server.budgets.goOn(user, { threadId: top });
+        assert.isFalse(yield* isStopped(mine));
+        yield* delegate("allowed");
+        yield* launch("allowed");
+        yield* fork("allowed", "agent");
+      }),
+    ),
   );
 
   it.effect("has written the amount that stops a thread before it stops it", () =>

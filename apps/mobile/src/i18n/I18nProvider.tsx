@@ -5,6 +5,7 @@ import { getNativeLocales, GTProvider, setLocale } from "gt-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { reportShownTimeFormat } from "../connection/background-activity";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { FormattingLocaleContext, noteShownFormattingLocale } from "./formattingLocale";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
@@ -48,6 +49,7 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
       if (cancelled) return;
       started.current = true;
       noteShownFormattingLocale(next);
+      reportShownTimeFormat();
       setDisplayedFormat(next);
     }
     void activate();

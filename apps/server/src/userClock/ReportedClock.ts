@@ -95,6 +95,8 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  let lastTyping = 0;
+  let typingOnUsersDevice = 0;
   const choose = (next: (now: UsersDevice | null) => UsersDevice | null) =>
     SynchronizedRef.updateEffect(usersDevice, (now) => {
       const chosen = next(now);
@@ -109,32 +111,31 @@ export const make = Effect.gen(function* () {
       Effect.sync(() => {
         if (!session.scopes.includes(AuthOrchestrationOperateScope)) return otherDevice;
         let device: Device | null = null;
-        let typedBeforeReport = false;
+        let typedHere = 0;
         return {
           shows: (clientId, clock) =>
-            Effect.suspend(() => {
-              if (clock === undefined) return Effect.void;
-              const justConnected = device === null;
-              const typedOn = typedBeforeReport;
-              typedBeforeReport = false;
-              const reported = { clientId, clock };
-              device = reported;
-              return choose((now) => {
-                if (typedOn) return { ...reported, typedOn };
-                if (now?.clientId === clientId) return { ...now, clock };
-                if (now === null || (justConnected && !now.typedOn)) {
-                  return { ...reported, typedOn: false };
-                }
-                return now;
-              });
-            }),
-          typedOn: Effect.suspend(() => {
-            if (device === null) {
-              typedBeforeReport = true;
-              return Effect.void;
-            }
-            const typed = { ...device, typedOn: true };
-            return choose(() => typed);
+            clock === undefined
+              ? Effect.void
+              : choose((now) => {
+                  const justConnected = device === null;
+                  const reported = { clientId, clock };
+                  device = reported;
+                  if (typedHere > typingOnUsersDevice) {
+                    typingOnUsersDevice = typedHere;
+                    return { ...reported, typedOn: true };
+                  }
+                  if (now?.clientId === clientId) return { ...now, clock };
+                  if (now === null || (justConnected && !now.typedOn)) {
+                    return { ...reported, typedOn: false };
+                  }
+                  return now;
+                }),
+          typedOn: choose((now) => {
+            lastTyping += 1;
+            typedHere = lastTyping;
+            if (device === null) return now;
+            typingOnUsersDevice = typedHere;
+            return { ...device, typedOn: true };
           }),
         } satisfies DeviceConnection;
       }),

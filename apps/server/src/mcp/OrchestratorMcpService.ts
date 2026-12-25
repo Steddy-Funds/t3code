@@ -135,6 +135,11 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import {
+  failureHoldingTask,
+  readQueueBehindFailure,
+  withoutQueueBehindFailure,
+} from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -2331,19 +2336,30 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(threadManagementFailure));
     const childRun = delegatedTaskRun(childControls, task);
-    const progress = delegatedTaskProgress(childControls, {
+    const childThreadId = task.childThreadId;
+    const behindFailure = yield* readQueueBehindFailure(childControls.runs, (filter) =>
+      threadManagement
+        .getThreadRecords(childThreadId, ["messages", "turnItems"], filter)
+        .pipe(Effect.mapError(threadManagementFailure)),
+    );
+    const childWithoutQueue = withoutQueueBehindFailure(childControls, behindFailure);
+    const progress = delegatedTaskProgress(childWithoutQueue, {
       unsettled: task.result === null && task.cancelledRunId === undefined,
     });
     const followupRuns =
-      childRun?.delegatedTaskId === task.id ? delegatedTaskRuns(childControls, task.id) : undefined;
+      childRun?.delegatedTaskId === task.id
+        ? delegatedTaskRuns(childWithoutQueue, task.id)
+        : undefined;
     const taskResultRun =
-      followupRuns === undefined ? progress.resultRun : delegatedTaskResultRun(followupRuns);
+      followupRuns === undefined
+        ? progress.resultRun
+        : (delegatedTaskResultRun(followupRuns) ?? failureHoldingTask(behindFailure, task.id));
     const taskWorkState =
       followupRuns === undefined
         ? progress.state
         : !isTerminalTaskStatus(taskStatusForRun(taskResultRun))
           ? "working"
-          : delegatedTaskAwaitsWork(followupRuns, childControls)
+          : delegatedTaskAwaitsWork(followupRuns, childWithoutQueue)
             ? "waiting_for_children"
             : "result_available";
     const heldForRestart =

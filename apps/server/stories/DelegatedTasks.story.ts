@@ -441,6 +441,240 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     },
   );
 
+  const limitReached = {
+    message: "Usage limit reached",
+    class: "usage_limit",
+    code: "usage_limit",
+    resetInMs: 5 * 60_000,
+  } as const;
+
+  const fromParent = (parent: ReturnType<typeof Thread.ref>) =>
+    ({ createdBy: "agent", creationSource: "mcp", senderThreadId: parent }) as const;
+
+  for (const [name, failure, queue] of [
+    ["a usage limit", limitReached, ["failed", "queued"]],
+    ["an ordinary error", { message: "Connection lost" }, ["failed", "queued:held"]],
+  ] as const) {
+    it.effect(`tells the parent once when ${name} stops a child before a queued message`, () => {
+      const parent = Thread.ref("stopped-queue-parent");
+      const child = Thread.ref("stopped-queue-child");
+      return noContinueStory(
+        Story.runningTurn(parent, "Delegate the work"),
+        Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+        Story.turnStarts(child),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.queue(child, "Check one more case")),
+        Story.emit(Provider.turnFailed(child, failure)),
+        Story.runs(child, queue),
+
+        Story.turnStarts(parent, new RegExp(failure.message)),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.projection(parent, (p) => {
+          assert.equal(p.subagents[0]?.status, "failed");
+          assert.include(p.subagents[0]?.result, failure.message);
+          assert.include(p.subagents[0]?.result, "1 message");
+        }),
+
+        Story.reconcile("startup"),
+        Story.runs(child, ["failed", "queued:held"]),
+        Story.runs(parent, ["completed", "completed"]),
+      );
+    });
+  }
+
+  it.effect("sends a message left behind a child's limit once the child goes on", () => {
+    const parent = Thread.ref("goes-on-parent");
+    const child = Thread.ref("goes-on-child");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.queue(child, "Check one more case", fromParent(parent))),
+      Story.emit(Provider.turnFailed(child, limitReached)),
+      Story.turnStarts(parent, /Usage limit reached/),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      Story.when(Thread.send(child, "Go on", fromParent(parent))),
+      Story.advance("6 minutes"),
+      Story.turnStarts(child, /Go on/),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(child, /Check one more case/),
+      Story.turnStarts(parent),
+    );
+  });
+
+  it.effect("fails a follow-up left behind a turn that failed before it", () => {
+    const parent = Thread.ref("behind-followup-parent");
+    const child = Thread.ref("behind-followup-child");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /WORK_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.send(child, "First follow-up", fromParent(parent))),
+      Story.turnStarts(child, /First follow-up/),
+      Story.when(Thread.queue(child, "Second follow-up", fromParent(parent))),
+      Story.emit(Provider.turnFailed(child, limitReached)),
+      Story.turnStarts(parent, /Usage limit reached/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.projection(parent, (p) =>
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          ["completed", "failed", "failed"],
+        ),
+      ),
+    );
+  });
+
+  for (const [name, ask] of [
+    ["an approval", Provider.approvalRequest],
+    ["an answer", Provider.userInputRequest],
+  ] as const) {
+    it.effect(`keeps a child working that waits for ${name} before a queued message`, () => {
+      const parent = Thread.ref("asks-parent");
+      const child = Thread.ref("asks-child");
+      return noContinueStory(
+        Story.runningTurn(parent, "Delegate the work"),
+        Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+        Story.turnStarts(child),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.emit(Provider.turnFailed(child, { message: "Connection lost" })),
+        Story.turnStarts(parent, /Connection lost/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.send(child, "Go on")),
+        Story.turnStarts(child, /Go on/),
+        Story.emit(ask(child, { id: "request:asks" })),
+        Story.when(Thread.queue(child, "Check one more case")),
+        Story.projection(parent, (p) => {
+          const open = p.subagents.filter((task) => task.result === null);
+          assert.lengthOf(open, 2);
+          assert.isTrue(open.every((task) => task.completedAt === null));
+        }),
+      );
+    });
+  }
+
+  it.effect("keeps a child working whose queue goes on after its failed turn", () => {
+    const parent = Thread.ref("queue-goes-on-parent");
+    const child = Thread.ref("queue-goes-on-child");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.queue(child, "Check one more case")),
+      Story.emit(
+        Provider.turnFailed(child, { message: "Prompt refused", class: "validation_error" }),
+      ),
+      Story.turnStarts(child, /Check one more case/),
+      Story.runs(parent, ["completed"]),
+      Story.emit(Provider.assistantMessage(child, "CASE_CHECKED")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /CASE_CHECKED/),
+    );
+  });
+
+  for (const [name, failure] of [
+    ["a usage limit", limitReached],
+    ["an ordinary error", { message: "Connection lost" }],
+  ] as const) {
+    it.effect(`tells the thread above when ${name} leaves a child's result unread`, () => {
+      const root = Thread.ref("unread-result-root");
+      const coordinator = Thread.ref("unread-result-coordinator");
+      const first = Thread.ref("unread-result-first");
+      const second = Thread.ref("unread-result-second");
+      return noContinueStory(
+        Story.runningTurn(root, "Delegate the goal"),
+        Story.when(
+          Thread.delegate(root, "Coordinate", { as: coordinator, completionWake: "always" }),
+        ),
+        Story.turnStarts(coordinator),
+        Story.emit(Provider.turnCompleted(root)),
+        Story.when(
+          Thread.delegate(coordinator, "Build one", { as: first, completionWake: "always" }),
+        ),
+        Story.turnStarts(first),
+        Story.when(
+          Thread.delegate(coordinator, "Build two", { as: second, completionWake: "always" }),
+        ),
+        Story.turnStarts(second),
+        Story.emit(Provider.assistantMessage(first, "ONE_BUILT")),
+        Story.emit(Provider.turnCompleted(first)),
+        Story.call(Provider.steerTurn, { threadId: coordinator }),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        Story.runs(coordinator, ["running", "queued"]),
+        Story.emit(Provider.turnFailed(coordinator, failure)),
+
+        Story.runs(root, ["completed"]),
+        Story.projection(root, (p) => assert.equal(p.subagents[0]?.status, "running")),
+
+        Story.emit(Provider.assistantMessage(second, "TWO_BUILT")),
+        Story.emit(Provider.turnCompleted(second)),
+        Story.turnStarts(root, new RegExp(failure.message)),
+        Story.emit(Provider.turnCompleted(root)),
+        Story.projection(root, (p) => {
+          assert.equal(p.subagents[0]?.status, "failed");
+          assert.include(p.subagents[0]?.result, "2 results");
+        }),
+        Story.reconcile("startup"),
+        Story.runs(root, ["completed", "completed"]),
+      );
+    });
+  }
+
+  for (const [name, failure] of [
+    ["a usage limit", limitReached],
+    ["an ordinary error", { message: "Connection lost" }],
+  ] as const) {
+    it.effect(`a restart tells the parent of a child that ${name} stopped before it`, () => {
+      const parent = Thread.ref("untold-parent");
+      const child = Thread.ref("untold-child");
+      let parentUnreadable = false;
+      const untoldStory = Story.make({
+        name: "delegated-untold",
+        continueThreadsAfterServerUpdate: false,
+        wrapProjectionStore: (store) => ({
+          ...store,
+          getThreadRecords: Effect.fn("test.getThreadRecords")(
+            function* (threadId, fields, filter) {
+              if (parentUnreadable && filter?.subagentChildThreadIds !== undefined) {
+                return yield* new ProjectionStore.ProjectionStoreReadError({ threadId });
+              }
+              return yield* store.getThreadRecords(threadId, fields, filter);
+            },
+          ),
+        }),
+      });
+      return untoldStory(
+        Story.runningTurn(parent, "Delegate the work"),
+        Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+        Story.turnStarts(child),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.queue(child, "Check one more case")),
+        Story.projection(parent, () => {
+          parentUnreadable = true;
+        }),
+        Story.emit(Provider.turnFailed(child, failure)),
+        Story.runs(parent, ["completed"]),
+        Story.projection(parent, () => {
+          parentUnreadable = false;
+        }),
+
+        Story.reconcile("startup"),
+        Story.turnStarts(parent, new RegExp(failure.message)),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("1 minute"),
+        Story.runs(parent, ["completed", "completed"]),
+        Story.runs(child, ["failed", "queued:held"]),
+      );
+    });
+  }
+
   it.effect("a turn sent after a refusal lets the held delegated starts go", () => {
     const parent = Thread.ref("held-parent");
     const child = Thread.ref("held-child");

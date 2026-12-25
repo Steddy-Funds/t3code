@@ -212,6 +212,13 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import {
+  failureHoldingTask,
+  readQueueBehindFailure,
+  withQueueNote,
+  withoutQueueBehindFailure,
+  type QueueBehindFailure,
+} from "./QueueBehindFailure.ts";
+import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
@@ -18501,6 +18508,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     );
 
+  const readChildQueueBehindFailure = (
+    childThreadId: ThreadId,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) =>
+    readQueueBehindFailure(runs, (filter) =>
+      projectionStore.getThreadRecords(childThreadId, ["messages", "turnItems"], filter),
+    );
+
   const readDelegatedChildControls = Effect.fn("Orchestrator.readDelegatedChildControls")(
     function* (
       childThreadId: ThreadId,
@@ -18521,22 +18536,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         return { ...read, messages: [...read.messages, ...messages] };
       });
-      const controls: DelegatedChildControls = yield* withHeldMessages(
+      const read: DelegatedChildControls = yield* withHeldMessages(
         yield* projectionStore.getDelegatedChildControls(childThreadId, {
           taskIds,
           windowSize: DELEGATED_CHILD_RUN_WINDOW,
         }),
       );
+      const behindFailure = yield* readChildQueueBehindFailure(childThreadId, read.runs);
+      const controls = withoutQueueBehindFailure(read, behindFailure);
       const progress = delegatedTaskProgress(controls, options);
       // The latest result may have ended before the runs read above; then read them all.
       if (
         controls.runsFloor !== undefined &&
         (progress.resultRun === undefined || !ranSince(progress.resultRun, controls.runsFloor))
       ) {
-        const all = yield* withHeldMessages(yield* readAllDelegatedChildControls(childThreadId));
-        return { controls: all, progress: delegatedTaskProgress(all, options) };
+        const all = withoutQueueBehindFailure(
+          yield* withHeldMessages(yield* readAllDelegatedChildControls(childThreadId)),
+          behindFailure,
+        );
+        return { controls: all, progress: delegatedTaskProgress(all, options), behindFailure };
       }
-      return { controls, progress };
+      return { controls, progress, behindFailure };
     },
   );
 
@@ -18552,6 +18572,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly syncRunId?: RunId;
         readonly task: OrchestrationV2Subagent;
         readonly resultRun?: OrchestrationV2Run;
+        readonly behindFailure?: QueueBehindFailure | undefined;
       },
     ) {
       const childThreadId = childControls.thread.id;
@@ -18568,7 +18589,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         taskRuns.length === 0
           ? options.task.id === forkedFrom.nodeId
             ? options.resultRun
-            : undefined
+            : failureHoldingTask(options.behindFailure, options.task.id)
           : delegatedTaskResultRun(taskRuns);
       if (childRun === undefined) return;
       let outcome = runOutcome(childRun);
@@ -18751,6 +18772,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
       const now = yield* DateTime.now;
       const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const resultText =
+        options.behindFailure?.failedRun.id === childRun.id
+          ? withQueueNote(result.text, options.behindFailure)
+          : result.text;
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -18763,7 +18788,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...task,
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
-        result: result.text,
+        result: resultText,
         completedAt: now,
         updatedAt: now,
         // The cancelling parent gets no wake, and the task records the run it settled from.
@@ -18856,7 +18881,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 payload: {
                   ...parentTurnItem,
                   status: terminalStatus,
-                  result: result.text,
+                  result: resultText,
                   completedAt: now,
                   updatedAt: now,
                 },
@@ -18918,7 +18943,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.childThreadId === childThreadId &&
         !(task.result !== null && resultSent),
     );
-    const { controls: childControls, progress } = yield* readDelegatedChildControls(
+    const {
+      controls: childControls,
+      progress,
+      behindFailure,
+    } = yield* readDelegatedChildControls(
       childThreadId,
       openTasks.map((task) => task.id),
       {
@@ -18939,6 +18968,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
+        behindFailure,
         ...(progress.resultRun === undefined ? {} : { resultRun: progress.resultRun }),
       });
     }
@@ -21309,7 +21339,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const delegatedTaskResultPending = Effect.fn("Orchestrator.delegatedTaskResultPending")(
     function* (childThreadId: ThreadId, taskId?: NodeId) {
-      const child = yield* projectionStore.getThreadRecords(
+      const read = yield* projectionStore.getThreadRecords(
         childThreadId,
         ["runs", "messages", "subagents", "providerThreads", "turnItems"],
         {
@@ -21318,9 +21348,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           turnItemStatuses: ["pending"],
         },
       );
+      const behindFailure = yield* readChildQueueBehindFailure(childThreadId, read.runs);
+      const child = withoutQueueBehindFailure(read, behindFailure);
       if (taskId !== undefined) {
         const runs = delegatedTaskRuns(child, taskId);
-        const run = delegatedTaskResultRun(runs);
+        const run = delegatedTaskResultRun(runs) ?? failureHoldingTask(behindFailure, taskId);
         if (
           run === undefined ||
           delegatedTaskTerminalStatus(run.status) === null ||

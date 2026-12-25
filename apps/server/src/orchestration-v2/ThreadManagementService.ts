@@ -49,6 +49,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
+import { readQueueBehindFailure, withoutQueueBehindFailure } from "./QueueBehindFailure.ts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestExecutedRun,
@@ -1453,7 +1454,14 @@ const make = Effect.gen(function* () {
           pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter((task) => kept(task.runId)),
         })),
       };
-      const progress = delegatedTaskProgress(records);
+      const progress = delegatedTaskProgress(
+        withoutQueueBehindFailure(
+          records,
+          yield* readQueueBehindFailure(records.runs, (filter) =>
+            getProjectThreadRecords(input, ["messages", "turnItems"], filter),
+          ),
+        ),
+      );
       // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
       if (
         progress.resultRun === undefined &&

@@ -7164,7 +7164,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     WHERE requested.thread_id = child.thread_id
                       AND json_valid(requested.payload_json)
                       AND json_extract(requested.payload_json, '$.delegatedTaskId') IS NOT NULL
-                      AND requested.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
+                      AND requested.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back', 'queued')
                       AND task.child_thread_id = child.thread_id
                       AND json_extract(task.payload_json, '$.origin') = 'app_owned'
                       AND json_extract(task.payload_json, '$.result') IS NULL
@@ -7176,11 +7176,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                         AND type = 'subagent_result'
                     )
-                    AND (SELECT status FROM orchestration_v2_projection_runs
+                    AND ((SELECT status FROM orchestration_v2_projection_runs
                          WHERE thread_id = child.thread_id
                            AND NOT (status = 'queued' AND json_extract(payload_json, '$.queueHeld') IS 1)
                          ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
+                    OR (SELECT status FROM orchestration_v2_projection_runs
+                         WHERE thread_id = child.thread_id AND status <> 'queued'
+                         ORDER BY ordinal DESC LIMIT 1
+                    ) = 'failed')
                   ))
               `;
             case "restart-continuations":

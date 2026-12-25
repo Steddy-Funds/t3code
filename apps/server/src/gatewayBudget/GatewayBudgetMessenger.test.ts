@@ -21,6 +21,7 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import { HttpClient } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -114,6 +115,14 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
   const gateway = makeFakeBudgetGateway();
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const opened: Array<GatewayBudgetOpenings.GatewayBudgetOpening> = [];
+  const meanwhile: { run: Effect.Effect<void> } = { run: Effect.void };
+  const layerHttpClient = Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(
+      HttpClient.HttpClient,
+      HttpClient.tapRequest(() => Effect.suspend(() => meanwhile.run)),
+    ),
+  ).pipe(Layer.provide(gateway.layer));
   yield* orchestrator.dispatch({
     type: "thread.create",
     commandId: CommandId.make("create-managing-thread"),
@@ -139,7 +148,7 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
     ),
   ).pipe(
     Layer.provideMerge(GatewayBudgetClient.layer),
-    Layer.provide(gateway.layer),
+    Layer.provide(layerHttpClient),
     Layer.provide(SecretResolver.layer),
   );
   const startPolling = Effect.map(
@@ -163,7 +172,33 @@ const startServer = Effect.fnUntraced(function* (cwd: string) {
       Effect.andThen(poll),
       Effect.andThen(told),
     );
-  return { gateway, opened, orchestrator, startPolling, show, told, nextRead };
+  return { gateway, meanwhile, opened, orchestrator, startPolling, show, told, nextRead };
+});
+
+const setQuestion = Effect.fnUntraced(function* (status: "pending" | "resolved") {
+  const events = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* events.write({
+    events: [
+      {
+        id: EventId.make(`event:question:${status}`),
+        type: "runtime-request.updated",
+        threadId: managingThreadId,
+        occurredAt: now,
+        payload: {
+          id: RuntimeRequestId.make("request:question"),
+          nodeId: NodeId.make("node:question"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status,
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: status === "resolved" ? now : null,
+        },
+      },
+    ],
+  });
 });
 
 const startsWith = (texts: ReadonlyArray<string>, openings: ReadonlyArray<string>) =>
@@ -337,31 +372,6 @@ describe("GatewayBudgetMessenger", () => {
   it.effect("holds messages during a question to the user, and drops what ended meanwhile", () =>
     withServer("question", ({ startPolling, nextRead }) =>
       Effect.gen(function* () {
-        const events = yield* EventSink.EventSinkV2;
-        const setQuestion = Effect.fnUntraced(function* (status: "pending" | "resolved") {
-          const now = yield* DateTime.now;
-          yield* events.write({
-            events: [
-              {
-                id: EventId.make(`event:question:${status}`),
-                type: "runtime-request.updated",
-                threadId: managingThreadId,
-                occurredAt: now,
-                payload: {
-                  id: RuntimeRequestId.make("request:question"),
-                  nodeId: NodeId.make("node:question"),
-                  providerTurnId: null,
-                  nativeRequestRef: null,
-                  kind: "user_input",
-                  status,
-                  responseCapability: { type: "message" },
-                  createdAt: now,
-                  resolvedAt: status === "resolved" ? now : null,
-                },
-              },
-            ],
-          });
-        });
         const poll = yield* startPolling;
         yield* nextRead(poll, {});
         yield* setQuestion("pending");
@@ -373,6 +383,39 @@ describe("GatewayBudgetMessenger", () => {
         yield* setQuestion("resolved");
         startsWith(yield* nextRead(poll, closed, refused), ["NEEDS YOU"]);
         startsWith(yield* nextRead(poll, closed, refused), ["NEEDS YOU"]);
+      }),
+    ),
+  );
+
+  it.effect("holds messages when the question comes while the gateway answers", () =>
+    withServer("late-question", ({ meanwhile, startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        const events = yield* Effect.context<EventSink.EventSinkV2>();
+        meanwhile.run = setQuestion("pending").pipe(Effect.provideContext(events), Effect.orDie);
+        assert.deepEqual(yield* nextRead(poll, spareOpen(after(1))), []);
+        meanwhile.run = Effect.void;
+        yield* setQuestion("resolved");
+        startsWith(yield* nextRead(poll, spareOpen(after(1))), ["SPARE OPEN"]);
+      }),
+    ),
+  );
+
+  it.effect("leaves the server's own key out when the gateway repeats it", () =>
+    withServer("own-key", ({ startPolling, nextRead }) =>
+      Effect.gen(function* () {
+        const poll = yield* startPolling;
+        yield* nextRead(poll, {});
+        const refused = {
+          id: "kb-1",
+          at: after(2),
+          kind: "change_refused",
+          key: "builders",
+          detail: { message: `not with ${FAKE_MANAGER_KEY}, ask first` },
+        };
+        const [text] = yield* nextRead(poll, {}, { events: [refused] });
+        assert.include(text, "not with [key], ask first");
+        assert.notInclude(text, FAKE_MANAGER_KEY);
       }),
     ),
   );

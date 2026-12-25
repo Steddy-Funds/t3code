@@ -45,11 +45,11 @@ const freeResetsExpiringSoon = (provider: GatewayBudgetProvider, nowMs: number) 
     })
     .join(", ");
 
-const closedBecause: Readonly<Record<string, string>> = {
-  used: "They are used up.",
-  swarm_back: "The swarm is back and uses them itself.",
-  stale: "The gateway couldn't read what the logins have left.",
-};
+const closedBecause: ReadonlyMap<string, string> = new Map([
+  ["used", "They are used up."],
+  ["swarm_back", "The swarm is back and uses them itself."],
+  ["stale", "The gateway couldn't read what the logins have left."],
+]);
 
 const spareNews = (provider: GatewayBudgetProvider, nowMs: number): ReadonlyArray<BudgetNews> => {
   const { spare } = provider;
@@ -67,7 +67,7 @@ const spareNews = (provider: GatewayBudgetProvider, nowMs: number): ReadonlyArra
         summary: `Spare tokens closed: ${name}`,
         text: inWords([
           `SPARE CLOSED: ${name} has no spare tokens since ${shownTime(spare.last_closed_at)}.`,
-          closedBecause[spare.closed_reason ?? ""] ?? null,
+          closedBecause.get(spare.closed_reason ?? "") ?? null,
         ]),
       },
     ];
@@ -134,12 +134,12 @@ const detailOf = (event: GatewayBudgetEvent, name: string) => {
   return typeof value === "string" || typeof value === "number" ? value : null;
 };
 
-const redemptionEnds: Readonly<Record<string, string>> = {
-  attempted: "was tried. How it ended isn't known yet",
-  worked: "worked",
-  failed: "failed",
-  unknown: "was tried, and the gateway can't tell how it ended",
-};
+const redemptionEnds: ReadonlyMap<string, string> = new Map([
+  ["attempted", "was tried. How it ended isn't known yet"],
+  ["worked", "worked"],
+  ["failed", "failed"],
+  ["unknown", "was tried, and the gateway can't tell how it ended"],
+]);
 
 const redemptionNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArray<BudgetNews> => {
   const redemptions = events.filter(({ kind }) => kind === "redemption");
@@ -149,7 +149,7 @@ const redemptionNews = (events: ReadonlyArray<GatewayBudgetEvent>): ReadonlyArra
     ),
   );
   return redemptions.flatMap((event) => {
-    const end = redemptionEnds[event.reason ?? ""];
+    const end = redemptionEnds.get(event.reason ?? "");
     const attempt = detailOf(event, "attempt");
     const isOver = event.reason === "attempted" && attempt !== null && ended.has(attempt);
     if (end === undefined || isOver) return [];

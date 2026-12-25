@@ -28,6 +28,12 @@ const commandIdOf = (newsId: string, rejections: number) =>
 const waitToRetryMs = (rejections: number) =>
   Math.min(READ_EVERY_MS * 2 ** (rejections - 1), LONGEST_WAIT_TO_RETRY_MS);
 
+const withoutKey = (news: BudgetNews, key: string): BudgetNews => ({
+  ...news,
+  summary: news.summary.replaceAll(key, "[key]"),
+  text: news.text.replaceAll(key, "[key]"),
+});
+
 export const make = Effect.gen(function* () {
   const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
   const client = yield* GatewayBudgetClient.GatewayBudgetClient;
@@ -100,6 +106,7 @@ export const make = Effect.gen(function* () {
   const tell = Effect.fn("GatewayBudgetMessenger.tell")(function* (
     threadId: ThreadId,
     all: ReadonlyArray<BudgetNews>,
+    key: string,
     nowMs: number,
   ) {
     const done = new Set(all.flatMap(({ id }) => (settled.has(id) ? [id] : [])));
@@ -114,7 +121,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (news.onlyAfter === undefined || (yield* deliveryOf(news.onlyAfter)).isTold) {
-          yield* send(threadId, delivery.commandId, news);
+          yield* send(threadId, delivery.commandId, withoutKey(news, key));
         }
       }
       done.add(news.id);
@@ -124,12 +131,19 @@ export const make = Effect.gen(function* () {
 
   const look = Effect.fn("GatewayBudgetMessenger.look")(function* (nowMs: number) {
     const current = yield* connection.current;
-    if (current._tag === "NotConfigured") return;
+    if (current._tag === "NotConfigured") {
+      trouble = null;
+      return;
+    }
     if (current._tag !== "Ready") return yield* inTrouble(current._tag);
-    if (Option.isNone(current.managingThreadId)) return;
+    if (Option.isNone(current.managingThreadId)) {
+      trouble = null;
+      return;
+    }
     const threadId = current.managingThreadId.value;
-    const thread = yield* threads.getThreadShell(threadId);
-    if (!isLive(thread)) return yield* inTrouble("managing_thread_not_here", { threadId });
+    if (!isLive(yield* threads.getThreadShell(threadId))) {
+      return yield* inTrouble("managing_thread_not_here", { threadId });
+    }
 
     const { url } = current.gateway;
     const key = Redacted.value(current.gateway.key);
@@ -149,9 +163,11 @@ export const make = Effect.gen(function* () {
     }
     yield* announceOpenings(url, budgets);
     const firstReadAt = yield* firstRead.of(url, budgets.now);
+    const thread = yield* threads.getThreadShell(threadId);
+    if (!isLive(thread)) return yield* inTrouble("managing_thread_not_here", { threadId });
     const waitsForTheUser =
       thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing";
-    if (waitsForTheUser || (yield* tell(threadId, budgetNews(budgets, firstReadAt), nowMs))) {
+    if (waitsForTheUser || (yield* tell(threadId, budgetNews(budgets, firstReadAt), key, nowMs))) {
       yield* outOfTrouble;
     }
   });

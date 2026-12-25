@@ -13205,6 +13205,7 @@
   "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
   "472d997acb54860e": "Esta conexión puede leer el correo, pero no responderlo",
   "e3ab2e2511c53475": "Enviando",
+  "fa0a5b9eecf63d72": "Aún se están subiendo archivos",
   "f31917b6fa995267": "Enviar",
   "cd510d9826cff631": "Pregunta",
   "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
@@ -13242,6 +13243,16 @@
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "edc466b402d35029": "No llegó",
   "8ff27aa69c646f8b": "No se pudo cargar",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pregunta"],
+        "other": [["answered"], "/", ["count"], " preguntas"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Ninguna de estas",
   "b5f87080ee35357e": ["Selecciona al menos ", ["count"]],
   "65ad422d24f5314e": "Selecciona todas las que correspondan",
@@ -13261,6 +13272,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Arreglo",
   "94df02aeba320b1d": [["count"], " preguntas"],
   "3e6762f90d586d60": "Cargando correo",
   "4d469b3fe2d61e01": {
@@ -13277,6 +13289,8 @@
   "d3cefa3c951eb2b9": "Redactando…",
   "2d975d1454c5c380": "Enviado",
   "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
+  "d81f4ac87ffbe784": "El buzón está sin conexión",
+  "c899b61965f39f69": "El buzón se está reconectando",
   "93e59a2de869c814": "Ninguna de tus máquinas tiene un T3 Code con buzón. Actualiza una para recibir correo.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13324,18 +13338,19 @@
   "260967cda133a309": "Se está resumiendo. Mientras tanto, este es el mensaje del agente.",
   "a4c443c472b57f99": "Correo o hilos",
   "fb026022fd9b1dc6": ["Correo, ", ["count"], " en espera"],
-  "871fb342962363b1": [["mailbox"], " no responde. Saldrán cuando vuelva."],
+  "0285cd4060a6c1c4": ["Seguirá su camino cuando vuelva ", ["mailbox"], "."],
   "ebe3477ac28e88c4": [["machine"], " no tiene enlace con ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " ya no acepta el enlace de ", ["machine"], "."],
   "dbaab74eea17a386": ["El enlace de ", ["machine"], " a ", ["mailbox"], " solo permite leer."],
   "81c67441d144d672": [["mailbox"], " necesita una versión más reciente de T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Ya no está en ", ["mailbox"], ". Solo el agente puede volver a enviarlo."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 mensaje no puede llegar a ", ["mailbox"]],
-        "other": [["count"], " mensajes no pueden llegar a ", ["mailbox"]]
+        "=1": ["1 mensaje de ", ["machine"], " no puede llegar a ", ["mailbox"]],
+        "other": [["count"], " mensajes de ", ["machine"], " no pueden llegar a ", ["mailbox"]]
       }
     ]
   ],

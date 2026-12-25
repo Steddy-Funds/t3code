@@ -44,25 +44,34 @@ export function MailQueue() {
   const stuck = useStuckMail();
   const showingAnswered = useShowingAnsweredMail();
   return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="@container/mail-queue flex flex-col gap-0.5 px-(--sidebar-content-inset) py-2">
-        {stuck.map((entry) => (
-          <StuckMailNotice key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
-        ))}
-        {mailbox.state === "loading" ? <LoadingRows /> : null}
-        {mailbox.state === "ready" ? (
-          showingAnswered ? (
-            <MailAnsweredList
-              environmentId={mailbox.environmentId}
-              view={mailbox.view}
-              onBack={closeAnsweredMail}
+    <>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="@container/mail-queue flex flex-col gap-0.5 px-(--sidebar-content-inset) py-2">
+          {mailbox.state === "loading" ? <LoadingRows /> : null}
+          {mailbox.state === "ready" ? (
+            showingAnswered ? (
+              <MailAnsweredList
+                environmentId={mailbox.environmentId}
+                view={mailbox.view}
+                onBack={closeAnsweredMail}
+              />
+            ) : (
+              <MailRows view={mailbox.view} />
+            )
+          ) : null}
+        </div>
+      </ScrollArea>
+      {stuck.length > 0 ? (
+        <div className="flex shrink-0 flex-col gap-1.5 px-(--sidebar-content-inset) pb-2">
+          {stuck.map((entry) => (
+            <StuckMailNotice
+              key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}
+              stuck={entry}
             />
-          ) : (
-            <MailRows view={mailbox.view} />
-          )
-        ) : null}
-      </div>
-    </ScrollArea>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -190,9 +199,11 @@ function MailTagBadge({ mail }: { mail: MailSummary }) {
               { count: tag.count },
               { "=1": "1 shot", other: part`${{ count: tag.count }} shots` },
             )}`
-          : gt`${{ count: tag.count }} asks`;
+          : tag.kind === "fix"
+            ? gt({ context: "mail about something that went wrong" })`Fix`
+            : gt`${{ count: tag.count }} asks`;
   return (
-    <span className="max-w-1/2 shrink-0 truncate rounded-sm bg-sidebar-foreground/7 px-1.5 leading-4.5 @max-[13rem]/mail-queue:hidden">
+    <span className="max-w-1/2 shrink-0 truncate rounded-sm bg-sidebar-foreground/7 px-1.5 leading-4.5 @max-[12.5rem]/mail-queue:hidden">
       {label}
     </span>
   );
@@ -207,11 +218,13 @@ export function LoadingRows() {
       {ROW_WIDTHS.map((width) => (
         <div key={width} className="flex gap-2 px-2 py-1.5">
           <Skeleton className="mt-0.5 size-4" />
-          <div className="flex flex-1 flex-col gap-2 pt-1">
-            <div className={width}>
+          <div className="flex flex-1 flex-col">
+            <div className={cn("flex h-5 items-center", width)}>
               <Skeleton className="h-3 w-full" />
             </div>
-            <Skeleton className="h-2.5 w-1/3" />
+            <div className="flex h-4.5 items-center">
+              <Skeleton className="h-2.5 w-1/3" />
+            </div>
           </div>
         </div>
       ))}

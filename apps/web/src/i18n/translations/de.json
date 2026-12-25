@@ -13343,6 +13343,7 @@
   "a2f15000cda4d611": [["agent"], " antworten…"],
   "472d997acb54860e": "Diese Verbindung kann Mails lesen, aber nicht beantworten",
   "e3ab2e2511c53475": "Wird gesendet",
+  "fa0a5b9eecf63d72": "Dateien werden noch hochgeladen",
   "f31917b6fa995267": "Senden",
   "cd510d9826cff631": "Frage",
   "cd3b0a50129211f8": ["Geht an ", ["machine"], ", sobald der Rechner wieder da ist"],
@@ -13380,6 +13381,16 @@
   "61a3d1ef248832b0": [["name"], " herunterladen"],
   "edc466b402d35029": "Nicht angekommen",
   "8ff27aa69c646f8b": "Konnte nicht geladen werden",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " Frage"],
+        "other": [["answered"], "/", ["count"], " Fragen"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Nichts davon",
   "b5f87080ee35357e": ["Wähle mindestens ", ["count"]],
   "65ad422d24f5314e": "Wähle alles Zutreffende",
@@ -13399,6 +13410,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Fix",
   "94df02aeba320b1d": [["count"], " Fragen"],
   "3e6762f90d586d60": "Mail wird geladen",
   "4d469b3fe2d61e01": {
@@ -13415,6 +13427,8 @@
   "d3cefa3c951eb2b9": "Wird geschrieben…",
   "2d975d1454c5c380": "Gesendet",
   "a698bedbffaa97c1": ["„", ["label"], "“ gesendet"],
+  "d81f4ac87ffbe784": "Das Postfach ist offline",
+  "c899b61965f39f69": "Das Postfach verbindet sich neu",
   "93e59a2de869c814": "Auf keinem deiner Rechner läuft ein T3 Code mit Postfach. Aktualisiere einen, um Mails zu bekommen.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13461,10 +13475,7 @@
   "260967cda133a309": "Wird zusammengefasst. Bis dahin steht hier die Nachricht des Agenten.",
   "a4c443c472b57f99": "Mail oder Threads",
   "fb026022fd9b1dc6": ["Mail, ", ["count"], " warten"],
-  "871fb342962363b1": [
-    ["mailbox"],
-    " antwortet nicht. Sie gehen raus, sobald der Rechner wieder da ist."
-  ],
+  "0285cd4060a6c1c4": ["Geht weiter, sobald ", ["mailbox"], " wieder da ist."],
   "ebe3477ac28e88c4": [["machine"], " ist nicht mit ", ["mailbox"], " verknüpft."],
   "c7ad4361c5498a0a": [
     ["mailbox"],
@@ -13480,13 +13491,18 @@
     " darf nur lesen."
   ],
   "81c67441d144d672": [["mailbox"], " braucht eine neuere Version von T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": [
+    "Auf ",
+    ["mailbox"],
+    " nicht mehr vorhanden. Nur der Agent kann erneut senden."
+  ],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 Mail erreicht ", ["mailbox"], " nicht"],
-        "other": [["count"], " Mails erreichen ", ["mailbox"], " nicht"]
+        "=1": ["1 Mail von ", ["machine"], " erreicht ", ["mailbox"], " nicht"],
+        "other": [["count"], " Mails von ", ["machine"], " erreichen ", ["mailbox"], " nicht"]
       }
     ]
   ],

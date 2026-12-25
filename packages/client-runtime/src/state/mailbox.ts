@@ -176,12 +176,14 @@ export function mailToOpenNext(
 export type MailTag =
   | { readonly kind: "amount"; readonly amount: string }
   | { readonly kind: "external" }
+  | { readonly kind: "fix" }
   | { readonly kind: "pictures"; readonly count: number }
   | { readonly kind: "questions"; readonly count: number };
 
 export function mailTag(mail: MailSummary): MailTag | null {
   if (mail.amount !== undefined) return { kind: "amount", amount: mail.amount };
   if (mail.origin.claimed.origin === "external") return { kind: "external" };
+  if (mail.kind === "went_wrong") return { kind: "fix" };
   if (mail.kind === "gallery" && mail.fileCount > 0) {
     return { kind: "pictures", count: mail.fileCount };
   }

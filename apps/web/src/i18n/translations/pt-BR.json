@@ -13247,6 +13247,7 @@
   "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
   "472d997acb54860e": "Esta conexão pode ler as mensagens, mas não responder",
   "e3ab2e2511c53475": "Enviando",
+  "fa0a5b9eecf63d72": "Arquivos ainda estão sendo enviados",
   "f31917b6fa995267": "Enviar",
   "cd510d9826cff631": "Pergunta",
   "cd3b0a50129211f8": ["Vai para ", ["machine"], " quando ela voltar"],
@@ -13284,6 +13285,16 @@
   "61a3d1ef248832b0": ["Baixar ", ["name"]],
   "edc466b402d35029": "Não chegou",
   "8ff27aa69c646f8b": "Não foi possível carregar",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pergunta"],
+        "other": [["answered"], "/", ["count"], " perguntas"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Nenhuma destas",
   "b5f87080ee35357e": ["Selecione pelo menos ", ["count"]],
   "65ad422d24f5314e": "Selecione todas as que se aplicam",
@@ -13303,6 +13314,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Correção",
   "94df02aeba320b1d": [["count"], " perguntas"],
   "3e6762f90d586d60": "Carregando mensagens",
   "4d469b3fe2d61e01": {
@@ -13319,6 +13331,8 @@
   "d3cefa3c951eb2b9": "Escrevendo…",
   "2d975d1454c5c380": "Enviada",
   "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
+  "d81f4ac87ffbe784": "A caixa de mensagens está offline",
+  "c899b61965f39f69": "A caixa de mensagens está reconectando",
   "93e59a2de869c814": "Nenhuma das suas máquinas roda um T3 Code com caixa de mensagens. Atualize uma para receber mensagens.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13362,18 +13376,19 @@
   "260967cda133a309": "Sendo resumida. Até lá, esta é a mensagem do próprio agente.",
   "a4c443c472b57f99": "Mensagens ou threads",
   "fb026022fd9b1dc6": ["Mensagens, ", ["count"], " aguardando"],
-  "871fb342962363b1": [["mailbox"], " não responde. Elas saem quando ela voltar."],
+  "0285cd4060a6c1c4": ["Segue quando ", ["mailbox"], " voltar."],
   "ebe3477ac28e88c4": [["machine"], " não tem vínculo com ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " não aceita mais o vínculo de ", ["machine"], "."],
   "dbaab74eea17a386": ["O vínculo de ", ["machine"], " para ", ["mailbox"], " só permite leitura."],
   "81c67441d144d672": [["mailbox"], " precisa de uma versão mais recente do T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Não está mais em ", ["mailbox"], ". Só o agente pode reenviar."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 mensagem não consegue chegar a ", ["mailbox"]],
-        "other": [["count"], " mensagens não conseguem chegar a ", ["mailbox"]]
+        "=1": ["1 mensagem de ", ["machine"], " não consegue chegar a ", ["mailbox"]],
+        "other": [["count"], " mensagens de ", ["machine"], " não conseguem chegar a ", ["mailbox"]]
       }
     ]
   ],

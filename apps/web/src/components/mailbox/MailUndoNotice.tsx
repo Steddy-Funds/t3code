@@ -21,14 +21,15 @@ export function MailUndoNotice() {
   if (held === null) return null;
   if (held.kind === "delay" && held.mailId === openMailId) return null;
   const Icon = held.kind === "delay" ? ClockIcon : Undo2Icon;
+  const said = held.kind === "reply" ? (held.reply.action?.label ?? held.reply.text.trim()) : null;
   const text =
     held.kind === "delay"
       ? gt`Put off until ${{ when: formatUpcomingTimestamp(held.until, timestampFormat, now, undefined, m) }}`
       : held.kind === "done"
         ? gt({ context: "the mail was closed" })`Done`
-        : held.reply.action === undefined
+        : !said
           ? gt({ context: "the reply went" })`Sent`
-          : gt`Sent "${{ label: held.reply.action.label }}"`;
+          : gt`Sent "${{ label: said }}"`;
   return (
     <div
       role="status"

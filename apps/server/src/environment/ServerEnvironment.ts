@@ -379,6 +379,7 @@ export const make = Effect.gen(function* () {
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,
+      mailbox: true,
       linkClientPairing: true,
       linkPairingForLink: true,
       threadImport: true,

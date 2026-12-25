@@ -228,6 +228,7 @@ import {
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { readBinding } from "../compute/Core.ts";
 import { isNextMessage, stopSwitch } from "../compute/SwitchMessage.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -4531,7 +4532,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { messages } = projection;
     const unattended = new Set(
       messages
-        .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
+        .filter(
+          (message) =>
+            message.createdBy !== "user" ||
+            message.scheduledTaskId !== undefined ||
+            isMailReply(message.id),
+        )
         .map((message) => message.id),
     );
     const now = yield* DateTime.now;
@@ -20907,6 +20913,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
             cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            cause._tag === "OrchestratorThreadMovedError" ||
             cause._tag === "OrchestratorQuickActionNotOfferedError"
           ) {
             return yield* cause;

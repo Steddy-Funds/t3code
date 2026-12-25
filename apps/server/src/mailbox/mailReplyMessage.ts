@@ -77,21 +77,27 @@ const answerLine = (question: MailQuestion | undefined, id: string, answer: Mail
   return `- ${asked}: ${labels.join(", ")}`;
 };
 
+const sidesOfPairs = (said: MailAgentMessage, name: string) =>
+  Object.values(said.cards ?? {}).flatMap(({ title, full }) =>
+    full.preset === "before_after"
+      ? full.pairs.flatMap((pair) =>
+          (["before", "after"] as const)
+            .filter((side) => pair[side] === name)
+            .map(
+              (side) =>
+                `"${side}"${pair.title === undefined ? "" : ` of ${briefly(pair.title)}`} in ${briefly(title)}`,
+            ),
+        )
+      : [],
+  );
+
 const pictureRoles = (said: MailAgentMessage, name: string) => {
   const file = said.files.find((each) => each.name === name);
   const desktop = said.files.find(({ mobile }) => mobile === name);
-  const compared = Object.values(said.cards ?? {}).flatMap(({ title, full }) =>
-    full.preset === "before_after"
-      ? full.pairs.flatMap(({ before, after }) => [
-          ...(before === name ? [`"before" in ${briefly(title)}`] : []),
-          ...(after === name ? [`"after" in ${briefly(title)}`] : []),
-        ])
-      : [],
-  );
   return [
     ...(file?.caption ? [`caption ${briefly(file.caption)}`] : []),
     ...(desktop === undefined ? [] : [`the phone version of ${briefly(desktop.name)}`]),
-    ...compared,
+    ...sidesOfPairs(said, name),
   ];
 };
 
@@ -142,7 +148,7 @@ const remarkOf = (
   });
   const onDisk = (file: string) => {
     const path = originalPath(seq, file);
-    return path === undefined || /[\r\n]/.test(path) ? undefined : path;
+    return path === undefined || path.trim() === "" || /[\r\n]/.test(path) ? undefined : path;
   };
   const pathOf = (file: string) => {
     const path = onDisk(file);
@@ -181,7 +187,11 @@ const remarkOf = (
       const title = on.file === null ? "your message" : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
-        `a passage of ${on.file === null ? title : briefly(title)}${heading ? `, under ${briefly(heading)}` : ""}`,
+        [
+          `a passage of ${on.file === null ? title : briefly(title)}`,
+          ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
+          ...(heading ? [`under ${briefly(heading)}`] : []),
+        ].join(", "),
         {
           label: `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),

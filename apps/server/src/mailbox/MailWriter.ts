@@ -13,7 +13,6 @@ import type {
   MailMessageGenerationResult,
   MailQuestionSummaryInput,
 } from "@t3tools/provider-core/server/textGeneration";
-import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -148,9 +147,10 @@ const make = Effect.gen(function* () {
 
   const writerDir = path.join(serverConfig.providerStatusCacheDir, "mail-writer");
 
-  const resolveCwd = fileSystem
-    .makeDirectory(writerDir, { recursive: true })
-    .pipe(Effect.as(writerDir), Effect.orElseSucceed(() => serverConfig.stateDir));
+  const resolveCwd = fileSystem.makeDirectory(writerDir, { recursive: true }).pipe(
+    Effect.as(writerDir),
+    Effect.orElseSucceed(() => serverConfig.stateDir),
+  );
 
   const write = Effect.fn("MailWriter.write")(
     function* (mail: MailToWrite): Effect.fn.Return<MailWritten | null> {
@@ -184,18 +184,21 @@ const make = Effect.gen(function* () {
           .pipe(
             Effect.flatMap((generated) => toMailWritten(generated, modelSelection, allowedCardIds)),
             Effect.asSome,
-            Effect.catchCause((cause) =>
-              Cause.hasInterrupts(cause)
-                ? Effect.failCause(cause)
-                : Effect.logInfo("A mail writer could not run", {
-                    mailId: mail.id,
-                    instanceId: modelSelection.instanceId,
-                    model: modelSelection.model,
-                    detail: Option.match(Cause.findErrorOption(cause), {
-                      onSome: (error) => error.detail.slice(0, 200),
-                      onNone: () => "unexpected failure",
-                    }),
-                  }).pipe(Effect.as(Option.none<MailWritten>())),
+            Effect.catch((error) =>
+              Effect.logInfo("A mail writer could not run", {
+                mailId: mail.id,
+                instanceId: modelSelection.instanceId,
+                model: modelSelection.model,
+                detail: error.detail.slice(0, 200),
+              }).pipe(Effect.as(Option.none<MailWritten>())),
+            ),
+            Effect.catchDefect((defect) =>
+              Effect.logInfo("A mail writer failed unexpectedly", {
+                mailId: mail.id,
+                instanceId: modelSelection.instanceId,
+                model: modelSelection.model,
+                detail: String(defect).slice(0, 200),
+              }).pipe(Effect.as(Option.none<MailWritten>())),
             ),
           );
 
@@ -217,13 +220,11 @@ const make = Effect.gen(function* () {
     },
     (effect, mail) =>
       effect.pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterrupts(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning("MailWriter failed unexpectedly", {
-                mailId: mail.id,
-                cause: Cause.pretty(cause).slice(0, 400),
-              }).pipe(Effect.as(null)),
+        Effect.catchDefect((defect) =>
+          Effect.logWarning("MailWriter failed unexpectedly", {
+            mailId: mail.id,
+            detail: String(defect).slice(0, 400),
+          }).pipe(Effect.as(null)),
         ),
       ),
   );

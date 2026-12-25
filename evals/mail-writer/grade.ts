@@ -34,9 +34,7 @@ export function gradeMailWritten(
     problems.push("message is empty");
   } else {
     if (message.length > entry.checks.maxMessageChars) {
-      problems.push(
-        `message exceeds ${entry.checks.maxMessageChars} chars (${message.length})`,
-      );
+      problems.push(`message exceeds ${entry.checks.maxMessageChars} chars (${message.length})`);
     }
     if (entry.checks.requireFormatting && !HAS_MARKDOWN_FORMATTING.test(message)) {
       problems.push("message lacks scannable Markdown formatting (headings, bold, or lists)");

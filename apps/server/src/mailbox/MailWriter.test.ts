@@ -165,7 +165,7 @@ const makeRealTextGenerationLayer = (
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
   return MailWriter.layer.pipe(
-    Layer.provide(TextGeneration.layer),
+    Layer.provide(Layer.effect(TextGeneration.TextGeneration, TextGeneration.make)),
     Layer.provide(registryLayer),
     Layer.provide(
       TextGenerators.layer.pipe(
@@ -350,7 +350,8 @@ describe("MailWriter", () => {
               seen.push(input);
               return Effect.succeed({
                 title: "Rotate staging credentials",
-                message: "See [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
+                message:
+                  "See [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
                 previews: { checks: ["Auth verified"] },
                 modelSelection: input.modelSelection,
               });
@@ -492,7 +493,9 @@ describe("MailWriter", () => {
               calls += 1;
               return Deferred.succeed(started, undefined).pipe(
                 Effect.andThen(Effect.never),
-                Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined).pipe(Effect.asVoid)),
+                Effect.onInterrupt(() =>
+                  Deferred.succeed(interrupted, undefined).pipe(Effect.asVoid),
+                ),
               );
             }),
           ),

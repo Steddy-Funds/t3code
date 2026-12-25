@@ -11,10 +11,10 @@ Evaluates [`MailWriter`](../../apps/server/src/mailbox/MailWriter.ts) and [`buil
 
 ## Models
 
-| Model | Role |
-|---|---|
-| `gemini-4-neon` | Default mail writer model |
-| `gpt-6-luna` | Fallback text generation check |
+| Model              | Role                           |
+| ------------------ | ------------------------------ |
+| `gemini-4-neon`    | Default mail writer model      |
+| `gpt-6-luna`       | Fallback text generation check |
 | `claude-haiku-5-5` | Fallback text generation check |
 
 ## Run

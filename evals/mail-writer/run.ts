@@ -78,10 +78,7 @@ const decodeResults = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Ar
 const decodeCompletion = Schema.decodeUnknownEffect(Schema.fromJsonString(ChatCompletion));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const makeProxyTextGenerationLayer = (
-  proxy: ReturnType<typeof proxyConfig>,
-  model: string,
-) =>
+const makeProxyTextGenerationLayer = (proxy: ReturnType<typeof proxyConfig>, model: string) =>
   Layer.effect(
     TextGeneration.TextGeneration,
     Effect.gen(function* () {
@@ -149,8 +146,8 @@ const makeProxyTextGenerationLayer = (
       const operations = TextGenerationOperations.fromRunner("CLIProxyAPI", runner);
       return TextGeneration.TextGeneration.of({
         ...operations,
-        generateMailMessage: (input) =>
-          input.fallback === false
+        generateMailMessage: Effect.fn("MailWriterEval.generateMailMessage")(function (input) {
+          return input.fallback === false
             ? Effect.fail(
                 new TextGenerationError({
                   operation: "generateMailMessage",
@@ -160,7 +157,8 @@ const makeProxyTextGenerationLayer = (
             : operations.generateMailMessage({
                 ...input,
                 modelSelection: { instanceId: ProviderInstanceId.make("cliproxyapi"), model },
-              }),
+              });
+        }),
       });
     }),
   );
@@ -290,7 +288,9 @@ await Effect.runPromise(
       summaryLines.push(
         `| ${model} | ${casesPassed}/${selectedCases.length} | ${samplePasses}/${own.length} | ${avgLatency} |`,
       );
-      const failedCases = caseVerdicts.filter((verdict) => !verdict.passed).map((verdict) => verdict.id);
+      const failedCases = caseVerdicts
+        .filter((verdict) => !verdict.passed)
+        .map((verdict) => verdict.id);
       if (failedCases.length > 0) {
         summaryLines.push(`| failed: ${failedCases.join(", ")} | | | |`);
       }

@@ -320,8 +320,7 @@ function createTextGeneration(
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generateThreadRecord: () =>
       Effect.succeed({ goal: "", asks: [], decisions: [], remarks: [], questions: [] }),
-    generateMailMessage: () =>
-      Effect.succeed({ title: "Mail summary", message: "Short summary." }),
+    generateMailMessage: () => Effect.succeed({ title: "Mail summary", message: "Short summary." }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,

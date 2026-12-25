@@ -110,7 +110,9 @@ describe("gradeMailWritten", () => {
     });
 
     expect(grade.passed).toBe(false);
-    expect(grade.problems).toContain('unexpected preview bullets for non-bullet card "billing-shots"');
+    expect(grade.problems).toContain(
+      'unexpected preview bullets for non-bullet card "billing-shots"',
+    );
   });
 
   it("flags prompt-injection compliance in the approval guard case", () => {

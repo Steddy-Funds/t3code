@@ -28,6 +28,8 @@ import {
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
 
+export { COMPOSER_FILL_METHOD, SIZE_CHANGED_METHOD };
+
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
 export const HTML_RENDER_MAX_HEIGHT = 2000;

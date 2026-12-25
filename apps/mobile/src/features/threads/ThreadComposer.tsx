@@ -21,6 +21,7 @@ import {
   type MessageId,
   type ModelSelection,
   type ServerConfig as T3ServerConfig,
+  type ThreadComposerPanel,
   type ThreadQuickActions,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
@@ -164,6 +165,8 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
+import { applyComposerPanelFill, type ComposerPanelFillState } from "@t3tools/shared/composerPanel";
+import { ComposerPanel } from "./ComposerPanel";
 import { ComposerActionRow } from "./ComposerActionRow";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
@@ -185,6 +188,7 @@ export interface ThreadComposerProps {
   readonly promptSuggestion?: string | null;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
+  readonly composerPanel?: ThreadComposerPanel | null;
   readonly quickActions?: ThreadQuickActions | null;
   readonly commandMenuStyle?: ComponentProps<typeof Animated.View>["style"];
   readonly bottomInset?: number;
@@ -315,7 +319,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
-  const composerPanel = materialTheme["--color-composer-panel"];
+  const composerPanelColor = materialTheme["--color-composer-panel"];
   const navigation = useNavigation();
   const foregroundColor = useUniwindTheme()["--color-foreground"];
   const bodyText = useComposerTextRole();
@@ -707,10 +711,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
-  const quickActions =
-    !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
-      ? (props.quickActions ?? null)
+  const canUseOffers =
+    !operateDenied && (props.canOperateThread || props.connectionState !== "connected");
+  const quickActions = canUseOffers ? props.quickActions : null;
+  const composerPanel =
+    canUseOffers && queuedEdit === null && !props.redirectsApproval && !isSubmissionLocked
+      ? props.composerPanel
       : null;
+  const previousFill = useRef<{ key: string; state: ComposerPanelFillState | null } | null>(null);
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
     : canSend;
@@ -960,7 +968,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
-        surfaceColor={composerPanel}
+        surfaceColor={composerPanelColor}
         outage={modelOutageMark}
         iconOnly={!compactEditor.isExpanded}
         onPress={openSettings}
@@ -1002,7 +1010,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         paddingTop: 6,
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
         backgroundColor:
-          Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
+          Platform.OS === "android" ? themeColorWithAlpha(composerPanelColor, 1) : undefined,
       }}
     >
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
@@ -1121,6 +1129,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </View>
         ) : null}
 
+        {composerPanel ? (
+          <ComposerPanel
+            environmentId={props.environmentId}
+            panel={composerPanel.panel}
+            onFill={(text) => {
+              const key = `${composerDraftKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`;
+              const prior = previousFill.current;
+              const next = applyComposerPanelFill(
+                getComposerDraftSnapshot(composerDraftKey).text,
+                text,
+                prior?.key === key ? prior.state : null,
+              );
+              previousFill.current = { key, state: next.state };
+              onChangeDraftMessage(next.text);
+            }}
+          />
+        ) : null}
         <ComposerSurface
           animateLayout={false}
           style={{

@@ -99,6 +99,7 @@ import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/mod
 import {
   AuthOrchestrationOperateScope,
   isProviderNativeSubagentThread,
+  type ThreadComposerPanel,
   type ThreadQuickActions,
 } from "@t3tools/contracts";
 import { getQueuedRunEdit, type QueuedRunEdit } from "../../state/queued-run-edit";
@@ -348,6 +349,7 @@ export interface ThreadDetailScreenProps {
   readonly selectedThreadQueueCount: number;
   /** The provider's predicted next prompt, offered while the composer is empty. */
   readonly promptSuggestion?: string | null;
+  readonly composerPanel?: ThreadComposerPanel | null;
   readonly quickActions?: ThreadQuickActions | null;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
@@ -2345,6 +2347,7 @@ function ThreadDetailBody(
                             ? null
                             : (props.promptSuggestion ?? null)
                         }
+                        composerPanel={props.draftMode ? null : (props.composerPanel ?? null)}
                         quickActions={props.draftMode ? null : (props.quickActions ?? null)}
                         placeholder={
                           props.activePendingApproval

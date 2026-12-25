@@ -143,7 +143,7 @@ import {
 import { useReviewCommentSends, useReviewSendNotices } from "./reviewCommentSend";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import { isQuickActionStale } from "@t3tools/client-runtime/operations";
+import { computeSignedAnswers, isQuickActionStale } from "@t3tools/client-runtime/operations";
 import { quickActionMessage } from "@t3tools/shared/quickActions";
 import {
   FORK_UNAVAILABLE,
@@ -151,6 +151,7 @@ import {
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
+  computeComposerAttachmentHashes,
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
   readAttachmentUpload,
@@ -1719,8 +1720,12 @@ export function useComposerSend(input: ComposerSendInput) {
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     // A review send leaves the draft alone: its comments go only once the turn has started.
+    let settleSendDraftHold: (() => void) | undefined;
+    const sendDraftHoldPromise = new Promise<void>((resolve) => {
+      settleSendDraftHold = resolve;
+    });
     if (!reviewSend) {
-      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: sendDraftHoldPromise });
       // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -1860,19 +1865,34 @@ export function useComposerSend(input: ComposerSendInput) {
         isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
+      const outgoingContextForSend = buildOutgoingMessageContext(
+        boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+      );
+      const projectionMessages = appAtomRegistry.get(
+        environmentThreadDetails.quietThreadAtom({ environmentId, threadId: threadIdForSend }),
+      )?.projection.messages;
+      const signedAnswers = computeSignedAnswers({
+        context: outgoingContextForSend,
+        messages: projectionMessages,
+      });
+      const attachmentHashes = await computeComposerAttachmentHashes(
+        turnAttachmentsResult.value,
+        composerAttachmentsSnapshot,
+      );
       const launch = startThreadTurn({
         environmentId,
         input: {
           threadId: threadIdForSend,
+          projectId: activeProject.id,
+          ...(signedAnswers !== undefined ? { answers: signedAnswers } : {}),
+          ...(Object.keys(attachmentHashes).length > 0 ? { attachmentHashes } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
               text: quickAction ? messageTextForSend : outgoingMessageText,
-              context: buildOutgoingMessageContext(
-                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-              ),
+              context: outgoingContextForSend,
             }),
           },
           modelSelection: ctxSelectedModelSelection,
@@ -2173,6 +2193,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
     }
+    settleSendDraftHold?.();
     sendInFlightRef.current = false;
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {

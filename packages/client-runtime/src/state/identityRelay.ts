@@ -1,0 +1,444 @@
+import {
+  type EnvironmentId,
+  IDENTITY_WS_METHODS,
+  type IdentityOverridesSnapshot,
+  type IdentityRosterSnapshot,
+  type OverrideRecord,
+  type RosterEntry,
+  type SignedRosterEntry,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { getInitialServerConfig, subscribe } from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
+import { runEnvironmentRpcCommand } from "./runtime.ts";
+
+export function extractSignedRosterEntries(
+  entries: ReadonlyArray<RosterEntry>,
+): ReadonlyArray<SignedRosterEntry> {
+  return entries.filter(
+    (entry): entry is SignedRosterEntry =>
+      entry.pinned !== true && entry.signedBy !== null && entry.armored !== null,
+  );
+}
+
+export function signedRosterEntryKey(entry: SignedRosterEntry): string {
+  return JSON.stringify([
+    entry.kind,
+    entry.person,
+    entry.github,
+    entry.role,
+    entry.publicKey.replace(/\r\n/g, "\n").trim(),
+    entry.createdAt,
+    entry.signedBy,
+    entry.armored,
+  ]);
+}
+
+export function overrideRecordKey(record: OverrideRecord): string {
+  return JSON.stringify([
+    record.target.environmentId,
+    record.target.threadId,
+    record.target.messageId,
+    record.by.environmentId,
+    record.by.threadId,
+    record.by.messageId,
+    record.how,
+    record.at,
+    record.text,
+    record.armored,
+  ]);
+}
+
+function rosterKeysDigest(snapshot: IdentityRosterSnapshot): string {
+  return [...snapshot.keys]
+    .map((key) => `${key.fingerprint.toUpperCase()}:${key.removedAt ?? ""}`)
+    .sort()
+    .join("|");
+}
+
+interface ActiveEnvironmentRelayState {
+  readonly session: RpcSession;
+  readonly rosterKeys: Set<string>;
+  readonly overrideKeys: Set<string>;
+  readonly sentRosterKeys: Set<string>;
+  readonly sentOverrideKeys: Set<string>;
+  rosterKeySetDigest: string | null;
+  rosterInitialized: boolean;
+  overridesInitialized: boolean;
+}
+
+export interface IdentityRelayOptions {
+  readonly isActive: Effect.Effect<boolean>;
+  readonly syncLocalRoster?: (
+    entries: ReadonlyArray<SignedRosterEntry>,
+  ) => Effect.Effect<void, string>;
+}
+
+export class IdentityRelay extends Context.Service<
+  IdentityRelay,
+  {
+    readonly active: boolean;
+  }
+>()("@t3tools/client-runtime/state/identityRelay") {}
+
+export const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOptions) {
+  const active = yield* options.isActive;
+  if (!active) {
+    return IdentityRelay.of({ active: false });
+  }
+
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const scope = yield* Scope.Scope;
+  const stateLock = yield* Semaphore.make(1);
+
+  const activeEnvs = new Map<EnvironmentId, ActiveEnvironmentRelayState>();
+  const knownRosterEntries = new Map<string, SignedRosterEntry>();
+  const knownOverrides = new Map<string, OverrideRecord>();
+  const syncedLocalRosterKeys = new Set<string>();
+  const envWatchers = new Map<EnvironmentId, Fiber.Fiber<void, never>>();
+
+  const syncLocalRosterIfNeeded = Effect.fn("IdentityRelay.syncLocalRosterIfNeeded")(function* () {
+    const syncLocal = options.syncLocalRoster;
+    if (syncLocal === undefined) return;
+    const toSync = yield* stateLock.withPermits(1)(
+      Effect.sync(() => {
+        const missing: Array<{ readonly key: string; readonly entry: SignedRosterEntry }> = [];
+        for (const [key, entry] of knownRosterEntries) {
+          if (!syncedLocalRosterKeys.has(key)) {
+            syncedLocalRosterKeys.add(key);
+            missing.push({ key, entry });
+          }
+        }
+        return missing;
+      }),
+    );
+    if (toSync.length === 0) return;
+    yield* syncLocal(toSync.map((item) => item.entry)).pipe(
+      Effect.catch(() =>
+        stateLock.withPermits(1)(
+          Effect.sync(() => {
+            for (const item of toSync) {
+              syncedLocalRosterKeys.delete(item.key);
+            }
+          }),
+        ),
+      ),
+    );
+  });
+
+  const dispatchPendingSyncs = Effect.fn("IdentityRelay.dispatchPendingSyncs")(function* () {
+    const plan = yield* stateLock.withPermits(1)(
+      Effect.sync(() => {
+        const rosterJobs: Array<{
+          readonly environmentId: EnvironmentId;
+          readonly session: RpcSession;
+          readonly items: ReadonlyArray<{
+            readonly key: string;
+            readonly entry: SignedRosterEntry;
+          }>;
+        }> = [];
+        const overrideJobs: Array<{
+          readonly environmentId: EnvironmentId;
+          readonly session: RpcSession;
+          readonly items: ReadonlyArray<{ readonly key: string; readonly record: OverrideRecord }>;
+        }> = [];
+
+        for (const [environmentId, envState] of activeEnvs) {
+          if (envState.rosterInitialized) {
+            const missingRoster: Array<{
+              readonly key: string;
+              readonly entry: SignedRosterEntry;
+            }> = [];
+            for (const [key, entry] of knownRosterEntries) {
+              if (!envState.rosterKeys.has(key) && !envState.sentRosterKeys.has(key)) {
+                envState.sentRosterKeys.add(key);
+                missingRoster.push({ key, entry });
+              }
+            }
+            if (missingRoster.length > 0) {
+              rosterJobs.push({ environmentId, session: envState.session, items: missingRoster });
+            }
+          }
+
+          if (envState.overridesInitialized) {
+            const missingOverrides: Array<{
+              readonly key: string;
+              readonly record: OverrideRecord;
+            }> = [];
+            for (const [key, record] of knownOverrides) {
+              if (!envState.overrideKeys.has(key) && !envState.sentOverrideKeys.has(key)) {
+                envState.sentOverrideKeys.add(key);
+                missingOverrides.push({ key, record });
+              }
+            }
+            if (missingOverrides.length > 0) {
+              overrideJobs.push({
+                environmentId,
+                session: envState.session,
+                items: missingOverrides,
+              });
+            }
+          }
+        }
+        return { rosterJobs, overrideJobs };
+      }),
+    );
+
+    yield* Effect.forEach(
+      plan.rosterJobs,
+      (job) =>
+        runEnvironmentRpcCommand(job.environmentId, IDENTITY_WS_METHODS.identitySyncRoster, {
+          entries: job.items.map((item) => item.entry),
+        }).pipe(
+          Effect.asVoid,
+          Effect.catch(() =>
+            stateLock.withPermits(1)(
+              Effect.sync(() => {
+                const current = activeEnvs.get(job.environmentId);
+                if (current?.session === job.session) {
+                  for (const item of job.items) {
+                    current.sentRosterKeys.delete(item.key);
+                  }
+                }
+              }),
+            ),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+
+    yield* Effect.forEach(
+      plan.overrideJobs,
+      (job) =>
+        runEnvironmentRpcCommand(job.environmentId, IDENTITY_WS_METHODS.identitySyncOverrides, {
+          overrides: job.items.map((item) => item.record),
+        }).pipe(
+          Effect.asVoid,
+          Effect.catch(() =>
+            stateLock.withPermits(1)(
+              Effect.sync(() => {
+                const current = activeEnvs.get(job.environmentId);
+                if (current?.session === job.session) {
+                  for (const item of job.items) {
+                    current.sentOverrideKeys.delete(item.key);
+                  }
+                }
+              }),
+            ),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+  });
+
+  const handleRosterSnapshot = Effect.fn("IdentityRelay.handleRosterSnapshot")(function* (
+    environmentId: EnvironmentId,
+    session: RpcSession,
+    snapshot: IdentityRosterSnapshot,
+  ) {
+    const signedEntries = extractSignedRosterEntries(snapshot.log);
+    const keyDigest = rosterKeysDigest(snapshot);
+    yield* stateLock.withPermits(1)(
+      Effect.sync(() => {
+        const envState = activeEnvs.get(environmentId);
+        if (envState?.session !== session) return;
+        if (envState.rosterKeySetDigest !== null && envState.rosterKeySetDigest !== keyDigest) {
+          envState.sentRosterKeys.clear();
+          envState.sentOverrideKeys.clear();
+        }
+        envState.rosterKeySetDigest = keyDigest;
+        envState.rosterInitialized = true;
+        envState.rosterKeys.clear();
+        for (const entry of signedEntries) {
+          const key = signedRosterEntryKey(entry);
+          envState.rosterKeys.add(key);
+          if (!knownRosterEntries.has(key)) {
+            knownRosterEntries.set(key, entry);
+          }
+        }
+      }),
+    );
+    yield* syncLocalRosterIfNeeded();
+    yield* dispatchPendingSyncs();
+  });
+
+  const handleOverridesSnapshot = Effect.fn("IdentityRelay.handleOverridesSnapshot")(function* (
+    environmentId: EnvironmentId,
+    session: RpcSession,
+    snapshot: IdentityOverridesSnapshot,
+  ) {
+    yield* stateLock.withPermits(1)(
+      Effect.sync(() => {
+        const envState = activeEnvs.get(environmentId);
+        if (envState?.session !== session) return;
+        envState.overridesInitialized = true;
+        envState.overrideKeys.clear();
+        for (const record of snapshot.overrides) {
+          const key = overrideRecordKey(record);
+          envState.overrideKeys.add(key);
+          if (!knownOverrides.has(key)) {
+            knownOverrides.set(key, record);
+          }
+        }
+      }),
+    );
+    yield* dispatchPendingSyncs();
+  });
+
+  const watchEnvironmentSession = Effect.fn("IdentityRelay.watchEnvironmentSession")(function* (
+    environmentId: EnvironmentId,
+    session: RpcSession,
+  ) {
+    const configOption = yield* registry
+      .run(environmentId, getInitialServerConfig())
+      .pipe(Effect.option);
+    if (
+      Option.isNone(configOption) ||
+      configOption.value.environment.capabilities.signedMessages !== true
+    ) {
+      return;
+    }
+
+    const envState: ActiveEnvironmentRelayState = {
+      session,
+      rosterKeys: new Set(),
+      overrideKeys: new Set(),
+      sentRosterKeys: new Set(),
+      sentOverrideKeys: new Set(),
+      rosterKeySetDigest: null,
+      rosterInitialized: false,
+      overridesInitialized: false,
+    };
+    yield* stateLock.withPermits(1)(
+      Effect.sync(() => {
+        activeEnvs.set(environmentId, envState);
+      }),
+    );
+
+    const rosterStream = registry
+      .runStream(environmentId, subscribe(IDENTITY_WS_METHODS.identitySubscribeRoster, {}))
+      .pipe(
+        Stream.runForEach((snapshot) => handleRosterSnapshot(environmentId, session, snapshot)),
+        Effect.ignore,
+      );
+
+    const overridesStream = registry
+      .runStream(environmentId, subscribe(IDENTITY_WS_METHODS.identitySubscribeOverrides, {}))
+      .pipe(
+        Stream.runForEach((snapshot) => handleOverridesSnapshot(environmentId, session, snapshot)),
+        Effect.ignore,
+      );
+
+    yield* Effect.all([rosterStream, overridesStream], {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(
+      Effect.ensuring(
+        stateLock.withPermits(1)(
+          Effect.sync(() => {
+            if (activeEnvs.get(environmentId)?.session === session) {
+              activeEnvs.delete(environmentId);
+            }
+          }),
+        ),
+      ),
+    );
+  });
+
+  const watchEnvironment = (environmentId: EnvironmentId) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let sessionFiber: Fiber.Fiber<void, never> | null = null;
+        let activeSession: RpcSession | null = null;
+
+        const onSession = Effect.fn("IdentityRelay.onSession")(function* (
+          next: Option.Option<RpcSession>,
+        ) {
+          const nextSession = Option.isSome(next) ? next.value : null;
+          if (nextSession === activeSession) return;
+          activeSession = nextSession;
+          if (sessionFiber !== null) {
+            yield* Fiber.interrupt(sessionFiber);
+            sessionFiber = null;
+          }
+          if (nextSession !== null) {
+            sessionFiber = yield* watchEnvironmentSession(environmentId, nextSession).pipe(
+              Effect.ignore,
+              Effect.forkScoped,
+            );
+          }
+        });
+
+        const initialSession = yield* registry
+          .run(
+            environmentId,
+            EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+              Effect.flatMap((supervisor) => SubscriptionRef.get(supervisor.session)),
+            ),
+          )
+          .pipe(Effect.orElseSucceed(() => Option.none<RpcSession>()));
+        yield* onSession(initialSession);
+
+        yield* registry
+          .runStream(
+            environmentId,
+            Stream.unwrap(
+              EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+                Effect.map((supervisor) => SubscriptionRef.changes(supervisor.session)),
+              ),
+            ),
+          )
+          .pipe(Stream.runForEach(onSession), Effect.ignore);
+      }),
+    ).pipe(
+      Effect.ensuring(
+        stateLock.withPermits(1)(
+          Effect.sync(() => {
+            activeEnvs.delete(environmentId);
+          }),
+        ),
+      ),
+      Effect.ignore,
+    );
+
+  const reconcileEnvironments = Effect.fn("IdentityRelay.reconcileEnvironments")(function* (
+    ids: ReadonlySet<EnvironmentId>,
+  ) {
+    for (const [environmentId, fiber] of envWatchers) {
+      if (!ids.has(environmentId)) {
+        envWatchers.delete(environmentId);
+        yield* Fiber.interrupt(fiber);
+      }
+    }
+    for (const environmentId of ids) {
+      if (!envWatchers.has(environmentId)) {
+        const fiber = yield* watchEnvironment(environmentId).pipe(Effect.forkIn(scope));
+        envWatchers.set(environmentId, fiber);
+      }
+    }
+  });
+
+  const initialEntries = yield* SubscriptionRef.get(registry.entries);
+  yield* reconcileEnvironments(new Set(initialEntries.keys()));
+
+  yield* SubscriptionRef.changes(registry.entries).pipe(
+    Stream.runForEach((entries) => reconcileEnvironments(new Set(entries.keys()))),
+    Effect.ignore,
+    Effect.forkIn(scope),
+  );
+
+  return IdentityRelay.of({ active: true });
+});
+
+export const layer = (options: IdentityRelayOptions) => Layer.effect(IdentityRelay, make(options));

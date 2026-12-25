@@ -1,6 +1,7 @@
 import { getMessages, msg } from "gt-react";
 import {
   ClientCapabilities,
+  MessageSigner,
   PlatformConnectionSource,
   Persistence,
 } from "@t3tools/client-runtime/platform";
@@ -909,11 +910,18 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
   }),
 );
 
+const layerMessageSigner = Layer.sync(MessageSigner.MessageSigner, () =>
+  window.desktopBridge?.identity !== undefined
+    ? MessageSigner.makeDesktopMessageSigner(window.desktopBridge.identity)
+    : MessageSigner.unavailable,
+);
+
 type ConnectionPlatformLayerSource =
   | typeof ConnectionStorage.layer
   | typeof layerConnectivity
   | typeof layerWakeups
   | typeof layerCapabilities
+  | typeof layerMessageSigner
   | typeof layerPlatformConnectionSource
   | typeof layerEnvironmentOwnedDataCleanup;
 
@@ -926,6 +934,7 @@ export const layer: Layer.Layer<
   layerConnectivity,
   layerWakeups,
   layerCapabilities,
+  layerMessageSigner,
   layerPlatformConnectionSource,
   layerEnvironmentOwnedDataCleanup,
 );

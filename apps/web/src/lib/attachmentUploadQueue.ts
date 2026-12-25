@@ -5,7 +5,10 @@ import {
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatAttachment,
   type EnvironmentId,
+  type Sha256Hex,
+  type UploadChatAttachment,
 } from "@t3tools/contracts";
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { translatableError, errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -71,7 +74,37 @@ interface HeldUpload {
 }
 
 const heldUploads = new Map<string, HeldUpload>();
+const uploadedAttachmentHashes = new Map<string, Sha256Hex>();
 const jobKey = (job: UploadJob) => `${job.environmentId}:${job.image.id}`;
+
+export function readUploadedAttachmentHash(attachmentId: string): Sha256Hex | undefined {
+  return uploadedAttachmentHashes.get(attachmentId);
+}
+
+export async function computeComposerAttachmentHashes(
+  attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>,
+  composerAttachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
+): Promise<Record<string, Sha256Hex>> {
+  const hashes: Record<string, Sha256Hex> = {};
+  for (let i = 0; i < attachments.length; i += 1) {
+    const attachment = attachments[i];
+    if (attachment === undefined || "dataUrl" in attachment) continue;
+    const cached = uploadedAttachmentHashes.get(attachment.id);
+    if (cached !== undefined) {
+      hashes[attachment.id] = cached;
+      continue;
+    }
+    const source = composerAttachments[i];
+    if (source?.file) {
+      try {
+        const hash = sha256Hex(new Uint8Array(await source.file.arrayBuffer()));
+        uploadedAttachmentHashes.set(attachment.id, hash);
+        hashes[attachment.id] = hash;
+      } catch {}
+    }
+  }
+  return hashes;
+}
 
 function setUploadState(imageId: string, upload: AttachmentUploadState): void {
   useAttachmentUploadStore.setState((state) => ({
@@ -314,6 +347,13 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       }),
   });
   if (result.status === "uploaded") {
+    const fileHash = yield* Effect.tryPromise({
+      try: async () => sha256Hex(new Uint8Array(await file.arrayBuffer())),
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => undefined));
+    if (fileHash !== undefined) {
+      uploadedAttachmentHashes.set(result.attachmentId, fileHash);
+    }
     setUploadState(job.image.id, {
       status: "ready",
       environmentId: job.environmentId,

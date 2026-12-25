@@ -12,11 +12,13 @@ import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/threa
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+import { computeSignedAnswers } from "@t3tools/client-runtime/operations";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextRecord,
   type EnvironmentContextRecord,
+  type ProjectId,
   type ResponseContextRecord,
   type EnvironmentId,
   type MessageId,
@@ -48,7 +50,9 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   awaitAttachmentUploads,
+  computeComposerAttachmentHashes,
   getUploadedAttachments,
+  readUploadedAttachmentHash,
   refreshExpiredAttachmentUploads,
   releaseDraftAttachments,
   startAttachmentUpload,
@@ -126,6 +130,7 @@ const isDraftOwnedRecord = (record: ComposerContextRecord) =>
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
   readonly draftTarget: ComposerThreadTarget;
   readonly editing: EditingQueuedRun;
   readonly content: QueuedRunEditContent;
@@ -198,26 +203,46 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    const editContext: OrchestrationMessageContext = {
+      version: 1,
+      records: [
+        ...new Map(
+          [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+        ).values(),
+      ],
+    };
+    const projectionMessages = appAtomRegistry.get(
+      environmentThreadDetails.quietThreadAtom({ environmentId, threadId: editing.threadId }),
+    )?.projection.messages;
+    const signedAnswers = computeSignedAnswers({
+      context: editContext,
+      messages: projectionMessages,
+    });
+    const newHashes = await computeComposerAttachmentHashes(
+      uploads.slice(editing.existingAttachments.length),
+      newAttachments,
+    );
+    const attachmentHashes = { ...newHashes };
+    for (const existing of editing.existingAttachments) {
+      const cached = readUploadedAttachmentHash(existing.id);
+      if (cached !== undefined) {
+        attachmentHashes[existing.id] = cached;
+      }
+    }
     const result = await input.editQueuedRun({
       environmentId,
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        ...(signedAnswers !== undefined ? { answers: signedAnswers } : {}),
+        ...(Object.keys(attachmentHashes).length > 0 ? { attachmentHashes } : {}),
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
+          context: editContext,
         },
       },
     });
@@ -651,6 +676,7 @@ export function useQueuedRunEdit(input: {
       );
     const error = await submitQueuedRunEdit({
       environmentId,
+      projectId: serverProjection?.thread.projectId,
       draftTarget,
       editing,
       content,

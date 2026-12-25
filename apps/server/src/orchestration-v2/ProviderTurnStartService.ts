@@ -4304,13 +4304,12 @@ export const layer: Layer.Layer<
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                { ...input.launchSlot, setLimitedUntil },
+                { ...input.launchSlot, setLimitedUntil, waitsForBudgetOnly: !isDelegated },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined
                   : path.resolve(thread.worktreePath),
                 run.modelSelection.options,
-                !isDelegated,
               );
             }
           }

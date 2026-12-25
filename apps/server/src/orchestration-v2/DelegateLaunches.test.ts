@@ -282,11 +282,8 @@ const makeLogin = Effect.fnUntraced(function* (
         limited,
         threadId,
         attempt,
-        slot,
+        { ...slot, waitsForBudgetOnly: isRoots },
         model,
-        undefined,
-        undefined,
-        isRoots,
       );
       assert.isTrue(yield* valid);
       started.push(id);

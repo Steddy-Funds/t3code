@@ -46,10 +46,14 @@ interface Remark {
   readonly about: string;
 }
 
-const inert = (text: string) => breakMentions(text).replaceAll("t3-context:", "t3-context\u2060:");
+const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_citations)\b)/gi;
+
+const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
+
+const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
 
 const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
-  `"${truncate(inert(text.replace(/\s+/g, " ").trim()), maxChars)}"`;
+  `"${truncate(onOneLine(text), maxChars)}"`;
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
@@ -73,21 +77,27 @@ const answerLine = (question: MailQuestion | undefined, id: string, answer: Mail
   return `- ${asked}: ${labels.join(", ")}`;
 };
 
+const sidesOfPairs = (said: MailAgentMessage, name: string) =>
+  Object.values(said.cards ?? {}).flatMap(({ title, full }) =>
+    full.preset === "before_after"
+      ? full.pairs.flatMap((pair) =>
+          (["before", "after"] as const)
+            .filter((side) => pair[side] === name)
+            .map(
+              (side) =>
+                `"${side}"${pair.title === undefined ? "" : ` of ${briefly(pair.title)}`} in ${briefly(title)}`,
+            ),
+        )
+      : [],
+  );
+
 const pictureRoles = (said: MailAgentMessage, name: string) => {
   const file = said.files.find((each) => each.name === name);
   const desktop = said.files.find(({ mobile }) => mobile === name);
-  const compared = Object.values(said.cards ?? {}).flatMap(({ title, full }) =>
-    full.preset === "before_after"
-      ? full.pairs.flatMap(({ before, after }) => [
-          ...(before === name ? [`"before" in ${briefly(title)}`] : []),
-          ...(after === name ? [`"after" in ${briefly(title)}`] : []),
-        ])
-      : [],
-  );
   return [
     ...(file?.caption ? [`caption ${briefly(file.caption)}`] : []),
     ...(desktop === undefined ? [] : [`the phone version of ${briefly(desktop.name)}`]),
-    ...compared,
+    ...sidesOfPairs(said, name),
   ];
 };
 
@@ -121,7 +131,7 @@ const remarkOf = (
       contextId: toKindScopedComposerContextId("review-comment", `${message.id}-${comment.id}`),
       kind: "review-comment",
       label: sanitizeComposerContextLabel(
-        truncate(inert(place.label), CHIP_MAX_CHARS),
+        truncate(onOneLine(place.label), CHIP_MAX_CHARS),
         "review-comment",
       ),
       sectionId: `mail:${mailId}:${seq}`,
@@ -129,15 +139,19 @@ const remarkOf = (
       filePath: place.file,
       startIndex: 0,
       endIndex: 0,
-      rangeLabel: truncate(place.range, CHIP_MAX_CHARS),
+      rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
       diff: truncate(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },
   });
-  const pathOf = (file: string) => {
+  const onDisk = (file: string) => {
     const path = originalPath(seq, file);
+    return path === undefined || path.trim() === "" || /[\r\n]/.test(path) ? undefined : path;
+  };
+  const pathOf = (file: string) => {
+    const path = onDisk(file);
     return path !== undefined && path.length <= 2_048 ? path : file;
   };
   const mail = `mail ${mailId}, message ${seq}`;
@@ -145,7 +159,7 @@ const remarkOf = (
   switch (on.what) {
     case "picture": {
       if (!said.files.some(({ name }) => name === on.file)) return null;
-      const path = originalPath(seq, on.file);
+      const path = onDisk(on.file);
       const image =
         path !== undefined && path.length <= 4_096
           ? ({ source: "file", path } as const)
@@ -173,7 +187,11 @@ const remarkOf = (
       const title = on.file === null ? "your message" : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
-        `a passage of ${on.file === null ? title : briefly(title)}${heading ? `, under ${briefly(heading)}` : ""}`,
+        [
+          `a passage of ${on.file === null ? title : briefly(title)}`,
+          ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
+          ...(heading ? [`under ${briefly(heading)}`] : []),
+        ].join(", "),
         {
           label: `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),
@@ -310,7 +328,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
     ]),
   ];
 
-  const typed = [clicked?.label.trim() ?? "", reply.text.trim()].filter(Boolean).join("\n\n");
+  const typed = [onOneLine(clicked?.label ?? ""), reply.text.trim()].filter(Boolean).join("\n\n");
   return {
     text: [...fromT3, ...(typed === "" ? [] : ["They say:", typed])].join("\n\n"),
     typedLength: typed.length,

@@ -80,6 +80,7 @@ const OPENS = {
   html: "modal",
 } as const satisfies Record<MailFull["preset"], NonNullable<MailCard["opens"]>>;
 
+/** @public */
 export const mailCardOpens = (card: Pick<MailCard, "full" | "opens">) =>
   card.opens ?? OPENS[card.full.preset];
 

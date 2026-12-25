@@ -5,11 +5,12 @@ import { ChatAttachmentId } from "./chatAttachment.ts";
 
 const panelFields = { title: TrimmedNonEmptyString, height: PositiveInt };
 
-export const ComposerPanelFile = Schema.Struct({ file: TrimmedNonEmptyString });
-
 export const ComposerPanel = Schema.Struct({
   ...panelFields,
-  page: Schema.Union([Schema.Struct({ attachmentId: ChatAttachmentId }), ComposerPanelFile]),
+  page: Schema.Union([
+    Schema.Struct({ attachmentId: ChatAttachmentId }),
+    Schema.Struct({ file: TrimmedNonEmptyString }),
+  ]),
 });
 export type ComposerPanel = typeof ComposerPanel.Type;
 

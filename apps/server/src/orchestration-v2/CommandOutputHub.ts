@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
-import * as MaskAppKeys from "../observability/maskAppKeys.ts";
+import * as MaskAppKeys from "@t3tools/shared/maskAppKeys";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 

@@ -10939,6 +10939,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread nicht mehr verfügbar",
   "fa3ff3772d3cb1ba": "Thread auf einem anderen Rechner",
+  "2e1faaa18f472048": "App-Aufrufe",
+  "a4fe0feb7507cc1c": ["App-Aufrufe: ", ["label"]],
+  "cb112b6c3c6326b8": "Weitere App-Aufrufe",
   "12d674532011b38f": [
     [
       "threads",
@@ -10969,6 +10972,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["App-Aufrufe an ", ["model"], " haben keinen Preis"],
   "2a69e5a7c987613a": "Computersteuerung",
   "cade4b3919fbf44c": "JavaScript ausführen",
   "406c5498b85143cb": ["Skill: ", ["name"]],

@@ -6048,6 +6048,24 @@ it.effect("gives every command in a sandbox the thread's app variables, and show
       result.kind === "job" && result.output?.stdout,
       `${key.length} sk-t3c-[hidden] https://gateway.example/v1`,
     );
+    const shown = yield* service.hideSavedValues(threadId, { rows: [`printed ${key}`] });
+    assert.deepEqual(shown, { rows: ["printed sk-t3c-[hidden]"] });
+    for (const [name, content] of [
+      ["text", `printed ${key}`],
+      ["bytes", Buffer.concat([Buffer.from([0, 255]), Buffer.from(key)])],
+    ] as const) {
+      yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(machine.root, name), content));
+      const found = yield* service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `read-${name}`,
+        operation: { kind: "read", path: NodePath.join(machine.root, name) },
+      });
+      if (found.kind !== "content") return assert.fail("a read answers with content");
+      const read = Buffer.from(found.content, found.encoding).toString("latin1");
+      assert.include(read, "sk-t3c-[hidden]");
+      assert.notInclude(read, key);
+    }
     assert.isUndefined((yield* service.run(owner, run)).attempts[0]?.savedValues);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

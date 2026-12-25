@@ -47,6 +47,8 @@ describe("modelEnvProblem", () => {
     "PIP_INDEX_URL",
     "VIMINIT",
     "RSYNC_RSH",
+    "PGPASSFILE",
+    "AWS_ENDPOINT_URL",
     "CC",
   ])("refuses %s, which steers a shell", (name) => {
     expect(modelEnvProblem(name, "{key}")).toBe("shell");
@@ -60,6 +62,10 @@ describe("modelEnvProblem", () => {
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CODEX_HOME",
+    "CLAUDE_BASH_NO_LOGIN",
+    "FX_HOME",
+    "VIBE_HOME",
+    "MCP_TOOL_TIMEOUT",
   ])("refuses %s, which steers T3 Code or its agents", (name) => {
     expect(modelEnvProblem(name, "{key}")).toBe("t3");
   });
@@ -79,6 +85,8 @@ describe("modelEnvProblem", () => {
     "{url}/v1?key={key}",
     "{url}/$(id)",
     "{url}/v1\n",
+    "{url}/../other",
+    "{url}/v1/..",
     "Bearer {key}",
     "{key} ",
     "sk-real",

@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
-import { maskAppKeysIn } from "../observability/maskAppKeys.ts";
+import { maskAppKeysIn } from "@t3tools/shared/maskAppKeys";
 import {
   ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS,
   toSafeThreadAttachmentSegment,

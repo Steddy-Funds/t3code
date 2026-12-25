@@ -1,5 +1,5 @@
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import type { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { THREAD_USAGE_SHELL_APP, type ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -38,7 +38,7 @@ const WHOLE_EVERY = Duration.minutes(10);
 const REFUSED_FOR = { minutes: 10 } as const;
 const REGISTERS_WITHIN = "500 millis";
 const SENDS_AT_ONCE = 8;
-const SHELL_LABEL = "shell";
+const ROUNDING_USD = 1e-6;
 
 export interface ThreadAppKey {
   readonly url: string;
@@ -109,21 +109,20 @@ export const layerNone = Layer.succeed(
   }),
 );
 
-interface Parent {
-  readonly gateway: string;
-  readonly name: AppKeyRows.ParentName;
-  readonly instanceId: ProviderInstanceId;
+type ParentName = "own" | "spare";
+
+interface Parent extends AppKeyRows.AppKeyParent {
+  readonly name: ParentName;
   readonly access: GatewayBudgetAccess;
 }
 
 interface ParentState {
-  readonly name: AppKeyRows.ParentName;
-  readonly keyHash: string;
+  readonly parent: Parent;
   takesChildKeys?: boolean;
   isAnswering?: boolean;
   cursor?: string;
   readWholeAt?: DateTime.Utc;
-  usedTodayUsd: number;
+  usedToday?: { readonly usd: number; readonly at: DateTime.Utc };
   readonly strangers: Map<string, { readonly label: string; readonly usd: number }>;
 }
 
@@ -158,17 +157,14 @@ const make = Effect.gen(function* () {
   const toSend = yield* Queue.unbounded<Effect.Effect<void>>();
   const readNow = yield* Queue.sliding<void>(1);
 
-  const stateOf = Effect.fnUntraced(function* ({ gateway, name, access }: Parent) {
-    const keyHash = yield* KeyUse.keyHashOf(access.key).pipe(
-      Effect.provideService(Digest.Digest, digest),
-    );
-    const id = `${name} ${keyHash} ${gateway}`;
+  const stateOf = (parent: Parent) => {
+    const id = `${parent.name} ${parent.parentHash} ${parent.gateway}`;
     const known = states.get(id);
     if (known) return known;
-    const state: ParentState = { name, keyHash, usedTodayUsd: 0, strangers: new Map() };
+    const state: ParentState = { parent, strangers: new Map() };
     states.set(id, state);
     return state;
-  });
+  };
 
   const lockOf = (id: string) => {
     const known = locks.get(id);
@@ -178,52 +174,45 @@ const make = Effect.gen(function* () {
     return lock;
   };
 
-  const parentAt = Effect.fnUntraced(function* (
-    instanceId: ProviderInstanceId,
-    name: AppKeyRows.ParentName,
-    cwd?: string,
+  const parentWith = Effect.fnUntraced(function* (
+    name: ParentName,
+    access: GatewayBudgetAccess | undefined,
   ): Effect.fn.Return<Parent | undefined> {
-    const choice =
-      name === "spare" ? yield* gatewayKeys.choiceOf(instanceId, "spare", cwd) : undefined;
-    const instance = yield* instances.getInstance(instanceId);
-    const access =
-      choice === undefined
-        ? yield* instance?.gatewayAccess ?? Effect.undefined
-        : choice.name === "own"
-          ? undefined
-          : { url: choice.url, key: choice.key };
     const gateway = gatewayAt(access?.url ?? "");
-    return access && gateway ? { gateway, name, instanceId, access } : undefined;
+    if (!access || !gateway) return undefined;
+    const parentHash = yield* KeyUse.keyHashOf(access.key).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
+    return { gateway, name, parentHash, access };
   });
 
   const parentOfThread = Effect.fnUntraced(function* (
     threadId: ThreadId,
     instanceId: ProviderInstanceId,
   ) {
-    const isSpare = (yield* gatewayKeys.nameFor(threadId)) === "spare";
-    if (!isSpare) return yield* parentAt(instanceId, "own");
-    const thread = yield* projections.getThread(threadId);
-    return yield* parentAt(instanceId, "spare", thread.worktreePath ?? undefined);
+    if ((yield* gatewayKeys.nameFor(threadId)) === "spare") {
+      const { worktreePath } = yield* projections.getThread(threadId);
+      const choice = yield* gatewayKeys.choiceOf(instanceId, "spare", worktreePath ?? undefined);
+      return choice.name === "own" ? undefined : yield* parentWith("spare", choice);
+    }
+    const instance = yield* instances.getInstance(instanceId);
+    return yield* parentWith("own", yield* instance?.gatewayAccess ?? Effect.undefined);
   });
 
   const allParents = Effect.gen(function* () {
-    const listed = yield* instances.listInstances;
-    const found = yield* Effect.forEach(
-      listed.flatMap(({ instanceId }) =>
-        (["own", "spare"] as const).map((name) => [instanceId, name] as const),
-      ),
-      ([instanceId, name]) => parentAt(instanceId, name),
+    const own = yield* Effect.forEach(yield* instances.listInstances, ({ gatewayAccess }) =>
+      Effect.flatMap(gatewayAccess ?? Effect.undefined, (access) => parentWith("own", access)),
     );
-    return found.filter((parent) => parent !== undefined);
+    const spare = yield* parentWith("spare", yield* gatewayKeys.spareAccess);
+    return [...own, spare].filter((parent) => parent !== undefined);
   });
 
-  const parentOfRow = Effect.fnUntraced(function* (row: AppKeyRows.AppKeyRow) {
-    const first = yield* parentAt(row.instanceId, row.parent);
-    if (first?.gateway === row.gateway) return first;
-    return (yield* allParents).find(
-      ({ gateway, name }) => gateway === row.gateway && name === row.parent,
+  const parentOfRow = (row: AppKeyRows.AppKeyRow) =>
+    Effect.map(allParents, (parents) =>
+      parents.find(
+        ({ gateway, parentHash }) => gateway === row.gateway && parentHash === row.parentHash,
+      ),
     );
-  });
 
   const sendOnce = Effect.fnUntraced(function* (ref: AppKeyRows.AppKeyRef) {
     const row = yield* rows.find(ref);
@@ -234,7 +223,8 @@ const make = Effect.gen(function* () {
     const parent = yield* parentOfRow(row);
     if (parent === undefined)
       return yield* new GatewayChildKeys.ChildKeysUnavailableError({ reason: "no_child_keys" });
-    const key = yield* secrets.keyOf(row.threadId, row.label);
+    const key = yield* secrets.keyOf(row);
+    const countedUsd = yield* usage.usedBy(row.id);
     const { usedUsd } = yield* childKeys
       .put(parent.access, {
         id: row.id,
@@ -247,10 +237,9 @@ const make = Effect.gen(function* () {
           reason === "unreachable" ? Effect.void : rows.refused(ref, now),
         ),
       );
-    const isKnownThere = row.sent !== null && DateTime.isGreaterThan(row.sent.expiresAt, now);
-    const usedBeforeUsd = isKnownThere
-      ? row.usedBeforeUsd
-      : Math.max(0, (yield* usage.usedBy(row.id)) - usedUsd);
+    const missingThereUsd = countedUsd - usedUsd;
+    const usedBeforeUsd =
+      missingThereUsd > row.usedBeforeUsd + ROUNDING_USD ? missingThereUsd : row.usedBeforeUsd;
     yield* rows.taken(ref, terms, usedBeforeUsd);
     return usedBeforeUsd === row.usedBeforeUsd;
   });
@@ -272,11 +261,8 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) => Effect.logWarning("app-keys.not-sent", { id: ref.id, cause })),
     );
 
-  const read = Effect.fnUntraced(function* (
-    parent: Parent,
-    instanceIds: ReadonlyArray<ProviderInstanceId>,
-  ) {
-    const state = yield* stateOf(parent);
+  const read = Effect.fnUntraced(function* (state: ParentState) {
+    const { parent } = state;
     const now = yield* DateTime.now;
     if (
       state.readWholeAt !== undefined &&
@@ -309,38 +295,33 @@ const make = Effect.gen(function* () {
       state.readWholeAt = now;
       yield* rows.forgottenBut(
         answer.keys.map(({ id }) => id),
-        { gateway: parent.gateway, parent: parent.name, instanceIds, now },
+        parent,
+        now,
       );
     }
     for (const { id, label, used_usd: usd } of answer.keys)
       if (!owners.has(id) && !label.startsWith("t3/")) state.strangers.set(id, { label, usd });
     state.takesChildKeys = true;
     state.cursor = answer.next;
-    state.usedTodayUsd = answer.parent.used_usd_today;
+    state.usedToday = { usd: answer.parent.used_usd_today, at: now };
   });
 
   const readAll = Effect.fn("AppKeys.readAll")(function* () {
-    const parents = new Map<
-      ParentState,
-      { readonly parent: Parent; readonly instanceIds: Array<ProviderInstanceId> }
-    >();
-    for (const parent of yield* allParents) {
-      const state = yield* stateOf(parent);
-      const same = parents.get(state);
-      if (same) same.instanceIds.push(parent.instanceId);
-      else parents.set(state, { parent, instanceIds: [parent.instanceId] });
-    }
+    const current = new Set((yield* allParents).map(stateOf));
+    for (const [id, state] of states) if (!current.has(state)) states.delete(id);
     yield* Effect.forEach(
-      parents.values(),
-      ({ parent, instanceIds }) =>
-        read(parent, instanceIds).pipe(
+      current,
+      (state) =>
+        read(state).pipe(
           Effect.catchCause((cause) => Effect.logWarning("app-keys.not-counted", { cause })),
         ),
       { concurrency: "unbounded", discard: true },
     );
     const takers = new Set(
-      [...parents].flatMap(([state, { parent }]) =>
-        state.takesChildKeys === true ? [`${parent.name} ${parent.gateway}`] : [],
+      [...current].flatMap(({ parent, takesChildKeys, isAnswering }) =>
+        takesChildKeys === true && isAnswering === true
+          ? [`${parent.parentHash} ${parent.gateway}`]
+          : [],
       ),
     );
     if (takers.size === 0) return;
@@ -348,7 +329,7 @@ const make = Effect.gen(function* () {
     const refusedBefore = DateTime.subtract(now, REFUSED_FOR);
     const due = (yield* rows.remembered(now)).filter(
       (row) =>
-        takers.has(`${row.parent} ${row.gateway}`) &&
+        takers.has(`${row.parentHash} ${row.gateway}`) &&
         (row.refusedAt === null || DateTime.isLessThan(row.refusedAt, refusedBefore)) &&
         !isSent(row.sent, termsOf(row, now)),
     );
@@ -361,11 +342,12 @@ const make = Effect.gen(function* () {
     label: string,
     ownCapUsd: number | null,
   ) {
-    const id = yield* secrets.idOf(threadId, label);
+    const { gateway, parentHash } = parent;
+    const id = yield* secrets.idOf({ threadId, label, parentHash });
     const { stopUsd, stopAt } = limits.get(threadId) ?? { stopUsd: null, stopAt: null };
-    const ref = { gateway: parent.gateway, id };
+    const ref = { gateway, id };
     yield* rows.enroll(
-      { ...ref, threadId, label, parent: parent.name, instanceId: parent.instanceId, ownCapUsd },
+      { ...ref, threadId, label, parentHash, ownCapUsd },
       { budgetCapUsd: stopUsd === null ? null : (yield* usage.usedBy(id)) + stopUsd, stopAt },
     );
     return ref;
@@ -375,15 +357,19 @@ const make = Effect.gen(function* () {
     function* (threadId: ThreadId, instanceId: ProviderInstanceId) {
       const parent = yield* parentOfThread(threadId, instanceId);
       if (parent === undefined) return null;
-      const { takesChildKeys, isAnswering } = yield* stateOf(parent);
+      const { takesChildKeys, isAnswering } = stateOf(parent);
       if (takesChildKeys === false) return null;
       if (takesChildKeys === undefined) {
         yield* Queue.offer(readNow, undefined);
-        if (!(yield* rows.hasTaken(parent.gateway))) return null;
+        if (!(yield* rows.hasTaken(parent))) return null;
       }
       if (yield* rows.isThreadOver(threadId)) return null;
-      const key = yield* secrets.keyOf(threadId, SHELL_LABEL);
-      const ref = yield* enroll(parent, threadId, SHELL_LABEL, null);
+      const key = yield* secrets.keyOf({
+        threadId,
+        label: THREAD_USAGE_SHELL_APP,
+        parentHash: parent.parentHash,
+      });
+      const ref = yield* enroll(parent, threadId, THREAD_USAGE_SHELL_APP, null);
       const row = yield* rows.find(ref);
       if (row === undefined || row.refusedAt !== null) return null;
       if (!isSent(row.sent, termsOf(row, yield* DateTime.now))) {
@@ -419,13 +405,13 @@ const make = Effect.gen(function* () {
       readonly label: string;
       readonly usd?: number | undefined;
     }) {
-      if (label === SHELL_LABEL) return yield* refuse("label_taken");
+      if (label === THREAD_USAGE_SHELL_APP) return yield* refuse("label_taken");
       if (yield* rows.isThreadOver(threadId)) return yield* refuse("thread_ended");
       const thread = yield* projections.getThread(threadId);
       const parent = yield* parentOfThread(threadId, thread.modelSelection.instanceId);
-      if (parent === undefined || (yield* stateOf(parent)).takesChildKeys === false)
+      if (parent === undefined || stateOf(parent).takesChildKeys === false)
         return yield* refuse("no_child_keys");
-      const key = yield* secrets.keyOf(threadId, label);
+      const key = yield* secrets.keyOf({ threadId, label, parentHash: parent.parentHash });
       const ref = yield* enroll(parent, threadId, label, usd ?? null);
       yield* send(ref);
       return { id: ref.id, url: parent.gateway, key };
@@ -460,21 +446,31 @@ const make = Effect.gen(function* () {
 
   const unclaimedToday = Effect.gen(function* () {
     const agents = [...states.values()].filter(
-      ({ name, takesChildKeys }) => name === "own" && takesChildKeys === true,
+      ({ parent, takesChildKeys }) => parent.name === "own" && takesChildKeys === true,
     );
     if (agents.length === 0) return null;
     const now = yield* DateTime.now;
     const since = DateTime.toUtc(DateTime.startOf(DateTime.setZone(now, GATEWAY_ZONE), "day"));
-    const counted = yield* Effect.forEach(agents, ({ keyHash }) =>
-      keyUse.everywhere({ keyHash, since }),
+    const perKey = yield* Effect.forEach(
+      Map.groupBy(agents, ({ parent }) => parent.parentHash),
+      Effect.fnUntraced(function* ([keyHash, addresses]) {
+        const today = addresses.flatMap(({ usedToday }) =>
+          usedToday !== undefined && DateTime.isGreaterThanOrEqualTo(usedToday.at, since)
+            ? [usedToday.usd]
+            : [],
+        );
+        if (today.length === 0) return { usd: 0, partial: true };
+        const counted = yield* keyUse.everywhere({ keyHash, since });
+        return {
+          usd: Math.max(0, Math.max(...today) - counted.usd),
+          partial: counted.partial,
+        };
+      }),
     );
     return {
-      usd: agents.reduce(
-        (sum, { usedTodayUsd }, index) => sum + Math.max(0, usedTodayUsd - counted[index]!.usd),
-        0,
-      ),
-      partial: counted.some(({ partial }) => partial),
-      strangers: agents.flatMap(({ strangers }) => [...strangers.values()]),
+      usd: perKey.reduce((sum, { usd }) => sum + usd, 0),
+      partial: perKey.some(({ partial }) => partial),
+      strangers: [...new Map(agents.flatMap(({ strangers }) => [...strangers])).values()],
     };
   }).pipe(
     Effect.withSpan("AppKeys.unclaimedToday"),

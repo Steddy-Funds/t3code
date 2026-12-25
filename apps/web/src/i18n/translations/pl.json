@@ -6765,6 +6765,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Wątek jest już niedostępny",
   "fa3ff3772d3cb1ba": "Wątek na innym komputerze",
+  "2e1faaa18f472048": "Wywołania aplikacji",
+  "a4fe0feb7507cc1c": ["Wywołania aplikacji: ", ["label"]],
+  "cb112b6c3c6326b8": "Inne wywołania aplikacji",
   "2a69e5a7c987613a": "Sterowanie komputerem",
   "cade4b3919fbf44c": "Uruchom JavaScript",
   "406c5498b85143cb": ["Umiejętność: ", ["name"]],
@@ -26492,6 +26495,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Wywołania ", ["model"], " przez aplikacje nie mają ceny"],
   "0701b4cb498eba8a": "Najdroższe wątki",
   "6c9aa89730dc32f3": "Według modelu",
   "354ea2435a38c9a8": "unpriced",

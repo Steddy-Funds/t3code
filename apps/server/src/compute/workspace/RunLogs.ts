@@ -2,7 +2,7 @@ import type { RunAttemptId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 
-import { maskAppKeysIn } from "../../observability/maskAppKeys.ts";
+import { maskAppKeysIn } from "@t3tools/shared/maskAppKeys";
 import { digest } from "../Core.ts";
 
 /** The harness' own transcripts of sandbox runs. They stay on this machine. */

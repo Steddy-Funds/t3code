@@ -10894,6 +10894,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread não está mais disponível",
   "fa3ff3772d3cb1ba": "Thread em outra máquina",
+  "2e1faaa18f472048": "Chamadas de apps",
+  "a4fe0feb7507cc1c": ["Chamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Outras chamadas de apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -10924,6 +10927,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["As chamadas de apps a ", ["model"], " não têm preço"],
   "2a69e5a7c987613a": "Uso do computador",
   "cade4b3919fbf44c": "Executar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],

@@ -8,7 +8,7 @@ import {
   type ComputeOperation,
 } from "@t3tools/contracts";
 
-import { maskAppKeysIn } from "../observability/maskAppKeys.ts";
+import { maskAppKeys, maskAppKeysIn } from "@t3tools/shared/maskAppKeys";
 import type { UndoneChanges } from "./workspace/Commits.ts";
 
 export interface ComputeSavedValue {
@@ -140,7 +140,7 @@ export function hideSavedValues(values: Values) {
   const latin1 = secrets.map((secret) => Buffer.from(secret, "utf8").toString("latin1"));
   const base64 = (content: string, cut: Cut) => {
     const bytes = Buffer.from(content, "base64").toString("latin1");
-    const shown = hideParts(bytes, latin1, cut);
+    const shown = maskAppKeysIn(hideParts(bytes, latin1, cut), cut.start === true);
     return shown === bytes ? content : Buffer.from(shown, "latin1").toString("base64");
   };
   const output = ({ stdout, stderr, truncated }: ComputeCommandOutput, { exit }: ComputeJob) => {
@@ -162,7 +162,6 @@ export function hideSavedValues(values: Values) {
     found: ComputeDispatchResult,
     operation: ComputeOperation,
   ): ComputeDispatchResult => {
-    if (!secrets.length && found.kind !== "job") return found;
     switch (found.kind) {
       case "job":
         return found.output ? { ...found, output: output(found.output, found.job) } : found;
@@ -241,7 +240,7 @@ export function hideSavedValues(values: Values) {
           : part !== null && typeof part === "object"
             ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, within(value)]))
             : part;
-    return secrets.length ? (within(found) as A) : found;
+    return secrets.length ? (within(found) as A) : maskAppKeys(found);
   };
   return { text: (text: string) => hide(text), texts, output, inPath, result, commits, leftOut };
 }

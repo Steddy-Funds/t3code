@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { KeyUse } from "../../../appKeys/KeyUse.ts";
 import { ThreadUsageService } from "../../../usage/ThreadUsageService.ts";
@@ -19,9 +20,10 @@ export const layer = McpToolAccess.toLayer(
         Effect.gen(function* () {
           const caller = yield* readCaller();
           const { scope } = caller;
-          if (scope.client?.linked === true && keyHash !== undefined && since !== undefined) {
-            const onKeyUsd = yield* keyUse.here({ keyHash, since: DateTime.makeUnsafe(since) });
-            return { threads: [], onKeyUsd };
+          if (scope.client?.linked === true && threadIds?.length === 0 && keyHash) {
+            const after = Option.getOrUndefined(DateTime.make(since ?? ""));
+            if (after !== undefined)
+              return { threads: [], onKeyUsd: yield* keyUse.here({ keyHash, since: after }) };
           }
           const own = scope.thread?.threadId;
           const wanted = threadIds?.length ? threadIds : own === undefined ? [] : [own];

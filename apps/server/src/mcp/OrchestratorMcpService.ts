@@ -120,6 +120,8 @@ import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
 import { firstBudget, threadDetailBudget } from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
+import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
+import { providersOnKey } from "../provider/outagesOnKey.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { type LimitWait, outageOf, refuseStartOnOutage } from "./StartRefusal.ts";
@@ -1684,6 +1686,7 @@ const make = Effect.gen(function* () {
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
   const budgets = yield* ThreadBudgets;
+  const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
 
   const requireProject = (projectId: ProjectId) =>
@@ -2080,7 +2083,10 @@ const make = Effect.gen(function* () {
     limitWait: LimitWait | "nothing-starts",
   ) {
     const refusedInstances = new Set<ProviderInstanceId>();
-    let providers = input.providers;
+    const wantedKey = yield* gatewayKeys.nameForStart({ threadId: input.parent.thread.id });
+    const onItsKey = (providers: ReadonlyArray<ServerProvider>) =>
+      providersOnKey(providerRegistry, gatewayKeys, providers, wantedKey, input.cwd);
+    let providers = yield* onItsKey(input.providers);
     while (true) {
       const target = yield* resolveTargetRechecking({ ...input, providers, refusedInstances });
       if (
@@ -2095,17 +2101,22 @@ const make = Effect.gen(function* () {
         input.target.providerInstanceId === undefined &&
         !refusedInstances.has(target.pickedInstanceId);
       const checked = yield* refuseStartOnOutage(
-        { launches, threads: threadManagement, getProviders: loadProviders },
+        {
+          launches,
+          threads: threadManagement,
+          getProviders: Effect.flatMap(loadProviders, onItsKey),
+        },
         {
           projectId: input.parent.thread.projectId,
           modelSelection: target.modelSelection,
+          gatewayKey: (yield* gatewayKeys.choiceOf(instanceId, wantedKey, input.cwd)).name,
           limitWait,
         },
       ).pipe(Effect.result);
       if (Result.isSuccess(checked)) return { ...target, heldBy: checked.success };
       if (!mayTryAnother) return yield* checked.failure;
       refusedInstances.add(target.pickedInstanceId).add(instanceId);
-      providers = yield* loadProviders;
+      providers = yield* onItsKey(yield* loadProviders);
     }
   });
 
@@ -3636,8 +3647,16 @@ const make = Effect.gen(function* () {
           );
         }
       }
-      const providers = withWorkspaceModels(
-        toScan.length > 0 ? yield* loadProviders : machineProviders,
+      const wantedKey = yield* gatewayKeys.nameForStart(
+        parent
+          ? { threadId: parent.thread.id }
+          : { spendsSpareTokens: scope.client?.spendsSpareTokens === true },
+      );
+      const providers = yield* providersOnKey(
+        providerRegistry,
+        gatewayKeys,
+        withWorkspaceModels(toScan.length > 0 ? yield* loadProviders : machineProviders, cwd),
+        wantedKey,
         cwd,
       );
       const own = parent?.thread.modelSelection;

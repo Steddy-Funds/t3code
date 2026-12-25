@@ -4275,7 +4275,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     const refusingBudgets = recordingBudgets({
       refuse: ({ input }) => (input.usd === 90 ? "noRoomAbove" : undefined),
     });
-    it.effect("a start whose budget is refused makes nothing", () =>
+    it.effect("a refused start names one reason, its budget or its model, and makes nothing", () =>
       Effect.gen(function* () {
         const service = yield* startParent;
         const tooMuch = { target: named, usd: 90 };
@@ -4296,10 +4296,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           .delegateTask(scope, { ...task, target: named, due: "tonight" })
           .pipe(Effect.flip);
         assert.include(unread.message, `T3 can't read the due date "tonight"`);
+        const modelOut = yield* service
+          .delegateTask(scope, { ...task, target: named, usd: 5 })
+          .pipe(Effect.flip);
+        assert.include(modelOut.message, "Nothing was started.");
+        assert.notInclude(modelOut.message, "left above");
         assert.equal(yield* threadsMade, 0);
       }).pipe(
         Effect.provide(
-          layerOut({ name: "mcp-budget-refused", ...outAt({}), budgets: refusingBudgets.layer }),
+          layerOut({
+            name: "mcp-budget-refused",
+            ...outAt({ codex: noLogin }),
+            budgets: refusingBudgets.layer,
+          }),
         ),
       ),
     );
@@ -4483,6 +4492,46 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ),
       );
     });
+
+    it.effect(
+      "an agent hears and is refused by what is out for its own key, not the user's",
+      () => {
+        const budget = { kind: "key_budget", since, resetsAt } as const;
+        const keys: Array<unknown> = [];
+        const { checkStart } = outAt({ [codexInstanceId]: { ...budget, model: "gpt-5.4" } });
+        return Effect.gen(function* () {
+          const service = yield* startParent;
+          const { providers } = yield* service.capabilities(scope);
+          const codex = providers.find((entry) => entry.providerInstanceId === codexInstanceId)!;
+          assert.deepEqual(
+            codex.models.map(({ id, outage }) => [id, outage !== undefined]),
+            [
+              ["gpt-5.4", true],
+              ["gpt-5.5", false],
+            ],
+          );
+          const refused = yield* service.delegateTask(scope, task).pipe(Effect.flip);
+          assert.include(refused.message, `other models of ${codexInstanceId}`);
+          assert.deepEqual(keys, ["own"]);
+        }).pipe(
+          Effect.provide(
+            layerOut({
+              name: "mcp-out-by-key",
+              checkStart: (instanceId, model, _options, gatewayKey) => {
+                keys.push(gatewayKey);
+                return checkStart(instanceId, model);
+              },
+              shown: {
+                [codexInstanceId]: [
+                  { ...budget, model: "gpt-5.4", gatewayKeys: ["own", "spare"] },
+                  { ...budget, model: "gpt-5.5", gatewayKeys: ["user"] },
+                ],
+              },
+            }),
+          ),
+        );
+      },
+    );
 
     it.effect("capabilities say what is out, since when and why", () =>
       Effect.gen(function* () {

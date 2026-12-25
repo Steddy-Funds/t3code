@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   EventId,
   GitRefName,
+  type GatewayKeyName,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -84,8 +85,8 @@ const clientLaunchHarness = (input: {
   readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
-  readonly outage?: () => ProviderOutage | undefined;
   readonly budgets?: Layer.Layer<ThreadBudgets>;
+  readonly outage?: (gatewayKey: GatewayKeyName | undefined) => ProviderOutage | undefined;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -285,9 +286,9 @@ const clientLaunchHarness = (input: {
           DelegateLaunches.DelegateLaunches,
           Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
             ...real,
-            check: (instanceId, model) =>
+            check: (instanceId, model, _options, gatewayKey) =>
               Effect.sync(() => {
-                const outage = input.outage?.();
+                const outage = input.outage?.(gatewayKey);
                 const isIts = outage?.model === undefined || outage.model === model;
                 return instanceId === modelSelection.instanceId && isIts ? outage : undefined;
               }),
@@ -1117,6 +1118,33 @@ describe("a launch on a model that is out", () => {
           names.filter((model) => model !== out),
         );
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is checked on the key that the folder it runs in gives it", () =>
+    Effect.gen(function* () {
+      const workspaceRoot = "/projects/behind-another-gateway";
+      const checkedOn: Array<GatewayKeyName | undefined> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        workspaceRoot,
+        outage: (gatewayKey) => {
+          checkedOn.push(gatewayKey);
+          return undefined;
+        },
+        gatewayKeys: {
+          nameForStart: () => Effect.succeed("spare"),
+          choiceOf: (_instanceId, _name, cwd) =>
+            Effect.succeed(
+              cwd === workspaceRoot
+                ? { name: "own" }
+                : { name: "spare", url: "https://gateway.test", key: Redacted.make("spare-key") },
+            ),
+        },
+      });
+      yield* call("t3_thread_launch", { title: "Fix", projectId, message: "Fix the bug" });
+      expect(checkedOn).toEqual(["own"]);
     }).pipe(Effect.scoped),
   );
 

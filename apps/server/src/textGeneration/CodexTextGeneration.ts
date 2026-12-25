@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -43,6 +44,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const CODEX_TIMEOUT_MS = 180_000;
 const CODEX_MCP_LIST_TIMEOUT_MS = 10_000;
+const GATEWAY_KEY_ENV = "T3CODE_GATEWAY_KEY";
 // Plugins/apps add MCP servers; use trailing config overrides because --disable loses to user -c flags.
 // Codex also reads the legacy connectors key for apps.
 const CODEX_NO_PLUGIN_ARGS = [
@@ -278,6 +280,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     attachments,
     investigate,
     isAvailabilityCheck,
+    gatewayKey,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -369,9 +372,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
-      const configuredProvider = isAvailabilityCheck
-        ? yield* codexConfiguredProvider(fileSystem, env, effectiveConfig)
-        : undefined;
+      const configuredProvider =
+        isAvailabilityCheck || gatewayKey
+          ? yield* codexConfiguredProvider(fileSystem, env, effectiveConfig)
+          : undefined;
+      if (gatewayKey && configuredProvider === undefined)
+        return yield* new TextGenerationError({
+          operation,
+          detail: "T3 Code couldn't read the model provider in Codex's config.toml.",
+        });
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -436,9 +445,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           ...(configuredProvider === undefined
             ? []
-            : ["request_max_retries", "stream_max_retries"].flatMap((setting) => [
+            : [
+                "request_max_retries=0",
+                "stream_max_retries=0",
+                ...(gatewayKey ? [`env_key="${GATEWAY_KEY_ENV}"`] : []),
+              ].flatMap((setting) => [
                 "--config",
-                `model_providers.${configuredProvider}.${setting}=0`,
+                `model_providers.${configuredProvider}.${setting}`,
               ])),
           "--output-schema",
           schemaPath,
@@ -450,7 +463,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         { env: effectiveEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env,
+        env: { ...env, ...(gatewayKey && { [GATEWAY_KEY_ENV]: Redacted.value(gatewayKey) }) },
         cwd,
         shell: spawnCommand.shell,
         stdin: {

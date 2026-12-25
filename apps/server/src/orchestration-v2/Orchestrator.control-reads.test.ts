@@ -61,6 +61,7 @@ import { loadSubscriberShellSnapshot } from "./ShellStream.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 declare module "node:sqlite" {
@@ -317,6 +318,219 @@ it.effect.each(
       ),
     ),
   ),
+);
+
+it.effect.each([
+  ...(["codex", "claudeAgent"] as const).flatMap((kind) =>
+    (["open", "archived", "settled", "selected earlier"] as const).map((state) => ({
+      kind,
+      state,
+      home: "shared" as const,
+    })),
+  ),
+  { kind: "codex", state: "open", home: "separate" } as const,
+  { kind: "claudeAgent", state: "open", home: "separate" } as const,
+])(
+  "moves a $kind conversation to an instance with a $home home ($state)",
+  ({ kind, state, home }) => {
+    const driver = ProviderDriverKind.make(kind);
+    const from = ProviderInstanceId.make("extra");
+    const to = ProviderInstanceId.make("main");
+    const model = "the-model";
+    const threadId = ThreadId.make("thread:conversation-move");
+    const sessionId = ProviderSessionId.make("session:extra");
+    const providerThreadId = ProviderThreadId.make("provider-thread:conversation");
+    const adapters = [from, to].map((id) => ({
+      ...adapter,
+      instanceId: id,
+      driver,
+      getCapabilities: () =>
+        Effect.succeed(kind === "codex" ? CodexProviderCapabilities : ClaudeProviderCapabilities),
+    }));
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const now = yield* DateTime.now;
+      const command = (name: string) => ({ commandId: CommandId.make(name), threadId });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        ...command("create"),
+        projectId: ProjectId.make("project:conversation-move"),
+        title: "Conversation move",
+        modelSelection: { instanceId: state === "selected earlier" ? to : from, model },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* projections.apply({
+        id: EventId.make("event:session"),
+        type: "provider-session.attached",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: sessionId,
+          driver,
+          providerInstanceId: from,
+          status: state === "selected earlier" ? "stopped" : "ready",
+          cwd: "/repo",
+          model,
+          capabilities: yield* adapters[0]!.getCapabilities(),
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make("event:conversation"),
+        type: "provider-thread.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: providerThreadId,
+          driver,
+          providerInstanceId: from,
+          providerSessionId: sessionId,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: { driver, nativeId: "native:conversation", strength: "strong" },
+          nativeConversationHeadRef: null,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      const applyRun = (status: "running" | "completed") =>
+        projections.apply({
+          id: EventId.make(`event:run-${status}`),
+          type: status === "running" ? "run.created" : "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: RunId.make("run:first"),
+            threadId,
+            ordinal: 1,
+            providerInstanceId: from,
+            modelSelection: { instanceId: from, model },
+            providerThreadId,
+            userMessageId: MessageId.make("message:first"),
+            rootNodeId: NodeId.make("node:first"),
+            activeAttemptId: null,
+            status,
+            requestedAt: now,
+            startedAt: now,
+            completedAt: status === "running" ? null : now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+      yield* applyRun("running");
+      if (state === "selected earlier") {
+        const running = yield* projections.getThreadProjection(threadId);
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          ...command("select-during-run"),
+          modelSelection: { instanceId: to, model },
+        });
+        assert.deepEqual(
+          (yield* projections.getThreadProjection(threadId)).providerThreads,
+          running.providerThreads,
+          "a running turn keeps its conversation",
+        );
+        assert.deepEqual(yield* outbox.listByCommandId(CommandId.make("select-during-run")), []);
+      }
+      yield* applyRun("completed");
+      if (state === "archived") {
+        yield* orchestrator.dispatch({ type: "thread.archive", ...command("archive") });
+      } else if (state === "settled") {
+        yield* orchestrator.dispatch({ type: "thread.settle", ...command("settle") });
+      }
+      const [conversation] = (yield* projections.getThreadProjection(threadId)).providerThreads;
+
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        ...command("move"),
+        modelSelection: { instanceId: to, model },
+      });
+
+      const moved = yield* projections.getThreadProjection(threadId);
+      assert.equal(moved.thread.archivedAt !== null, state === "archived");
+      assert.equal(moved.thread.settledAt != null, state === "settled");
+      if (home === "separate") {
+        assert.deepEqual(moved.providerThreads, [conversation!]);
+      } else {
+        assert.deepInclude(moved.providerThreads[0], {
+          id: providerThreadId,
+          providerInstanceId: to,
+          providerSessionId: null,
+          nativeThreadRef: conversation!.nativeThreadRef,
+        });
+      }
+      const detaches = (yield* outbox.listByCommandId(CommandId.make("move"))).map(
+        (effect) => effect.request,
+      );
+      assert.equal(detaches.length, state === "open" ? 1 : 0);
+      for (const request of detaches) {
+        assert.equal(request.type, "provider-session.detach");
+        if (request.type !== "provider-session.detach") continue;
+        assert.equal(request.providerSessionId, sessionId);
+        assert.deepEqual(
+          request.handoffProviderThread,
+          home === "shared" ? conversation : undefined,
+          "a shared server has to unload the conversation before another instance opens it",
+        );
+      }
+
+      adapters.splice(0, 1);
+      if (state === "archived") {
+        yield* orchestrator.dispatch({ type: "thread.unarchive", ...command("unarchive") });
+      }
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        ...command("next"),
+        messageId: MessageId.make("message:next"),
+        text: "Continue",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const next = yield* projections.getThreadProjection(threadId);
+      const run = next.runs.at(-1)!;
+      assert.equal(run.providerInstanceId, to);
+      assert.equal(run.providerThreadId === providerThreadId, home === "shared");
+      assert.equal(next.contextHandoffs.length, home === "shared" ? 0 : 1);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerDatabase,
+          ProjectionStore.layer.pipe(
+            Layer.provide(NodeCrypto.layerDigest),
+            Layer.provide(layerDatabase),
+          ),
+          EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "conversation-move" },
+            ProviderAdapterRegistry.layerFromAdapters(
+              adapters,
+              home === "shared"
+                ? { continuationKeys: { [from]: "one-home", [to]: "one-home" } }
+                : { continuationKeys: {} },
+            ),
+            { databaseLayer: layerDatabase, runEffectWorker: false },
+          ),
+        ),
+      ),
+    );
+  },
 );
 
 it.effect(

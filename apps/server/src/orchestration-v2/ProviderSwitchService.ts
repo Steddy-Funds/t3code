@@ -1,5 +1,6 @@
 import {
   ModelSelection,
+  OrchestrationV2ProviderThread,
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
   ThreadId,
@@ -24,6 +25,12 @@ export interface ProviderSwitchPlanV2 {
   readonly transition: ProviderSessionTransition;
 }
 
+export interface ConversationMoveV2 {
+  readonly from: OrchestrationV2ProviderThread;
+  readonly to: OrchestrationV2ProviderThread;
+  readonly releaseProviderSessionIds: ReadonlyArray<ProviderSessionId>;
+}
+
 export class ProviderSwitchPlanError extends Schema.TaggedError<ProviderSwitchPlanError>()(
   "ProviderSwitchPlanError",
   {
@@ -41,6 +48,10 @@ export interface ProviderSwitchServiceV2Shape {
     >;
     readonly targetModelSelection: ModelSelection;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
+  /** Null unless the native conversation lives on another instance that shares the target's home. */
+  readonly planConversationMove: (
+    input: Parameters<ProviderSwitchServiceV2Shape["plan"]>[0],
+  ) => Effect.Effect<ConversationMoveV2 | null, ProviderSwitchPlanError>;
 }
 
 export class ProviderSwitchServiceV2 extends Context.Service<
@@ -60,7 +71,7 @@ export const layer: Layer.Layer<
   ProviderSwitchServiceV2,
   Effect.gen(function* () {
     const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-    return ProviderSwitchServiceV2.of({
+    const service: ProviderSwitchServiceV2Shape = ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
         function* ({ projection, targetModelSelection }) {
           const current = projection.thread.modelSelection;
@@ -191,6 +202,45 @@ export const layer: Layer.Layer<
             ),
           ),
       ),
+      planConversationMove: Effect.fn("ProviderSwitchService.planConversationMove")(function* ({
+        projection,
+        targetModelSelection,
+      }) {
+        const from = projection.providerThreads.find(
+          (thread) => thread.id === projection.thread.activeProviderThreadId,
+        );
+        if (
+          from === undefined ||
+          from.nativeThreadRef === null ||
+          from.providerInstanceId === targetModelSelection.instanceId
+        ) {
+          return null;
+        }
+        const plan = yield* service.plan({
+          projection: {
+            ...projection,
+            thread: {
+              ...projection.thread,
+              modelSelection: {
+                ...projection.thread.modelSelection,
+                instanceId: from.providerInstanceId,
+              },
+            },
+          },
+          targetModelSelection,
+        });
+        if (plan.transition.type !== "restart_and_resume") return null;
+        return {
+          from,
+          to: {
+            ...from,
+            providerInstanceId: targetModelSelection.instanceId,
+            providerSessionId: null,
+          },
+          releaseProviderSessionIds: plan.releaseProviderSessionIds,
+        };
+      }),
     });
+    return service;
   }),
 );

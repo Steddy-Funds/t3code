@@ -273,7 +273,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
-import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
+import { type ConversationMoveV2, ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import {
   awaitsWakeEnd,
   isAutomaticCompletionRun,
@@ -6102,6 +6102,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .pipe(mapDispatchError(command))
       : null;
     let providerSwitchPlan = null;
+    let conversationMove: ConversationMoveV2 | null = null;
     if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
       yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -6119,18 +6120,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           targetModelSelection: command.modelSelection,
         })
         .pipe(mapDispatchError(command));
-      if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
-        const projection = yield* loadProjectionForCommand(command, ["runs"], {
-          turnItemTypes: [],
+      const move = yield* providerSwitchService
+        .planConversationMove({
+          projection: providerContext!,
+          targetModelSelection: command.modelSelection,
+        })
+        .pipe(mapDispatchError(command));
+      const interruptsRun = plan.instanceChanged || plan.releaseProviderSessionIds.length > 0;
+      const hasActiveRun =
+        (interruptsRun || move !== null) &&
+        (yield* loadProjectionForCommand(command, ["runs"], { turnItemTypes: [] })).runs.some(
+          isActiveRun,
+        );
+      if (interruptsRun && hasActiveRun) {
+        return yield* new OrchestratorProviderSelectionBusyError({
+          commandId: command.commandId,
+          threadId: command.threadId,
         });
-        if (projection.runs.some(isActiveRun)) {
-          return yield* new OrchestratorProviderSelectionBusyError({
-            commandId: command.commandId,
-            threadId: command.threadId,
-          });
-        }
       }
       providerSwitchPlan = plan;
+      conversationMove = hasActiveRun ? null : move;
     }
 
     // Archive and settle stop idle background work; serialized commands prevent starts racing detach.
@@ -6148,7 +6157,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 .map((session) => session.id)
             : toolOverridesChanged
               ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-              : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
+              : [
+                  ...(providerSwitchPlan?.releaseProviderSessionIds ?? []),
+                  ...(conversationMove?.releaseProviderSessionIds ?? []),
+                ],
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
       (session) =>
@@ -7132,6 +7144,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: updatedThread,
     });
+    if (conversationMove !== null) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "provider-thread.updated",
+        threadId: command.threadId,
+        driver: conversationMove.to.driver,
+        providerInstanceId: conversationMove.to.providerInstanceId,
+        occurredAt: now,
+        payload: { ...conversationMove.to, updatedAt: now },
+      });
+    }
     // Archiving ends the guest share, so its waiting files go too.
     yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
     if (
@@ -7411,6 +7436,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                             : "Provider or model selection changed.",
                 // Terminal detaches revoke MCP credentials; reattachments need other detach reasons to preserve them.
                 ...(command.type === "thread.archive" ? { revokeMcpCredential: true } : {}),
+                ...(conversationMove?.from.providerSessionId === session.id
+                  ? { handoffProviderThread: conversationMove.from }
+                  : {}),
               },
             } satisfies PendingOrchestrationEffectV2;
             yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);

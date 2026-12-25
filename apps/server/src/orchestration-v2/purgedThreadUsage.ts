@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from "@t3tools/contracts";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 /** Items only a model's work leaves behind, beside its messages. */
@@ -87,6 +87,25 @@ export const toolCallCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArra
   GROUP BY thread_id
 `;
 
+const ACTIVE_TASK_STATUSES = ["pending", "running", "waiting"] as const satisfies ReadonlyArray<
+  OrchestrationV2Subagent["status"]
+>;
+
+export const isSettled = (sql: SqlClient.SqlClient) => sql`(
+  t.deleted_at IS NOT NULL
+  OR json_extract(t.payload_json, '$.settledOverride') IS 'settled'
+  OR (
+    EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_subagents task
+      WHERE task.child_thread_id = t.thread_id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_subagents task
+      WHERE task.child_thread_id = t.thread_id AND task.status IN ${sql.in(ACTIVE_TASK_STATUSES)}
+    )
+  )
+)`;
+
 /** The threads on linked environments that these sent work to. */
 export const remoteThreads = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<string>) => sql<{
   readonly thread_id: string;
@@ -94,14 +113,17 @@ export const remoteThreads = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
   readonly remote_id: string;
   readonly label: string;
   readonly delegated: number;
+  readonly over: number;
 }>`
-  SELECT thread_id, environment_id, remote_id, MAX(label) AS label, MAX(delegated) AS delegated
+  SELECT thread_id, environment_id, remote_id, MAX(label) AS label, MAX(delegated) AS delegated,
+    MIN(over) AS over
   FROM (
     SELECT thread_id,
       json_extract(payload_json, '$.remoteChild.environmentId') AS environment_id,
       json_extract(payload_json, '$.remoteChild.threadId') AS remote_id,
       json_extract(payload_json, '$.remoteChild.label') AS label,
-      json_extract(payload_json, '$.remoteChild.title') IS NOT NULL AS delegated
+      json_extract(payload_json, '$.remoteChild.title') IS NOT NULL AS delegated,
+      status NOT IN ${sql.in(ACTIVE_TASK_STATUSES)} AS over
     FROM orchestration_v2_projection_subagents
     WHERE thread_id IN ${sql.in(threadIds)}
       AND child_thread_id IS NULL
@@ -111,7 +133,8 @@ export const remoteThreads = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
       json_extract(remote.value, '$.environmentId'),
       json_extract(remote.value, '$.threadId'),
       COALESCE(link.label, json_extract(remote.value, '$.environmentId')),
-      json_extract(remote.value, '$.delegated')
+      json_extract(remote.value, '$.delegated'),
+      1
     FROM purged_thread_usage purged, json_each(purged.remote_threads_json) remote
     LEFT JOIN peer_environment_links link
       ON link.environment_id = json_extract(remote.value, '$.environmentId')

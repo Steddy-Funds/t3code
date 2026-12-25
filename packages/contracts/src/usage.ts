@@ -206,12 +206,23 @@ export const ThreadUsageModel = Schema.Struct({
 });
 export type ThreadUsageModel = typeof ThreadUsageModel.Type;
 
+export const THREAD_USAGE_SHELL_APP = "shell";
+
+export const ThreadUsageApp = Schema.Struct({
+  label: Schema.String,
+  usd: Schema.Number,
+  calls: NonNegativeInt,
+  unpricedModels: Schema.Array(Schema.String),
+});
+export type ThreadUsageApp = typeof ThreadUsageApp.Type;
+
 /** Usage recorded on a set of threads' provider turns, priced at list rates. */
 export const ThreadUsageScope = Schema.Struct({
   threads: NonNegativeInt,
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
   models: ForwardCompatibleArray(ThreadUsageModel),
+  apps: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageApp)),
   providerTurns: NonNegativeInt,
   /**
    * Turns that did work with no token counts, such as a provider's that reports none. One that ended
@@ -278,6 +289,15 @@ export const ThreadUsage = Schema.Struct({
 });
 export type ThreadUsage = typeof ThreadUsage.Type;
 
+export const ThreadUsageCounted = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: Schema.optionalKey(Schema.String),
+  usedUsd: Schema.Number,
+  isSettled: Schema.Boolean,
+});
+export type ThreadUsageCounted = typeof ThreadUsageCounted.Type;
+
 /** One thread's usage as `t3_thread_usage` answers it, for agents and for linked environments. */
 export const ThreadUsageEntry = Schema.Struct({
   threadId: ThreadId,
@@ -287,11 +307,15 @@ export const ThreadUsageEntry = Schema.Struct({
     Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
   ),
   ...ThreadUsageTreeFields,
+  counted: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageCounted)),
 });
 export type ThreadUsageEntry = typeof ThreadUsageEntry.Type;
 
 /** Threads that do not exist are left out. */
-export const ThreadUsageRead = Schema.Struct({ threads: Schema.Array(ThreadUsageEntry) });
+export const ThreadUsageRead = Schema.Struct({
+  threads: Schema.Array(ThreadUsageEntry),
+  onKeyUsd: Schema.optionalKey(Schema.Number),
+});
 export type ThreadUsageRead = typeof ThreadUsageRead.Type;
 
 export const THREAD_USAGE_READ_MAX_THREADS = 200;

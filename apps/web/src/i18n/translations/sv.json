@@ -3686,8 +3686,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Stoppad av en budget på en annan maskin",
+  "e8295413471c68ed": ["Stoppad av en budget på ", ["machine"]],
   "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
   "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "f7a09b6f55f03b01": ["Stoppad av budgeten för ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Stoppad efter förfallotiden (",
     ["time"],
@@ -6075,6 +6078,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -6705,6 +6711,7 @@
   ],
   "84a51776fda6da9b": "Agenten styr aktivt de här webbläsarna. Om du stänger dem kan de pågående webbläsaråtgärderna avbrytas.",
   "88d8ce135f11e28b": "Installera Antigravity i leverantörsinställningarna innan du skickar.",
+  "53cb2ae3cf7e895e": "Anslut Antigravity till gatewayen i leverantörsinställningarna innan du skickar.",
   "53bacacd1fa6358a": "Logga in på Antigravity i leverantörsinställningarna innan du skickar.",
   "47fd65cf7c3ce204": "Välj en Antigravity-modell innan du skickar.",
   "ceedf38fa845ab44": "Uppdatera Antigravity-modellerna i leverantörsinställningarna innan du skickar.",
@@ -18429,6 +18436,7 @@
   "1930483bf4818623": "Kontrollerar ditt konto…",
   "134a7d9754fc2217": "Slutför inloggningen i terminalen nedan.",
   "effd613ec02d2f4c": "Ange dina autentiseringsuppgifter nedan.",
+  "05dd000b5edd3fe8": "Ansluten.",
   "0739a81c1e02a6b3": "Inloggad.",
   "87db335d17f1a59a": "Söker efter inloggningsmetoder…",
   "706a381ab54273c1": "Ingen inloggning i appen erbjuds. Följ leverantörens dokumentation för att slutföra konfigurationen.",
@@ -18445,6 +18453,13 @@
   "dee7577532a78229": "Byt konto",
   "8be9d7f3874364ef": "Försök logga in igen",
   "54696ff0d5fe1b8e": "Anslut",
+  "3e36097875d3e732": [
+    "Koppla från ",
+    ["provider"],
+    " på ",
+    ["environment"],
+    "? Det stoppar pågående trådar som använder den här anslutningen. Trådhistoriken behålls."
+  ],
   "71aecae4e088c882": [
     "Logga ut från ",
     ["provider"],
@@ -18606,6 +18621,7 @@
   "1133859d617c8eea": "Sökväg för CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
   "7fd508716da071e1": "Komprimera inaktiva trådar",
+  "1b7ee6b3a7ea72bf": "Gatewayadress",
   "5c23fb5b38762b09": "GCP-projekt",
   "fddda8ab066bb6b8": "GCP-plats",
   "ec1c7c1a84bb3b28": "ACP-källa",
@@ -18627,7 +18643,7 @@
   "a3b693fb7ca3174e": "Extra CLI-argument som skickas när sessionen startar.",
   "551d98dc74df638a": "Komprimera efter 100 000 till 1 000 000 token. Lämna tomt för att använda Claudes standard.",
   "82b13c46005c2eab": "När en inaktiv tråd över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Åsidosätter standardvärdet i Leverantörer > Avancerat.",
-  "64565bcf0b25ff9e": "Google-konto och Gemini Enterprise använder din befintliga plan. Gemini API-nyckel och Agent Platform debiteras per användning via din nyckel eller ditt Google Cloud-projekt.",
+  "9905de3068d82e1e": "Google-konto och Gemini Enterprise använder din befintliga plan. Gemini API-nyckel och Agent Platform debiteras per användning via din nyckel eller ditt Google Cloud-projekt. Gateway skickar modellanrop till en CLIProxyAPI-server, utan Google-inloggning.",
   "d7577da004121503": "Express-nyckel för Gemini eller Vertex AI. Lagras separat på värden.",
   "2dffea5b1668724a": "Krävs för Gemini Enterprise. Agent Platform använder den när ingen API-nyckel är angiven.",
   "ffa97dd5c4bd21b8": "Region för Gemini Enterprise eller Agent Platform.",
@@ -18641,6 +18657,7 @@
   "55c5e772a15a272b": "Sökväg till OpenCode-binären.",
   "a52641d13d0ce376": "Lämna tomt för att låta T3 Code starta servern vid behov.",
   "85ed7d87f9d82e97": "Lagras separat på värden.",
+  "186aa73dae26dc4c": "HTTPS, eller HTTP för en gateway på den här värden.",
   "05100e67460b0231": "Sökväg till binären för kodagenten Pi.",
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
   "5de5b5e2925cbf52": "Begränsad till ett repo, projekt eller en arbetsyta. Skapa den i Bitbucket-inställningarna för det objektet.",
@@ -18656,6 +18673,7 @@
   "961b28144c57c466": "Aldrig",
   "03061f8b23d9e122": "Google-konto",
   "acb057fb20f6832a": "Gemini API-nyckel",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Lokalt kommando",
   "f22bc7b2110bce2c": "Körbar fil",
   "b3cc9547be2143e3": "Namn eller sökväg för den körbara filen i den här miljön.",
@@ -23242,6 +23260,54 @@
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
+  "c89c26ff31f00733": "Den här artefakten finns inte längre.",
+  "22c8ab940f3bbd28": "Historiken förbereds. Försök igen om en minut.",
+  "dc6375c242e5805c": "Historiken förbereds när trådregister är på igen. Slå på dem i Inställningar → Trådar.",
+  "340d70534f2e771a": "Det gick inte att läsa artefakten.",
+  "db608cf0ac3c435f": "Trådens register börjar med ditt andra meddelande, eller med det första om det är långt. Utkast och checklistor som agenter sparar visas också här.",
+  "9184dcf746f94016": "Slå på ”För register över varje tråd” i Inställningar → Trådar.",
+  "b6f8eea2f225061e": [["open"], " av ", ["asks"], " inte klara"],
+  "5d70d8f4b4a9f151": "Anteckningar",
+  "046734272c9708c5": "Filer från sandlådan",
+  "318bf9ff411ecb99": "Alla ändringar",
+  "9a7eeafc5fb4e289": "Alla artefakter",
+  "e1007f75a5a78492": "Tidigare versioner",
+  "7e175559b6351bd1": ["Version från ", ["time"]],
+  "1a41cdbff593ada9": "Visa äldre versioner",
+  "ee5afc78fc432abf": "Inga artefakter än",
+  "c3b589c9735095c4": [
+    "Ändrad ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "uppdatering på väg",
+  "7c2a49f3e90bab97": "inte sparat i Cloudflare, T3 Code försöker igen",
+  "ddf74c645bf6fa59": "Visa den senaste",
+  "ca6685e0a8f76859": "Artefakter · register",
+  "8800bba6b1475f42": [
+    "Artefakter · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakter · register, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " anteckning"],
+        "other": [["notes"], " anteckningar"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Bild ", ["number"]],
   "d27c0abf15356201": "Den här webbläsaren kan inte rita bilder.",
   "687612b219717474": "Förhandsvisningen är begränsad till presentationer med 1 till 500 bilder.",
@@ -24389,6 +24455,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Visa trådens artefakter",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24420,6 +24487,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakter",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24670,6 +24738,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "0701b4cb498eba8a": "Dyraste trådarna",
   "6c9aa89730dc32f3": "Per modell",
   "354ea2435a38c9a8": "unpriced",

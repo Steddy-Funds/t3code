@@ -86,13 +86,7 @@ export function ThreadBudgetTitleBadge({
   );
 }
 
-function StoppedAboveMark({
-  threadRef,
-  thread,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly thread: BudgetedThread;
-}) {
+export function useStoppedAboveWords(threadRef: ScopedThreadRef, thread: BudgetedThread) {
   const m = useMessages();
   const owners = useAtomValue(threadBudgets.ownersAtom(threadRef.environmentId));
   const stopped = threadBudgetStopped(threadRef.environmentId, thread, owners);
@@ -100,7 +94,17 @@ function StoppedAboveMark({
     stopped?.by === "above" ? stopped.thread : null,
     (shell) => shell?.title ?? null,
   );
-  const words = stoppedWithWords(title, m);
+  return stoppedWithWords(title, m);
+}
+
+function StoppedAboveMark({
+  threadRef,
+  thread,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly thread: BudgetedThread;
+}) {
+  const words = useStoppedAboveWords(threadRef, thread);
   return (
     <SharedTooltipTrigger
       render={

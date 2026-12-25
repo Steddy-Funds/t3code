@@ -7,6 +7,7 @@ import type {
   ProjectId,
   ProjectScript,
   ResolvedKeybindingsConfig,
+  ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -63,8 +64,10 @@ import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
-import { ImagesIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ImagesIcon, ScrollTextIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useRightPanelStore } from "../../rightPanelStore";
+import { hasArtifacts } from "./artifacts/threadArtifacts.logic";
+import { useArtifactsLabel } from "./artifacts/useArtifactsLabel";
 import { useImageComments } from "./imageComments/ImageCommentsContext";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -407,6 +410,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             threadRows && visible.sandbox ? (
               <ThreadDetailsSandbox threadRef={activeThreadRef} />
             ) : null,
+          artifacts:
+            threadRows && visible.artifacts ? (
+              <ThreadDetailsArtifacts threadRef={activeThreadRef} />
+            ) : null,
           images: threadRows && visible.images ? <ThreadDetailsImages /> : null,
           sites: threadRows && visible.sites ? <ThreadSitesPanel {...activeThreadRef} /> : null,
           snoozes:
@@ -468,6 +475,39 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         );
       }}
     </ThreadDetailsCard>
+  );
+}
+
+function ThreadDetailsArtifacts({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const { environmentId, threadId } = threadRef;
+  const supported = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.threadArtifacts === true,
+  );
+  const query = useEnvironmentQuery(
+    supported ? serverEnvironment.threadArtifacts({ environmentId, input: { threadId } }) : null,
+  );
+  const labelOf = useArtifactsLabel();
+  const overview = query.data;
+  if (overview === null || !hasArtifacts(overview)) return null;
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-artifacts-heading"
+      title={gt`Artifacts`}
+      showHeading={false}
+    >
+      <ThreadDetailsControl
+        size="xs"
+        variant="ghost"
+        part="row"
+        panel
+        onClick={() => useRightPanelStore.getState().open(threadRef, "artifacts")}
+      >
+        <ScrollTextIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+        <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>{labelOf(overview)}</span>
+      </ThreadDetailsControl>
+    </ThreadDetailsSection>
   );
 }
 

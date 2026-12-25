@@ -26,6 +26,7 @@ import * as BudgetPauses from "./BudgetPauses.ts";
 import {
   type BudgetStanding,
   dueOf,
+  figuresNamedIn,
   managerWakeOf,
   standingOf,
   stepsReached,
@@ -80,6 +81,7 @@ interface Budgeted {
   readonly budget: ThreadBudget;
   readonly isTop: boolean;
   readonly isPartial: boolean;
+  readonly isCountShort: boolean;
   readonly standing: BudgetStanding;
   readonly under: ReadonlyArray<BudgetThread>;
   readonly isAtWork: boolean;
@@ -138,16 +140,12 @@ export const make = Effect.gen(function* () {
     const due = dueOf(budget);
     if (limit === null || due === null || DateTime.isLessThanOrEqualTo(due, limit)) return budget;
     const usedUsd = yield* figures.usedUsd(budget);
-    const pulled = withFigures(
-      budget,
-      { usd: budget.usd, dueAt: limit, hard: budget.hard },
-      {
-        now,
-        usedUsd,
-        isTop: false,
-        settings,
-      },
-    );
+    const pulled = withFigures(budget, figuresNamedIn(budget, { dueAt: limit }), {
+      now,
+      usedUsd,
+      isTop: false,
+      settings,
+    });
     yield* write(id, budget, pulled);
     if (isAtWork) {
       const text = changedText(pulled, "T3 Code");
@@ -195,17 +193,16 @@ export const make = Effect.gen(function* () {
         );
         if (budget === null) return [];
         const count = counts.get(thread.id);
-        const knownUsd = yield* figures.usedUsd(budget);
-        const usedUsd =
-          count === undefined ? knownUsd : Math.max(knownUsd, count.usedUsd + budget.offsetUsd);
+        const { usedUsd, linked, isCountShort } = yield* figures.useOf(budget, count);
         const isTop = isTopThread(tree, thread);
         const under = threadsUnder(children, thread.id).filter(({ isDeleted }) => !isDeleted);
         return [
           {
             thread,
-            budget,
+            budget: { ...budget, linked },
             isTop,
             isPartial: count?.isPartial ?? true,
+            isCountShort,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
             isAtWork: thread.isAtWork || under.some((child) => child.isAtWork),
@@ -297,7 +294,7 @@ export const make = Effect.gen(function* () {
     const notice: ThreadBudgetNotice = { kind: "warned", budgetId: budget.id, ...parts };
     const message = { key: `warned:${key}`, text: warningText(parts, now), summary, notice };
     const isTold =
-      reachesWhole && !thread.isAtWork
+      reachesWhole && !thread.hasTurn
         ? yield* messages.wake(thread.id, message)
         : yield* messages.intoRunningTurn(thread.id, message);
     if (!isTold)
@@ -345,7 +342,7 @@ export const make = Effect.gen(function* () {
     settings: ThreadBudgetSettings,
     now: DateTime.Utc,
   ) {
-    const { thread, standing, isTop, isAtWork } = one;
+    const { thread, standing, isTop, isAtWork, isCountShort } = one;
     let { budget } = one;
     if (!isOut(one) && !isStoppedAbove) {
       budget = yield* warn(one, settings, now);
@@ -356,7 +353,7 @@ export const make = Effect.gen(function* () {
         if (isAtWork || kind === "over" || standing.isOutOfMoney)
           budget = yield* tellUser({ threadId: thread.id, budget, kind, key, at: now });
     const keepEvery = budget.usd === null ? KEEP_USD_WITHOUT_AMOUNT : budget.usd * KEEP_SHARE;
-    if (standing.usedUsd - budget.usedUsd >= keepEvery)
+    if (isCountShort || standing.usedUsd - budget.usedUsd >= keepEvery)
       yield* write(thread.id, budget, { ...budget, usedUsd: standing.usedUsd });
   });
 

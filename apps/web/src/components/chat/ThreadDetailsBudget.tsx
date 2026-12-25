@@ -24,7 +24,10 @@ import {
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
 import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
-import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
+import {
+  type BudgetedThread,
+  budgetStopCause,
+} from "@t3tools/client-runtime/state/threadBudgetStop";
 import { dueAsTyped, readTypedDue } from "@t3tools/client-runtime/state/threadBudgetDue";
 import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -38,12 +41,15 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadBudgets, useBudgetMoment, useThreadBudgetView } from "../../state/threadBudget";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useStoppedAboveWords } from "../ThreadBudgetMark";
 import { InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
+
+const NO_THREAD: BudgetedThread = {};
 
 export function ThreadDetailsBudget({
   threadRef,
@@ -88,9 +94,9 @@ function BudgetLines({
     (shell) => shell?.settledOverride === "settled",
   );
   const { view, nowMs } = useThreadBudgetView(threadRef, budget, { isSettled });
-  const isStoppedHere = useQuietThreadShellSelector(
+  const stoppedBy = useQuietThreadShellSelector(
     threadRef,
-    (shell) => shell !== null && budgetStopCause(shell.source)?.by === "own",
+    (shell) => (shell === null ? null : budgetStopCause(shell.source))?.by ?? null,
   );
   const [isOpen, setIsOpen] = useState(false);
   const read = useEnvironmentQuery(
@@ -98,7 +104,7 @@ function BudgetLines({
       ? threadBudgets.read({ environmentId, input: { threadId: threadRef.threadId } })
       : null,
   );
-  const reason = isStoppedHere ? stopReason(budget) : null;
+  const reason = stoppedBy === "own" ? stopReason(budget) : null;
   const stopped =
     reason === null ? null : (
       <span className="inline-flex items-center gap-1 text-warning-foreground">
@@ -110,6 +116,7 @@ function BudgetLines({
   const used = <UsedAmount words={usedWords(view)} notCounted={notCounted} />;
   return (
     <div className="flex flex-col gap-1 px-2.5 text-xs text-muted-foreground tabular-nums">
+      {stoppedBy === "above" ? <StoppedAboveLine threadRef={threadRef} /> : null}
       {view.due === null ? null : (
         <DueRow
           threadRef={threadRef}
@@ -178,6 +185,17 @@ function BudgetLines({
         </Collapsible>
       ) : null}
     </div>
+  );
+}
+
+function StoppedAboveLine({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const thread = useQuietThreadShellSelector(threadRef, (shell) => shell?.source ?? NO_THREAD);
+  const words = useStoppedAboveWords(threadRef, thread);
+  return (
+    <p className="flex min-h-6 items-start gap-1.5 py-1 text-pretty text-warning-foreground">
+      <PauseIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">{words}</span>
+    </p>
   );
 }
 
@@ -461,7 +479,7 @@ function DueRow({
             </Var>
           </T>
         </span>
-        <span className="ms-auto shrink-0">{end}</span>
+        {edit.text === null ? <span className="ms-auto shrink-0">{end}</span> : null}
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>

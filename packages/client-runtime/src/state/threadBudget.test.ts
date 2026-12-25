@@ -422,6 +422,43 @@ describe("a line in the chat", () => {
       "Stopped with Checkout, $1 loop, which is out of budget",
     );
   });
+
+  it("says whose budget stopped it when the figures are on another machine", () => {
+    const thread = { environmentId: ELSEWHERE, threadId: MANAGER };
+    const stopped = (title: string, machine: string | null) =>
+      threadBudgetNoticeLine(
+        {
+          kind: "stopped",
+          budgetId: ABOVE,
+          money: null,
+          due: null,
+          above: { ...thread, title },
+        },
+        dueAt,
+        clock,
+        undefined,
+        () => machine,
+      );
+    const titled = stopped("Checkout", "build-box");
+    expect(titled.link).toEqual({ title: "Checkout", thread });
+    expect(threadBudgetNoticeText(titled)).toBe("Stopped by the budget of Checkout");
+    const untitled = stopped("", "build-box");
+    expect(untitled.link).toEqual({ title: "build-box", thread });
+    expect(threadBudgetNoticeText(untitled)).toBe("Stopped by a budget on build-box");
+    expect(stopped("Checkout", null)).toEqual({
+      before: "Stopped by the budget of Checkout",
+      link: null,
+      after: "",
+    });
+    expect(stopped("", null)).toEqual({
+      before: "Stopped by a budget on another machine",
+      link: null,
+      after: "",
+    });
+    expect(line({ kind: "stopped", ...own, money: null, due: null }).before).toBe(
+      "Stopped by its budget",
+    );
+  });
 });
 
 describe("a typed due date", () => {

@@ -23,6 +23,7 @@ export interface BudgetThread {
   readonly isArchived: boolean;
   readonly isDeleted: boolean;
   readonly isSettled: boolean;
+  readonly hasTurn: boolean;
   readonly isAtWork: boolean;
   readonly budget: ThreadBudget | null;
   readonly budgetsAbove: ReadonlyArray<ThreadBudgetAbove>;

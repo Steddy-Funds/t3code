@@ -61,9 +61,11 @@ const nothingToSet = () => refuse("nothingToSet", "Give an amount in dollars, a 
 const NO_COUNT: BudgetCounting.BudgetCount = {
   usedUsd: 0,
   ownUsd: 0,
-  threads: 1,
-  isPartial: true,
   agents: [],
+  unnamedAgents: 0,
+  apps: [],
+  machines: [],
+  isPartial: true,
   unpricedModels: [],
   uncounted: [],
 };
@@ -123,18 +125,12 @@ export const make = Effect.gen(function* () {
     const counts = yield* counting.readAll(
       budgets.map(({ id, budget }) => ({ threadId: id, since: budget.startedAt })),
     );
-    const used = yield* Effect.forEach(budgets, ({ id, budget }) =>
-      figures.usedUsd(budget).pipe(
-        Effect.map((knownUsd) => {
-          const counted = counts.get(id)?.usedUsd;
-          return [
-            id,
-            counted === undefined ? knownUsd : Math.max(knownUsd, counted + budget.offsetUsd),
-          ] as const;
-        }),
+    const uses = new Map(
+      yield* Effect.forEach(budgets, ({ id, budget }) =>
+        figures.useOf(budget, counts.get(id)).pipe(Effect.map((use) => [id, use] as const)),
       ),
     );
-    return { used: new Map(used), counts };
+    return { used: new Map([...uses].map(([id, { usedUsd }]) => [id, usedUsd])), uses, counts };
   });
 
   const aboveOf = (
@@ -197,19 +193,20 @@ export const make = Effect.gen(function* () {
   });
 
   const changeAt = Effect.fnUntraced(function* (place: Place, settings: ThreadBudgetSettings) {
-    const { used } = yield* usedOf([place.thread]);
+    const use = (yield* usedOf([place.thread])).uses.get(place.thread.id);
     return {
       now: yield* DateTime.now,
-      usedUsd: used.get(place.thread.id) ?? 0,
+      usedUsd: use?.usedUsd ?? 0,
+      linked: use?.linked ?? [],
       isTop: place.isTop,
       settings,
-    } satisfies BudgetChangeAt;
+    } satisfies BudgetChangeAt & Pick<ThreadBudget, "linked">;
   });
 
   const countedSinceNow = (threadId: ThreadId, now: DateTime.Utc) =>
     counting
       .readAll([{ threadId, since: now }])
-      .pipe(Effect.map((counts) => counts.get(threadId)?.usedUsd ?? 0));
+      .pipe(Effect.map((counts) => counts.get(threadId) ?? NO_COUNT));
 
   const tellAgent = Effect.fnUntraced(function* (
     by: ThreadBudgetBy,
@@ -283,9 +280,6 @@ export const make = Effect.gen(function* () {
           );
     const isOut = (one: BudgetThread) =>
       [one, ...managersOf(tree, one.id)].some((at) => readingOf(at)?.isStopped === true);
-    const listed = new Set(count.agents.map((agent) => agent.threadId));
-    const unlisted = under.filter(({ id, budget }) => budget !== null && !listed.has(id));
-    const ownCosts = yield* counting.readAll(unlisted.map(({ id }) => ({ threadId: id, since })));
     const agentOf = (agent: BudgetCounting.CountedAgent): ThreadBudgetAgent => {
       const one = agent.environmentId === hereId ? tree.get(agent.threadId) : undefined;
       return {
@@ -293,7 +287,7 @@ export const make = Effect.gen(function* () {
         usd: one?.budget?.usd ?? null,
         dueAt: one?.budget == null ? null : dueOf(one.budget),
         isStopped: one !== undefined && isOut(one),
-        isSettled: one?.isSettled === true,
+        isSettled: agent.isSettled || one?.isSettled === true,
       };
     };
     const budget = readingOf(thread);
@@ -301,18 +295,7 @@ export const make = Effect.gen(function* () {
       threadId,
       budget,
       nearestAbove: readingOf(managers.find((manager) => manager.budget !== null)),
-      ...breakdownOf(budget?.usedUsd ?? count.usedUsd, count, [
-        ...count.agents.map(agentOf),
-        ...unlisted.map(({ id, title }) =>
-          agentOf({
-            environmentId: hereId,
-            threadId: id,
-            title,
-            usedUsd: ownCosts.get(id)?.ownUsd ?? 0,
-          }),
-        ),
-      ]),
-      apps: [],
+      ...breakdownOf(budget?.usedUsd ?? count.usedUsd, count, count.agents.map(agentOf)),
       unpricedModels: count.unpricedModels,
       uncounted: count.uncounted,
     };
@@ -353,7 +336,7 @@ export const make = Effect.gen(function* () {
               at.now,
               yield* countedSinceNow(place.thread.id, at.now),
             )
-          : withFigures(current, next, at);
+          : withFigures({ ...current, linked: at.linked }, next, at);
     yield* write(place.thread.id, current, budget);
     yield* tellAgent(by, place, budget, at.now);
   });
@@ -376,7 +359,7 @@ export const make = Effect.gen(function* () {
     const next = figuresAfter(null, input);
     if (next === null) return yield* nothingToSet();
     const now = yield* DateTime.now;
-    const budget = firstBudget(newBudgetId(), next, now, 0);
+    const budget = firstBudget(newBudgetId(), next, now, NO_COUNT);
     if (
       by.type === "agent" &&
       by.environmentId !== undefined &&
@@ -432,7 +415,7 @@ export const make = Effect.gen(function* () {
       nextDueAt: to.at ?? null,
       settings,
     });
-    const next = withStopMoved(current, to, now);
+    const next = withStopMoved({ ...current, linked: now.linked }, to, now);
     yield* write(threadId, current, next);
   });
 

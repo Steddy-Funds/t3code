@@ -8547,8 +8547,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
   "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
   "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Detenido con el plazo vencido (",
     ["time"],
@@ -11000,6 +11003,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "El hilo ya no está disponible",
   "fa3ff3772d3cb1ba": "Hilo en otra máquina",
+  "2e1faaa18f472048": "Llamadas de apps",
+  "a4fe0feb7507cc1c": ["Llamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Otras llamadas de apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -11030,6 +11036,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Las llamadas de apps a ", ["model"], " no tienen precio"],
   "2a69e5a7c987613a": "Uso del ordenador",
   "cade4b3919fbf44c": "Ejecutar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -12893,8 +12900,15 @@
   "fa38c677c3af4f00": "Este proyecto no tiene checkout en los entornos conectados seleccionados. Cambia el filtro de arriba.",
   "4614a422f1430cd7": "Nombre",
   "89c5ab924f851b78": "Quitar checkout",
+  "923433741e1c10a2": "Conectado",
   "e127a4080352792f": "Conéctate para cargar los modelos",
   "4a5edce8eacf5f5a": "Quitar conexión incompleta",
+  "df97f92a03d0354e": "¿Desconectar?",
+  "d9713e074eda1c8e": [
+    "Los hilos en curso que usan esta conexión en ",
+    ["environment"],
+    " se detendrán. Se conserva el historial de los hilos."
+  ],
   "76a590ec14e574b9": "No se pudo abrir la documentación del proveedor.",
   "59c47b8b26ebf553": ["Opciones de la cuenta de ", ["provider"]],
   "0f76020eb2fe072e": ["Iniciar sesión en ", ["provider"]],

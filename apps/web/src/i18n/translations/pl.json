@@ -4406,8 +4406,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Zatrzymano przez budżet na innej maszynie",
+  "e8295413471c68ed": ["Zatrzymano przez budżet na ", ["machine"]],
   "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
   "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "f7a09b6f55f03b01": ["Zatrzymano przez budżet wątku ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Zatrzymano po terminie (",
     ["time"],
@@ -6846,6 +6849,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Wątek jest już niedostępny",
   "fa3ff3772d3cb1ba": "Wątek na innym komputerze",
+  "2e1faaa18f472048": "Wywołania aplikacji",
+  "a4fe0feb7507cc1c": ["Wywołania aplikacji: ", ["label"]],
+  "cb112b6c3c6326b8": "Inne wywołania aplikacji",
   "2a69e5a7c987613a": "Sterowanie komputerem",
   "cade4b3919fbf44c": "Uruchom JavaScript",
   "406c5498b85143cb": ["Umiejętność: ", ["name"]],
@@ -7528,6 +7534,7 @@
   ],
   "84a51776fda6da9b": "Agent aktywnie steruje tymi przeglądarkami. Zamknięcie ich może przerwać bieżące działania przeglądarek.",
   "88d8ce135f11e28b": "Zainstaluj Antigravity w ustawieniach dostawcy przed wysłaniem.",
+  "53cb2ae3cf7e895e": "Połącz Antigravity z bramą w ustawieniach dostawcy przed wysłaniem.",
   "53bacacd1fa6358a": "Zaloguj się do Antigravity w ustawieniach dostawcy przed wysłaniem.",
   "47fd65cf7c3ce204": "Wybierz model Antigravity przed wysłaniem.",
   "ceedf38fa845ab44": "Odśwież modele Antigravity w ustawieniach dostawcy przed wysłaniem.",
@@ -20038,6 +20045,7 @@
   "1930483bf4818623": "Sprawdzanie Twojego konta…",
   "134a7d9754fc2217": "Dokończ logowanie w terminalu poniżej.",
   "effd613ec02d2f4c": "Wpisz swoje poświadczenia poniżej.",
+  "05dd000b5edd3fe8": "Połączono.",
   "0739a81c1e02a6b3": "Zalogowano.",
   "87db335d17f1a59a": "Wykrywanie metod logowania…",
   "706a381ab54273c1": "Aplikacja nie oferuje logowania w aplikacji. Dokończ konfigurację zgodnie z dokumentacją dostawcy.",
@@ -20054,6 +20062,13 @@
   "dee7577532a78229": "Zmień konto",
   "8be9d7f3874364ef": "Ponów logowanie",
   "54696ff0d5fe1b8e": "Połącz",
+  "3e36097875d3e732": [
+    "Rozłączyć ",
+    ["provider"],
+    " na ",
+    ["environment"],
+    "? Spowoduje to zatrzymanie działających wątków, które używają tego połączenia. Historia wątków zostanie zachowana."
+  ],
   "71aecae4e088c882": [
     "Wylogować ",
     ["provider"],
@@ -20218,6 +20233,7 @@
   "1133859d617c8eea": "Ścieżka CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
+  "1b7ee6b3a7ea72bf": "Adres bramy",
   "5c23fb5b38762b09": "Projekt GCP",
   "fddda8ab066bb6b8": "Lokalizacja GCP",
   "ec1c7c1a84bb3b28": "Źródło ACP",
@@ -20239,7 +20255,7 @@
   "a3b693fb7ca3174e": "Dodatkowe argumenty CLI przekazywane przy starcie sesji.",
   "551d98dc74df638a": "Kompaktuj po 100 000 do 1 000 000 tokenów. Zostaw puste, aby użyć domyślnej wartości Claude.",
   "82b13c46005c2eab": "Kiedy kompaktować bezczynny wątek powyżej 200 000 tokenów: po Twoim powrocie, tuż przed wygaśnięciem jego cache promptów czy nigdy. Nadpisuje domyślne ustawienie w Dostawcy > Zaawansowane.",
-  "64565bcf0b25ff9e": "Konto Google i Gemini Enterprise korzystają z Twojego obecnego planu. Klucz API Gemini i Agent Platform naliczają opłaty za użycie na Twój klucz lub projekt Google Cloud.",
+  "9905de3068d82e1e": "Konto Google i Gemini Enterprise korzystają z Twojego obecnego planu. Klucz API Gemini i Agent Platform naliczają opłaty za użycie na Twój klucz lub projekt Google Cloud. Brama wysyła wywołania modeli do serwera CLIProxyAPI, bez logowania przez Google.",
   "d7577da004121503": "Klucz express Gemini lub Vertex AI. Przechowywany osobno na hoście.",
   "2dffea5b1668724a": "Wymagany dla Gemini Enterprise. Agent Platform używa go, gdy nie ustawiono klucza API.",
   "ffa97dd5c4bd21b8": "Region dla Gemini Enterprise lub Agent Platform.",
@@ -20253,6 +20269,7 @@
   "55c5e772a15a272b": "Ścieżka do pliku binarnego OpenCode.",
   "a52641d13d0ce376": "Zostaw puste, aby T3 Code uruchamiało serwer w razie potrzeby.",
   "85ed7d87f9d82e97": "Przechowywane osobno na hoście.",
+  "186aa73dae26dc4c": "HTTPS lub HTTP dla bramy na tym hoście.",
   "05100e67460b0231": "Ścieżka do pliku binarnego agenta kodującego Pi.",
   "0cd1d572e8d4d0de": "Dodatkowe argumenty CLI przekazywane do pi --mode rpc przy starcie sesji.",
   "5de5b5e2925cbf52": "Ograniczony do jednego repozytorium, projektu lub workspace. Utwórz go w ustawieniach Bitbucket tego elementu.",
@@ -20268,6 +20285,7 @@
   "961b28144c57c466": "Nigdy",
   "03061f8b23d9e122": "Konto Google",
   "acb057fb20f6832a": "Klucz API Gemini",
+  "6dfb39e18de14829": "Brama",
   "100e50358fc96dc1": "Lokalne polecenie",
   "f22bc7b2110bce2c": "Plik wykonywalny",
   "b3cc9547be2143e3": "Nazwa lub ścieżka pliku wykonywalnego na tym środowisku.",
@@ -25117,6 +25135,58 @@
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
   "79183ccad52902e4": "Wejście terminala",
   "44d5235a44eca3e1": "Historia przewijania terminala",
+  "c89c26ff31f00733": "Tego artefaktu już nie ma.",
+  "22c8ab940f3bbd28": "Historia jest przygotowywana. Spróbuj ponownie za minutę.",
+  "dc6375c242e5805c": "Historia zostanie przygotowana, gdy zapisy wątków będą znów włączone. Włącz je w Ustawienia → Wątki.",
+  "340d70534f2e771a": "Nie udało się odczytać artefaktu.",
+  "db608cf0ac3c435f": "Zapis tego wątku zaczyna się od drugiej wiadomości albo od pierwszej, jeśli jest długa. Pojawiają się tu też projekty i listy kontrolne zapisane przez agentów.",
+  "9184dcf746f94016": "Włącz „Prowadź zapis każdego wątku” w Ustawienia → Wątki.",
+  "b6f8eea2f225061e": ["Nieukończone: ", ["open"], " z ", ["asks"]],
+  "5d70d8f4b4a9f151": "Notatki",
+  "046734272c9708c5": "Pliki z piaskownicy",
+  "318bf9ff411ecb99": "Wszystkie zmiany",
+  "9a7eeafc5fb4e289": "Wszystkie artefakty",
+  "e1007f75a5a78492": "Wcześniejsze wersje",
+  "7e175559b6351bd1": ["Wersja z ", ["time"]],
+  "1a41cdbff593ada9": "Pokaż starsze wersje",
+  "ee5afc78fc432abf": "Nie ma jeszcze artefaktów",
+  "c3b589c9735095c4": [
+    "Zmieniono ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "aktualizacja w drodze",
+  "7c2a49f3e90bab97": "nie zapisano w Cloudflare, T3 Code spróbuje ponownie",
+  "ddf74c645bf6fa59": "Pokaż najnowszą",
+  "ca6685e0a8f76859": "Artefakty · zapis",
+  "8800bba6b1475f42": [
+    "Artefakty · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " notatka"],
+        "few": [["notes"], " notatki"],
+        "many": [["notes"], " notatek"],
+        "other": [["notes"], " notatki"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakty · zapis, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " notatka"],
+        "few": [["notes"], " notatki"],
+        "many": [["notes"], " notatek"],
+        "other": [["notes"], " notatki"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Slajd ", ["number"]],
   "d27c0abf15356201": "Ta przeglądarka nie potrafi rysować slajdów.",
   "687612b219717474": "Podgląd ograniczony do prezentacji od 1 do 500 slajdów.",
@@ -26307,6 +26377,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Pokaż artefakty wątku",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -26338,6 +26409,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakty",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -26598,6 +26670,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Wywołania ", ["model"], " przez aplikacje nie mają ceny"],
   "0701b4cb498eba8a": "Najdroższe wątki",
   "6c9aa89730dc32f3": "Według modelu",
   "354ea2435a38c9a8": "unpriced",

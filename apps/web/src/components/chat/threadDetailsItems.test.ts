@@ -71,6 +71,7 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "sandbox",
+      "artifacts",
       "images",
       "sites",
       "snoozes",

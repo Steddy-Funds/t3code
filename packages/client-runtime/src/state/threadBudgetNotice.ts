@@ -1,8 +1,14 @@
-import type { ScopedThreadRef, ThreadBudgetNotice } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ScopedThreadRef,
+  ThreadBudgetNotice,
+  ThreadBudgetStoppedNotice,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg } from "gt-i18n";
 
 import {
+  budgetAlertWords,
   formatBudgetUsd,
   stoppedAtDueWords,
   stoppedAtMoneyWords,
@@ -34,21 +40,40 @@ export function threadBudgetNoticeLine(
   at: DateTime.Utc,
   format: (iso: string) => string,
   resolve: M = mSource,
+  machineOf?: (environmentId: EnvironmentId) => string | null,
 ): ThreadBudgetNoticeLine {
   if (notice.kind === "stopped" && notice.above !== null) {
     const { title, environmentId, threadId } = notice.above;
-    const words =
-      notice.money === null && notice.due !== null
-        ? resolve(msg`Stopped with ${{ thread: TITLE_PLACE }}, which is past due`)
-        : resolve(msg`Stopped with ${{ thread: TITLE_PLACE }}, which is out of budget`);
+    const machine = machineOf?.(environmentId) ?? null;
+    const name = title === "" ? machine : title;
+    if (name === null) {
+      const before = resolve(msg("Stopped by a budget on another machine"));
+      return { before, link: null, after: "" };
+    }
+    const words = stoppedAboveWords(notice, name === title, resolve);
     const [before = "", after = ""] = words.split(TITLE_PLACE);
-    return { before, link: { title, thread: { environmentId, threadId } }, after };
+    return machineOf !== undefined && machine === null
+      ? { before: `${before}${name}${after}`, link: null, after: "" }
+      : { before, link: { title: name, thread: { environmentId, threadId } }, after };
   }
   return { before: ownNoticeWords(notice, at, format, resolve), link: null, after: "" };
 }
 
 export function threadBudgetNoticeText(line: ThreadBudgetNoticeLine): string {
   return `${line.before}${line.link?.title ?? ""}${line.after}`;
+}
+
+function stoppedAboveWords(
+  { money, due }: ThreadBudgetStoppedNotice,
+  hasTitle: boolean,
+  resolve: M,
+): string {
+  if (!hasTitle) return resolve(msg`Stopped by a budget on ${{ machine: TITLE_PLACE }}`);
+  if (money !== null)
+    return resolve(msg`Stopped with ${{ thread: TITLE_PLACE }}, which is out of budget`);
+  return due === null
+    ? resolve(msg`Stopped by the budget of ${{ thread: TITLE_PLACE }}`)
+    : resolve(msg`Stopped with ${{ thread: TITLE_PLACE }}, which is past due`);
 }
 
 function ownNoticeWords(
@@ -65,7 +90,10 @@ function ownNoticeWords(
   const limit = money === null ? "" : formatBudgetUsd(money.limitUsd);
   const time = notice.due === null ? "" : format(DateTime.formatIso(notice.due.dueAt));
   if (notice.kind === "stopped") {
-    if (money === null) return stoppedAtDueWords(time, resolve);
+    if (money === null)
+      return notice.due === null
+        ? budgetAlertWords("stopped", resolve)
+        : stoppedAtDueWords(time, resolve);
     return notice.due === null
       ? stoppedAtMoneyWords(money, resolve)
       : resolve(

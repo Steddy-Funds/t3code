@@ -6101,6 +6101,88 @@
   "6783923ca6581fcb": "Intentó leer TalkTo",
   "75d7bfffbbe16453": "Salió de TalkTo",
   "519f58bd17a2e607": "Intentó salir de TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Envió ", ["count"], " correo"],
+        "other": ["Envió ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó enviar ", ["count"], " correo"],
+        "other": ["Intentó enviar ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listó los correos",
+  "3c16b46f6baa45a2": "Intentó listar los correos",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó ", ["count"], " correo"],
+        "other": ["Leyó ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer ", ["count"], " correo"],
+        "other": ["Intentó leer ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Respondió a ", ["count"], " correo"],
+        "other": ["Respondió a ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó responder a ", ["count"], " correo"],
+        "other": ["Intentó responder a ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Retiró ", ["count"], " correo"],
+        "other": ["Retiró ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó retirar ", ["count"], " correo"],
+        "other": ["Intentó retirar ", ["count"], " correos"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10838,6 +10920,12 @@
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
   "badd5d18a9ce67c5": "Enviar un mensaje",
+  "852432dcf5037edc": "Enviar un correo",
+  "10501b2cd3dcfe70": "Revisar los correos",
+  "e167afd759e33c58": "Listar los correos",
+  "04884b7e5b417233": "Leer un correo",
+  "845e465e5c37631b": "Responder a un correo",
+  "46e5832c32461557": "Retirar un correo",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": [
     "El color de \"",

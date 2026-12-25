@@ -6049,6 +6049,88 @@
   "6783923ca6581fcb": "Försökte läsa TalkTo",
   "75d7bfffbbe16453": "Lämnade TalkTo",
   "519f58bd17a2e607": "Försökte lämna TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skickade ", ["count"], " mejl"],
+        "other": ["Skickade ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skicka ", ["count"], " mejl"],
+        "other": ["Försökte skicka ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listade mejl",
+  "3c16b46f6baa45a2": "Försökte lista mejl",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste ", ["count"], " mejl"],
+        "other": ["Läste ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa ", ["count"], " mejl"],
+        "other": ["Försökte läsa ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Svarade på ", ["count"], " mejl"],
+        "other": ["Svarade på ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte svara på ", ["count"], " mejl"],
+        "other": ["Försökte svara på ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drog tillbaka ", ["count"], " mejl"],
+        "other": ["Drog tillbaka ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte dra tillbaka ", ["count"], " mejl"],
+        "other": ["Försökte dra tillbaka ", ["count"], " mejl"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10752,6 +10834,12 @@
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
+  "852432dcf5037edc": "Skicka ett mejl",
+  "10501b2cd3dcfe70": "Kontrollera mejl",
+  "e167afd759e33c58": "Lista mejl",
+  "04884b7e5b417233": "Läs ett mejl",
+  "845e465e5c37631b": "Svara på ett mejl",
+  "46e5832c32461557": "Dra tillbaka ett mejl",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": [
     "Färgen för ”",

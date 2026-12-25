@@ -182,6 +182,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread's cost matches the providers' own logs: priced per request, and past turns corrected in the background (`turn_usage_corrections`; builds on #287)                                       | #289                                                             | 32c96db |
 | A turn Claude began by itself is timed and counted once (builds on #289)                                                                                                                         | #291                                                             | 0effafb |
 | Work Claude began by itself is shown at once, not held at the gate for new agent starts                                                                                                          | #292                                                             | 512d30e |
+| A deleted agent's cost stays in its thread's total (builds on #287)                                                                                                                              | #293                                                             | e1d1e41 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

@@ -11,10 +11,11 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   AuthSessionId,
+  EnvironmentId,
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
-import { ensurePeerLinkSessions } from "../auth/peerLinkSessions.ts";
+import { ensurePeerLinkSessions, recordPairedMachine } from "../auth/peerLinkSessions.ts";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
@@ -54,6 +55,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  peerEnvironmentId: Schema.optionalKey(EnvironmentId),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -422,15 +424,25 @@ export const make = Effect.gen(function* () {
   });
 
   const create: AuthSessionRepository["Service"]["create"] = (input) =>
-    createSessionRow(input).pipe(
-      Effect.mapError(
-        toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.create:query",
-          "AuthSessionRepository.create:encodeRequest",
-          { sessionId: input.sessionId },
+    sql
+      .withTransaction(
+        createSessionRow(input).pipe(
+          Effect.andThen(
+            input.peerEnvironmentId === undefined
+              ? Effect.void
+              : recordPairedMachine(sql, input.sessionId, input.peerEnvironmentId),
+          ),
         ),
-      ),
-    );
+      )
+      .pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthSessionRepository.create:query",
+            "AuthSessionRepository.create:encodeRequest",
+            { sessionId: input.sessionId },
+          ),
+        ),
+      );
 
   const createReplacingActive: AuthSessionRepository["Service"]["createReplacingActive"] = (
     input,

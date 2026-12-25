@@ -434,10 +434,11 @@ export const make = Effect.gen(function* () {
     take: flow(take, oneAtATime.withPermits(1), Effect.mapError(failed)),
     lined,
     held: flow(held, Effect.mapError(failed)),
-    keepManaged: (managed) =>
+    keepManaged: Effect.fn("BudgetLinesHere.keepManaged")((managed) =>
       Effect.sync(() => {
         managedElsewhere = managed;
       }),
+    ),
   });
 });
 

@@ -13,7 +13,9 @@ export class BudgetAppKeys extends Context.Service<
   { readonly sync: (overs: ReadonlyArray<BudgetOver>) => Effect.Effect<void> }
 >()("t3/budget/BudgetAppKeys") {}
 
-export const layerNone = Layer.succeed(BudgetAppKeys, { sync: () => Effect.void });
+export const layerNone = Layer.succeed(BudgetAppKeys, {
+  sync: Effect.fn("BudgetAppKeys.sync")(() => Effect.void),
+});
 
 const NO_STOP: ThreadStop = { stopUsd: null, stopAt: null };
 

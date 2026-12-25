@@ -309,6 +309,7 @@ import * as BudgetLinesHttp from "./budget/budgetLinesHttp.ts";
 import * as BudgetLinks from "./budget/BudgetLinks.ts";
 import * as BudgetMachineCosts from "./budget/BudgetMachineCosts.ts";
 import * as BudgetMessages from "./budget/BudgetMessages.ts";
+import * as BudgetMoves from "./budget/BudgetMoves.ts";
 import * as BudgetPauses from "./budget/BudgetPauses.ts";
 import * as BudgetQuickAction from "./budget/BudgetQuickAction.ts";
 import * as BudgetStore from "./budget/BudgetStore.ts";
@@ -1174,7 +1175,8 @@ const layerBudgetLinks = BudgetLinks.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
-const layerThreadBudgets = ThreadBudgetsLive.layer.pipe(
+const layerThreadBudgets = BudgetMoves.layer.pipe(
+  Layer.provideMerge(ThreadBudgetsLive.layer),
   Layer.provide(ThreadBudgetWorker.layer),
   Layer.provideMerge(BudgetLinesHere.layer),
   Layer.provide(

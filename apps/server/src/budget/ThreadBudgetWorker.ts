@@ -318,11 +318,10 @@ export const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ): Effect.fn.Return<BudgetLinesHere.ManagedElsewhere | null> {
     const { thread, budget, standing, isAtWork } = one;
-    const { remoteManager, linkSessionId } = thread;
+    const { linkSessionId } = thread;
     const dueAt = dueOf(budget);
     const manager = managersOf(tree, thread.id).find(({ isArchived }) => !isArchived);
-    const isElsewhere =
-      manager === undefined && remoteManager !== null && remoteManager.environmentId !== hereId;
+    const remoteManager = manager === undefined ? thread.remoteManager : null;
     const managerId = manager?.id ?? remoteManager?.threadId;
     if (dueAt === null || managerId === undefined || !isAtWork) return null;
     const wake = managerWakeOf(budget, standing);
@@ -343,11 +342,14 @@ export const make = Effect.gen(function* () {
             }),
             summary: `"${thread.title}" is late`,
           };
-    if (isElsewhere)
-      return linkSessionId === null
-        ? null
-        : { linkSessionId, environmentId: remoteManager.environmentId, dueAt, late };
-    if (late !== null) yield* messages.wake(managerId, late);
+    if (remoteManager === null) {
+      if (late !== null) yield* messages.wake(managerId, late);
+      return null;
+    }
+    if (linkSessionId === null) return null;
+    if (remoteManager.environmentId !== hereId)
+      return { linkSessionId, environmentId: remoteManager.environmentId, dueAt, late };
+    if (late !== null) yield* links.wakeManagerHere(linkSessionId, late);
     return null;
   });
 

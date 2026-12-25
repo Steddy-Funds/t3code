@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
@@ -46,12 +47,22 @@ const THREADS_AT_ONCE = 500;
 const READS = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
 const STOPS = { runtimeMode: "full-access", interactionMode: "default" } as const;
 
+type LateNotice = ThreadBudgetLinesResult["late"][number];
+
 export class BudgetLinks extends Context.Service<
   BudgetLinks,
-  { readonly sync: (overs: ReadonlyArray<BudgetOver>) => Effect.Effect<void> }
+  {
+    readonly sync: (overs: ReadonlyArray<BudgetOver>) => Effect.Effect<void>;
+    readonly wakeManagerHere: (linkSessionId: string, late: LateNotice) => Effect.Effect<void>;
+    readonly drain: Effect.Effect<void>;
+  }
 >()("t3/budget/BudgetLinks") {}
 
-export const layerNone = Layer.succeed(BudgetLinks, { sync: () => Effect.void });
+export const layerNone = Layer.succeed(BudgetLinks, {
+  sync: Effect.fn("BudgetLinks.sync")(() => Effect.void),
+  wakeManagerHere: Effect.fn("BudgetLinks.wakeManagerHere")(() => Effect.void),
+  drain: Effect.void,
+});
 
 const Lines = Schema.fromJsonString(Schema.Array(ThreadBudgetLine));
 const decodeLines = Schema.decodeUnknownOption(Lines);
@@ -105,7 +116,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const costs = yield* BudgetMachineCosts.BudgetMachineCosts;
   const messages = yield* BudgetMessages.BudgetMessages;
-  const scope = yield* Effect.scope;
+  const settling = yield* FiberSet.make();
   yield* ensureTables(sql).pipe(Effect.orDie);
 
   const memories = new Map<EnvironmentId, MachineMemory>();
@@ -393,6 +404,14 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  const wakeManagerHere = Effect.fn("BudgetLinks.wakeManagerHere")(
+    function* (linkSessionId: string, late: LateNotice) {
+      const [session] = yield* peerLinkSessions(sql, { sessionIds: [linkSessionId] });
+      if (session?.environmentId != null) yield* wakeManagers(session.environmentId, [late]);
+    },
+    Effect.ignoreCause({ log: true }),
+  );
+
   const knownThere = Effect.fnUntraced(function* (environmentId: EnvironmentId, over: BudgetOver) {
     if (over.leftUsd === null || over.leftUsd <= 0) return 0;
     const { machines } = yield* costs.of(over.id, over.machines);
@@ -490,7 +509,7 @@ export const make = Effect.gen(function* () {
           memory.isAtWork = false;
         }),
       ),
-      Effect.forkIn(scope),
+      FiberSet.run(settling),
     );
   });
 
@@ -522,7 +541,11 @@ export const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("thread-budget.links-not-told", { cause })),
   );
 
-  return BudgetLinks.of({ sync });
+  return BudgetLinks.of({
+    sync,
+    wakeManagerHere,
+    drain: FiberSet.awaitEmpty(settling),
+  });
 });
 
 export const layer = Layer.effect(BudgetLinks, make);

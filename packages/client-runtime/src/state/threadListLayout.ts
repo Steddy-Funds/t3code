@@ -546,7 +546,7 @@ export function resolveProjectFolderDot(
       return "attention";
     if (status === "failed") hasFailed = true;
     else if (status === "ready" && hasUnseenCompletion(thread)) hasUnread = true;
-    else if (status === "working" || status === "preparing" || status === "waiting")
+    else if (["working", "preparing", "waiting", "paused", "checking"].includes(status))
       hasWorking = true;
   }
   return hasFailed ? "failed" : hasWorking ? "working" : hasUnread ? "unread" : null;

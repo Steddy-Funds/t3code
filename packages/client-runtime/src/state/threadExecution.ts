@@ -182,6 +182,7 @@ export function presentProviderStarting(input: {
   readonly phase?: string | undefined;
   /** When T3 tries again to start a run that the provider's limit holds, as shown. */
   readonly nextTry?: string | undefined;
+  readonly isBudgetPause?: boolean | undefined;
 }): Pick<
   ThreadRunSummary,
   "providerStartingLabel" | "providerStartingLabelMsg" | "providerStarting"
@@ -194,7 +195,9 @@ export function presentProviderStarting(input: {
       ? msg({ context: "a provider is launching" })`Starting`
       : input.nextTry === undefined
         ? providerStartingPhase(input.phase, name)
-        : msg`Waiting for ${{ provider: name }}'s usage limit, next try: ${{ time: input.nextTry }}`;
+        : input.isBudgetPause
+          ? msg`Paused, budget opens around ${{ time: input.nextTry }}`
+          : msg`Waiting for ${{ provider: name }}'s usage limit, next try: ${{ time: input.nextTry }}`;
   return {
     providerStartingLabel: markedTextEnglish([label]),
     providerStartingLabelMsg: label,
@@ -230,6 +233,7 @@ function providerStarting(
     phase,
     nextTry:
       run.status === "starting" && run.limitedUntil ? formatTime(run.limitedUntil) : undefined,
+    isBudgetPause: run.limitedByBudget,
   });
 }
 

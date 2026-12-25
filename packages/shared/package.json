@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./budgetStop": "./src/budgetStop.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {

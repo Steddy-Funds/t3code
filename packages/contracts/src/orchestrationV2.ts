@@ -973,6 +973,7 @@ export const OrchestrationV2DelegatedCompletionCohort = Schema.Struct({
   /** Reopened for a follow-up after a Stop; the tasks that Stop interrupted still need the Stop note. */
   reopenedAfterStop: Schema.optionalKey(Schema.Literal(true)),
   nextGeneration: PositiveInt,
+  joiningWake: Schema.optionalKey(OrchestrationV2DelegatedCompletionDelivery),
   delivery: Schema.NullOr(OrchestrationV2DelegatedCompletionDelivery),
 });
 export type OrchestrationV2DelegatedCompletionCohort =

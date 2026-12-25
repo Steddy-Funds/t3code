@@ -24,6 +24,7 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "budgetStop"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
@@ -67,6 +68,20 @@ describe("projectThreadAwarenessV2", () => {
           latestRunBackgroundWake,
           pendingBackgroundTasks: [...tasks],
         }),
+      })?.phase,
+    ).toBe(phase);
+  });
+
+  it.each([
+    ["paused", undefined],
+    ["checking", undefined],
+    ["stopped", "failed"],
+  ] as const)("shows a thread the budget has %s as %s", (state, phase) => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status: "failed", budgetStop: { state } }),
       })?.phase,
     ).toBe(phase);
   });

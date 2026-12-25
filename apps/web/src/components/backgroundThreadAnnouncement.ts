@@ -1,3 +1,4 @@
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import type { OrchestrationV2RunStatus, RunId } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
@@ -33,6 +34,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
   readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
   readonly source: Pick<
     SidebarThreadSummary["source"],
+    | "budgetStop"
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
     | "latestRunStopRequested"
@@ -40,6 +42,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
+  if (goesOnByItself(thread.source.budgetStop)) return null;
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||

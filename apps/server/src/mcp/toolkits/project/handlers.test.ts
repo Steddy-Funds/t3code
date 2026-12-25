@@ -18,10 +18,12 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -29,6 +31,7 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import type { ComputeService } from "../../../compute/ComputeService.ts";
 import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
+import * as GatewayKeys from "../../../gatewayBudget/GatewayKeys.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
@@ -72,6 +75,7 @@ const clientLaunchHarness = (input: {
   /** A server with sandboxes, whose runs these are. */
   readonly runs?: Pick<ComputeService["Service"], "runRequest"> &
     Pick<ThreadLaunch.ThreadLaunchService["Service"], "checkRun">;
+  readonly gatewayKeys?: Partial<Context.Service.Shape<typeof GatewayKeys.GatewayKeys>>;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
@@ -207,17 +211,21 @@ const clientLaunchHarness = (input: {
             );
           }
           const launchedThreadId = launch.threadId ?? ThreadId.make("thread:launched");
+          const projection = idleThreadProjection({
+            ...liveThreadShell(launchedThreadId, {
+              runtimeMode: launch.runtimeMode,
+              interactionMode: launch.interactionMode,
+            }),
+            projectId: launch.projectId,
+            title: launch.title,
+            modelSelection: launch.modelSelection ?? modelSelection,
+          });
           return Effect.succeed({
             threadId: launchedThreadId,
-            projection: idleThreadProjection({
-              ...liveThreadShell(launchedThreadId, {
-                runtimeMode: launch.runtimeMode,
-                interactionMode: launch.interactionMode,
-              }),
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection ?? modelSelection,
-            }),
+            projection: {
+              ...projection,
+              thread: { ...projection.thread, gatewayKey: launch.gatewayKey },
+            },
             resumed: false,
           });
         },
@@ -292,6 +300,10 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    Layer.effect(
+      GatewayKeys.GatewayKeys,
+      Effect.map(GatewayKeys.GatewayKeys, (keys) => ({ ...keys, ...input.gatewayKeys })),
+    ),
     input.runs === undefined ? Layer.empty : layerStub({ runRequest: input.runs.runRequest }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -579,6 +591,45 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
           url,
         });
       }
+    }),
+  ),
+);
+
+it.effect("looks for a spare key where the launched thread runs, also on a retry", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const folders: Array<string | undefined> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        workspaceRoot: "/project",
+        runs: { runRequest: () => Effect.die("no run here"), checkRun: () => Effect.void },
+        gatewayKeys: {
+          nameForStart: () => Effect.succeed("spare"),
+          choiceOf: (_instanceId, name, folder) => {
+            folders.push(folder);
+            return Effect.succeed(
+              folder === "/project" && name !== "own"
+                ? { name, url: "https://gateway.example", key: Redacted.make("made-up-key") }
+                : { name: "own" },
+            );
+          },
+        },
+      });
+      const nextOf = Effect.fnUntraced(function* (clientRequestId: string, place?: "sandbox") {
+        const parts = yield* call("t3_thread_launch", {
+          projectId,
+          modelSelection,
+          title: "Long work",
+          clientRequestId,
+          ...(place && { place }),
+        });
+        return (parts.at(-1)!.result as { readonly next?: string }).next;
+      });
+      expect(yield* nextOf("here")).toBeUndefined();
+      expect(yield* nextOf("here")).toBeUndefined();
+      expect(yield* nextOf("in a sandbox", "sandbox")).toContain("no usable key for spare tokens");
+      expect(folders).toEqual(["/project", "/project", undefined]);
     }),
   ),
 );

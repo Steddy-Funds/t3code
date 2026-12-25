@@ -1,3 +1,4 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -518,6 +519,9 @@ function ConnectionsSettingsContent({
       : null,
     m,
   );
+  const nowMs = useNowMinuteMs();
+  const serverNowMs =
+    accessEnvironmentId === null ? nowMs : toServerClock(accessEnvironmentId, nowMs);
   const revokePairingLink = useAtomCommand(authEnvironment.revokePairingLink, {
     reportFailure: false,
   });
@@ -563,6 +567,10 @@ function ConnectionsSettingsContent({
       ),
     );
   })();
+  const knownClientSessions =
+    canReadAccess && authAccessChanges.error === null && authAccessChanges.data?.type === "snapshot"
+      ? desktopClientSessions
+      : null;
   const isLocalBackendNetworkAccessible = desktopBridge
     ? desktopServerExposureState?.mode === "network-accessible"
     : isServerNetworkAccessible({
@@ -881,10 +889,22 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   // on. Older servers have no such setting, and revoking there goes ahead as before.
   const connectApprovalOff =
     accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
-  const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
-    if (connectApprovalOff && canWriteAccess) setPendingConnectRevoke({ title, revoke });
-    else void revoke();
+  const requestRevoke = async (request: ConnectDeviceRevokeRequest, connectDevice: boolean) => {
+    if (connectDevice && connectApprovalOff && canWriteAccess) {
+      setPendingConnectRevoke(request);
+      return;
+    }
+    if (
+      request.notice !== null &&
+      !(await requestConfirmDialog(`${request.title}\n${request.notice}`, {
+        variant: "destructive",
+      }))
+    )
+      return;
+    await request.revoke();
   };
+  const requestConnectRevoke = (title: string, revoke: () => Promise<void>) =>
+    void requestRevoke({ title, notice: null, revoke }, true);
   const requireConnectApproval = () =>
     new Promise<boolean>((resolve) =>
       updateAccessSettings(
@@ -892,61 +912,57 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         { onSaved: () => resolve(true), onFailed: () => resolve(false) },
       ),
     );
-  const requestRevokeClientSession = async (sessionId: ServerClientSessionRecord["sessionId"]) => {
+  const requestRevokeClientSession = (sessionId: ServerClientSessionRecord["sessionId"]) => {
     const session = desktopClientSessions.find((candidate) => candidate.sessionId === sessionId);
-    if (session?.stoppedThreads) {
-      const confirmed = await requestConfirmDialog(
-        [
-          gt`Revoke ${{ name: clientSessionLabel(session) }}?`,
-          gt`${plural(
-            { count: session.stoppedThreads },
-            {
-              one: part`${{ count: session.stoppedThreads }} thread that a budget there stopped goes on in 2 minutes, with its agents.`,
-              other: part`${{ count: session.stoppedThreads }} threads that a budget there stopped go on in 2 minutes, with their agents.`,
-            },
-          )}`,
-        ].join("\n"),
-        { variant: "destructive" },
-      );
-      if (!confirmed) return;
-    }
-    if (session?.subject === CLOUD_CONNECT_SESSION_SUBJECT) {
-      requestConnectRevoke(gt`Revoke ${{ name: connectDeviceName(session, m) }}?`, () =>
-        handleRevokeDesktopClientSession(sessionId),
-      );
-    } else {
-      void handleRevokeDesktopClientSession(sessionId);
-    }
+    if (!session) return;
+    const isConnectDevice = session.subject === CLOUD_CONNECT_SESSION_SUBJECT;
+    const name = isConnectDevice ? connectDeviceName(session, m) : clientSessionLabel(session);
+    void requestRevoke(
+      {
+        title: gt`Revoke ${{ name }}?`,
+        notice: session.stoppedThreads
+          ? gt`${plural(
+              { count: session.stoppedThreads },
+              {
+                one: part`${{ count: session.stoppedThreads }} thread that a budget there stopped goes on in 2 minutes, with its agents.`,
+                other: part`${{ count: session.stoppedThreads }} threads that a budget there stopped go on in 2 minutes, with their agents.`,
+              },
+            )}`
+          : null,
+        revoke: () => handleRevokeDesktopClientSession(sessionId),
+      },
+      isConnectDevice,
+    );
   };
-  const requestRevokeOtherClients = async () => {
-    const stoppedThreads = threadsStoppedByOtherClients(desktopClientSessions);
-    if (stoppedThreads > 0) {
-      const confirmed = await requestConfirmDialog(
-        [
-          gt`Revoke all other clients?`,
-          gt`${plural(
-            { count: stoppedThreads },
-            {
-              one: part`${{ count: stoppedThreads }} thread that a budget on another machine stopped goes on in 2 minutes, with its agents.`,
-              other: part`Up to ${{ count: stoppedThreads }} threads that budgets on other machines stopped go on in 2 minutes, with their agents.`,
-            },
-          )}`,
-        ].join("\n"),
-        { variant: "destructive" },
-      );
-      if (!confirmed) return;
+  const noticeForRevokingOthers = () => {
+    if (knownClientSessions === null) {
+      return accessEnvironment?.serverConfig?.environment.capabilities.threadBudgets === true
+        ? gt`Threads here that budgets on other machines stopped go on in 2 minutes.`
+        : null;
     }
-    const revokesConnectDevices =
+    const stoppedThreads = threadsStoppedByOtherClients(knownClientSessions);
+    return stoppedThreads > 0
+      ? gt`${plural(
+          { count: stoppedThreads },
+          {
+            one: part`${{ count: stoppedThreads }} thread that a budget on another machine stopped goes on in 2 minutes, with its agents.`,
+            other: part`Up to ${{ count: stoppedThreads }} threads that budgets on other machines stopped go on in 2 minutes, with their agents.`,
+          },
+        )}`
+      : null;
+  };
+  const requestRevokeOtherClients = () =>
+    void requestRevoke(
+      {
+        title: gt`Revoke all other clients?`,
+        notice: noticeForRevokingOthers(),
+        revoke: handleRevokeOtherDesktopClients,
+      },
       (connectDevices?.length ?? 0) > 0 ||
-      desktopClientSessions.some(
-        (session) => !session.current && session.subject === CLOUD_CONNECT_SESSION_SUBJECT,
-      );
-    if (revokesConnectDevices) {
-      requestConnectRevoke(gt`Revoke all other clients?`, handleRevokeOtherDesktopClients);
-    } else {
-      void handleRevokeOtherDesktopClients();
-    }
-  };
+        desktopClientSessions.some(
+          (session) => !session.current && session.subject === CLOUD_CONNECT_SESSION_SUBJECT,
+        ),
+    );
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
@@ -1272,9 +1288,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       managed={tailscaleEnabled ? undefined : remoteClientsDenial}
     />
   );
-  const nowMs = useNowMinuteMs();
   const ranOutLinks = desktopClientSessions.filter((session) =>
-    ranOutButStopsThreads(session, nowMs),
+    ranOutButStopsThreads(session, serverNowMs),
   );
   const newestPairingLink = visibleDesktopPairingLinks.find(
     (pairingLink) => pairingLink.id === newestPairingLinkId,
@@ -1293,6 +1308,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       createdPairingCredentials={createdPairingCredentials}
       sharedPairingLinkId={newestPairingLinkId}
       clientSessions={clientSessions}
+      serverNowMs={serverNowMs}
       revokingPairingLinkId={revokingDesktopPairingLinkId}
       revokingClientSessionId={revokingDesktopClientSessionId}
       onRevokePairingLink={handleRevokeDesktopPairingLink}
@@ -1625,13 +1641,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     environmentId={accessEnvironmentId}
                     delegatableScopes={currentSessionScopes ?? []}
                     onPairingLinkCreated={handlePairingLinkCreated}
-                    clientSessions={
-                      canReadAccess &&
-                      authAccessChanges.error === null &&
-                      authAccessChanges.data?.type === "snapshot"
-                        ? desktopClientSessions
-                        : null
-                    }
+                    clientSessions={knownClientSessions}
                     isRevokingOtherClients={isRevokingOtherDesktopClients}
                     onRevokeOtherClients={requestRevokeOtherClients}
                   />

@@ -369,7 +369,7 @@ export function clientSessionLabel({ client, subject }: ServerClientSessionRecor
 const stopsThreads = (session: ServerClientSessionRecord) => (session.stoppedThreads ?? 0) > 0;
 
 export const ranOutButStopsThreads = (session: ServerClientSessionRecord, nowMs: number) =>
-  stopsThreads(session) && Date.parse(session.expiresAt) <= nowMs;
+  stopsThreads(session) && !session.connected && Date.parse(session.expiresAt) <= nowMs;
 
 export function threadsStoppedByOtherClients(
   sessions: ReadonlyArray<ServerClientSessionRecord>,

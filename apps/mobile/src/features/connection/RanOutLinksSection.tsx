@@ -1,3 +1,4 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   atomCommandFailureMessage,
   isAtomCommandInterrupted,
@@ -43,8 +44,10 @@ export function RanOutLinksSection(props: {
   );
   const links =
     access.data?.type === "snapshot" ? access.data.payload.clientSessions.filter(stopsThreads) : [];
-  const nowMs = useNowMinuteMs(links.length > 0);
-  const ranOut = links.filter((link) => DateTime.toEpochMillis(link.expiresAt) <= nowMs);
+  const serverNowMs = toServerClock(props.environmentId, useNowMinuteMs(links.length > 0));
+  const ranOut = links.filter(
+    (link) => !link.connected && DateTime.toEpochMillis(link.expiresAt) <= serverNowMs,
+  );
   if (ranOut.length === 0) return null;
   return (
     <View className="mt-5">

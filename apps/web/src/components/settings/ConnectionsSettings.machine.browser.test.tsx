@@ -159,6 +159,7 @@ function environment(
   label: string,
   target: unknown,
   capable: boolean,
+  config: { readonly capabilities?: object; readonly settings?: object } = {},
 ): FakeEnvironment {
   return {
     environmentId,
@@ -167,9 +168,9 @@ function environment(
     entry: { enabled: true, target },
     connection: { phase: "connected" },
     serverConfig: {
-      settings: {},
+      settings: config.settings ?? {},
       environment: {
-        capabilities: { machineResources: capable },
+        capabilities: { machineResources: capable, ...config.capabilities },
         platform: { os: "linux", machine: "server" },
       },
     },
@@ -283,7 +284,9 @@ describe("ConnectionsSettings machine thresholds on the access view", () => {
 describe("ConnectionsSettings clients whose budgets stop threads here", () => {
   const client = (
     label: string,
-    fields: Partial<Pick<AuthClientSession, "expiresAt" | "stoppedThreads">>,
+    fields: Partial<
+      Pick<AuthClientSession, "connected" | "expiresAt" | "stoppedThreads" | "subject">
+    >,
   ): AuthClientSession => ({
     sessionId: AuthSessionId.make(label),
     subject: label,
@@ -298,10 +301,13 @@ describe("ConnectionsSettings clients whose budgets stop threads here", () => {
     ...fields,
   });
   const ranOut = { expiresAt: DateTime.makeUnsafe("2026-01-02T00:00:00Z") };
-  const setupClients = (...clientSessions: AuthClientSession[]) => {
+  const setupClients = (
+    clientSessions: AuthClientSession[] | null,
+    config?: Parameters<typeof environment>[4],
+  ) => {
     resetConfirmDialogForTests();
     setup({
-      environments: [environment(PRIMARY, "Desk", primaryTarget, false)],
+      environments: [environment(PRIMARY, "Desk", primaryTarget, false, config)],
       scopes: ["access:read", "access:write"],
       clientSessions,
     });
@@ -316,7 +322,7 @@ describe("ConnectionsSettings clients whose budgets stop threads here", () => {
     userEvent.click(page.getByRole("alertdialog").getByRole("button", { name }));
 
   it("shows a link that ran out and still stops threads above the fold, and revokes it only once confirmed", async () => {
-    setupClients(client("Studio", { ...ranOut, stoppedThreads: 3 }));
+    setupClients([client("Studio", { ...ranOut, stoppedThreads: 3 })]);
     await using screen = await render(access);
 
     await expect
@@ -342,11 +348,12 @@ describe("ConnectionsSettings clients whose budgets stop threads here", () => {
   });
 
   it("says how many threads revoking everyone else may free, live links included", async () => {
-    setupClients(
+    setupClients([
       client("Studio", { ...ranOut, stoppedThreads: 1 }),
-      client("Laptop", { stoppedThreads: 2 }),
-    );
+      client("Laptop", { ...ranOut, connected: true, stoppedThreads: 2 }),
+    ]);
     await using screen = await render(access);
+    expect(screen.getByText(/still stops/).all()).toHaveLength(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
     await expect
@@ -364,7 +371,7 @@ describe("ConnectionsSettings clients whose budgets stop threads here", () => {
   });
 
   it("asks nothing where no thread goes on or the server is older", async () => {
-    setupClients(client("Phone", { ...ranOut, stoppedThreads: 0 }), client("Tablet", ranOut));
+    setupClients([client("Phone", { ...ranOut, stoppedThreads: 0 }), client("Tablet", ranOut)]);
     await using screen = await render(access);
 
     await userEvent.click(screen.getByRole("button", { name: /^Authorized clients/ }));
@@ -373,5 +380,41 @@ describe("ConnectionsSettings clients whose budgets stop threads here", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
     await vi.waitFor(() => expect(state.revoked).toHaveLength(2));
     expect(screen.getByText(/still stops/).query()).toBeNull();
+  });
+
+  it("warns without a number while it can't see who is connected", async () => {
+    setupClients(null, { capabilities: { threadBudgets: true } });
+    await using screen = await render(access);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    await expect
+      .element(
+        page
+          .getByRole("alertdialog", { name: "Revoke all other clients?" })
+          .getByText("Threads here that budgets on other machines stopped go on in 2 minutes."),
+      )
+      .toBeVisible();
+    expect(state.revoked).toEqual([]);
+  });
+
+  it("asks once where a T3 Connect device could also sign back in", async () => {
+    setupClients([client("Studio", { subject: "cloud-connect", stoppedThreads: 3 })], {
+      settings: { requireConnectDeviceApproval: false },
+    });
+    await using screen = await render(access);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    const dialog = page.getByRole("alertdialog", { name: "Revoke all other clients?" });
+    await expect
+      .element(
+        dialog.getByText(
+          "Up to 3 threads that budgets on other machines stopped go on in 2 minutes, with their agents.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("checkbox"));
+    await userEvent.click(dialog.getByRole("button", { name: "Revoke" }));
+    await vi.waitFor(() => expect(state.revoked).toEqual(["others"]));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

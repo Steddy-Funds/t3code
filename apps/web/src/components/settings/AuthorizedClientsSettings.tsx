@@ -38,7 +38,6 @@ import {
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
-import { useNowMinuteMs } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
@@ -541,6 +540,7 @@ function ConnectedDurationTooltip({ lastConnectedAt }: { lastConnectedAt: string
 
 type ConnectedClientListRowProps = {
   clientSession: ServerClientSessionRecord;
+  serverNowMs: number;
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
@@ -548,6 +548,7 @@ type ConnectedClientListRowProps = {
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
   clientSession,
+  serverNowMs,
   revokingClientSessionId,
   onRevokeSession,
   canRevoke,
@@ -555,8 +556,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const nowMs = useNowMinuteMs();
-  const stillStopped = ranOutButStopsThreads(clientSession, nowMs)
+  const stillStopped = ranOutButStopsThreads(clientSession, serverNowMs)
     ? (clientSession.stoppedThreads ?? 0)
     : 0;
   const isLive = clientSession.current || clientSession.connected;
@@ -919,6 +919,7 @@ type PairingClientsListProps = {
   createdPairingCredentials: ReadonlyMap<string, string>;
   sharedPairingLinkId: string | null;
   clientSessions: ReadonlyArray<ServerClientSessionRecord>;
+  serverNowMs: number;
   revokingPairingLinkId: string | null;
   revokingClientSessionId: string | null;
   onRevokePairingLink: (id: string) => void;
@@ -936,6 +937,7 @@ export const PairingClientsList = memo(function PairingClientsList({
   createdPairingCredentials,
   sharedPairingLinkId,
   clientSessions,
+  serverNowMs,
   revokingPairingLinkId,
   revokingClientSessionId,
   onRevokePairingLink,
@@ -966,6 +968,7 @@ export const PairingClientsList = memo(function PairingClientsList({
         <ConnectedClientListRow
           key={clientSession.sessionId}
           clientSession={clientSession}
+          serverNowMs={serverNowMs}
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
           canRevoke={canRevokeRow}

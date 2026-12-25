@@ -144,6 +144,8 @@ import * as TalkToHandlers from "./toolkits/talkto/handlers.ts";
 import { hasTalkToServer } from "./resolveAgentTools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { QuickActionsToolkit } from "./toolkits/quickActions/tools.ts";
+import * as QuickActionsHandlers from "./toolkits/quickActions/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1708,6 +1710,10 @@ const layerGatewayBudgetToolkit = servedToolkitRegistration(
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerQuickActionsToolkit = servedToolkitRegistration(
+  QuickActionsToolkit,
+  QuickActionsHandlers.layer,
+);
 const layerTalkToToolkit = servedToolkitRegistration(TalkToToolkit, TalkToHandlers.layer);
 
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
@@ -1846,6 +1852,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerQuickActionsToolkit,
   layerTalkToToolkit,
 );
 

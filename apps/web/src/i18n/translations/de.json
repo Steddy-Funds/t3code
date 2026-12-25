@@ -1454,6 +1454,8 @@
   "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
   "75d7bfffbbe16453": "TalkTo verlassen",
   "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
+  "e4a7f1518d581cbb": "Schnellaktionen angeboten",
+  "bc2470c18eff3d91": "Versucht, Schnellaktionen anzubieten",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3085,6 +3087,7 @@
   "65dacd78e64ee408": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
   "d3136d981487784d": "Dein DNS oder deine Firewall blockiert möglicherweise T3 Connect. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
+  "8926458a96d123cb": "Diese Schnellaktion wird nicht mehr angeboten. Es wurde nichts gesendet.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",

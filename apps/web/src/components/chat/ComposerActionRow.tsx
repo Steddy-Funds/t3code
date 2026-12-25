@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-export interface ComposerActionRowProps {
+interface ComposerActionRowProps {
   readonly actions: ReadonlyArray<ComposerAction>;
   readonly onAction: (action: ComposerAction) => void;
   readonly disabled?: boolean;

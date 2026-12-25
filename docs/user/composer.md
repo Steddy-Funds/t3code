@@ -120,6 +120,20 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
 - Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
+## Quick actions
+
+When an agent ends its turn on a question or an approval, it can offer up to four replies as buttons
+above the composer, such as **Merge it** and **Not yet**. They show on web, desktop and mobile.
+
+- One click sends that reply as your message. Text you had already typed goes along with it, and the
+  chat shows everything that was sent.
+- Only you can click. An agent can offer replies, but it can't pick one. When you approve something
+  this way, what counts is the text on the button.
+- The buttons go away when you send a message or the agent starts another turn. If the agent
+  replaced them just before your click, nothing is sent and you see the new ones.
+- They are greyed out while you are offline or while an approval or a question is open. People who can only
+  view the thread don't see them.
+
 ## Review notes from the agent
 
 When an agent changes something you should weigh before it ships, such as a shared default or a

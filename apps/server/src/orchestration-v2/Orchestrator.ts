@@ -102,7 +102,6 @@ import {
   RuntimeRequestId,
   ThreadLinkedPullRequest,
   ThreadId,
-  ThreadQuickActions,
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
@@ -539,7 +538,7 @@ const withoutSenderMarks = <
 
 export class OrchestratorQuickActionNotOfferedError extends Schema.TaggedError<OrchestratorQuickActionNotOfferedError>()(
   "OrchestratorQuickActionNotOfferedError",
-  { commandId: CommandId, threadId: ThreadId, offered: Schema.NullOr(ThreadQuickActions) },
+  { commandId: CommandId, threadId: ThreadId },
 ) {
   override get message(): string {
     return "The quick actions changed, so nothing was sent.";
@@ -5714,7 +5713,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorQuickActionNotOfferedError({
         commandId: command.commandId,
         threadId: command.threadId,
-        offered: outcome.offered,
       });
     }
     if (outcome.thread !== thread) {

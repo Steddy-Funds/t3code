@@ -116,6 +116,30 @@ describe("Spec: a turn whose session kept its old gateway key", () => {
     },
   );
 
+  it.effect("counts alone when the one before it was answered on the old key too", () => {
+    let isKept = false;
+    return keptStory("kept-key-answered-before", () => isKept)(
+      ...agentsTurn,
+      setKept(() => {
+        isKept = true;
+      }),
+      Story.when(Thread.send(chat, "Answered on the old key")),
+      Story.turnStarts(chat, "Answered on the old key"),
+      Story.emit(Provider.turnCompleted(chat)),
+      Story.when(Thread.send(chat, "Refused on it")),
+      Story.turnStarts(chat, "Refused on it"),
+      Story.when(Thread.queue(chat, "Waiting")),
+      Story.emit(Provider.turnFailed(chat, refused)),
+      setKept(() => {
+        isKept = false;
+      }),
+      Story.advance("61 seconds"),
+      Story.turnStarts(chat, "Waiting"),
+      Story.emit(Provider.turnCompleted(chat)),
+      keysOfRuns(["own", "own", "own", "user"]),
+    );
+  });
+
   it.effect.each([
     [
       "all of it once the session is free",
@@ -152,7 +176,11 @@ describe("Spec: a turn whose session kept its old gateway key", () => {
         Story.turnStarts(chat, "Second from a person"),
         Story.emit(staysKept ? Provider.turnFailed(chat, refused) : Provider.turnCompleted(chat)),
         ...(staysKept
-          ? [Story.advance("10 minutes")]
+          ? [
+              Story.advance("10 minutes"),
+              Story.when(Thread.resumeQueue(chat)),
+              Story.rejected("OrchestratorDispatchError", /Continue the limited thread/),
+            ]
           : [
               Story.turnStarts(chat, "Third from a person"),
               Story.emit(Provider.turnCompleted(chat)),

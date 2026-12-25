@@ -3101,8 +3101,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
     instanceId: ModelSelection["instanceId"],
   ) {
-    const ownRuns = runs.filter((run) => run.providerInstanceId === instanceId);
-    const limited = latestExecutedRun(ownRuns);
+    const limited = latestExecutedRun(runs.filter((run) => run.providerInstanceId === instanceId));
     const failure = latestRootProviderFailure(limited, turnItems);
     if (limited === null || (failure?.outage !== "key_budget" && failure?.causeUnread !== true))
       return false;
@@ -3115,8 +3114,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (name === (limited.gatewayKey ?? "own")) return false;
     const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
     if (limited.keptGatewayKey) {
-      const before = latestExecutedRun(ownRuns.filter((run) => run.id !== limited.id));
-      if (before?.keptGatewayKey) return false;
+      const allRuns = yield* projectionStore.getThreadRecords(thread.id, ["runs"]).pipe(
+        Effect.map((records) => records.runs),
+        Effect.orElseSucceed(() => runs),
+      );
+      const before = latestExecutedRun(
+        allRuns.filter((run) => run.providerInstanceId === instanceId && run.id !== limited.id),
+      );
+      if (before?.keptGatewayKey && before.status === "failed") return false;
       const endedAt = limited.completedAt ?? limited.requestedAt;
       const since = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt);
       if (isBusy || since < KEPT_KEY_PAUSE_MS) {

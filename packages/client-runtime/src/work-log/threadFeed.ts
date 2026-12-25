@@ -9,6 +9,7 @@ import {
 } from "../turnFoldReplies.ts";
 import {
   turnItemIsWithdrawnReply,
+  turnItemRepeatsBudgetStop,
   turnItemIsWorkspacePreparation,
 } from "../state/turnItemPresentation.ts";
 import { formatSubagentDisplayTitle, subagentGroupSummary } from "../state/subagentDisplay.ts";
@@ -1797,7 +1798,9 @@ function deriveThreadFeedRunFolds(
       runId === activeRunId ||
       (runlessWorkActive && runId === runlessKey) ||
       // A stopped run stays itemized only until a newer run starts.
-      (stopped && (latestRun === null || latestRun.runId === runId)) ||
+      (latestRun === null
+        ? stopped
+        : latestRun.runId === runId && (stopped || latestRun.status === "interrupted")) ||
       feedRunGroupIsStreaming(group)
     ) {
       continue;
@@ -1878,10 +1881,7 @@ function deriveThreadFeedRunFolds(
       return total === null || spanMs === null ? null : total + spanMs;
     }, 0);
     const duration = elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
-    const interrupted =
-      stopped ||
-      (latestRunMatches &&
-        (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
+    const interrupted = stopped || (latestRunMatches && latestRun.status === "cancelled");
     const label = interrupted
       ? duration
         ? resolve(msg`You stopped after ${{ duration }}`)
@@ -3534,7 +3534,7 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    if (turnItemIsWithdrawnReply(item)) continue;
+    if (turnItemIsWithdrawnReply(item) || turnItemRepeatsBudgetStop(item)) continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&

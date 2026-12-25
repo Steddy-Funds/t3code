@@ -1962,14 +1962,16 @@ describe("v2 run and attempt history", () => {
   });
 
   it.each([
-    [false, "interrupted", 5, "You stopped after 5s"],
+    [false, "interrupted", 5, "You stopped after 5s", "Stopped by user"],
+    [true, "interrupted", 5, "You stopped after 5s", "Paused: this machine is under load"],
+    [true, "interrupted", 5, "Worked for 5s", "Paused by a budget"],
     // The turn runs until its stop lands; a background command that finished later adds nothing.
-    [false, "completed", 9, "You stopped after 5s"],
+    [false, "completed", 9, "You stopped after 5s", "Stopped by user"],
     // A restart cancels the command without a stop event.
-    [false, "cancelled", 7, "Worked for 7s"],
+    [false, "cancelled", 7, "Worked for 7s", null],
   ] as const)(
-    "folds a stopped turn once a newer turn has run after it (stop requested first: %s, last work %s)",
-    (requestedFirst, lastWorkStatus, lastWorkEnd, expectedLabel) => {
+    "folds a stopped turn once a newer turn has run after it (stop requested first: %s, last work %s until %s: %s, %s)",
+    (requestedFirst, lastWorkStatus, lastWorkEnd, expectedLabel, reason) => {
       const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
       const work = (id: string, runId: string, second: number, endedSecond?: number) => ({
         id,
@@ -2041,7 +2043,7 @@ describe("v2 run and attempt history", () => {
             completedAt: null,
             updatedAt: {},
             type,
-            message: "Stopped",
+            message: reason,
           },
         } as never,
       });
@@ -2074,6 +2076,9 @@ describe("v2 run and attempt history", () => {
       expect(rows.find((row) => row.id === "turn-fold:turn-1")).toMatchObject({
         label: expectedLabel,
       });
+      expect(rows.some((row) => row.id === "run_interrupt_result")).toBe(
+        reason !== null && reason !== "Paused by a budget",
+      );
     },
   );
 });

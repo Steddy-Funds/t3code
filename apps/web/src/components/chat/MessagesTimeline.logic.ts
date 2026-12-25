@@ -26,6 +26,7 @@ import {
   IDLE_COMPACTION_TITLES,
 } from "@t3tools/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
+import { turnItemRepeatsBudgetStop } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
@@ -1472,6 +1473,7 @@ function deriveTurnFolds(input: {
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
+  const runIdsStoppedByBudget = new Set<RunId>();
   // Interrupt events stay out of turn groups, but a stopped turn ran until its stop landed.
   const stoppedAtByRunId = new Map<RunId, string>();
   for (const entry of input.timelineEntries) {
@@ -1483,6 +1485,7 @@ function deriveTurnFolds(input: {
     ) {
       const { runId } = entry.projectedItem.item;
       interruptedRunIds.add(runId);
+      if (turnItemRepeatsBudgetStop(entry.projectedItem.item)) runIdsStoppedByBudget.add(runId);
       if (entry.projectedItem.item.type === "run_interrupt_result") {
         stoppedAtByRunId.set(
           runId,
@@ -1568,7 +1571,7 @@ function deriveTurnFolds(input: {
     }
 
     const isStoppedTurn =
-      interruptedRunIds.has(runId) ||
+      (interruptedRunIds.has(runId) && !runIdsStoppedByBudget.has(runId)) ||
       (input.latestRun?.runId === runId && input.latestRun.status === "interrupted");
     // A turn cut short by a steer leaves trailing work entries behind its
     // terminal message — take whichever ended last. A subagent card after it was
@@ -2466,6 +2469,13 @@ export function deriveMessagesTimelineRows(
         agents: agentsByRun.get(turnFold.runId),
         expanded,
       });
+    }
+
+    if (
+      timelineEntry.kind === "event" &&
+      turnItemRepeatsBudgetStop(timelineEntry.projectedItem.item)
+    ) {
+      continue;
     }
 
     // A stopped compaction's own divider already says it stopped.

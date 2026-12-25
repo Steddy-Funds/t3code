@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  BUDGET_PAUSE_INTERRUPT_REASON,
   CommandId,
   EnvironmentId,
   EventId,
@@ -598,6 +599,32 @@ it.effect("a set while the run's sandbox is made is rejected; once it stands, it
     yield* pause(threadId, run!.id, "episode:2");
     const { thread } = yield* orchestrator.getThreadProjection(threadId);
     assert.equal(thread.pause?.cutRunId, run!.id);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect("a turn a budget cuts before its provider starts says that the budget did it", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:budget-pause-before-start");
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    yield* orchestrator.dispatch({
+      type: "thread.pause.add",
+      commandId: CommandId.make("pause:budget-before-start"),
+      threadId,
+      cause: { type: "budget", id: "budget:1", at: PAUSED_AT },
+    });
+    assert.deepEqual(
+      (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap((item) =>
+        item.type === "run_interrupt_request" || item.type === "run_interrupt_result"
+          ? [[item.type, item.message]]
+          : [],
+      ),
+      [
+        ["run_interrupt_request", BUDGET_PAUSE_INTERRUPT_REASON],
+        ["run_interrupt_result", BUDGET_PAUSE_INTERRUPT_REASON],
+      ],
+    );
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 

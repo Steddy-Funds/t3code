@@ -465,6 +465,64 @@ it("keeps the interrupted row for a compaction stopped before its provider start
   ).toContain("run_interrupt_result");
 });
 
+it("leaves saying that a budget stopped the run to the budget's own line", () => {
+  const nextRunId = RunId.make("run-2");
+  const feed = (reason: string) =>
+    buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(
+        {
+          ...base("interrupt-result", "2026-06-20T00:00:04.000Z", 2),
+          type: "run_interrupt_result",
+          status: "interrupted",
+          message: reason,
+        },
+        2,
+      ),
+      projected(
+        {
+          ...base("notice", "2026-06-20T00:00:04.000Z", 3),
+          type: "system_notice",
+          message: "Stopped at its due date",
+        },
+        3,
+      ),
+    ]);
+  const shown = (reason: string, latestRunId: RunId, status: "interrupted" | "completed") =>
+    deriveThreadFeedPresentation(
+      feed(reason),
+      {
+        runId: latestRunId,
+        status,
+        startedAt: "2026-06-20T00:00:01.000Z",
+        completedAt: "2026-06-20T00:00:04.000Z",
+      },
+      new Set(),
+    ).flatMap((entry) =>
+      entry.type === "activity-group"
+        ? entry.activities.map((activity) => activity.projectedItem.item.type)
+        : entry.type === "run-fold"
+          ? [entry.label]
+          : [],
+    );
+
+  const inFeed = (reason: string) =>
+    feed(reason).flatMap((entry) =>
+      entry.type === "activity-group"
+        ? entry.activities.map((activity) => activity.projectedItem.item.type)
+        : [],
+    );
+
+  expect(inFeed("Paused: this machine is under load")).toContain("run_interrupt_result");
+  expect(inFeed("Paused by a budget")).not.toContain("run_interrupt_result");
+  expect(shown("Paused by a budget", runId, "interrupted")).toEqual([
+    "command_execution",
+    "system_notice",
+  ]);
+  expect(shown("Paused by a budget", nextRunId, "completed")[0]).toMatch(/^Worked for/);
+});
+
 it("folds a stopped run once a newer run has finished after it", () => {
   const nextRunId = RunId.make("run-2");
   const next = (item: OrchestrationV2TurnItem) => ({ ...item, runId: nextRunId });

@@ -1,4 +1,5 @@
 import {
+  BUDGET_PAUSE_INTERRUPT_REASON,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
@@ -20,6 +21,9 @@ export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): b
           item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE)))
   );
 }
+
+export const turnItemRepeatsBudgetStop = (item: OrchestrationV2TurnItem): boolean =>
+  item.type === "run_interrupt_result" && item.message === BUDGET_PAUSE_INTERRUPT_REASON;
 
 /** A reply the provider withdrew after a retry replaced it; it has nothing to show. */
 export function turnItemIsWithdrawnReply(item: OrchestrationV2TurnItem): boolean {

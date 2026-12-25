@@ -1,5 +1,6 @@
 import {
   isPaused,
+  BUDGET_PAUSE_INTERRUPT_REASON,
   LOAD_PAUSE_INTERRUPT_REASON,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PauseContinuation,
@@ -109,7 +110,7 @@ export const pausedTaskNext = (pause: Pause, cancelIfPausedCall: string): string
 };
 
 export const pauseInterruptReason = (cause: Cause): string =>
-  cause.type === "load" ? LOAD_PAUSE_INTERRUPT_REASON : "Paused: a budget is used up";
+  cause.type === "load" ? LOAD_PAUSE_INTERRUPT_REASON : BUDGET_PAUSE_INTERRUPT_REASON;
 
 export interface PauseCut {
   readonly runId: RunId;

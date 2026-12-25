@@ -18,6 +18,7 @@ import {
   type ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
+import { newThreadPick } from "@t3tools/shared/namedProviderInstance";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
@@ -368,6 +369,27 @@ export function projectSettingsOf(config: ServerConfig | null, project: Environm
   ).settings;
 }
 
+const pickOn = (
+  config: ServerConfig | null,
+  project: EnvironmentProject | null,
+  selection: ModelSelection,
+) =>
+  config === null
+    ? selection
+    : newThreadPick({
+        settings: config.settings,
+        providers: config.providers,
+        projectId: project?.id ?? null,
+        selection,
+      });
+
+export const newThreadModel = (
+  config: ServerConfig | null,
+  project: EnvironmentProject | null,
+  pick: ModelSelection | undefined,
+): ModelSelection | null =>
+  pick ? pickOn(config, project, pick) : defaultNewThreadModel(config, project);
+
 /**
  * The model a new thread starts on when the composer has no pick, as apps/mobile resolves it:
  * the project's default, else the provider default, swapped for the fallback while its limit is
@@ -379,7 +401,9 @@ export function defaultNewThreadModel(
 ): ModelSelection | null {
   const settings = projectSettingsOf(config, project);
   const options = buildModelOptions(config, null, project?.id ?? null);
-  const projectDefault = settings.defaultModelSelection ?? null;
+  const projectDefault = settings.defaultModelSelection
+    ? pickOn(config, project, settings.defaultModelSelection)
+    : null;
   const usableDefault =
     projectDefault !== null && findModelOption(config, options, projectDefault) !== null
       ? projectDefault
@@ -447,7 +471,7 @@ export async function startNewChat(input: {
   const settings = appAtomRegistry.get(
     composerSettingsAtom({ environmentId, threadId: draft.threadId }),
   );
-  const modelSelection = settings.modelSelection ?? defaultNewThreadModel(config, project);
+  const modelSelection = newThreadModel(config, project, settings.modelSelection);
   if (modelSelection === null) {
     return { failure: mNow(msg("No model is available on this environment.")) };
   }

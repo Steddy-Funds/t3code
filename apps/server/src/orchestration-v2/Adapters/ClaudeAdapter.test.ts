@@ -11675,11 +11675,9 @@ describe("ClaudeAdapter sandbox threads", () => {
     {
       version = "2.1.290",
       modelSelection = CLAUDE_TEST_MODEL_SELECTION,
-      gatewayKey,
-    }: {
-      readonly version?: string;
-      readonly modelSelection?: typeof CLAUDE_TEST_MODEL_SELECTION;
-      readonly gatewayKey?: string;
+      gatewayKey = "",
+      environment = {},
+      claudeSettings = {},
     } = {},
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -11688,6 +11686,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       `${home}/.credentials.json`,
       '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh","expiresAt":3600000}}',
     );
+    yield* fileSystem.writeFileString(`${home}/settings.json`, JSON.stringify(claudeSettings));
     const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
     const offered: Array<SDKUserMessage> = [];
     let closed = 0;
@@ -11699,7 +11698,7 @@ describe("ClaudeAdapter sandbox threads", () => {
         homePath: home,
         launchArgs: "--add-dir /host --permission-mode bypassPermissions",
       },
-      environment: { UNRELATED_SECRET: "host-secret" },
+      environment: { UNRELATED_SECRET: "host-secret", ...environment },
       attachmentsDir: home,
       stateDir: home,
       fileSystem,
@@ -11750,7 +11749,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       interactionMode: "default",
       cwd: null,
       compute,
-      ...(gatewayKey !== undefined && { gatewayKey: Redacted.make(gatewayKey) }),
+      ...(gatewayKey !== "" && { gatewayKey: Redacted.make(gatewayKey) }),
     });
     const session = {
       threadId,
@@ -11836,6 +11835,23 @@ describe("ClaudeAdapter sandbox threads", () => {
       });
       assert.include(JSON.stringify(offered[0]?.message.content), "Look at @notes.md");
       assert.isTrue(offered[0]?.client_composed);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts Claude on the provider's own key and leaves the settings' key helper out", () =>
+    Effect.gen(function* () {
+      const { runtime, input, opened } = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        {
+          environment: { ANTHROPIC_AUTH_TOKEN: "own-key" },
+          claudeSettings: { apiKeyHelper: "/host/print-key" },
+        },
+      );
+      yield* runtime.startTurn(input);
+      const { env, settings, settingSources } = opened[0]!;
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, "own-key");
+      assert.notProperty(settings, "apiKeyHelper");
+      assert.deepEqual(settingSources, []);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -11966,10 +11982,18 @@ describe("ClaudeAdapter sandbox threads", () => {
     Effect.gen(function* () {
       const { runtime, input, session, opened } = yield* startBound(
         { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
-        { gatewayKey: "made-up-spare-key" },
+        {
+          gatewayKey: "made-up-spare-key",
+          environment: { ANTHROPIC_AUTH_TOKEN: "own-key" },
+          claudeSettings: {
+            apiKeyHelper: "/host/print-key",
+            env: { ANTHROPIC_API_KEY: "settings-key" },
+          },
+        },
       );
       yield* runtime.startTurn(input);
       assert.equal(opened[0]!.env?.ANTHROPIC_AUTH_TOKEN, "made-up-spare-key");
+      assert.notMatch(JSON.stringify(opened), /own-key|settings-key|print-key/);
       assert.isTrue(yield* runtime.continuesCompute!(session));
       const { gatewayKey: _key, ...ownKey } = session.runtimePolicy;
       for (const runtimePolicy of [

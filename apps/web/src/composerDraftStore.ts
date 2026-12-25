@@ -66,6 +66,7 @@ import {
 } from "@t3tools/shared/model";
 import {
   draftModelPickRunsOnThread,
+  newThreadPick,
   type ProviderInstances,
 } from "@t3tools/shared/namedProviderInstance";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -1402,6 +1403,24 @@ function composerModelIdentity(
       (entry) => entry.slug === model,
     );
   return isCustom ? model : normalizeModelSlug(model, input.selectedProvider);
+}
+
+export function newThreadDraftModelState<
+  Draft extends Pick<ComposerThreadDraftState, "modelSelectionByProvider" | "activeProvider">,
+>(draft: Draft, on: Omit<Parameters<typeof newThreadPick>[0], "selection">): Draft {
+  const picked = draft.activeProvider && draft.modelSelectionByProvider[draft.activeProvider];
+  if (!picked) return draft;
+  const selection = newThreadPick({ ...on, selection: picked });
+  return selection === picked
+    ? draft
+    : {
+        ...draft,
+        activeProvider: selection.instanceId,
+        modelSelectionByProvider: {
+          ...draft.modelSelectionByProvider,
+          [selection.instanceId]: selection,
+        },
+      };
 }
 
 export function deriveEffectiveComposerModelState(input: {

@@ -13970,6 +13970,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       requested: ReadonlyArray<ThreadId>,
       options?: { readonly alone?: boolean },
     ) {
+      if (requested.length === 0)
+        return { threads: new Map(), providerTurns: [], toolCalls: new Map(), remoteThreads: [] };
       const alone = options?.alone === true;
       const threads = new Map<ThreadId, ProjectionUsageThread>();
       const moved: ProjectionUsageRemoteThread[] = [];

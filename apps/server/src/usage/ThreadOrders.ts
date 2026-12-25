@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId, threadMoveMessageId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,12 +30,17 @@ export interface OrderSenders {
 
 export interface ThreadManagers {
   readonly here: ReadonlySet<ThreadId>;
-  readonly elsewhere: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
+  readonly elsewhere: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  }>;
 }
 
 const RunIds = Schema.fromJsonString(Schema.Array(RunId));
 const decodeRunIds = Schema.decodeUnknownEffect(RunIds);
 const encodeRunIds = Schema.encodeEffect(RunIds);
+
+const OWN_BACKGROUND_WORK = ["background_task", "background_command", "command", "subagent"];
 
 const messageField = (sql: SqlClient.SqlClient, path: string, table = "m") =>
   sql.literal(
@@ -103,6 +108,8 @@ const messageOrders = (
         WHERE first.thread_id = m.thread_id AND first.role = 'user'
         ORDER BY first.created_at, first.message_id
         LIMIT 1
+      ) AND NOT EXISTS (
+        SELECT 1 FROM purged_thread_orders purged WHERE purged.thread_id = m.thread_id
       ) AS started_thread
     FROM orchestration_v2_projection_messages m
     LEFT JOIN orchestration_v2_projection_runs run
@@ -130,16 +137,20 @@ const continuedRuns = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<Thread
         json_extract(run.payload_json, '$.restartContinuationOfRunId'),
         json_extract(run.payload_json, '$.manualContinuationOfRunId'),
         json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
-        (
-          SELECT json_extract(m.payload_json, '$.delegatedCompletion.parentRunId')
-          FROM orchestration_v2_projection_messages m
-          WHERE m.message_id = json_extract(run.payload_json, '$.userMessageId')
-        ),
-        CASE WHEN substr(
-          json_extract(run.payload_json, '$.userMessageId'),
-          1,
-          ${LOAD_PAUSE_CONTINUATION_ID_PREFIX.length}
-        ) = ${LOAD_PAUSE_CONTINUATION_ID_PREFIX} THEN (
+        json_extract(opener.payload_json, '$.delegatedCompletion.parentRunId'),
+        json_extract(opener.payload_json, '$.notification.sourceRunId'),
+        CASE WHEN json_extract(opener.payload_json, '$.notification.source.kind')
+            IN ${sql.in(OWN_BACKGROUND_WORK)}
+          OR (
+            json_extract(opener.payload_json, '$.notification.source.kind') = 'monitor'
+            AND json_extract(opener.payload_json, '$.notification.source.pullRequest') IS NULL
+          )
+          OR substr(
+            json_extract(run.payload_json, '$.userMessageId'),
+            1,
+            ${LOAD_PAUSE_CONTINUATION_ID_PREFIX.length}
+          ) = ${LOAD_PAUSE_CONTINUATION_ID_PREFIX}
+        THEN (
           SELECT paused.run_id FROM orchestration_v2_projection_runs paused
           WHERE paused.thread_id = run.thread_id AND paused.ordinal < run.ordinal
             AND json_extract(paused.payload_json, '$.startedAt') IS NOT NULL
@@ -148,6 +159,8 @@ const continuedRuns = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<Thread
         ) END
       ) AS continues
     FROM orchestration_v2_projection_runs run
+    LEFT JOIN orchestration_v2_projection_messages opener
+      ON opener.message_id = json_extract(run.payload_json, '$.userMessageId')
     WHERE run.thread_id IN ${sql.in(threadIds)}
   )
   WHERE continues IS NOT NULL
@@ -333,6 +346,7 @@ const make = Effect.gen(function* () {
     threadIds: ReadonlyArray<ThreadId>,
   ) {
     const above = new Map<ThreadId, ThreadAddress | null>();
+    const departedTo = new Map<ThreadId, ThreadManagers["elsewhere"][number]>();
     let frontier = threadIds;
     while (frontier.length > 0) {
       const rows = yield* sql<{
@@ -341,8 +355,13 @@ const make = Effect.gen(function* () {
         readonly sender_id: string | null;
         readonly from_environment: string | null;
         readonly from_thread: string | null;
+        readonly to_environment: string | null;
+        readonly to_thread: string | null;
       }>`
         SELECT t.thread_id,
+          json_extract(t.payload_json, '$.handoff.environmentId') AS to_environment,
+          CASE WHEN json_extract(t.payload_json, '$.handoff.state') = 'departed'
+            THEN json_extract(t.payload_json, '$.handoff.threadId') END AS to_thread,
           json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
           ${senderThreadId(sql)} AS sender_id,
           json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS from_environment,
@@ -360,6 +379,11 @@ const make = Effect.gen(function* () {
       for (const id of frontier) above.set(id, null);
       for (const row of rows) {
         const id = ThreadId.make(row.thread_id);
+        if (row.to_environment !== null && row.to_thread !== null)
+          departedTo.set(id, {
+            environmentId: EnvironmentId.make(row.to_environment),
+            threadId: ThreadId.make(row.to_thread),
+          });
         const manager = row.parent_id ?? row.sender_id;
         above.set(
           id,
@@ -394,9 +418,10 @@ const make = Effect.gen(function* () {
         }
         const elsewhere =
           at === null || at.environmentId === null
-            ? null
-            : { environmentId: at.environmentId, threadId: at.threadId };
-        return [id, { here, elsewhere }];
+            ? []
+            : [{ environmentId: at.environmentId, threadId: at.threadId }];
+        const departed = [...here].flatMap((manager) => departedTo.get(manager) ?? []);
+        return [id, { here, elsewhere: [...elsewhere, ...departed] }];
       }),
     );
   }, NodeSqliteClient.readOnly);
@@ -409,14 +434,23 @@ const make = Effect.gen(function* () {
       readonly sender_id: string | null;
     }>`
       SELECT t.thread_id,
-        COALESCE(purged.environment_id, ${messageField(sql, "$.linkedSender.environmentId", "first")})
-          AS environment_id,
-        COALESCE(purged.sender_thread_id, ${messageField(sql, SENDER_ELSEWHERE, "first")})
-          AS sender_id
+        COALESCE(
+          ${messageField(sql, "$.linkedSender.environmentId", "arrival")},
+          purged.environment_id,
+          ${messageField(sql, "$.linkedSender.environmentId", "first")}
+        ) AS environment_id,
+        COALESCE(
+          ${messageField(sql, SENDER_ELSEWHERE, "arrival")},
+          purged.sender_thread_id,
+          ${messageField(sql, SENDER_ELSEWHERE, "first")}
+        ) AS sender_id
       FROM orchestration_v2_projection_threads t
       LEFT JOIN purged_thread_orders purged
         ON purged.thread_id = t.thread_id AND purged.started_thread = 1
           AND purged.environment_id <> ''
+      LEFT JOIN orchestration_v2_projection_messages arrival
+        ON arrival.thread_id = t.thread_id
+          AND arrival.message_id IN ${sql.in(threadIds.map(threadMoveMessageId))}
       LEFT JOIN orchestration_v2_projection_messages first ON first.message_id = (
         SELECT message_id FROM orchestration_v2_projection_messages
         WHERE thread_id = t.thread_id AND role = 'user'

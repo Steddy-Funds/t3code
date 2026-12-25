@@ -84,27 +84,29 @@ const layerWire = (wire: Wire) =>
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const layerThreads = Layer.mergeAll(
-  Layer.succeed(ThreadManagementService.ThreadManagementService, {
-    getThreadShell: (threadId: ThreadId) =>
-      Effect.succeed({
-        id: threadId,
-        title: "Paint the door",
-        projectId: ProjectId.make("project-1"),
-        modelSelection: { model: "claude-opus-5-6" },
-      }),
-  } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
-  Layer.succeed(ProjectService.ProjectService, {
-    getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),
-  } as unknown as ProjectService.ProjectService["Service"]),
-  Layer.succeed(HtmlRender.HtmlRender, {
-    prepare: (html: string) => Effect.succeed(html),
-  } as unknown as HtmlRender.HtmlRender["Service"]),
-);
+const layerThreads = (named: { title: string }) =>
+  Layer.mergeAll(
+    Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      getThreadShell: (threadId: ThreadId) =>
+        Effect.succeed({
+          id: threadId,
+          title: named.title,
+          projectId: ProjectId.make("project-1"),
+          modelSelection: { model: "claude-opus-5-6" },
+        }),
+    } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
+    Layer.succeed(ProjectService.ProjectService, {
+      getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),
+    } as unknown as ProjectService.ProjectService["Service"]),
+    Layer.succeed(HtmlRender.HtmlRender, {
+      prepare: (html: string) => Effect.succeed(html),
+    } as unknown as HtmlRender.HtmlRender["Service"]),
+  );
 
 export const senderMachine = (mailboxIs?: EnvironmentId) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
+    const thread = { title: "Paint the door" };
     const machine = yield* Layer.build(
       Layer.mergeAll(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-sender-test-" }),
@@ -114,7 +116,7 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerThreads,
+        layerThreads(thread),
       ).pipe(
         Layer.provideMerge(
           layerLinkingEnvironment(
@@ -164,6 +166,7 @@ export const senderMachine = (mailboxIs?: EnvironmentId) =>
 
     return {
       wire,
+      thread,
       links,
       start,
       stateDir,

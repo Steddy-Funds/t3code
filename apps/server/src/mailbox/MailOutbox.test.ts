@@ -3,6 +3,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   type MailFile,
   MailFileHash,
   MailFileName,
@@ -270,13 +271,27 @@ describe("what an agent sends", () => {
     onTwoMachines(
       Effect.gen(function* () {
         const { desk, laptop } = yield* linkedMachines;
-        const { outbox, until } = yield* laptop.start;
+        const { outbox, store, until } = yield* laptop.start;
         laptop.wire.state = "down";
-        const request = { caller: agent, draft: picksAColour, clientRequestId: "one" };
+        const thread = {
+          environmentId: EnvironmentId.make("environment-laptop"),
+          threadId: agent.threadId,
+        };
+        const request = {
+          caller: agent,
+          draft: { ...picksAColour, about: [thread] },
+          clientRequestId: "one",
+        };
         const [first, again] = yield* Effect.all([outbox.send(request), outbox.send(request)], {
           concurrency: 2,
         });
         assert.strictEqual(first.id, again.id);
+        laptop.thread.title = "Paint the gate";
+        assert.strictEqual((yield* outbox.send(request)).id, first.id);
+        const sent = yield* store.mail(first.id);
+        assert.deepStrictEqual(sent?.envelope.draft.about, [
+          { ...thread, title: "Paint the door" },
+        ]);
         const reused = yield* outbox
           .send({ ...request, draft: { ...picksAColour, title: "Another" } })
           .pipe(Effect.flip);

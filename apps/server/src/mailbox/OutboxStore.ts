@@ -123,7 +123,7 @@ export interface OutboxRequest {
 
 export type OriginalPaths = ReadonlyMap<string, string>;
 
-export const callerKeyOf = (caller: MailCaller) =>
+const callerKeyOf = (caller: MailCaller) =>
   caller.origin === "internal" ? `thread:${caller.threadId}` : `session:${caller.sessionId}`;
 
 export class OutboxStore extends Context.Service<

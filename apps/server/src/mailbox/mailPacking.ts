@@ -50,7 +50,7 @@ const acceptable = (name: string) => {
   return `${stem.slice(0, NAME_MAX_CHARS - extension.length) || "file"}${extension}`;
 };
 
-export const namesOf = (files: ReadonlyArray<MailDraftFile>): ReadonlyArray<MailFileName> => {
+const namesOf = (files: ReadonlyArray<MailDraftFile>): ReadonlyArray<MailFileName> => {
   const taken = new Set(files.map(mailDraftFileName));
   return files.map((file) => {
     const given = mailDraftFileName(file);

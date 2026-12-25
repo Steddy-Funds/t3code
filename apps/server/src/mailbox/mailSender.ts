@@ -3,6 +3,7 @@ import {
   MailIconImageType,
   type MailProjectIcon,
   type MailSender,
+  type MailThreadRef,
   type Project,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -83,4 +84,28 @@ export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: MailCal
       ? {}
       : { project: { title: project.title, ...(icon === null ? {} : { icon }) } }),
   } satisfies MailSender;
+});
+
+export const withTheirTitles = Effect.fn("mailSender.withTheirTitles")(function* <
+  Draft extends {
+    readonly about?: ReadonlyArray<MailThreadRef>;
+    readonly userAskedIn?: MailThreadRef;
+  },
+>(draft: Draft) {
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const here = yield* environment.getEnvironmentId;
+  const titled = Effect.fnUntraced(function* ({ environmentId, threadId }: MailThreadRef) {
+    const shell =
+      environmentId === here
+        ? yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null))
+        : null;
+    return { environmentId, threadId, ...(shell === null ? {} : { title: shell.title }) };
+  });
+  const { about, userAskedIn } = draft;
+  return {
+    ...draft,
+    ...(about === undefined ? {} : { about: yield* Effect.forEach(about, titled) }),
+    ...(userAskedIn === undefined ? {} : { userAskedIn: yield* titled(userAskedIn) }),
+  };
 });

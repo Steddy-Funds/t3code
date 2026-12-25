@@ -37,7 +37,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import type { Rows } from "./mailDatabase.ts";
 import { MailDraftRefusedError, type MailFileUnreadableError, packDraft } from "./mailPacking.ts";
-import { mailSenderOf } from "./mailSender.ts";
+import { mailSenderOf, withTheirTitles } from "./mailSender.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
@@ -272,7 +272,8 @@ const make = Effect.gen(function* () {
           .randomBytes(32)
           .pipe(Effect.map(Base64Url.encode), Effect.flatMap(decodeKey), Effect.orDie);
         const id = MailId.make(messageId);
-        const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: said, files, from };
+        const titled = yield* withTheirTitles(said);
+        const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: titled, files, from };
         return store
           .addMail({
             caller,

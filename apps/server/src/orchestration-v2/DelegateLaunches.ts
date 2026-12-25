@@ -275,6 +275,13 @@ function holdByModel(account: Account) {
   account.outs.set(out.ask.model, out);
 }
 
+const lookEpoch = ({ lookEpochs }: Account, model: string) =>
+  (lookEpochs.get(EVERY_MODEL) ?? 0) + (lookEpochs.get(model) ?? 0);
+
+function outdateLooks({ lookEpochs }: Account, scope: string) {
+  lookEpochs.set(scope, (lookEpochs.get(scope) ?? 0) + 1);
+}
+
 function forgetLogin(account: Account) {
   // Only unaccepted starts still occupy a worker. Accepted attempts are
   // observation samples for the previous login.
@@ -288,7 +295,7 @@ function forgetLogin(account: Account) {
   account.outs.clear();
   account.answers.clear();
   account.looks.clear();
-  account.lookEpoch++;
+  outdateLooks(account, EVERY_MODEL);
   delete account.models;
   if (account.pressure.phase !== "probing") account.pressure = { phase: "healthy" };
 }
@@ -420,7 +427,7 @@ interface Account {
   readonly looks: Map<string, number>;
   readonly looking: Map<string, Deferred.Deferred<void>>;
   limitMessage?: string | undefined;
-  lookEpoch: number;
+  readonly lookEpochs: Map<string, number>;
   readonly pending: Set<Job>;
   readonly launches: Map<
     RunAttemptId,
@@ -625,17 +632,16 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
   return endedForEveryKey;
 }
 
-function lookAfresh(account: Account, outs: Iterable<Out>, now: number) {
-  account.lookEpoch++;
-  for (const out of outs) {
+function lookAfresh(account: Account, scope: string, now: number) {
+  outdateLooks(account, scope);
+  const isMeant = (model: string) => scope === EVERY_MODEL || scope === model;
+  for (const [model, out] of account.outs) {
+    if (!isMeant(model)) continue;
     out.nextAt = Math.min(out.nextAt, now);
     out.lookedAt = -Infinity;
   }
-}
-
-function askWithNewKey(account: Account, now: number) {
-  lookAfresh(account, account.outs.values(), now);
-  for (const state of account.models?.values() ?? []) {
+  for (const [model, state] of account.models ?? []) {
+    if (!isMeant(model)) continue;
     state.askAt = Math.min(state.askAt, now);
     state.trustedAt = 0;
   }
@@ -908,7 +914,7 @@ const make = Effect.gen(function* () {
       answers: new Map(),
       looks: new Map(),
       looking: new Map(),
-      lookEpoch: 0,
+      lookEpochs: new Map(),
       pending: new Set(),
       launches: new Map(),
       ...(endpointKeys.has(key) && { models: new Map() }),
@@ -1122,7 +1128,7 @@ const make = Effect.gen(function* () {
       }
     for (const { instanceId } of signedIn)
       for (const { account } of accountsOf(sources.get(instanceId)?.key))
-        lookAfresh(account, account.outs.values(), now);
+        lookAfresh(account, EVERY_MODEL, now);
     yield* signal;
   });
   const accountsOf = (
@@ -1185,7 +1191,7 @@ const make = Effect.gen(function* () {
       if (before !== undefined && before !== "not read yet" && isSameKey(before, choice)) return;
       otherKeys.set(id, choice);
       const account = accounts.get(onKey(binding, name));
-      if (account) askWithNewKey(account, now);
+      if (account) lookAfresh(account, EVERY_MODEL, now);
       if (before === undefined) takeOverWhatStopsLogins(binding, name, now);
     }
     yield* Queue.offer(keyNews, undefined);
@@ -1195,10 +1201,9 @@ const make = Effect.gen(function* () {
     model: string | undefined,
     gatewayKey: GatewayKeyName,
   ) {
-    const ask = { instanceId, gatewayKey };
-    if (!canAskFor(ask)) yield* learnKey(instanceId, gatewayKey);
+    if (gatewayKey !== "own") yield* learnKey(instanceId, gatewayKey);
     const place = yield* placeOf(instanceId, model, gatewayKey);
-    if (!canAskFor(ask)) accounts.get(place.key)?.outs.clear();
+    if (!canAskFor({ instanceId, gatewayKey })) accounts.get(place.key)?.outs.clear();
     return place;
   });
   const followThread = Effect.fnUntraced(function* (
@@ -1252,10 +1257,12 @@ const make = Effect.gen(function* () {
     return done;
   });
 
+  const readKeys = (instanceId: ProviderInstanceId) =>
+    Effect.forEach(OTHER_KEYS, (name) =>
+      joined(keyReads, otherKeyId(instanceId, name), learnKey(instanceId, name)),
+    );
   const followKeys = Effect.gen(function* () {
-    for (const { instanceId } of yield* instances.listInstances)
-      for (const name of OTHER_KEYS)
-        yield* joined(keyReads, otherKeyId(instanceId, name), learnKey(instanceId, name));
+    for (const { instanceId } of yield* instances.listInstances) yield* readKeys(instanceId);
     for (const job of [...accounts.values()].flatMap(({ pending }) => [...pending])) {
       const { readGatewayKey } = job.slot;
       if (!readGatewayKey || (otherKeys.size === 0 && job.gatewayKey === "own")) continue;
@@ -1391,8 +1398,10 @@ const make = Effect.gen(function* () {
   const lookOnOtherKeys = (key: string, ask: Ask, now: number) =>
     onOtherKeys(key, ask, (otherKey) => {
       const account = accounts.get(otherKey);
-      const out = account && outFor(account, ask.model);
-      if (out && stopsEveryKey(out)) lookAfresh(account, [out], now);
+      for (const scope of [ask.model, EVERY_MODEL]) {
+        const out = account?.outs.get(scope);
+        if (account && out && stopsEveryKey(out)) lookAfresh(account, scope, now);
+      }
     });
 
   // Until the endpoint has answered a small request, no start is risked: a refused run would end
@@ -1469,13 +1478,12 @@ const make = Effect.gen(function* () {
     while (isOutdated) {
       const choice = knownChoice(ask.instanceId, ask.gatewayKey);
       if (!choice) return;
-      const { lookEpoch } = account;
+      const epoch = lookEpoch(account, ask.model);
       const startedAt = yield* Clock.currentTimeMillis;
       const answer = yield* askModel(ask, choice, startedAt);
       const now = yield* Clock.currentTimeMillis;
-      isOutdated = account.lookEpoch !== lookEpoch;
+      isOutdated = lookEpoch(account, ask.model) !== epoch;
       if (!isOutdated) noteAnswer(account, key, ask, answer, startedAt, now);
-      else if (!outFor(account, ask.model)) return;
     }
   });
   const startLook = (account: Account, key: string, ask: Ask) =>
@@ -1701,8 +1709,10 @@ const make = Effect.gen(function* () {
           const outage = toProviderOutage(ending, scope, now, 0);
           yield* Deferred.fail(job.ready, new DelegateStartRefused({ outage }));
         } else if (!canAskFor(ask)) continue;
-        else if (ending) addDue(now, account, key, ask);
-        else if (model && account.models && isHeld(account, model, now))
+        else if (ending) {
+          const hasAnswered = (account.looks.get(ask.model) ?? -Infinity) > ending.lookedAt;
+          addDue(hasAnswered ? ending.nextAt : now, account, key, ask);
+        } else if (model && account.models && isHeld(account, model, now))
           addDue(endpointModel(account, model, now).askAt, account, key, ask);
       }
       for (const job of pending) {
@@ -1902,6 +1912,7 @@ const make = Effect.gen(function* () {
     instanceId: ProviderInstanceId,
     requested?: string,
   ) {
+    yield* awaitLooks(yield* readKeys(instanceId), START_WAITS_FOR_LOOK_MS);
     const model = yield* canonicalModel(instanceId, requested);
     const { key: binding } = yield* accountKey(instanceId);
     const startedAt = yield* Clock.currentTimeMillis;
@@ -1930,8 +1941,7 @@ const make = Effect.gen(function* () {
     for (const ask of new Map(asks.toReversed().map((ask) => [askFor(ask), ask])).values()) {
       const key = launchKey(onKey(binding, ask.gatewayKey), ask.model);
       const account = accountFor(key);
-      const state = account.models?.get(ask.model);
-      if (state) state.trustedAt = 0;
+      lookAfresh(account, ask.model, startedAt);
       looks.push(yield* startLook(account, key, ask));
     }
     yield* awaitLooks(looks, LOOK_TIMEOUT_MS);

@@ -77,6 +77,7 @@ const overloaded = "unexpected status 503 Service Unavailable: upstream is busy"
 const settle = TestClock.adjust(1).pipe(Effect.repeat({ times: 24 }));
 
 type OtherKeys = Partial<Record<Exclude<GatewayKeyName, "own">, string>>;
+type Login = Effect.Success<ReturnType<typeof makeLogin>>;
 const LOCKED = "in a vault that waits to be unlocked";
 
 const makeLogin = Effect.fnUntraced(function* (
@@ -498,6 +499,93 @@ it.effect("what a custom endpoint answered releases nothing on the API key that 
       yield* TestClock.adjust("40 seconds");
       assert.deepEqual(started, ["first"]);
     }).pipe(Effect.provide(login.layer));
+  }),
+);
+
+const distrusted = Effect.fnUntraced(function* (login: Login) {
+  const { words, serves, refuse, check, answer } = login;
+  const resetAt = "1970-01-01T04:00:00.000Z";
+  yield* refuse("one", resetAt);
+  serves.add("one");
+  yield* TestClock.adjust("1 minute");
+  yield* refuse("one", resetAt, true);
+  yield* TestClock.adjust("2 minutes");
+  yield* answer("one");
+  yield* refuse("one", resetAt, true);
+  serves.clear();
+  words.set("one", loginOut);
+  yield* TestClock.adjust("61 seconds");
+  assert.propertyVal(yield* check("one"), "kind", "no_usable_login");
+  serves.add("one");
+});
+
+it.effect("a start waits until an answer counts, without asking for it over and over", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { layer, asked, started, start } = login;
+    yield* Effect.gen(function* () {
+      yield* distrusted(login);
+      yield* TestClock.adjust("61 seconds");
+      asked.length = 0;
+      yield* start("one");
+      yield* settle;
+      assert.isAtMost(asked.length, 1);
+      assert.isEmpty(started);
+      yield* TestClock.adjust("15 minutes").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a start is refused at once where the model is still out, trusted or not", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      yield* distrusted(login);
+      yield* TestClock.adjust("61 seconds");
+      login.serves.clear();
+      const slot = { capacity: 4, release: Effect.void };
+      const start = yield* launches
+        .acquire(limited, threadId, RunAttemptId.make("one"), slot, "one")
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* settle;
+      assert.isDefined(start.pollUnsafe());
+    }).pipe(Effect.scoped, Effect.provide(login.layer));
+  }),
+);
+
+it.effect("a new sign-in counts at once, also where T3 trusted no answer for a while", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { layer, started, signIn, start } = login;
+    yield* Effect.gen(function* () {
+      yield* distrusted(login);
+      yield* signIn({ ...endpoint, status: "unauthenticated" });
+      yield* signIn(endpoint);
+      yield* start("one");
+      yield* TestClock.adjust("40 seconds").pipe(Effect.andThen(settle));
+      assert.deepEqual(started, ["one"]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("the user's check is answered by a look from after they asked", () =>
+  Effect.gen(function* () {
+    const { layer, asked, words, serves, slow, fail } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      words.set("one", loginOut);
+      yield* fail("one", loginOut);
+      yield* TestClock.adjust("59 seconds");
+      slow.add("one");
+      yield* TestClock.adjust("2 seconds");
+      assert.lengthOf(asked, 2);
+      serves.add("one");
+      const shown = yield* launches.lookNow(limited, "one").pipe(Effect.forkScoped);
+      yield* TestClock.adjust("20 seconds").pipe(Effect.andThen(settle));
+      assert.isEmpty(yield* Fiber.join(shown));
+    }).pipe(Effect.provide(layer));
   }),
 );
 
@@ -2128,6 +2216,53 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* loginsAreBack();
         yield* after("10 seconds");
         assert.isUndefined(yield* Fiber.join(checked));
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("the logins being back for one model takes nothing from a look at another", () =>
+    Effect.gen(function* () {
+      const keys = { spare: "spare-key" };
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: keys });
+      const { layer, words, serves, slow, fail, check } = login;
+      yield* Effect.gen(function* () {
+        for (const name of ["one", "one on spare-key", "two on spare-key"])
+          words.set(name, loginOut);
+        yield* fail("one", loginOut);
+        yield* settle;
+        slow.add("two on spare-key");
+        const checked = yield* check("two", limited, "spare").pipe(Effect.forkScoped);
+        yield* after("1 second");
+        serves.add("one").add("one on spare-key");
+        yield* loginsAreBack();
+        yield* after("10 seconds");
+        assert.propertyVal(yield* Fiber.join(checked), "kind", "no_usable_login");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each<
+    [string, (login: Login) => Effect.Effect<unknown, never, DelegateLaunches.DelegateLaunches>]
+  >([
+    [
+      "the user's check",
+      () => Effect.flatMap(DelegateLaunches.DelegateLaunches, ({ lookNow }) => lookNow(limited)),
+    ],
+    ["a start", ({ check }) => check("one", limited, "user")],
+  ])("%s asks with a key that nobody said was replaced", ([, askNow]) =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, onKeys);
+      const { layer, asked, words, serves, outages, fail, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one on user-key", signedOut);
+        yield* fail("one", signedOut, { gatewayKey: "user" });
+        yield* settle;
+        serves.add("one on new-key");
+        yield* setKeys({ user: "new-key" }, false);
+        yield* askNow(login);
+        yield* settle;
+        assert.deepEqual(asked, ["one on user-key", "one", "one on new-key"]);
         assert.isEmpty(outages());
       }).pipe(Effect.provide(layer));
     }),

@@ -17,6 +17,7 @@ import {
 } from "./baseSchemas.ts";
 import { QuickActionTaken } from "./composerAction.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
+import { Quote, QuoteRequest } from "./signedMessage.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
@@ -32,6 +33,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "quote",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -310,6 +312,14 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+export const QuoteContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("quote"),
+  request: QuoteRequest,
+  quote: Schema.optional(Quote),
+});
+export type QuoteContextRecord = typeof QuoteContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -342,6 +352,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  QuoteContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

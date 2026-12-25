@@ -7,6 +7,7 @@ import {
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { stripClientQuoteProofs } from "@t3tools/shared/composerContextReferences";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -67,6 +68,7 @@ import {
   type EditorId,
   type ExecutionEnvironmentCapabilities,
   type FileManagerRevealKind,
+  type OrchestrationMessageContext,
   type OrchestrationV2Command,
   type GitActionProgressEvent,
   type GitManagerServiceError,
@@ -370,6 +372,7 @@ import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
+import * as Identity from "./identity/index.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3201,6 +3204,13 @@ const dispatchCommandError = (
   });
 };
 
+function withoutClientQuoteProofs<T extends object>(input: T): T;
+function withoutClientQuoteProofs(input: { readonly context?: OrchestrationMessageContext }) {
+  return input.context === undefined
+    ? input
+    : { ...input, context: stripClientQuoteProofs(input.context) };
+}
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
@@ -3264,12 +3274,15 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                         startedBy: computeActorOf(currentSession),
                       })
                     : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
+                        ThreadManagementService.withCreationProvenance(
+                          withoutClientQuoteProofs(command),
+                          {
+                            createdBy: "user",
+                            creationSource:
+                              ("creationSource" in command ? command.creationSource : undefined) ??
+                              "web",
+                          },
+                        ),
                         {
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
@@ -3303,7 +3316,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
           }).pipe(
             Effect.andThen(
               startup.enqueueCommand(
-                sendQuickAction(input, {
+                sendQuickAction(withoutClientQuoteProofs(input), {
                   managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
                 }).pipe(Effect.provide(intakeContext)),
               ),
@@ -3714,6 +3727,7 @@ const layerWsRpc = (
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
           ...(yield* servedSitesHandlers),
+          ...(yield* Identity.identityHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3923,7 +3937,9 @@ const layerWsRpc = (
                                 attachments: input.initialMessage.attachments,
                                 ...(input.initialMessage.context === undefined
                                   ? {}
-                                  : { context: input.initialMessage.context }),
+                                  : {
+                                      context: stripClientQuoteProofs(input.initialMessage.context),
+                                    }),
                               },
                             }),
                         createdBy: "user",

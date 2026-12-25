@@ -19,6 +19,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
 import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
+import type { MessageDispatchCommand } from "./QuickActions.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UserInstanceRouting from "./UserInstanceRouting.ts";
@@ -40,6 +41,7 @@ function dispatchWasNotAccepted(
     case "OrchestratorProviderSelectionBusyError":
     case "OrchestratorRuntimeModeAboveCeilingError":
     case "OrchestratorSteerBlockedByQuestionError":
+    case "OrchestratorQuickActionNotOfferedError":
     case "ThreadManagementProviderInstanceDisabledError":
     case "ThreadManagementWorktreeRestoreError":
       return true;
@@ -76,7 +78,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
  * then refuses or replays the send.
  */
 const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments")(function* (
-  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  command: MessageDispatchCommand,
 ) {
   if (command.guestMessageId === undefined) return command;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -142,7 +144,7 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  * that keeps its attachments is the one case decided here.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  picked: OrchestrationV2Command,
+  picked: OrchestrationV2Command | MessageDispatchCommand,
   sender: { readonly managesProviders: boolean },
 ) {
   const incoming = yield* UserInstanceRouting.routeUserCommand(picked);

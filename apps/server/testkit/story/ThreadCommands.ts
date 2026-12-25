@@ -1,13 +1,13 @@
 import {
   type ChatAttachment,
   type CommandId,
+  type ComposerAction,
   IsoDateTime,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2Notification,
-  type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ProjectId,
@@ -20,6 +20,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { quickActionMessage } from "@t3tools/shared/quickActions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -35,7 +36,7 @@ export interface CommandContext {
   readonly nextMessageId: (prefix: string) => MessageId;
 }
 
-type Built = Effect.Effect<OrchestrationV2ServerCommand, StepFailed>;
+type Built = Effect.Effect<Orchestrator.DispatchCommand, StepFailed>;
 
 interface CommandBuilderBase {
   readonly _tag: "CommandBuilder";
@@ -268,6 +269,59 @@ export const Thread = {
     threadId,
     build: (ctx, tid) =>
       Effect.succeed({ type: "thread.stop", commandId: ctx.nextCommandId("stop"), threadId: tid }),
+  }),
+
+  offerActions: (threadId: ThreadId, actions: ReadonlyArray<ComposerAction>): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.quick-actions.set (${actions.length})`,
+    threadId,
+    build: Effect.fn("Story.Thread.offerActions")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        `Thread.offerActions: ${tid} has no run`,
+      );
+      return {
+        type: "thread.quick-actions.set" as const,
+        commandId: ctx.nextCommandId("offer-actions"),
+        threadId: tid,
+        runId,
+        actions,
+      };
+    }),
+  }),
+
+  clickAction: (
+    threadId: ThreadId,
+    action: ComposerAction,
+    options: {
+      readonly typed?: string;
+      readonly offer: ReadonlyArray<ComposerAction>;
+      readonly offeredInTurn?: number;
+      readonly commandId?: CommandId;
+    },
+  ): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `click ${quote(action.label)}`,
+    threadId,
+    build: Effect.fn("Story.Thread.clickAction")(function* (ctx, tid) {
+      const { runs } = yield* projectionOf(ctx.orchestrator, tid);
+      const run = yield* orFail(
+        runs.at(options.offeredInTurn ?? 0),
+        `Thread.clickAction: ${tid} has no run`,
+      );
+      const typed = options.typed ?? "";
+      const { text, context } = quickActionMessage(action, typed, undefined);
+      return {
+        ...dispatchMessage(ctx, tid, "click", text, { type: "start_immediately" }, {}),
+        ...(options.commandId === undefined ? {} : { commandId: options.commandId }),
+        context,
+        quickActionClick: {
+          actionId: action.id,
+          text: typed,
+          from: { type: "socket" as const, offer: { runId: run.id, actions: options.offer } },
+        },
+      };
+    }),
   }),
 
   /** The server pauses the thread's active run because the machine is under load. */

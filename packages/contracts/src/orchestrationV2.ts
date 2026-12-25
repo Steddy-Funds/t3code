@@ -29,6 +29,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleNullable,
   ForwardCompatibleOptional,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
@@ -67,6 +68,7 @@ import {
   ComputeStartPlace,
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
+import { ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -698,6 +700,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  quickActions: Schema.optional(ForwardCompatibleNullable(ThreadQuickActions)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -4440,6 +4443,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     episodeId: Schema.optional(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.quick-actions.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...ThreadQuickActions.fields,
   }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({

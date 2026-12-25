@@ -18,7 +18,7 @@ const GatewayBudgetTool = Tool.make("t3_gateway_budget", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["status", "forecast", "set_mode", "limits", "extra"]),
     hours: Schema.optional(
-      Schema.Number.annotate({ description: "forecast: hours ahead, 1 to 168. Default 9." }),
+      Schema.Finite.annotate({ description: "forecast: hours ahead, 1 to 168. Default 9." }),
     ),
     key: Schema.optional(Schema.String.annotate({ description: "set_mode: the gateway key." })),
     mode: Schema.optional(
@@ -31,10 +31,10 @@ const GatewayBudgetTool = Tool.make("t3_gateway_budget", {
       Schema.Literals(["on", "off"]).annotate({ description: "limits: off lifts every limit." }),
     ),
     dollars: Schema.optional(
-      Schema.Number.annotate({ description: "extra: added to what all limited keys share." }),
+      Schema.Finite.annotate({ description: "extra: added to what all limited keys share." }),
     ),
     minutes: Schema.optional(
-      Schema.Number.annotate({
+      Schema.Finite.annotate({
         description: "How long a change lasts. Not needed for default or on.",
       }),
     ),

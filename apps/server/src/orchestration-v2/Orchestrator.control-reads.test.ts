@@ -2,12 +2,18 @@ import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   CommandId,
   EnvironmentId,
+  isProviderNativeSubagentThread,
   MessageId,
   EventId,
   NodeId,
+  type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   PlanId,
   ProjectId,
@@ -320,8 +326,182 @@ it.effect.each(
   ),
 );
 
+const conversationMove = (kind: "codex" | "claudeAgent", home: "shared" | "separate") => {
+  const driver = ProviderDriverKind.make(kind);
+  const from = ProviderInstanceId.make("extra");
+  const to = ProviderInstanceId.make("main");
+  const elsewhere = ProviderInstanceId.make("other-driver");
+  const model = "the-model";
+  const threadId = ThreadId.make("thread:conversation-move");
+  const providerThreadId = ProviderThreadId.make("provider-thread:conversation");
+  const capabilities = kind === "codex" ? CodexProviderCapabilities : ClaudeProviderCapabilities;
+  const adapters = [
+    ...[from, to].map((id) => ({ ...adapter, instanceId: id, driver })),
+    { ...adapter, instanceId: elsewhere, driver: ProviderDriverKind.make("antigravity") },
+  ].map((entry) => ({ ...entry, getCapabilities: () => Effect.succeed(capabilities) }));
+  const command = (name: string) => ({ commandId: CommandId.make(name), threadId });
+  const steps = Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const now = yield* DateTime.now;
+    const read = projections.getThreadProjection(threadId);
+    const applySession = (name: string, status: "ready" | "stopped" = "ready") =>
+      projections.apply({
+        id: EventId.make(`event:session:${name}`),
+        type: "provider-session.attached",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: ProviderSessionId.make(name),
+          driver,
+          providerInstanceId: from,
+          status,
+          cwd: "/repo",
+          model,
+          capabilities,
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      });
+    const applyConversation = (
+      payload: Partial<OrchestrationV2ProviderThread> &
+        Pick<OrchestrationV2ProviderThread, "id" | "firstRunOrdinal" | "lastRunOrdinal">,
+    ) =>
+      projections.apply({
+        id: EventId.make(`event:conversation:${payload.id}:${payload.providerInstanceId}`),
+        type: "provider-thread.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          driver,
+          providerInstanceId: from,
+          providerSessionId: ProviderSessionId.make("session:extra"),
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: { driver, nativeId: `native:${payload.id}`, strength: "strong" },
+          nativeConversationHeadRef: null,
+          status: "idle",
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          ...payload,
+        },
+      });
+    const applyRun = (
+      ordinal: number,
+      status: "running" | "completed" | "failed",
+      change: Partial<OrchestrationV2Run> = {},
+    ) =>
+      projections.apply({
+        id: EventId.make(`event:run:${ordinal}:${status}`),
+        type: status === "running" ? "run.created" : "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: RunId.make(`run:${ordinal}`),
+          threadId,
+          ordinal,
+          providerInstanceId: from,
+          modelSelection: { instanceId: from, model },
+          providerThreadId,
+          userMessageId: MessageId.make(`message:${ordinal}`),
+          rootNodeId: NodeId.make(`node:${ordinal}`),
+          activeAttemptId: null,
+          requestedAt: now,
+          startedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+          ...change,
+          status,
+          completedAt: status === "running" ? null : now,
+        },
+      });
+    return {
+      orchestrator,
+      projections,
+      read,
+      applySession,
+      applyConversation,
+      applyRun,
+      start: (state: "idle" | "running" = "idle", selected = from) =>
+        Effect.gen(function* () {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            ...command("create"),
+            projectId: ProjectId.make("project:conversation-move"),
+            title: "Conversation move",
+            modelSelection: { instanceId: selected, model },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* applySession("session:extra", selected === from ? "ready" : "stopped");
+          yield* applyConversation({ id: providerThreadId, firstRunOrdinal: 1, lastRunOrdinal: 1 });
+          yield* applyRun(1, "running");
+          if (state === "idle") yield* applyRun(1, "completed");
+        }),
+      select: (name: string, instanceId: ProviderInstanceId) =>
+        orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          ...command(name),
+          modelSelection: { instanceId, model },
+        }),
+      send: (
+        name: string,
+        change: Partial<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = {},
+      ) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          ...command(name),
+          messageId: MessageId.make(`message:${name}`),
+          text: "Continue",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+          ...change,
+        }),
+      detaches: (name: string) =>
+        outbox
+          .listByCommandId(CommandId.make(name))
+          .pipe(
+            Effect.map((effects) =>
+              effects.flatMap(({ request }) =>
+                request.type === "provider-session.detach"
+                  ? [[String(request.providerSessionId), request.handoffProviderThread?.id]]
+                  : [],
+              ),
+            ),
+          ),
+      removeInstance: Effect.sync(() => {
+        adapters.splice(0, 1);
+      }),
+    };
+  });
+  const layer = Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "conversation-move" },
+      ProviderAdapterRegistry.layerFromAdapters(adapters, {
+        continuationKeys: home === "shared" ? { [from]: "one-home", [to]: "one-home" } : {},
+      }),
+      { databaseLayer: layerDatabase, runEffectWorker: false },
+    ),
+  );
+  return { from, to, elsewhere, model, threadId, providerThreadId, command, steps, layer };
+};
+const conversationKinds = ["codex", "claudeAgent"] as const;
+
 it.effect.each([
-  ...(["codex", "claudeAgent"] as const).flatMap((kind) =>
+  ...conversationKinds.flatMap((kind) =>
     (["open", "archived", "settled", "selected earlier"] as const).map((state) => ({
       kind,
       state,
@@ -333,205 +513,335 @@ it.effect.each([
 ])(
   "moves a $kind conversation to an instance with a $home home ($state)",
   ({ kind, state, home }) => {
-    const driver = ProviderDriverKind.make(kind);
-    const from = ProviderInstanceId.make("extra");
-    const to = ProviderInstanceId.make("main");
-    const model = "the-model";
-    const threadId = ThreadId.make("thread:conversation-move");
-    const sessionId = ProviderSessionId.make("session:extra");
-    const providerThreadId = ProviderThreadId.make("provider-thread:conversation");
-    const adapters = [from, to].map((id) => ({
-      ...adapter,
-      instanceId: id,
-      driver,
-      getCapabilities: () =>
-        Effect.succeed(kind === "codex" ? CodexProviderCapabilities : ClaudeProviderCapabilities),
-    }));
+    const { from, to, providerThreadId, command, steps, layer } = conversationMove(kind, home);
     return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const now = yield* DateTime.now;
-      const command = (name: string) => ({ commandId: CommandId.make(name), threadId });
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        ...command("create"),
-        projectId: ProjectId.make("project:conversation-move"),
-        title: "Conversation move",
-        modelSelection: { instanceId: state === "selected earlier" ? to : from, model },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* projections.apply({
-        id: EventId.make("event:session"),
-        type: "provider-session.attached",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: sessionId,
-          driver,
-          providerInstanceId: from,
-          status: state === "selected earlier" ? "stopped" : "ready",
-          cwd: "/repo",
-          model,
-          capabilities: yield* adapters[0]!.getCapabilities(),
-          createdAt: now,
-          updatedAt: now,
-          lastError: null,
-        },
-      });
-      yield* projections.apply({
-        id: EventId.make("event:conversation"),
-        type: "provider-thread.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: providerThreadId,
-          driver,
-          providerInstanceId: from,
-          providerSessionId: sessionId,
-          appThreadId: threadId,
-          ownerNodeId: null,
-          nativeThreadRef: { driver, nativeId: "native:conversation", strength: "strong" },
-          nativeConversationHeadRef: null,
-          status: "idle",
-          firstRunOrdinal: 1,
-          lastRunOrdinal: 1,
-          handoffIds: [],
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      const applyRun = (status: "running" | "completed") =>
-        projections.apply({
-          id: EventId.make(`event:run-${status}`),
-          type: status === "running" ? "run.created" : "run.updated",
-          threadId,
-          occurredAt: now,
-          payload: {
-            id: RunId.make("run:first"),
-            threadId,
-            ordinal: 1,
-            providerInstanceId: from,
-            modelSelection: { instanceId: from, model },
-            providerThreadId,
-            userMessageId: MessageId.make("message:first"),
-            rootNodeId: NodeId.make("node:first"),
-            activeAttemptId: null,
-            status,
-            requestedAt: now,
-            startedAt: now,
-            completedAt: status === "running" ? null : now,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
-      yield* applyRun("running");
+      const t = yield* steps;
+      yield* t.start("running", state === "selected earlier" ? to : from);
       if (state === "selected earlier") {
-        const running = yield* projections.getThreadProjection(threadId);
-        yield* orchestrator.dispatch({
-          type: "thread.model-selection.set",
-          ...command("select-during-run"),
-          modelSelection: { instanceId: to, model },
-        });
+        const running = yield* t.read;
+        yield* t.select("select-during-run", to);
         assert.deepEqual(
-          (yield* projections.getThreadProjection(threadId)).providerThreads,
+          (yield* t.read).providerThreads,
           running.providerThreads,
           "a running turn keeps its conversation",
         );
-        assert.deepEqual(yield* outbox.listByCommandId(CommandId.make("select-during-run")), []);
+        assert.deepEqual(yield* t.detaches("select-during-run"), []);
       }
-      yield* applyRun("completed");
+      yield* t.applyRun(1, "completed");
       if (state === "archived") {
-        yield* orchestrator.dispatch({ type: "thread.archive", ...command("archive") });
+        yield* t.orchestrator.dispatch({ type: "thread.archive", ...command("archive") });
       } else if (state === "settled") {
-        yield* orchestrator.dispatch({ type: "thread.settle", ...command("settle") });
+        yield* t.orchestrator.dispatch({ type: "thread.settle", ...command("settle") });
       }
-      const [conversation] = (yield* projections.getThreadProjection(threadId)).providerThreads;
+      const [conversation] = (yield* t.read).providerThreads;
 
-      yield* orchestrator.dispatch({
-        type: "thread.model-selection.set",
-        ...command("move"),
-        modelSelection: { instanceId: to, model },
-      });
+      yield* t.select("move", to);
 
-      const moved = yield* projections.getThreadProjection(threadId);
+      const moved = yield* t.read;
       assert.equal(moved.thread.archivedAt !== null, state === "archived");
       assert.equal(moved.thread.settledAt != null, state === "settled");
       if (home === "separate") {
         assert.deepEqual(moved.providerThreads, [conversation!]);
       } else {
-        assert.deepInclude(moved.providerThreads[0], {
-          id: providerThreadId,
-          providerInstanceId: to,
-          providerSessionId: null,
-          nativeThreadRef: conversation!.nativeThreadRef,
-        });
+        const { providerSessionId } = moved.providerThreads[0]!;
+        assert.deepEqual(moved.providerThreads, [
+          { ...conversation!, providerInstanceId: to, providerSessionId },
+        ]);
+        assert.isNotNull(providerSessionId);
+        assert.notEqual(providerSessionId, conversation!.providerSessionId);
       }
-      const detaches = (yield* outbox.listByCommandId(CommandId.make("move"))).map(
-        (effect) => effect.request,
+      assert.deepEqual(
+        yield* t.detaches("move"),
+        [
+          [
+            ProviderSessionId.make("session:extra"),
+            home === "shared" ? providerThreadId : undefined,
+          ],
+        ],
+        "a shared server has to unload the conversation before another instance opens it",
       );
-      assert.equal(detaches.length, state === "open" ? 1 : 0);
-      for (const request of detaches) {
-        assert.equal(request.type, "provider-session.detach");
-        if (request.type !== "provider-session.detach") continue;
-        assert.equal(request.providerSessionId, sessionId);
-        assert.deepEqual(
-          request.handoffProviderThread,
-          home === "shared" ? conversation : undefined,
-          "a shared server has to unload the conversation before another instance opens it",
-        );
-      }
 
-      adapters.splice(0, 1);
+      yield* t.removeInstance;
       if (state === "archived") {
-        yield* orchestrator.dispatch({ type: "thread.unarchive", ...command("unarchive") });
+        yield* t.orchestrator.dispatch({ type: "thread.unarchive", ...command("unarchive") });
       }
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        ...command("next"),
-        messageId: MessageId.make("message:next"),
-        text: "Continue",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
-      });
+      yield* t.send("next");
 
-      const next = yield* projections.getThreadProjection(threadId);
+      const next = yield* t.read;
       const run = next.runs.at(-1)!;
       assert.equal(run.providerInstanceId, to);
       assert.equal(run.providerThreadId === providerThreadId, home === "shared");
       assert.equal(next.contextHandoffs.length, home === "shared" ? 0 : 1);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerDatabase,
-          ProjectionStore.layer.pipe(
-            Layer.provide(NodeCrypto.layerDigest),
-            Layer.provide(layerDatabase),
-          ),
-          EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-          ProviderReplayHarness.layerWithRegistry(
-            { name: "conversation-move" },
-            ProviderAdapterRegistry.layerFromAdapters(
-              adapters,
-              home === "shared"
-                ? { continuationKeys: { [from]: "one-home", [to]: "one-home" } }
-                : { continuationKeys: {} },
-            ),
-            { databaseLayer: layerDatabase, runEffectWorker: false },
-          ),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect.each(
+  conversationKinds.flatMap((kind) =>
+    (["thread.model-selection.set", "provider.switch"] as const).map((type) => ({ kind, type })),
+  ),
+)(
+  "takes the user's $kind conversation along after a scheduled fresh session ($type)",
+  ({ kind, type }) => {
+    const { to, model, providerThreadId, command, steps, layer } = conversationMove(kind, "shared");
+    return Effect.gen(function* () {
+      const t = yield* steps;
+      yield* t.start();
+      yield* t.send("schedule", {
+        freshContext: true,
+        scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+      });
+      const scheduled = (yield* t.read).runs.at(-1)!;
+      const scheduledSession = kind === "codex" ? "session:extra" : "session:schedule";
+      yield* t.applySession(scheduledSession);
+      yield* t.applyConversation({
+        id: scheduled.providerThreadId!,
+        providerSessionId: ProviderSessionId.make(scheduledSession),
+        firstRunOrdinal: 2,
+        lastRunOrdinal: 2,
+      });
+      yield* t.applyRun(2, "completed", scheduled);
+      const before = yield* t.read;
+      assert.equal(before.thread.activeProviderThreadId, scheduled.providerThreadId);
+
+      yield* t.orchestrator.dispatch({
+        type,
+        ...command("move"),
+        modelSelection: { instanceId: to, model },
+      });
+
+      const moved = yield* t.read;
+      assert.equal(moved.thread.activeProviderThreadId, scheduled.providerThreadId);
+      assert.deepEqual(
+        moved.providerThreads.map(({ id, providerInstanceId }) => [id, providerInstanceId]),
+        before.providerThreads.map(({ id }) => [id, to]),
+      );
+      assert.sameDeepMembers(yield* t.detaches("move"), [
+        ["session:extra", providerThreadId],
+        [scheduledSession, scheduled.providerThreadId!],
+      ]);
+
+      yield* t.removeInstance;
+      yield* t.send("next");
+      const next = yield* t.read;
+      assert.equal(next.runs.at(-1)!.providerThreadId, providerThreadId);
+      assert.deepEqual(next.contextHandoffs, []);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(conversationKinds.map((kind) => ({ kind })))(
+  "moves a $kind conversation the thread has left for another provider, which stays the active one",
+  ({ kind }) => {
+    const { to, elsewhere, model, providerThreadId, steps, layer } = conversationMove(
+      kind,
+      "shared",
+    );
+    return Effect.gen(function* () {
+      const t = yield* steps;
+      yield* t.start();
+      const left = ProviderThreadId.make("provider-thread:elsewhere");
+      const driver = ProviderDriverKind.make("antigravity");
+      yield* t.select("leave", elsewhere);
+      yield* t.applyConversation({
+        id: left,
+        driver,
+        providerInstanceId: elsewhere,
+        providerSessionId: null,
+        nativeThreadRef: { driver, nativeId: "native:elsewhere", strength: "strong" },
+        firstRunOrdinal: 2,
+        lastRunOrdinal: 2,
+      });
+      yield* t.applyRun(2, "completed", {
+        providerThreadId: left,
+        providerInstanceId: elsewhere,
+        modelSelection: { instanceId: elsewhere, model },
+      });
+
+      yield* t.select("move", to);
+
+      const moved = yield* t.read;
+      assert.equal(moved.thread.activeProviderThreadId, left);
+      assert.sameDeepMembers(
+        moved.providerThreads.map(({ id, providerInstanceId }) => [id, providerInstanceId]),
+        [
+          [providerThreadId, to],
+          [left, elsewhere],
+        ],
+      );
+
+      yield* t.send("next");
+      const next = yield* t.read;
+      assert.equal(next.runs.at(-1)!.providerThreadId, providerThreadId);
+      assert.equal(next.contextHandoffs.length, 1, "the other provider's run is handed over");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("a conversation moved there and back lives where it did", () => {
+  const { from, to, providerThreadId, steps, layer } = conversationMove("claudeAgent", "shared");
+  return Effect.gen(function* () {
+    const t = yield* steps;
+    yield* t.start();
+    yield* t.select("there", to);
+    yield* t.select("back", from);
+    const back = yield* t.read;
+    assert.deepEqual(
+      back.providerThreads.map(({ id, providerInstanceId }) => [id, providerInstanceId]),
+      [[providerThreadId, from]],
+    );
+    yield* t.send("next");
+    const next = yield* t.read;
+    assert.equal(next.runs.at(-1)!.providerThreadId, providerThreadId);
+    assert.deepEqual(next.contextHandoffs, []);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("a native sub-agent's record stays with the session of its parent", () => {
+  const { to, threadId, providerThreadId, steps, layer } = conversationMove("codex", "shared");
+  return Effect.gen(function* () {
+    const t = yield* steps;
+    yield* t.start();
+    const { thread } = yield* t.read;
+    yield* t.projections.apply({
+      id: EventId.make("event:native-subagent"),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: thread.updatedAt,
+      payload: {
+        ...thread,
+        lineage: {
+          parentThreadId: ThreadId.make("thread:parent"),
+          relationshipToParent: "subagent",
+          rootThreadId: ThreadId.make("thread:parent"),
+        },
+        creationSource: "provider",
+      },
+    });
+    const before = yield* t.read;
+    assert.isTrue(isProviderNativeSubagentThread(before.thread));
+    yield* t.select("move", to);
+    assert.deepEqual((yield* t.read).providerThreads, before.providerThreads);
+    assert.equal(before.providerThreads[0]!.id, providerThreadId);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("a queued message after a failed run goes on in a moved conversation as it is", () => {
+  const { to, providerThreadId, command, steps, layer } = conversationMove("codex", "shared");
+  return Effect.gen(function* () {
+    const t = yield* steps;
+    yield* t.start();
+    yield* t.applyRun(2, "running");
+    yield* t.send("queued", { dispatchMode: { type: "queue_after_active" } });
+    yield* t.applyRun(2, "failed");
+    const queued = (yield* t.read).runs.find((run) => run.status === "queued")!;
+    yield* t.projections.apply({
+      id: EventId.make("event:hold"),
+      type: "run.updated",
+      threadId: queued.threadId,
+      occurredAt: queued.requestedAt,
+      payload: { ...queued, queueHeld: true },
+    });
+    yield* t.select("move", to);
+    yield* t.orchestrator.dispatch({ type: "queue.resume", ...command("resume") });
+    yield* Effect.yieldNow;
+    const resumed = yield* t.read;
+    const run = resumed.runs.find(({ id }) => id === queued.id)!;
+    assert.notEqual(run.status, "queued");
+    assert.deepEqual([run.providerInstanceId, run.providerThreadId], [to, providerThreadId]);
+    assert.deepEqual(resumed.contextHandoffs, []);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("a moved conversation can be forked and rewound before its next message", () => {
+  const { from, to, threadId, providerThreadId, command, steps, layer } = conversationMove(
+    "codex",
+    "shared",
+  );
+  return Effect.gen(function* () {
+    const t = yield* steps;
+    yield* t.start();
+    yield* t.select("move", to);
+    yield* t.removeInstance;
+
+    const forkId = ThreadId.make("thread:conversation-move-fork");
+    yield* t.orchestrator.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("fork"),
+      sourceThreadId: threadId,
+      targetThreadId: forkId,
+      sourcePoint: { type: "run", runId: RunId.make("run:1") },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const [transfer] = (yield* t.projections.getThreadProjection(forkId)).contextTransfers;
+    assert.equal(transfer!.sourceProviderInstanceId, to, `not ${from}, where the run was`);
+
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const { thread } = yield* t.read;
+    const scopeId = CheckpointScopeId.make("scope:conversation-move");
+    const checkpointId = CheckpointId.make("checkpoint:start");
+    yield* t.projections.apply({
+      id: EventId.make("event:scope"),
+      type: "checkpoint-scope.created",
+      threadId,
+      occurredAt: thread.updatedAt,
+      payload: {
+        id: scopeId,
+        threadId,
+        runId: RunId.make("run:1"),
+        nodeId: NodeId.make("node:1"),
+        parentScopeId: null,
+        providerThreadId,
+        kind: "root_run",
+        ordinalWithinParent: 0,
+        advancesAppRunCount: true,
+        cwd: "/repo",
+        createdAt: thread.updatedAt,
+      },
+    });
+    yield* t.projections.apply({
+      id: EventId.make("event:checkpoint"),
+      type: "checkpoint.captured",
+      threadId,
+      occurredAt: thread.updatedAt,
+      payload: {
+        id: checkpointId,
+        threadId,
+        scopeId,
+        runId: null,
+        nodeId: NodeId.make("node:1"),
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+        parentCheckpointId: null,
+        ref: CheckpointRef.make("refs/t3/start"),
+        status: "ready",
+        files: [],
+        capturedAt: thread.updatedAt,
+      },
+    });
+    yield* t.orchestrator.dispatch({
+      type: "checkpoint.rollback",
+      ...command("rewind"),
+      scopeId,
+      checkpointId,
+      restoreFiles: false,
+    });
+    assert.deepEqual(
+      (yield* outbox.listByCommandId(CommandId.make("rewind"))).map(({ request }) => request.type),
+      ["provider-thread.rollback"],
+    );
+    const context = yield* t.projections.getCheckpointRollbackContext(threadId, {
+      providerThreadId,
+      scopeId,
+      checkpointId,
+    });
+    assert.deepEqual(
+      [context.providerThread?.providerInstanceId, context.runsToRollback.length],
+      [to, 1],
+    );
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect(
   "records approval feedback and targets only its runtime request without dispatching a parent turn",

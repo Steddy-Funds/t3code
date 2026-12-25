@@ -26,8 +26,7 @@ export interface ProviderSwitchPlanV2 {
 }
 
 export interface ConversationMoveV2 {
-  readonly from: OrchestrationV2ProviderThread;
-  readonly to: OrchestrationV2ProviderThread;
+  readonly conversations: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly releaseProviderSessionIds: ReadonlyArray<ProviderSessionId>;
 }
 
@@ -48,10 +47,9 @@ export interface ProviderSwitchServiceV2Shape {
     >;
     readonly targetModelSelection: ModelSelection;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
-  /** Null unless the native conversation lives on another instance that shares the target's home. */
   readonly planConversationMove: (
     input: Parameters<ProviderSwitchServiceV2Shape["plan"]>[0],
-  ) => Effect.Effect<ConversationMoveV2 | null, ProviderSwitchPlanError>;
+  ) => Effect.Effect<ConversationMoveV2, ProviderSwitchPlanError>;
 }
 
 export class ProviderSwitchServiceV2 extends Context.Service<
@@ -206,39 +204,50 @@ export const layer: Layer.Layer<
         projection,
         targetModelSelection,
       }) {
-        const from = projection.providerThreads.find(
-          (thread) => thread.id === projection.thread.activeProviderThreadId,
+        const target = yield* adapters.get(targetModelSelection.instanceId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderSwitchPlanError({
+                threadId: projection.thread.id,
+                targetProviderInstanceId: targetModelSelection.instanceId,
+                cause,
+              }),
+          ),
         );
-        if (
-          from === undefined ||
-          from.nativeThreadRef === null ||
-          from.providerInstanceId === targetModelSelection.instanceId
-        ) {
-          return null;
-        }
-        const plan = yield* service.plan({
-          projection: {
-            ...projection,
-            thread: {
-              ...projection.thread,
-              modelSelection: {
-                ...projection.thread.modelSelection,
-                instanceId: from.providerInstanceId,
+        const conversations: Array<OrchestrationV2ProviderThread> = [];
+        const releaseProviderSessionIds = new Set<ProviderSessionId>();
+        for (const conversation of projection.providerThreads) {
+          if (
+            conversation.ownerNodeId !== null ||
+            conversation.providerInstanceId === targetModelSelection.instanceId ||
+            conversation.nativeThreadRef?.driver !== target.driver
+          ) {
+            continue;
+          }
+          const plan = yield* service.plan({
+            projection: {
+              ...projection,
+              thread: {
+                ...projection.thread,
+                activeProviderThreadId: conversation.id,
+                modelSelection: {
+                  ...projection.thread.modelSelection,
+                  instanceId: conversation.providerInstanceId,
+                },
               },
             },
-          },
-          targetModelSelection,
-        });
-        if (plan.transition.type !== "restart_and_resume") return null;
-        return {
-          from,
-          to: {
-            ...from,
-            providerInstanceId: targetModelSelection.instanceId,
-            providerSessionId: null,
-          },
-          releaseProviderSessionIds: plan.releaseProviderSessionIds,
-        };
+            targetModelSelection,
+          });
+          if (plan.transition.type !== "restart_and_resume") continue;
+          conversations.push(conversation);
+          for (const sessionId of plan.releaseProviderSessionIds) {
+            releaseProviderSessionIds.add(sessionId);
+          }
+          if (conversation.providerSessionId !== null) {
+            releaseProviderSessionIds.add(conversation.providerSessionId);
+          }
+        }
+        return { conversations, releaseProviderSessionIds: [...releaseProviderSessionIds] };
       }),
     });
     return service;

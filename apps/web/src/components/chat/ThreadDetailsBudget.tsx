@@ -15,7 +15,6 @@ import {
   stopReasonWords,
   threadBudgetBreakdown,
   threadBudgetChange,
-  threadBudgetStops,
   type ThreadBudgetDue,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
@@ -24,6 +23,7 @@ import {
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
+import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
 import { dueAsTyped, readTypedDue } from "@t3tools/client-runtime/state/threadBudgetDue";
 import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/contracts";
@@ -487,18 +487,13 @@ function MoneyRow({
     threadRef,
     (shell) => shell?.lineage.parentThreadId == null,
   );
-  const isPastStop = (usd: number | null) => {
-    const stop = threadBudgetStops({ ...budget, usd }, { overPercent, isTopThread }).at;
-    return stop !== null && DateTime.toEpochMillis(stop) <= nowMs;
-  };
-  const stopsWithoutAmount = !isPastStop(budget.usd) && isPastStop(null);
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
     switch (typed.type) {
       case "empty":
         return budget.dueAt === null
           ? { edit: { usd: null }, note: gt`Enter takes the budget off.` }
-          : stopsWithoutAmount
+          : stopsWithoutAmount(budget, { overPercent, isTopThread, nowMs })
             ? {
                 edit: { usd: null },
                 note: gt`It is past due. Enter takes the amount off and stops the thread.`,

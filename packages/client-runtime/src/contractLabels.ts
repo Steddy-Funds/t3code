@@ -18,7 +18,7 @@ import {
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
-import { mSource, msg, type Msg } from "gt-i18n";
+import { mSource, msg, part, plural, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
@@ -263,4 +263,27 @@ const INSTALL_HINTS = [
 export function sourceControlInstallHintText(hint: string, resolve: M = mSource): string {
   const known = INSTALL_HINTS.find((entry) => mSource(entry) === hint);
   return known === undefined ? hint : resolve(known);
+}
+
+export const DELEGATE_LIMIT_WAIT_TITLE = msg("Agents’ tasks and usage limits");
+export const DELEGATE_LIMIT_WAIT_NOTE = msg(
+  "A task for a model whose usage limit ends within this time waits and then starts. A longer limit turns the task down, and the agent hears when it ends.",
+);
+
+const DELEGATE_LIMIT_WAIT_MINUTES = [0, 15, 60, 240, 1440];
+
+function delegateLimitWaitLabel(minutes: number) {
+  if (minutes === 0) return msg("Don't wait");
+  const hours = minutes / 60;
+  return Number.isInteger(hours)
+    ? msg`${plural({ hours }, { one: "1 hour", other: part`${{ hours }} hours` })}`
+    : msg`${plural({ minutes }, { one: "1 minute", other: part`${{ minutes }} minutes` })}`;
+}
+
+export function delegateLimitWaitChoices(current: number | null, resolve: M = mSource) {
+  const minutes = new Set(DELEGATE_LIMIT_WAIT_MINUTES);
+  if (current !== null) minutes.add(current);
+  return [...minutes]
+    .sort((left, right) => left - right)
+    .map((value) => ({ minutes: value, label: resolve(delegateLimitWaitLabel(value)) }));
 }

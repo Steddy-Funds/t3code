@@ -1,7 +1,7 @@
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { type ReactNode, use, useRef, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import { Platform, View } from "react-native";
+import { type LayoutChangeEvent, Platform, View } from "react-native";
 import { part, plural, useGT } from "gt-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toast } from "../../components/ui/Toast";
@@ -18,16 +18,22 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { FabTopContext } from "./FabScrollContext";
 import { HostPressurePill, type OpenThread } from "./HostPressurePill";
+import { ProviderOutagePill } from "./ProviderOutagePill";
 import {
   dismissThreadUndoNotice,
   readThreadUndoNotice,
   useThreadUndoNotice,
 } from "./thread-undo-notice";
 
+type Pill = "outage" | "pressure";
+
+const PILL_GAP = 8;
+
 /**
- * The bottom notice slot: an undo while one is offered, otherwise the machine load pill.
- * `onClearanceChange` reports how far above the bottom a list must end to stay clear of the
- * pill. The brief undo notice keeps what was reserved, so the list does not jump around it.
+ * The bottom notice slot: an undo while one is offered, otherwise the outage pill over the
+ * machine load pill. `onClearanceChange` reports how far above the bottom a list must end to
+ * stay clear of them. The brief undo notice keeps what was reserved, so the list does not jump
+ * around it.
  */
 export function ThreadUndoNotice(props: {
   readonly visible: boolean;
@@ -62,9 +68,14 @@ export function ThreadUndoNotice(props: {
       : 8;
   // Replacing a notice must also cancel the native gesture tracking the old one.
   const [instance, setInstance] = useState({ notice, key: 0 });
-  // Kept while the undo notice stands in for the pill; cleared once the slot is empty.
-  const pillHeight = useRef<number | null>(null);
-  if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
+  // Kept while the undo notice stands in for the pills; cleared once their place is empty.
+  const pillHeights = useRef<Record<Pill, number>>({ outage: 0, pressure: 0 });
+  const [showsPressure, setShowsPressure] = useState(false);
+  const [openPill, setOpenPill] = useState<Pill | null>(null);
+  if (instance.notice !== notice) {
+    setInstance({ notice, key: instance.key + 1 });
+    setOpenPill(null);
+  }
   if (!props.visible) return null;
   const hasSelectionBar = props.selectionBar !== undefined && props.selectionBar !== null;
   const foldedResting =
@@ -97,8 +108,24 @@ export function ThreadUndoNotice(props: {
         ? Math.max(insets.bottom + 12, workspace?.bottomClearance ?? 0)
         : Math.max(insets.bottom, fabTop ?? 0) + 12;
   const reportClearance = (measuredHeight?: number) => {
-    const height = measuredHeight ?? pillHeight.current;
-    props.onClearanceChange(height === null ? 0 : bottom + height + 8);
+    const { outage, pressure } = pillHeights.current;
+    const gap = outage > 0 && pressure > 0 ? PILL_GAP : 0;
+    const height = measuredHeight ?? outage + gap + pressure;
+    props.onClearanceChange(height === 0 ? 0 : bottom + height + 8);
+  };
+  const setPillHeight = (pill: Pill, height: number) => {
+    pillHeights.current[pill] = height;
+    if (pill === "pressure") setShowsPressure(height > 0);
+    if (height === 0) setOpenPill((current) => (current === pill ? null : current));
+    reportClearance();
+  };
+  const pillProps = (pill: Pill) => ({
+    expanded: openPill === pill,
+    onExpandedChange: (expanded: boolean) => setOpenPill(expanded ? pill : null),
+    onCollapsedHeightChange: (height: number) => setPillHeight(pill, height),
+  });
+  const clearWhenEmpty = (pill: Pill) => (event: LayoutChangeEvent) => {
+    if (event.nativeEvent.layout.height === 0) setPillHeight(pill, 0);
   };
   const noticeCount = notice?.count ?? 1;
   const undoMessage =
@@ -147,20 +174,20 @@ export function ThreadUndoNotice(props: {
           reportClearance(height > 0 ? height : undefined);
           return;
         }
-        if (height === 0) pillHeight.current = null;
         reportClearance();
       }}
     >
       {hasSelectionBar ? (
         props.selectionBar
       ) : notice === null ? (
-        <HostPressurePill
-          onOpenThread={props.onOpenThread}
-          onCollapsedHeightChange={(height) => {
-            pillHeight.current = height;
-            reportClearance();
-          }}
-        />
+        <View pointerEvents="box-none" style={{ gap: showsPressure ? PILL_GAP : 0 }}>
+          <View collapsable={false} pointerEvents="box-none" onLayout={clearWhenEmpty("outage")}>
+            <ProviderOutagePill {...pillProps("outage")} />
+          </View>
+          <View collapsable={false} pointerEvents="box-none" onLayout={clearWhenEmpty("pressure")}>
+            <HostPressurePill onOpenThread={props.onOpenThread} {...pillProps("pressure")} />
+          </View>
+        </View>
       ) : (
         <Toast
           message={undoMessage}

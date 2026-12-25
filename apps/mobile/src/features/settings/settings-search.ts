@@ -178,6 +178,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`settle`,
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
+    msg({ context: "settings search keyword" })`agents’ tasks`,
     msg({ context: "settings search keyword" })`auto-resume`,
     msg({ context: "settings search keyword" })`thread behavior`,
   ],

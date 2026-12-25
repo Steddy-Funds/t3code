@@ -83,7 +83,13 @@ import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { useOutageClock } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
+import {
+  modelOutage,
+  outageTone,
+  threadOutageText,
+} from "@t3tools/client-runtime/provider-outages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -391,6 +397,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const selectedProviderStatus =
     workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId) ??
     null;
+  const outageClock = useOutageClock();
+  const outage = modelOutage(selectedProviderStatus, currentModelSelection.model);
+  const modelOutageMark =
+    workspaceConfig && selectedProviderStatus && outage
+      ? {
+          tone: outageTone(outage),
+          text: messages(
+            threadOutageText(
+              {
+                provider: selectedProviderStatus,
+                machine: workspaceConfig.environment.label,
+                outage,
+              },
+              outageClock,
+            ),
+          ),
+        }
+      : null;
   const openDraftDocument = (attachment: ComposerDocumentAttachment) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadAttachment", {
@@ -904,6 +928,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
         surfaceColor={composerPanel}
+        outage={modelOutageMark}
         iconOnly={!compactEditor.isExpanded}
         onPress={openSettings}
       />

@@ -22,6 +22,7 @@ import type {
   ProviderOptionDescriptor,
   ProviderOptionSelection,
   RuntimeMode,
+  ServerProvider,
   ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -59,6 +60,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
+import { WithOutageDot } from "../../components/outages/OutageDot";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
@@ -73,6 +75,13 @@ import {
   type ProviderGroup,
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
+import {
+  modelOutage,
+  modelOutageLabel,
+  outageTone,
+  providerOutageLabel,
+  providerOutageTone,
+} from "@t3tools/client-runtime/provider-outages";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
@@ -101,6 +110,7 @@ import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { useOutageClock } from "../../state/providerOutages";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -327,6 +337,7 @@ type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -595,6 +606,7 @@ function ThreadSettingsSessionProvider(
     environmentId,
     threadId: props.threadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
+    providers: catalogProviders,
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
@@ -689,7 +701,12 @@ function ThreadSettingsModelListRow(props: {
   readonly showProvider?: boolean | undefined;
 }) {
   const session = useThreadSettingsSession();
+  const messages = useMessages();
+  const clock = useOutageClock();
   const onPress = () => session.pressModel(props.option);
+  const { instanceId, model } = props.option.selection;
+  const provider = session.providers.find((entry) => entry.instanceId === instanceId);
+  const outage = modelOutage(provider, model);
 
   return (
     <ModelRow
@@ -700,6 +717,11 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
+      outage={
+        provider && outage
+          ? { tone: outageTone(outage), label: messages(modelOutageLabel(provider, outage, clock)) }
+          : null
+      }
     />
   );
 }
@@ -980,6 +1002,7 @@ function ThreadUsageLine(props: {
 
 function ModelRail() {
   const gt = useGT();
+  const m = useMessages();
   const session = useThreadSettingsSession();
   const choices = [
     {
@@ -1005,11 +1028,14 @@ function ModelRail() {
       >
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
+          const provider = session.providers.find(({ instanceId }) => instanceId === key);
+          const tone = provider ? providerOutageTone(provider) : null;
+          const outage = provider && tone ? providerOutageLabel(provider) : null;
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={outage ? `${label}, ${m(outage)}` : label}
               accessibilityState={{ selected }}
               className={cn(
                 "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
@@ -1018,26 +1044,28 @@ function ModelRail() {
               onPress={() => session.selectRail(key)}
             >
               {model ? (
-                <View style={{ opacity: selected ? 1 : 0.72 }}>
-                  {model.providerBadge?.showBadge ? (
-                    <ProviderInstanceIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
-                      displayName={model.providerLabel}
-                      accentColor={model.providerBadge?.accentColor}
-                      badgeText={model.providerBadge.initials}
-                      showBadge
-                      surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
-                      size={24}
-                    />
-                  ) : (
-                    <ProviderIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
-                      size={24}
-                    />
-                  )}
-                </View>
+                <WithOutageDot tone={tone}>
+                  <View style={{ opacity: selected ? 1 : 0.72 }}>
+                    {model.providerBadge?.showBadge ? (
+                      <ProviderInstanceIcon
+                        provider={model.providerDriver}
+                        iconUrl={model.providerIconUrl}
+                        displayName={model.providerLabel}
+                        accentColor={model.providerBadge?.accentColor}
+                        badgeText={model.providerBadge.initials}
+                        showBadge
+                        surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
+                        size={24}
+                      />
+                    ) : (
+                      <ProviderIcon
+                        provider={model.providerDriver}
+                        iconUrl={model.providerIconUrl}
+                        size={24}
+                      />
+                    )}
+                  </View>
+                </WithOutageDot>
               ) : (
                 <SymbolView
                   name="star.fill"

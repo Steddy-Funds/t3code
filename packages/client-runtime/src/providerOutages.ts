@@ -158,7 +158,7 @@ export function outageCauses(machines: ReadonlyArray<OutageMachine>): ReadonlyAr
 const hasNotice = (kind: ProviderOutageKind): kind is NoticeKind =>
   (KINDS_WITH_NOTICE as ReadonlyArray<ProviderOutageKind>).includes(kind);
 
-const DismissedOutage = Schema.Struct({
+export const DismissedOutage = Schema.Struct({
   cause: Schema.String,
   machines: Schema.Array(
     Schema.Struct({ environmentId: EnvironmentIdSchema, since: Schema.Number }),

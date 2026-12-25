@@ -2235,6 +2235,14 @@ code {
   box-shadow: 0 0 0 0.25rem color-mix(in oklab, var(--primary) 40%, transparent);
 }
 
+.chat-markdown tr[data-swipe-reply-section] {
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
+.chat-markdown table:has(tr[data-swipe-reply-section], tr[data-swipe-reply-release]) {
+  contain: paint;
+}
+
 .chat-markdown > :first-child {
   margin-top: 0;
 }

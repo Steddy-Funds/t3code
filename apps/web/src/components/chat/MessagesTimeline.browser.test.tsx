@@ -1940,6 +1940,94 @@ describe("MessagesTimeline replies", () => {
     await swipe(second()!, swipeRight, { metaKey: true });
     expect(onReplyToMessage).toHaveBeenLastCalledWith({ kind: "quote", text: "Second idea." });
   });
+
+  it("swipes one table row with its header while keeping whole-table swipe replies", async () => {
+    setup("section");
+    const tableMarkdown = [
+      "| Strategy | P99 |",
+      "| --- | ---: |",
+      "| **Hash** | 11 ms |",
+      "| **Range** | 14 ms |",
+    ].join("\n");
+    const onReplyToMessage = vi.fn((_reply: unknown) => true);
+    await using screen = await renderTimeline(
+      [
+        message(tableMarkdown, {}, "user-1"),
+        message(tableMarkdown, { role: "assistant" }, "assistant-1"),
+      ],
+      { onReplyToMessage },
+    );
+    const tableContainer = (id: string) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-message-id="${id}"] .chat-markdown-table-container`,
+      );
+    await vi.waitFor(() => expect(tableContainer("assistant-1")).not.toBeNull());
+    using _timers = fakeTimers();
+
+    const assistantContainer = tableContainer("assistant-1")!;
+    const assistantRows = assistantContainer.querySelectorAll<HTMLElement>("tbody > tr");
+    const assistantHeader = assistantContainer.querySelector<HTMLElement>("thead > tr")!;
+    const assistantRangeRow = assistantRows[1]!;
+    const assistantScrollViewport = assistantContainer.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+
+    await drag(assistantRangeRow, swipeRight);
+    expect(highlighted()).toEqual([assistantRangeRow]);
+    expect(assistantScrollViewport.scrollWidth).toBe(assistantScrollViewport.clientWidth);
+    await lift();
+    expect(highlighted()).toEqual([]);
+    expect(moved()).toEqual([assistantRangeRow]);
+    expect(onReplyToMessage).toHaveBeenLastCalledWith({
+      kind: "quote",
+      text: "| Strategy | P99 |\n| --- | ---: |\n| **Range** | 14 ms |",
+    });
+
+    await pause();
+    await drag(assistantHeader, swipeRight);
+    expect(highlighted()).toEqual([assistantContainer]);
+    await lift();
+    expect(moved()).toEqual([assistantContainer]);
+    expect(onReplyToMessage.mock.lastCall?.[0]).toMatchObject({
+      kind: "citation",
+      citation: {
+        messageId: "assistant-1",
+        text: expect.stringMatching(/Strategy[\s\S]*Hash[\s\S]*Range/),
+      },
+    });
+
+    await pause();
+    const userContainer = tableContainer("user-1")!;
+    const userFirstRow = userContainer.querySelectorAll<HTMLElement>("tbody > tr")[0]!;
+    const userHeader = userContainer.querySelector<HTMLElement>("thead > tr")!;
+    await swipe(userFirstRow, swipeRight);
+    expect(moved()).toEqual([userFirstRow]);
+    expect(onReplyToMessage).toHaveBeenLastCalledWith({
+      kind: "quote",
+      text: "| Strategy | P99 |\n| --- | ---: |\n| **Hash** | 11 ms |",
+    });
+
+    await pause();
+    await swipe(userHeader, swipeRight);
+    expect(moved()).toEqual([userContainer]);
+    expect(onReplyToMessage).toHaveBeenLastCalledWith({
+      kind: "quote",
+      text: tableMarkdown,
+    });
+
+    await pause();
+    const assistantRowEl = screen.container.querySelector<HTMLElement>(
+      '[data-message-id="assistant-1"]',
+    )!;
+    const rangeRect = assistantRangeRow.getBoundingClientRect();
+    await swipe(assistantRowEl, swipeRight, {
+      clientY: (rangeRect.top + rangeRect.bottom) / 2,
+    });
+    expect(onReplyToMessage).toHaveBeenLastCalledWith({
+      kind: "quote",
+      text: "| Strategy | P99 |\n| --- | ---: |\n| **Range** | 14 ms |",
+    });
+  });
 });
 
 describe("MessagesTimeline automation prompts", () => {

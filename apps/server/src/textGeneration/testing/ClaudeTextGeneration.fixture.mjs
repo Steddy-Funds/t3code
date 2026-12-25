@@ -108,6 +108,14 @@ if (retriesMustBe && (process.env.CLAUDE_CODE_MAX_RETRIES ?? "unset") !== retrie
   fail("CLAUDE_CODE_MAX_RETRIES was " + (process.env.CLAUDE_CODE_MAX_RETRIES ?? "unset"), 14);
 }
 
+const signInMustBe = process.env.T3_FAKE_CLAUDE_SIGN_IN_MUST_BE;
+const signIn = [process.env.ANTHROPIC_AUTH_TOKEN, process.env.ANTHROPIC_API_KEY]
+  .map((value) => value ?? "unset")
+  .join(" ");
+if (signInMustBe && signIn !== signInMustBe) {
+  fail("signed in with " + signIn, 15);
+}
+
 const stderrText = process.env.T3_FAKE_CLAUDE_STDERR;
 if (stderrText) {
   process.stderr.write(stderrText + "\n");

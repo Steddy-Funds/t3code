@@ -1,0 +1,84 @@
+import { COMPOSER_FILL_METHOD } from "@t3tools/shared/htmlRender";
+import { expect, it } from "vite-plus/test";
+
+import {
+  canLoadComposerPanel,
+  composerPanelRelayDocument,
+  readComposerPanelRelay,
+} from "./composerPanelRelay";
+
+const src = "https://environment.test/api/assets/signed/panel.html";
+const secret = "one-panel";
+const fill = { jsonrpc: "2.0", method: COMPOSER_FILL_METHOD, params: { text: "Run tonight" } };
+
+it("takes only a focused, activated fill from the panel frame, never an action or nested post", () => {
+  const document = composerPanelRelayDocument(src, secret);
+  const script = /<script>([\s\S]*)<\/script>/.exec(document)![1]!;
+  const received: string[] = [];
+  const listeners = new Map<string, (event: unknown) => void>();
+  const frame = {
+    src: "",
+    contentWindow: {},
+    setAttribute: () => {},
+    addEventListener: (key: string, listener: (event: unknown) => void) =>
+      listeners.set(`frame:${key}`, listener),
+  };
+  const host = {
+    createElement: () => frame,
+    activeElement: null as typeof frame | null,
+    body: { append: () => {} },
+  };
+  const view = {
+    ReactNativeWebView: { postMessage: (data: string) => received.push(data) },
+    addEventListener: (key: string, listener: (event: unknown) => void) =>
+      listeners.set(key, listener),
+  };
+  const userActivation = { isActive: false };
+  new Function("window", "document", "navigator", script)(view, host, { userActivation });
+  expect(frame.src).toBe(src);
+  const post = (data: unknown, source = frame.contentWindow) =>
+    listeners.get("message")!({ source, data });
+  post(fill);
+  host.activeElement = frame;
+  post(fill);
+  host.activeElement = null;
+  userActivation.isActive = true;
+  post(fill);
+  host.activeElement = frame;
+  post(fill, {});
+  post({ ...fill, method: "message.dispatch" });
+  post({ ...fill, method: "ui/open-link" });
+  post({ ...fill, params: { text: 33 } });
+  expect(received).toHaveLength(0);
+  post(fill);
+  expect(received.map((data) => readComposerPanelRelay(data, secret))).toEqual(["Run tonight"]);
+});
+
+it("rejects a direct native post, stale relay, malformed payload and non-text action", () => {
+  expect(readComposerPanelRelay("{", secret)).toBeUndefined();
+  expect(readComposerPanelRelay(JSON.stringify(fill), secret)).toBeUndefined();
+  expect(
+    readComposerPanelRelay(JSON.stringify({ message: fill, secret: "old" }), secret),
+  ).toBeUndefined();
+  expect(
+    readComposerPanelRelay(
+      JSON.stringify({ message: { ...fill, method: "send" }, secret }),
+      secret,
+    ),
+  ).toBeUndefined();
+  expect(
+    readComposerPanelRelay(
+      JSON.stringify({ message: { ...fill, params: { text: "bad\0" } }, secret }),
+      secret,
+    ),
+  ).toBeUndefined();
+  expect(readComposerPanelRelay(JSON.stringify({ message: null, secret }), secret)).toBeNull();
+});
+
+it("keeps the panel on its own page", () => {
+  expect(canLoadComposerPanel("about:blank", src)).toBe(true);
+  expect(canLoadComposerPanel(`${src}#theme`, src)).toBe(true);
+  expect(canLoadComposerPanel(`${src}?download`, src)).toBe(false);
+  expect(canLoadComposerPanel("https://example.com/", src)).toBe(false);
+  expect(canLoadComposerPanel("mailto:test@example.com", src)).toBe(false);
+});

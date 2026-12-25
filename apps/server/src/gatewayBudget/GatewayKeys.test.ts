@@ -297,6 +297,17 @@ describe("GatewayKeys", () => {
     }).pipe(Effect.provide(makeServer({ gatewayBudget, lines })));
   });
 
+  it.effect.each([
+    ["nothing is saved", { ...saved, url: "", userKey: "", spareKey: "" }, false],
+    ["only an address is saved", { ...saved, userKey: "", spareKey: "" }, false],
+    ["one key is saved", { ...saved, userKey: "" }, true],
+  ] as const)("says whether other keys are set when %s", ([, gatewayBudget, expected]) =>
+    Effect.gen(function* () {
+      const { areSet } = yield* GatewayKeys.GatewayKeys;
+      assert.strictEqual(yield* areSet, expected);
+    }).pipe(Effect.provide(makeServer({ gatewayBudget }))),
+  );
+
   it.effect("keeps a choice for five seconds, or until the setting changes", () => {
     const addressReads: Array<ProviderInstanceId> = [];
     return Effect.gen(function* () {

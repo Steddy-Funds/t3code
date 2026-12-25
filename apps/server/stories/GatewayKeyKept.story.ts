@@ -17,11 +17,15 @@ const ourBudget: RefusalCause = { by: "keyBudget", opensAt: 30 * MINUTE_MS };
 const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
 const chat = Thread.ref("kept-key-chat");
 
-const keptStory = (name: string, isKept: () => boolean) =>
+const keptStory = (
+  name: string,
+  isKept: () => boolean,
+  gatewayCause: (instanceId: string) => RefusalCause = () => ourBudget,
+) =>
   Story.make({
     name,
     continueThreadsAfterServerUpdate: false,
-    gatewayCause: () => ourBudget,
+    gatewayCause,
     gatewayKeys: {},
     providers: {
       codex: {
@@ -75,6 +79,42 @@ describe("Spec: a turn whose session kept its old gateway key", () => {
       ),
     );
   });
+
+  it.effect(
+    "is known as stopped by the agents' budget, and the user's threads go on starting",
+    () => {
+      let isKept = false;
+      const theirs = Thread.ref("kept-key-theirs");
+      return keptStory(
+        "kept-key-refused",
+        () => isKept,
+        (instanceId) => (instanceId === "codex" ? ourBudget : { by: "unknown" }),
+      )(
+        ...agentsTurn,
+        setKept(() => {
+          isKept = true;
+        }),
+        Story.when(Thread.send(chat, "From a person")),
+        Story.turnStarts(chat, "From a person"),
+        Story.emit(Provider.turnFailed(chat, refused)),
+        setKept(() => {
+          isKept = false;
+        }),
+        Story.projection(chat, ({ turnItems }) =>
+          assert.deepEqual(
+            turnItems.flatMap((item) => (item.type === "error" ? [item.failure?.outage] : [])),
+            ["key_budget"],
+          ),
+        ),
+        ...Story.runningTurn(theirs, "In another thread of the user's"),
+        Story.emit(Provider.turnCompleted(theirs)),
+        Story.when(Thread.send(chat, "One more")),
+        Story.turnStarts(chat, "One more"),
+        Story.emit(Provider.turnCompleted(chat)),
+        keysOfRuns(["own", "own", "user"]),
+      );
+    },
+  );
 
   it.effect.each([
     [

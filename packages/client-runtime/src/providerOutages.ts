@@ -358,7 +358,7 @@ const machineNames = (cause: OutageCause) => [
   ).values(),
 ];
 
-export function outageMoment(iso: string, format: OutageFormat): string {
+function outageMoment(iso: string, format: OutageFormat): string {
   const date = new Date(iso);
   const now = new Date(format.now);
   const time = format.formatTime(iso);

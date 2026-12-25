@@ -101,9 +101,8 @@ function OutageRow({
   const check = useOutageCheck(notice.standing);
   const placeMessage = outagePlace(notice, { brief });
   const placeText = typeof placeMessage === "string" ? placeMessage : m(placeMessage);
-  const time = check.checkedJustNow
-    ? m(msg("Checked just now"))
-    : m(outageTimeText(notice, format));
+  const justChecked = m(msg("Checked just now"));
+  const time = check.checkedJustNow ? justChecked : m(outageTimeText(notice, format));
   const timeInPlace = brief && !check.checkedJustNow && outageEndKnown(notice, format);
   const details = outageDetails(notice, format);
   const explained =
@@ -116,9 +115,7 @@ function OutageRow({
   const where = timeTakesPlace ? (
     <div className="grid wrap-anywhere *:col-start-1 *:row-start-1">
       <p className={check.checkedJustNow ? "invisible" : undefined}>{placeText}</p>
-      <p className={check.checkedJustNow ? undefined : "invisible"}>
-        <T>Checked just now</T>
-      </p>
+      <p className={check.checkedJustNow ? undefined : "invisible"}>{justChecked}</p>
     </div>
   ) : (
     <p className="wrap-anywhere">{placeText}</p>

@@ -335,7 +335,7 @@ export function capacity(
                 scope: {
                   kind: "sandbox",
                   target: ref(target),
-                  roots: [threadRoot(threadId)],
+                  roots: [threadRoot(threadId, target)],
                   operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
                   ...(skills && { skills }),
                 },

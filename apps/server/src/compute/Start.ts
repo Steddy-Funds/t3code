@@ -450,14 +450,18 @@ export function starts(
       if (state === "failed" || (!receipt.target && (quote?.validUntilMs ?? 0) <= now)) continue;
       const made = yield* recoverCreate(operationId).pipe(Effect.option);
       const right = (yield* store.grants.get(ComputeGrantId.make(operationId)))?.value.scope;
-      const roots = right?.kind === "sandbox" ? right.roots : [threadRoot(threadId)];
       if (Option.isNone(made)) {
         if (!receipt.target && adapterId) silent.add(adapterId);
       } else if (
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        !(yield* isTaken(store, threadId, made.value, roots)) &&
+        !(yield* isTaken(
+          store,
+          threadId,
+          made.value,
+          right?.kind === "sandbox" ? right.roots : [threadRoot(threadId, made.value)],
+        )) &&
         (!quote || (yield* usable(made.value, sizeOf(made.value, quote.resources))))
       )
         target = made.value;

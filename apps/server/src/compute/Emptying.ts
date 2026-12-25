@@ -124,8 +124,9 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
             value.binding,
           ]);
       const over = [];
+      const row = yield* store.targets.get(target.targetId);
       for (const group of groups.values()) {
-        const folders = group.map(({ threadId }) => threadRoot(threadId));
+        const folders = group.map(({ threadId }) => threadRoot(threadId, row?.value));
         if (
           group.every(({ roots }) => roots.every((root) => folders.includes(root))) &&
           (yield* Effect.forEach(group, (binding) => isOver(binding, now))).every(Boolean) &&

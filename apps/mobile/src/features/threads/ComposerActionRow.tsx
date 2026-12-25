@@ -39,10 +39,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
           >
             <AppText
               textRole="footnote"
-              className={cn(
-                "font-t3-medium",
-                index === 0 ? "text-primary-text" : "text-foreground",
-              )}
+              className={index === 0 ? "text-primary-text" : "text-foreground"}
             >
               {action.label}
             </AppText>

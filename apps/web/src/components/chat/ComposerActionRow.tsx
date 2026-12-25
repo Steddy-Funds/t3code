@@ -41,7 +41,7 @@ function ActionChip({
 }) {
   const chip = (
     <Button
-      size="sm-multiline"
+      size="chip"
       variant={tinted ? "primary-outline" : "outline"}
       disabled={disabled}
       aria-description={action.says}
@@ -57,7 +57,9 @@ function ActionChip({
       ) : (
         <Tooltip>
           <TooltipTrigger render={chip} />
-          <TooltipPopup side="top">{action.says}</TooltipPopup>
+          <TooltipPopup side="top" align="start">
+            {action.says}
+          </TooltipPopup>
         </Tooltip>
       )}
     </div>

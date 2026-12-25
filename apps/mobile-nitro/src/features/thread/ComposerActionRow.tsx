@@ -43,11 +43,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
               ...(disabled ? { opacity: 0.45 } : {}),
             }}
           >
-            <Text
-              fontSize={13}
-              fontWeight="medium"
-              color={tinted ? theme.primaryText : theme.foreground}
-            >
+            <Text fontSize={13} color={tinted ? theme.primaryText : theme.foreground}>
               {action.label}
             </Text>
           </Pressable>

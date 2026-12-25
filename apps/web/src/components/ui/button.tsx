@@ -17,6 +17,7 @@ const buttonVariants = cva(
     },
     variants: {
       size: {
+        chip: "min-h-9 gap-1.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1.5)-1px)] font-normal text-sm whitespace-normal sm:min-h-8",
         compact:
           "h-7 gap-1.5 rounded-md px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-md)-1px)] [&_svg:not([class*='size-'])]:size-3.5",
         default: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",

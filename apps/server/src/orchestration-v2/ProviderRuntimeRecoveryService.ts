@@ -1262,12 +1262,21 @@ export const make = Effect.gen(function* () {
           ),
         );
       for (const thread of limited) {
+        if (thread.latestRunOutage === "key_budget") continue;
         yield* launches.value.observe(thread.providerInstanceId, {
           resetAt: thread.usageLimitResetAt ?? null,
           model: thread.latestRunModel,
           updatedAt: thread.latestRunCompletedAt ?? thread.updatedAt,
         });
       }
+      const standing = yield* projections
+        .getStandingFailures({ since: DateTime.subtract(now, { days: 7 }) })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "read-projections", cause }),
+          ),
+        );
+      yield* Effect.forEach(standing, launches.value.restore, { discard: true });
     }
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections

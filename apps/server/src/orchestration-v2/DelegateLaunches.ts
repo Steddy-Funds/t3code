@@ -37,11 +37,13 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
+import { PROVIDER_NOT_STARTED_CODE } from "@t3tools/provider-core/server/failure";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
+import type { ProjectionStandingFailures } from "./ProjectionStore.ts";
 import {
   type Ask,
   EVERY_MODEL,
@@ -616,14 +618,7 @@ export class DelegateLaunches extends Context.Service<
       readonly options?: ModelSelection["options"];
       readonly failure: OrchestrationV2ProviderFailure;
     }) => Effect.Effect<void>;
-    readonly restore: (failed: {
-      readonly instanceId: ProviderInstanceId;
-      readonly model: string;
-      readonly options?: ModelSelection["options"];
-      readonly failure: OrchestrationV2ProviderFailure;
-      readonly failedAt: DateTime.Utc;
-      readonly failures: number;
-    }) => Effect.Effect<void>;
+    readonly restore: (standing: ProjectionStandingFailures) => Effect.Effect<void>;
     readonly check: (
       instanceId: ProviderInstanceId,
       model: string,
@@ -1573,7 +1568,13 @@ const make = Effect.gen(function* () {
     const { key: binding, provider } = yield* accountKey(instanceId);
     const key = launchKey(binding, model);
     const account = accountFor(key);
-    if (provider) updateLogin(account, provider);
+    const known =
+      provider?.auth.status === "authenticated"
+        ? provider
+        : ((yield* providers?.getProviders ?? Effect.succeed([])).find(
+            (cached) => cached.instanceId === instanceId,
+          ) ?? provider);
+    if (known) updateLogin(account, known);
     note(account, key, { instanceId, model, options });
     yield* signal;
   });
@@ -1621,24 +1622,55 @@ const make = Effect.gen(function* () {
   });
 
   const restore = Effect.fn("DelegateLaunches.restore")(function* ({
+    modelSelection: { instanceId, ...selected },
     failure,
-    failedAt,
     failures,
-    ...failed
+    instanceAnsweredAt,
   }: Parameters<DelegateLaunches["Service"]["restore"]>[0]) {
     const now = yield* Clock.currentTimeMillis;
-    const since = DateTime.toEpochMillis(failedAt);
-    const reason = failureOut(failure, now, since);
-    if (!reason || (failure.resetAt != null && reason.resetsAt === undefined)) return;
-    yield* noteFailure(failed, (account, key, ask) => {
+    const model = yield* canonicalModel(instanceId, selected.model);
+    const { options } = selected;
+    const failed = failures.map(({ at, threadId }) => ({
+      at: DateTime.toEpochMillis(at),
+      threadId,
+    }));
+    const [first, latest] = [failed[0]!.at, failed.at(-1)!.at];
+    const reason = failureOut(failure, now, latest);
+    if (!reason) {
+      const threads = new Set(failed.map(({ threadId }) => threadId));
+      if (failure.code !== PROVIDER_NOT_STARTED_CODE) return;
+      startFailures.set(instanceId, {
+        kind: "not_starting",
+        message: failure.message,
+        since: first,
+        resetsAt: undefined,
+        standing: threads.size >= 2 ? "byRuns" : "suspected",
+        failures: threads.size,
+        refusedAt: latest,
+        lookedAt: latest,
+        nextAt: Infinity,
+        tries: 0,
+        trialAt: now,
+        ask: { instanceId, model, options },
+        threads,
+      });
+      return yield* signal;
+    }
+    if (failure.resetAt != null && reason.resetsAt === undefined) return;
+    yield* noteFailure({ instanceId, model, options }, (account, key, ask) => {
       const scope = scopeOf(account, key, reason.kind, ask.model);
-      if (account.outs.has(scope)) return;
+      const answeredAt =
+        scope === EVERY_MODEL && instanceAnsweredAt
+          ? DateTime.toEpochMillis(instanceAnsweredAt)
+          : -Infinity;
+      const standing = failed.filter(({ at }) => at > answeredAt);
+      if (!standing[0] || account.outs.has(scope)) return;
       account.outs.set(scope, {
         ...reason,
-        since,
+        since: standing[0].at,
         standing: "restored",
-        failures,
-        refusedAt: since,
+        failures: standing.length,
+        refusedAt: latest,
         lookedAt: -Infinity,
         nextAt: now,
         tries: 0,

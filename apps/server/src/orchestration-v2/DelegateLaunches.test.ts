@@ -50,7 +50,9 @@ const makeLogin = Effect.fnUntraced(function* (
     others = [],
     supportsTextGeneration = true,
     sourceResetsAt = null,
+    isChecked = true,
   }: {
+    readonly isChecked?: boolean;
     readonly others?: ReadonlyArray<string>;
     readonly supportsTextGeneration?: boolean;
     readonly sourceResetsAt?: string | null;
@@ -86,7 +88,12 @@ const makeLogin = Effect.fnUntraced(function* (
         instanceId,
         driverKind: "claudeAgent",
         auth: { credentialBinding: { owner: "provider", key: "limited" } },
-        snapshot: { getSnapshot: Effect.sync(() => report(instanceId)) },
+        snapshot: {
+          getSnapshot: Effect.sync(() => ({
+            ...report(instanceId),
+            ...(!isChecked && { auth: { status: "unknown" as const } }),
+          })),
+        },
         textGeneration: {
           generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
             Effect.suspend(() => {
@@ -613,10 +620,11 @@ it.effect("a key's budget holds its own instance, not another on the same endpoi
     yield* Effect.gen(function* () {
       words.set("one", keyBudget);
       yield* fail("one", keyBudget, { isProviderSubagent: true });
+      yield* fail("one", keyBudget, { isRetrying: true, isProviderSubagent: true });
       assert.isEmpty(asked);
       yield* fail("one", keyBudget);
       const [outage] = outages();
-      assert.deepInclude(outage, { kind: "key_budget", resetsAt: "1970-01-01T00:30:00.002Z" });
+      assert.deepInclude(outage, { kind: "key_budget", resetsAt: "1970-01-01T00:30:00.003Z" });
       assert.notProperty(outage, "model");
       assert.notProperty(outage, "startsWait");
       assert.propertyVal(yield* check("two"), "kind", "key_budget");
@@ -712,11 +720,12 @@ it.effect("an outage from before a restart shows at once, and T3 looks at once",
       yield* TestClock.adjust("1 hour");
       silent.add("one");
       yield* launches.restore({
-        instanceId: limited,
-        model: "one",
+        modelSelection: { instanceId: limited, model: "one" },
         failure: makeProviderFailure({ message: loginOut, providerText: loginOut }),
-        failedAt: DateTime.makeUnsafe(5_000),
-        failures: 3,
+        failures: [5_000, 6_000, 7_000].map((at) => ({
+          at: DateTime.makeUnsafe(at),
+          threadId: ThreadId.make("a"),
+        })),
       });
       const starting = yield* check("one").pipe(Effect.forkScoped);
       yield* TestClock.adjust(1);
@@ -731,6 +740,70 @@ it.effect("an outage from before a restart shows at once, and T3 looks at once",
       silent.clear();
       serves.add("one");
       assert.isEmpty(yield* launches.lookNow(limited, "one"));
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a restored outage keeps to its model while the endpoint's status is still loading", () =>
+  Effect.gen(function* () {
+    const { layer, silent, outages } = yield* makeLogin(endpoint, { isChecked: false });
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      silent.add("one");
+      yield* TestClock.adjust("1 hour");
+      yield* launches.restore({
+        modelSelection: { instanceId: limited, model: "one" },
+        failure: makeProviderFailure({ message: loginOut, providerText: loginOut }),
+        failures: [{ at: DateTime.makeUnsafe(5_000), threadId: ThreadId.make("a") }],
+        instanceAnsweredAt: DateTime.makeUnsafe(6_000),
+      });
+      yield* TestClock.adjust(1);
+      assert.deepInclude(outages()[0], { kind: "no_usable_login", model: "one" });
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a login that answered after its refusal is not restored as out", () =>
+  Effect.gen(function* () {
+    const { layer, asked, outages } = yield* makeLogin(plan);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      yield* TestClock.adjust("1 hour");
+      yield* launches.restore({
+        modelSelection: { instanceId: limited, model: "one" },
+        failure: makeProviderFailure({ message: signedOut, providerText: signedOut }),
+        failures: [{ at: DateTime.makeUnsafe(5_000), threadId: ThreadId.make("a") }],
+        instanceAnsweredAt: DateTime.makeUnsafe(6_000),
+      });
+      yield* TestClock.adjust(1);
+      assert.deepEqual([asked, outages()], [[], []]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("an instance whose sessions never opened is still out after a restart", () =>
+  Effect.gen(function* () {
+    const { layer, outages, check } = yield* makeLogin(plan);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const failure = makeProviderFailure({ message: "No answer.", isStartFault: true });
+      yield* TestClock.adjust("1 hour");
+      yield* launches.restore({
+        modelSelection: { instanceId: limited, model: "one" },
+        failure,
+        failures: ["a", "b"].map((id, index) => ({
+          at: DateTime.makeUnsafe(5_000 + index),
+          threadId: ThreadId.make(id),
+        })),
+      });
+      yield* TestClock.adjust(1);
+      assert.deepInclude(outages()[0], {
+        kind: "not_starting",
+        message: "No answer.",
+        since: "1970-01-01T00:00:05.000Z",
+      });
+      assert.isUndefined(yield* check("one"));
+      assert.isDefined(yield* check("one"));
     }).pipe(Effect.provide(layer));
   }),
 );

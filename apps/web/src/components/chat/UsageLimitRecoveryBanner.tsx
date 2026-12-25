@@ -8,7 +8,7 @@ import {
   type RunId,
 } from "@t3tools/contracts";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
-import { budgetStopNotice } from "@t3tools/client-runtime/state/thread-status";
+import { budgetPauseNotice } from "@t3tools/client-runtime/state/thread-status";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import {
@@ -100,9 +100,10 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
-  ) : null;
+  const recoveryActions =
+    canSchedule && props.budgetStop?.state !== "stopped" ? (
+      <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -116,21 +117,19 @@ function usageLimitRecoveryBannerItem(
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
       : resolve(msg("Reset time unavailable; retry manually"));
-  if (props.budgetStop !== undefined) {
-    const { state } = props.budgetStop;
-    const { title, description } = budgetStopNotice(
-      state,
-      resumesUpcoming ? formattedTime : null,
-      resolve,
-    );
+  const budgetPause = budgetPauseNotice(
+    props.budgetStop,
+    resumesUpcoming ? formattedTime : null,
+    resolve,
+  );
+  if (budgetPause !== null) {
     return {
       id: `usage-limit-recovery:${runId}`,
-      variant: state === "stopped" ? "warning" : "info",
+      variant: "info",
       group: "environment",
       icon: <GaugeIcon />,
-      title,
-      description,
-      actions: state === "paused" ? recoveryActions : null,
+      title: budgetPause,
+      actions: props.budgetStop?.state === "paused" ? recoveryActions : null,
     };
   }
   if (!chatGptLimit) {

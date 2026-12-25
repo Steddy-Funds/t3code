@@ -118,27 +118,20 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
 }
 
-export function budgetStopNotice(
-  state: OrchestrationV2BudgetStop["state"],
+export function budgetPauseNotice(
+  budgetStop: OrchestrationV2BudgetStop | undefined,
   time: string | null,
   resolve: M,
-): { readonly title: string; readonly description: string | null } {
-  switch (state) {
+): string | null {
+  switch (budgetStop?.state) {
     case "paused":
-      return {
-        title: resolve(msg("Paused: the gateway's budget is used up")),
-        description:
-          time === null
-            ? resolve(msg("Goes on by itself soon"))
-            : resolve(msg`Goes on by itself around ${{ time }}`),
-      };
+      return time === null
+        ? resolve(msg("Paused, budget opens soon"))
+        : resolve(msg`Paused, budget opens around ${{ time }}`);
     case "checking":
-      return { title: resolve(msg("Stopped, checking why")), description: null };
-    case "stopped":
-      return {
-        title: resolve(msg("Stopped: the gateway's budget was used up")),
-        description: resolve(msg("Send a message to go on")),
-      };
+      return resolve(msg("Stopped, checking why"));
+    default:
+      return null;
   }
 }
 

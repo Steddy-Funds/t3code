@@ -90,22 +90,18 @@ describe("UsageLimitRecoveryCard", () => {
   it.each([
     [
       { state: "paused", until: new Date(DAY_MS).toISOString() },
-      /^Paused: the gateway's budget is used up\. Goes on by itself around /,
+      /^Paused, budget opens around \S/,
       ["Cancel auto-resume", "Snooze until reset"],
     ],
     [{ state: "checking" }, /^Stopped, checking why$/, []],
-    [
-      { state: "stopped" },
-      /^Stopped: the gateway's budget was used up\. Send a message to go on$/,
-      [],
-    ],
+    [{ state: "stopped" }, /^Usage limit reached\. Reset/, []],
   ])("says what a budget stop means: %o", (budgetStop, words, actions) => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers({ now: 0 });
     const resetAt = new Date(DAY_MS).toISOString();
     const thread = {
       ...failedThread(resetAt),
-      limitRecovery: { runId: "run-1", resetAt, autoResume: true },
+      limitRecovery: { runId: "run-1", resetAt, autoResume: budgetStop.state !== "stopped" },
       source: { budgetStop },
     } as unknown as EnvironmentThreadShell;
     const container = document.createElement("div");

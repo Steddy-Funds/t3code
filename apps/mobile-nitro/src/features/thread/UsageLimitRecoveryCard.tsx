@@ -1,7 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { budgetStopNotice } from "@t3tools/client-runtime/state/thread-status";
+import { budgetPauseNotice } from "@t3tools/client-runtime/state/thread-status";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
@@ -88,8 +88,7 @@ function UsageLimitRecoveryCardContent(props: {
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
   const budgetStop = thread.source.budgetStop;
-  const budgetNotice =
-    budgetStop && budgetStopNotice(budgetStop.state, resumesUpcoming ? resetDate : null, m);
+  const budgetPause = budgetPauseNotice(budgetStop, resumesUpcoming ? resetDate : null, m);
   const offersResume = budgetStop === undefined || budgetStop.state === "paused";
   const resetText =
     resetDate === null
@@ -156,9 +155,9 @@ function UsageLimitRecoveryCardContent(props: {
             .finally(() => setActionPending(false));
         },
       };
-  const message = budgetNotice
-    ? [budgetNotice.title, budgetNotice.description].filter(Boolean).join(". ")
-    : workspaceLimit
+  const message =
+    budgetPause ??
+    (workspaceLimit
       ? copied
         ? m(msg("Request copied. Send it to your workspace admin."))
         : m(
@@ -178,7 +177,7 @@ function UsageLimitRecoveryCardContent(props: {
               msg(
                 "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
               ),
-            );
+            ));
 
   return (
     <View

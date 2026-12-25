@@ -2,7 +2,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { budgetStopNotice } from "@t3tools/client-runtime/state/thread-status";
+import { budgetPauseNotice } from "@t3tools/client-runtime/state/thread-status";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
@@ -80,8 +80,7 @@ export function UsageLimitRecoveryCard({
       })
     : null;
   const budgetStop = thread.source.budgetStop;
-  const budgetNotice =
-    budgetStop && budgetStopNotice(budgetStop.state, resumesUpcoming ? resetDate : null, m);
+  const budgetPause = budgetPauseNotice(budgetStop, resumesUpcoming ? resetDate : null, m);
   const offersResume = budgetStop === undefined || budgetStop.state === "paused";
   const resetText =
     resetDate === null
@@ -175,9 +174,8 @@ export function UsageLimitRecoveryCard({
             chatGptLimit ? "text-sm text-foreground-muted" : "text-sm text-warning-foreground"
           }
         >
-          {budgetNotice
-            ? [budgetNotice.title, budgetNotice.description].filter(Boolean).join(". ")
-            : workspaceLimit
+          {budgetPause ??
+            (workspaceLimit
               ? copied
                 ? gt`Request copied. Send it to your workspace admin.`
                 : gt`You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.`
@@ -189,7 +187,7 @@ export function UsageLimitRecoveryCard({
                     : resetPassed
                       ? gt`Usage limit reached. Reset ${{ date: resetDate }}.`
                       : gt`Usage limit reached. Resets ${{ date: resetDate }}.`
-                  : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`}
+                  : gt`Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.`)}
         </Text>
         {chatGptLimit || (canSchedule && offersResume) ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.

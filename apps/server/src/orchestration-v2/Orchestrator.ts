@@ -17961,7 +17961,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
         type: "run_interrupt_result",
         message:
-          command.reason === BUDGET_PAUSE_INTERRUPT_REASON
+          command.reason === BUDGET_PAUSE_INTERRUPT_REASON && run.workspacePreparation === undefined
             ? command.reason
             : "Run interrupted before provider start",
       };

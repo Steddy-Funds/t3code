@@ -32,14 +32,15 @@ type AgentsOfThread = Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"
   readonly thread: MaybeStopped;
 };
 
-const RUNNING_STATUSES: ReadonlySet<string | undefined> = new Set([
+const RUNNING_STATUSES: ReadonlySet<string | null | undefined> = new Set([
   "preparing",
   "starting",
   "running",
 ]);
 
-export const runsUnderStop = (runtime: { readonly status: string } | null): boolean =>
-  RUNNING_STATUSES.has(runtime?.status);
+export const runsUnderStop = (
+  runtime: { readonly status?: string | null | undefined } | null,
+): boolean => RUNNING_STATUSES.has(runtime?.status);
 
 export type WorksElsewhere = (child: OrchestrationV2RemoteTaskChild) => boolean;
 

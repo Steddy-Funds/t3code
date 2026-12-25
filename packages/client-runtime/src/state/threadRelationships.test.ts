@@ -75,10 +75,29 @@ describe("thread relationships", () => {
     ).toBe(expected);
   });
 
+  const hardBudget = (usedUsd: number) => ({
+    id: "stop",
+    usd: 100,
+    usedUsd,
+    dueAt: DateTime.makeUnsafe(0),
+    hard: true,
+    wentOnTo: {},
+  });
+  const ownStop = { type: "budget", budget: hardBudget(100) };
+  const stopAbove = { type: "budget", budget: null };
   it.each([
-    ["budget", "interrupted"],
-    ["load", "awaiting_children"],
-  ])("labels a parent stopped for %s on its agent's page %s", (type, expected) => {
+    ["out of budget", "completed", ownStop, "outOfBudget"],
+    ["out of budget", "interrupted", ownStop, "outOfBudget"],
+    ["out of budget", "failed", ownStop, "outOfBudget"],
+    ["out of budget", "cancelled", ownStop, "outOfBudget"],
+    ["out of budget", "idle", ownStop, "outOfBudget"],
+    ["out of budget", "running", { ...ownStop, activityRunStatus: "running" }, "running"],
+    ["past due", "completed", { ...ownStop, budget: hardBudget(1) }, "pastDue"],
+    ["stopped from above", "completed", stopAbove, "interrupted"],
+    ["stopped from above", "completed", { ...stopAbove, pendingBackgroundTasks: [] }, "completed"],
+    ["paused for load", "completed", { type: "load" }, "awaiting_children"],
+  ])("labels a parent %s after a %s run on its agent's page", (_, status, stopped, expected) => {
+    const { type, ...parentFields } = stopped;
     const parent = ThreadId.make("parent");
     const child = ThreadId.make("child");
     const graph = deriveThreadRelationshipGraph({
@@ -87,9 +106,10 @@ describe("thread relationships", () => {
           id: parent,
           activityRunStatus: null,
           latestRunId: "run-parent",
-          status: "interrupted",
+          status,
           pause: { cutRunId: null, causes: [{ type, id: "stop", at: DateTime.makeUnsafe(0) }] },
           pendingBackgroundTasks: [{ taskId: "child", kind: "subagent", awaited: true }],
+          ...parentFields,
           lineage: { parentThreadId: null },
         },
         {

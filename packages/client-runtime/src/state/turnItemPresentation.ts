@@ -22,8 +22,20 @@ export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): b
   );
 }
 
-export const turnItemRepeatsBudgetStop = (item: OrchestrationV2TurnItem): boolean =>
-  item.type === "run_interrupt_result" && item.message === BUDGET_PAUSE_INTERRUPT_REASON;
+export const turnItemIsBudgetInterrupt = (item: OrchestrationV2TurnItem): boolean =>
+  (item.type === "run_interrupt_request" || item.type === "run_interrupt_result") &&
+  item.message === BUDGET_PAUSE_INTERRUPT_REASON;
+
+export const turnItemIsBudgetStopLine = (item: OrchestrationV2TurnItem | undefined): boolean =>
+  item?.type === "system_notice" && item.budget?.kind === "stopped";
+
+export const turnItemRepeatsBudgetStop = (
+  item: OrchestrationV2TurnItem,
+  budgetStopLineRunIds: ReadonlySet<OrchestrationV2TurnItem["runId"]>,
+): boolean =>
+  item.type === "run_interrupt_result" &&
+  turnItemIsBudgetInterrupt(item) &&
+  budgetStopLineRunIds.has(item.runId);
 
 /** A reply the provider withdrew after a retry replaced it; it has nothing to show. */
 export function turnItemIsWithdrawnReply(item: OrchestrationV2TurnItem): boolean {

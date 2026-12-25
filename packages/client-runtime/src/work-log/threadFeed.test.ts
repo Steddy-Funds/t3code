@@ -13,6 +13,7 @@ import {
   REVIEW_REPLY_TOOL_NAME,
   RunId,
   RunAttemptId,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2RunAttempt,
@@ -467,7 +468,7 @@ it("keeps the interrupted row for a compaction stopped before its provider start
 
 it("leaves saying that a budget stopped the run to the budget's own line", () => {
   const nextRunId = RunId.make("run-2");
-  const feed = (reason: string) =>
+  const feed = (reason: string, lineRunId: RunId | null = runId) =>
     buildThreadFeed([
       projected(userMessage(), 0),
       projected(command(), 1),
@@ -485,11 +486,26 @@ it("leaves saying that a budget stopped the run to the budget's own line", () =>
           ...base("notice", "2026-06-20T00:00:04.000Z", 3),
           type: "system_notice",
           message: "Stopped at its due date",
+          ...(lineRunId !== null && {
+            runId: lineRunId,
+            budget: {
+              kind: "stopped",
+              budgetId: ThreadBudgetId.make("budget-1"),
+              money: null,
+              due: null,
+              above: null,
+            },
+          }),
         },
         3,
       ),
     ]);
-  const shown = (reason: string, latestRunId: RunId, status: "interrupted" | "completed") =>
+  const shown = (
+    reason: string,
+    latestRunId: RunId,
+    status: "interrupted" | "completed",
+    toolCallVisibility: "showAll" | "zen" = "showAll",
+  ) =>
     deriveThreadFeedPresentation(
       feed(reason),
       {
@@ -499,6 +515,11 @@ it("leaves saying that a budget stopped the run to the budget's own line", () =>
         completedAt: "2026-06-20T00:00:04.000Z",
       },
       new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
     ).flatMap((entry) =>
       entry.type === "activity-group"
         ? entry.activities.map((activity) => activity.projectedItem.item.type)
@@ -507,8 +528,8 @@ it("leaves saying that a budget stopped the run to the budget's own line", () =>
           : [],
     );
 
-  const inFeed = (reason: string) =>
-    feed(reason).flatMap((entry) =>
+  const inFeed = (reason: string, lineRunId?: RunId | null) =>
+    feed(reason, lineRunId).flatMap((entry) =>
       entry.type === "activity-group"
         ? entry.activities.map((activity) => activity.projectedItem.item.type)
         : [],
@@ -516,6 +537,9 @@ it("leaves saying that a budget stopped the run to the budget's own line", () =>
 
   expect(inFeed("Paused: this machine is under load")).toContain("run_interrupt_result");
   expect(inFeed("Paused by a budget")).not.toContain("run_interrupt_result");
+  expect(inFeed("Paused by a budget", null)).toContain("run_interrupt_result");
+  expect(inFeed("Paused by a budget", nextRunId)).toContain("run_interrupt_result");
+  expect(shown("Paused by a budget", runId, "interrupted", "zen")).toEqual(["system_notice"]);
   expect(shown("Paused by a budget", runId, "interrupted")).toEqual([
     "command_execution",
     "system_notice",

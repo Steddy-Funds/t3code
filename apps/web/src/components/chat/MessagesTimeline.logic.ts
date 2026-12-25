@@ -26,7 +26,11 @@ import {
   IDLE_COMPACTION_TITLES,
 } from "@t3tools/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
-import { turnItemRepeatsBudgetStop } from "@t3tools/client-runtime/state/turn-item-presentation";
+import {
+  turnItemIsBudgetInterrupt,
+  turnItemIsBudgetStopLine,
+  turnItemRepeatsBudgetStop,
+} from "@t3tools/client-runtime/state/turn-item-presentation";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
@@ -1485,7 +1489,7 @@ function deriveTurnFolds(input: {
     ) {
       const { runId } = entry.projectedItem.item;
       interruptedRunIds.add(runId);
-      if (turnItemRepeatsBudgetStop(entry.projectedItem.item)) runIdsStoppedByBudget.add(runId);
+      if (turnItemIsBudgetInterrupt(entry.projectedItem.item)) runIdsStoppedByBudget.add(runId);
       if (entry.projectedItem.item.type === "run_interrupt_result") {
         stoppedAtByRunId.set(
           runId,
@@ -1840,6 +1844,7 @@ function workShownAsFinalAnswerOnly(
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
+    turnItemIsBudgetStopLine(item) ||
     work.tone === "error" ||
     work.sourceActivityKind === "runtime.error" ||
     (work.itemType === "error" && work.toolLifecycleStatus !== "completed")
@@ -2148,6 +2153,12 @@ export function deriveMessagesTimelineRows(
   const activeTurnHeaderIndex = input.isWorking
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
+
+  const budgetStopLineRunIds = new Set<RunId | null>();
+  for (const entry of timelineEntries) {
+    const item = entry.kind === "work" ? entry.entry.projectedItem?.item : undefined;
+    if (item !== undefined && turnItemIsBudgetStopLine(item)) budgetStopLineRunIds.add(item.runId);
+  }
 
   const agentDisclosures = new Map<string, AgentDisclosure>();
   const agentsByRun = new Map<RunId, TurnAgents>();
@@ -2473,7 +2484,7 @@ export function deriveMessagesTimelineRows(
 
     if (
       timelineEntry.kind === "event" &&
-      turnItemRepeatsBudgetStop(timelineEntry.projectedItem.item)
+      turnItemRepeatsBudgetStop(timelineEntry.projectedItem.item, budgetStopLineRunIds)
     ) {
       continue;
     }

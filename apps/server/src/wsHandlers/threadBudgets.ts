@@ -1,7 +1,7 @@
-import { ThreadBudgetError, WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
 
+import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
 import { handlerGroup } from "./handlerGroup.ts";
 
 type ThreadBudgetMethod =
@@ -11,18 +11,17 @@ type ThreadBudgetMethod =
   | typeof WS_METHODS.threadBudgetGoOn
   | typeof WS_METHODS.subscribeThreadBudgets;
 
-const notServed = () =>
-  Effect.fail(
-    new ThreadBudgetError({
-      reason: "notServed",
-      detail: "This server does not keep thread budgets yet.",
-    }),
-  );
+const user: ThreadBudgets.ThreadBudgetBy = { type: "user" };
 
-export const threadBudgetHandlers = handlerGroup<ThreadBudgetMethod>()({
-  [WS_METHODS.threadBudgetRead]: notServed,
-  [WS_METHODS.threadBudgetSet]: notServed,
-  [WS_METHODS.threadBudgetClear]: notServed,
-  [WS_METHODS.threadBudgetGoOn]: notServed,
-  [WS_METHODS.subscribeThreadBudgets]: () => Stream.empty,
+export const threadBudgetHandlers = Effect.fn("ws.threadBudgetHandlers")(function* () {
+  const budgets = yield* ThreadBudgets.ThreadBudgets;
+  return handlerGroup<ThreadBudgetMethod>()({
+    [WS_METHODS.threadBudgetRead]: ({ threadId }) => budgets.read(threadId),
+    [WS_METHODS.threadBudgetSet]: (input) => budgets.set(user, input).pipe(Effect.asVoid),
+    [WS_METHODS.threadBudgetClear]: ({ threadId }) =>
+      budgets.set(user, { threadId, usd: null, dueAt: null }).pipe(Effect.asVoid),
+    [WS_METHODS.threadBudgetGoOn]: ({ to, ...input }) =>
+      budgets.goOn(user, { ...input, ...to }).pipe(Effect.asVoid),
+    [WS_METHODS.subscribeThreadBudgets]: () => budgets.changes,
+  });
 });

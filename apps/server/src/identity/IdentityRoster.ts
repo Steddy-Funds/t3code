@@ -18,6 +18,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -107,9 +108,21 @@ const make = Effect.gen(function* () {
         }),
     }).pipe(Effect.map((computed) => computed.snapshot));
 
-  const initialEntries = yield* readStoredEntries();
-  const initialSnapshot = yield* computeSnapshot(initialEntries);
-  const snapshotRef = yield* SubscriptionRef.make<IdentityRosterSnapshot>(initialSnapshot);
+  const initial = yield* readStoredEntries().pipe(Effect.flatMap(computeSnapshot), Effect.result);
+  if (Result.isFailure(initial)) {
+    yield* Effect.logError("Signing roster unavailable. No signatures can be verified.", {
+      message: initial.failure.message,
+    });
+    const unavailable = Effect.fail(initial.failure);
+    return IdentityRoster.of({
+      current: unavailable,
+      changes: Stream.fail(initial.failure),
+      pinFirst: Effect.fn("IdentityRoster.pinFirst")(() => unavailable),
+      append: Effect.fn("IdentityRoster.append")(() => unavailable),
+      sync: Effect.fn("IdentityRoster.sync")(() => unavailable),
+    });
+  }
+  const snapshotRef = yield* SubscriptionRef.make(initial.success);
 
   const insertEntries = Effect.fn("IdentityRoster.insertEntries")(
     function* (entries: ReadonlyArray<RosterEntry>) {

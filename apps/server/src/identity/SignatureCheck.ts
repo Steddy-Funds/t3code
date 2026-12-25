@@ -23,7 +23,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -42,7 +42,6 @@ export interface SignatureCheckContext {
   readonly previousDate?: IsoDateTime;
   readonly sentAt?: IsoDateTime;
   readonly checkReplay?: boolean;
-  readonly allowReuseForMessageId?: MessageId;
 }
 
 export type MessageSignatureAttachCommand = Extract<
@@ -75,9 +74,12 @@ export const layerAttachBridge = Layer.effectContext(
     const dispatcher = SignatureAttachDispatcher.of({
       attach: Effect.fn("SignatureAttachDispatcher.attach")(function* (command) {
         const handler = yield* Ref.get(handlerRef);
-        if (handler !== null) {
-          yield* handler(command);
-        }
+        if (handler === null)
+          return yield* new IdentityError({
+            code: "not_available",
+            message: "Signature attachment is not bound.",
+          });
+        yield* handler(command);
       }),
     });
 
@@ -145,7 +147,7 @@ export class SignatureCheck extends Context.Service<
       context?: SignatureCheckContext,
     ) => Effect.Effect<MessageSignature, IdentityError>;
     readonly recheckUnknown: (fingerprint: string) => Effect.Effect<number, IdentityError>;
-    readonly recheckRemoved?: (fingerprint: string) => Effect.Effect<number, IdentityError>;
+    readonly recheckRemoved: (fingerprint: string) => Effect.Effect<number, IdentityError>;
   }
 >()("t3/identity/SignatureCheck") {}
 
@@ -171,7 +173,7 @@ function toStoredContext(context?: SignatureCheckContext): StoredCheckContext | 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const identityRoster = yield* IdentityRoster.IdentityRoster;
-  const dispatcherOption = yield* Effect.serviceOption(SignatureAttachDispatcher);
+  const dispatcher = yield* SignatureAttachDispatcher;
   const recheckLock = yield* Semaphore.make(1);
 
   yield* sql`
@@ -208,36 +210,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(toStorageError("Could not read signed_messages row.")),
     );
 
-  const dispatchAttach = (
-    row: {
-      readonly signature_hash: string;
-      readonly thread_id: string;
-      readonly message_id: string;
-    },
-    signature: MessageSignature,
-  ) =>
-    Option.match(dispatcherOption, {
-      onNone: () => Effect.void,
-      onSome: (dispatcher) =>
-        dispatcher
-          .attach({
-            type: "message.signature.attach",
-            commandId: CommandId.make(`sig-attach:${row.signature_hash}:${signature.checkedAt}`),
-            threadId: ThreadId.make(row.thread_id),
-            messageId: MessageId.make(row.message_id),
-            signature,
-          })
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not attach rechecked signature to message.", {
-                threadId: row.thread_id,
-                messageId: row.message_id,
-                cause,
-              }),
-            ),
-          ),
-    });
-
   const verifyOptionsFromContext = (
     context: SignatureCheckContext | StoredCheckContext | undefined,
     checkedAt: IsoDateTime,
@@ -263,8 +235,7 @@ const make = Effect.gen(function* () {
       const roster = yield* identityRoster.current;
       const ownerEnvId = context?.expectedTo?.environmentId ?? signature.statement.to.environmentId;
       const ownerThreadId = context?.expectedTo?.threadId ?? signature.statement.to.threadId;
-      const claimMessageId =
-        context?.allowReuseForMessageId ?? context?.expectedMessageId ?? signature.statement.id;
+      const claimMessageId = context?.expectedMessageId ?? signature.statement.id;
 
       let verified = yield* Effect.tryPromise({
         try: () =>
@@ -319,10 +290,7 @@ const make = Effect.gen(function* () {
         context?.checkReplay !== false &&
         verified.verdict.is === "bad" &&
         verified.verdict.why === "wrong_address" &&
-        verified.signatureHash !== null &&
-        (context?.expectedTo === undefined ||
-          (signature.statement.to.environmentId === context.expectedTo.environmentId &&
-            signature.statement.to.threadId === context.expectedTo.threadId))
+        verified.signatureHash !== null
       ) {
         const existing = yield* readBySignatureHash(verified.signatureHash);
         if (
@@ -391,14 +359,14 @@ const make = Effect.gen(function* () {
             };
           }
 
-          if (existing.verdict_is === "unknown_key" && verified.verdict.is === "valid") {
+          if (existing.verdict_is === "unknown_key") {
             yield* sql`
             UPDATE signed_messages
-            SET fingerprint = ${verified.fingerprint},
-                verdict_is = ${verified.verdict.is},
+            SET statement_json = ${statementJson}, armored = ${signature.armored}, text = ${text}, context_json = ${contextJson},
+                fingerprint = ${verified.fingerprint}, verdict_is = ${verified.verdict.is},
                 verdict_json = ${verdictJson},
                 checked_at = ${verified.checkedAt}
-            WHERE signature_hash = ${verified.signatureHash}
+            WHERE signature_hash = ${verified.signatureHash} AND verdict_is = 'unknown_key'
           `.pipe(Effect.mapError(toStorageError("Could not update signed message verdict.")));
           }
         }
@@ -414,208 +382,94 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const recheckUnknown: SignatureCheck["Service"]["recheckUnknown"] = Effect.fn(
-    "SignatureCheck.recheckUnknown",
-  )(function* (fingerprint) {
-    return yield* recheckLock.withPermits(1)(
-      Effect.gen(function* () {
-        const normalized = normalizeFingerprint(fingerprint);
-        if (normalized.length === 0) return 0;
-
-        const roster = yield* identityRoster.current;
-        const matchIds = new Set<string>([normalized]);
-        const rosterKey = roster.keys.find(
-          (candidate) => normalizeFingerprint(candidate.fingerprint) === normalized,
-        );
-        if (rosterKey !== undefined) {
-          const parsed = yield* Effect.tryPromise({
-            try: () => inspectPublicKey(rosterKey.publicKey),
-            catch: (cause) =>
-              new IdentityError({
-                code: "verification_failed",
-                message: "Could not inspect roster key for recheck.",
-                cause,
-              }),
-          });
-          if (parsed !== null) {
-            matchIds.add(parsed.fingerprint);
-            matchIds.add(parsed.keyId);
-            for (const fp of parsed.signingFingerprints) matchIds.add(fp);
-            for (const keyId of parsed.signingKeyIds) matchIds.add(keyId);
-          }
-        }
-
-        const unknownRows = yield* sql<SignedMessageRow>`
-          SELECT
-            signature_hash, environment_id, thread_id, message_id, fingerprint,
-            statement_json, armored, text, context_json, verdict_is, verdict_json, checked_at
-          FROM signed_messages
-          WHERE verdict_is = 'unknown_key'
-        `.pipe(Effect.mapError(toStorageError("Could not read unknown signed messages.")));
-
-        const matchingRows = unknownRows.filter((row) =>
-          matchIds.has(normalizeFingerprint(row.fingerprint)),
-        );
-        if (matchingRows.length === 0) return 0;
-
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
-        let updated = 0;
-
-        for (const row of matchingRows) {
-          const statement = yield* decodeStatement(row.statement_json).pipe(
-            Effect.mapError(toStorageError("Could not decode stored signed statement.")),
-          );
-          const storedCtx =
-            row.context_json === null
-              ? undefined
-              : yield* decodeStoredContext(row.context_json).pipe(
-                  Effect.mapError(toStorageError("Could not decode stored check context.")),
-                );
-
-          const verified = yield* Effect.tryPromise({
-            try: () =>
-              verifyMessageSignature(
-                { statement, armored: row.armored },
-                row.text,
-                roster,
-                verifyOptionsFromContext(storedCtx, nowIso),
-              ),
-            catch: (cause) =>
-              new IdentityError({
-                code: "verification_failed",
-                message: "Could not re-verify stored unknown message.",
-                cause,
-              }),
-          });
-
-          if (verified.verdict.is === "unknown_key") continue;
-
-          const verdictJson = yield* encodeVerdict(verified.verdict).pipe(
-            Effect.mapError(toStorageError("Could not encode rechecked verdict.")),
-          );
-          yield* sql`
-            UPDATE signed_messages
-            SET fingerprint = ${verified.fingerprint},
-                verdict_is = ${verified.verdict.is},
-                verdict_json = ${verdictJson},
-                checked_at = ${verified.checkedAt}
-            WHERE signature_hash = ${row.signature_hash}
-          `.pipe(Effect.mapError(toStorageError("Could not persist rechecked verdict.")));
-
-          const messageSignature: MessageSignature = {
+  const recheck = Effect.fn("SignatureCheck.recheck")(function* (
+    fingerprint: string,
+    previous: "unknown_key" | "valid",
+  ) {
+    const normalized = normalizeFingerprint(fingerprint);
+    if (!normalized) return 0;
+    const roster = yield* identityRoster.current;
+    const key = roster.keys.find((k) => k.fingerprint === normalized);
+    const ids = new Set([normalized]);
+    if (previous === "unknown_key" && key) {
+      const parsed = yield* Effect.tryPromise({
+        try: () => inspectPublicKey(key.publicKey),
+        catch: toStorageError("Could not read roster key."),
+      });
+      if (parsed)
+        for (const id of [parsed.keyId, ...parsed.signingFingerprints, ...parsed.signingKeyIds])
+          ids.add(id);
+    }
+    const rows =
+      yield* sql<SignedMessageRow>`SELECT * FROM signed_messages WHERE verdict_is=${previous} AND fingerprint IN ${sql.in([...ids])}`.pipe(
+        Effect.mapError(toStorageError("Could not load signatures to recheck.")),
+      );
+    let count = 0;
+    let failure: IdentityError | undefined;
+    for (const row of rows) {
+      if (
+        previous === "valid" &&
+        key &&
+        (!key.removedAt || compareIsoInstants(row.checked_at, key.removedAt) < 0)
+      )
+        continue;
+      const statement = yield* decodeStatement(row.statement_json).pipe(
+        Effect.mapError(toStorageError("Could not decode stored statement.")),
+      );
+      const context =
+        row.context_json === null
+          ? undefined
+          : yield* decodeStoredContext(row.context_json).pipe(
+              Effect.mapError(toStorageError("Could not decode stored context.")),
+            );
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const verified = yield* Effect.tryPromise({
+        try: () =>
+          verifyMessageSignature(
+            { statement, armored: row.armored },
+            row.text,
+            roster,
+            verifyOptionsFromContext(context, checkedAt),
+          ),
+        catch: toStorageError("Could not recheck signature."),
+      });
+      if (verified.verdict.is === previous) continue;
+      const verdictJson = yield* encodeVerdict(verified.verdict).pipe(
+        Effect.mapError(toStorageError("Could not encode verdict.")),
+      );
+      const attached = yield* dispatcher
+        .attach({
+          type: "message.signature.attach",
+          commandId: CommandId.make(
+            `sig-attach:${row.signature_hash}:${verified.verdict.is}:${checkedAt}`,
+          ),
+          threadId: ThreadId.make(row.thread_id),
+          messageId: MessageId.make(row.message_id),
+          signature: {
             statement,
             armored: row.armored,
+            checkedAt,
             fingerprint: verified.fingerprint,
-            checkedAt: verified.checkedAt,
             verdict: verified.verdict,
-          };
-          yield* dispatchAttach(row, messageSignature);
-          updated += 1;
-        }
-
-        return updated;
-      }),
-    );
-  });
-
-  const recheckRemoved: NonNullable<SignatureCheck["Service"]["recheckRemoved"]> = Effect.fn(
-    "SignatureCheck.recheckRemoved",
-  )(function* (fingerprint) {
-    return yield* recheckLock.withPermits(1)(
-      Effect.gen(function* () {
-        const normalized = normalizeFingerprint(fingerprint);
-        if (normalized.length === 0) return 0;
-
-        const roster = yield* identityRoster.current;
-        const rosterKey = roster.keys.find(
-          (candidate) => normalizeFingerprint(candidate.fingerprint) === normalized,
-        );
-
-        const rows = yield* sql<SignedMessageRow>`
-          SELECT
-            signature_hash, environment_id, thread_id, message_id, fingerprint,
-            statement_json, armored, text, context_json, verdict_is, verdict_json, checked_at
-          FROM signed_messages
-          WHERE fingerprint = ${normalized} AND verdict_is = 'valid'
-        `.pipe(
-          Effect.mapError(toStorageError("Could not read signed messages for removal recheck.")),
-        );
-
-        if (rows.length === 0) return 0;
-
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
-        let updated = 0;
-
-        for (const row of rows) {
-          if (
-            rosterKey !== undefined &&
-            (rosterKey.removedAt === undefined ||
-              compareIsoInstants(row.checked_at, rosterKey.removedAt) < 0)
-          ) {
-            continue;
-          }
-
-          const statement = yield* decodeStatement(row.statement_json).pipe(
-            Effect.mapError(toStorageError("Could not decode stored signed statement.")),
-          );
-          const storedCtx =
-            row.context_json === null
-              ? undefined
-              : yield* decodeStoredContext(row.context_json).pipe(
-                  Effect.mapError(toStorageError("Could not decode stored check context.")),
-                );
-
-          const verified = yield* Effect.tryPromise({
-            try: () =>
-              verifyMessageSignature(
-                { statement, armored: row.armored },
-                row.text,
-                roster,
-                verifyOptionsFromContext(storedCtx, nowIso),
-              ),
-            catch: (cause) =>
-              new IdentityError({
-                code: "verification_failed",
-                message: "Could not re-verify stored message after key removal.",
-                cause,
-              }),
-          });
-
-          if (verified.verdict.is === "valid") continue;
-
-          const verdictJson = yield* encodeVerdict(verified.verdict).pipe(
-            Effect.mapError(toStorageError("Could not encode rechecked verdict.")),
-          );
-          yield* sql`
-            UPDATE signed_messages
-            SET fingerprint = ${verified.fingerprint},
-                verdict_is = ${verified.verdict.is},
-                verdict_json = ${verdictJson},
-                checked_at = ${verified.checkedAt}
-            WHERE signature_hash = ${row.signature_hash}
-          `.pipe(Effect.mapError(toStorageError("Could not persist removal recheck verdict.")));
-
-          const messageSignature: MessageSignature = {
-            statement,
-            armored: row.armored,
-            fingerprint: verified.fingerprint,
-            checkedAt: verified.checkedAt,
-            verdict: verified.verdict,
-          };
-          yield* dispatchAttach(row, messageSignature);
-          updated += 1;
-        }
-
-        return updated;
-      }),
-    );
-  });
-
+          },
+        })
+        .pipe(Effect.result);
+      if (Result.isFailure(attached)) {
+        failure = attached.failure;
+        continue;
+      }
+      yield* sql`UPDATE signed_messages SET fingerprint=${verified.fingerprint},verdict_is=${verified.verdict.is},verdict_json=${verdictJson},checked_at=${checkedAt} WHERE signature_hash=${row.signature_hash} AND verdict_is=${previous} AND checked_at=${row.checked_at}`.pipe(
+        Effect.mapError(toStorageError("Could not save rechecked verdict.")),
+      );
+      count++;
+    }
+    if (failure) return yield* failure;
+    return count;
+  }, recheckLock.withPermits(1));
   return SignatureCheck.of({
     check,
-    recheckUnknown,
-    recheckRemoved,
+    recheckUnknown: Effect.fn("SignatureCheck.recheckUnknown")((fp) => recheck(fp, "unknown_key")),
+    recheckRemoved: Effect.fn("SignatureCheck.recheckRemoved")((fp) => recheck(fp, "valid")),
   });
 });
-
 export const layer = Layer.effect(SignatureCheck, make);

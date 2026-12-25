@@ -1048,6 +1048,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
           ),
         ),
       );
+      yield* Identity.watchRoster;
     }),
   ),
   Layer.effectDiscard(

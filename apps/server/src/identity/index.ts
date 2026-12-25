@@ -1,4 +1,4 @@
-import { type IdentityRosterSnapshot } from "@t3tools/contracts";
+import type { RosterKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -13,7 +13,7 @@ import * as SignatureCheck from "./SignatureCheck.ts";
 import { backSigningHandlers } from "./backSigningHandlers.ts";
 import { overrideHandlers } from "./overrideHandlers.ts";
 import { quoteHandlers } from "./quoteHandlers.ts";
-import { recheckRosterTransition, rosterHandlers } from "./rosterHandlers.ts";
+import { rosterHandlers } from "./rosterHandlers.ts";
 
 export * as IdentityRoster from "./IdentityRoster.ts";
 export * as GitHubKeys from "./GitHubKeys.ts";
@@ -22,26 +22,32 @@ export * as QuoteResolver from "./QuoteResolver.ts";
 export * as Overrides from "./Overrides.ts";
 export * as BackSigning from "./BackSigning.ts";
 
-export const layerRosterRecheckWatcher = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const roster = yield* IdentityRoster.IdentityRoster;
-    const signatureCheck = yield* SignatureCheck.SignatureCheck;
-    let previous: IdentityRosterSnapshot | undefined;
-    yield* roster.changes.pipe(
-      Stream.runForEach((next) =>
-        Effect.gen(function* () {
-          if (previous !== undefined) {
-            yield* recheckRosterTransition(signatureCheck, previous, next);
+export const watchRoster = Effect.gen(function* () {
+  const roster = yield* IdentityRoster.IdentityRoster;
+  const check = yield* SignatureCheck.SignatureCheck;
+  let previous = new Map<string, RosterKey>();
+  yield* roster.changes.pipe(
+    Stream.runForEach(
+      Effect.fn("Identity.onRoster")(function* (snapshot) {
+        const next = new Map(snapshot.keys.map((k) => [k.fingerprint, k]));
+        for (const [fp, key] of next) {
+          const before = previous.get(fp);
+          if (!before || before.removedAt !== key.removedAt) {
+            yield* check.recheckUnknown(fp).pipe(Effect.ignore({ log: true }));
+            if (key.removedAt) yield* check.recheckRemoved(fp).pipe(Effect.ignore({ log: true }));
           }
-          previous = next;
-        }),
-      ),
-      Effect.forkScoped,
-    );
-  }),
-);
+        }
+        for (const fp of previous.keys())
+          if (!next.has(fp)) yield* check.recheckRemoved(fp).pipe(Effect.ignore({ log: true }));
+        previous = next;
+      }),
+    ),
+    Effect.ignore({ log: true }),
+    Effect.forkScoped,
+  );
+});
 
-export const layerCore = Layer.mergeAll(
+export const layer = Layer.mergeAll(
   SignatureCheck.layer.pipe(
     Layer.provideMerge(IdentityRoster.layer),
     Layer.provideMerge(SignatureCheck.layerAttachBridge),
@@ -51,8 +57,6 @@ export const layerCore = Layer.mergeAll(
   Overrides.layer,
   BackSigning.layer,
 );
-
-export const layer = layerRosterRecheckWatcher.pipe(Layer.provideMerge(layerCore));
 
 export const identityHandlers = Effect.gen(function* () {
   return handlerGroup<`identity.${string}`>()({

@@ -815,6 +815,24 @@ export async function verifyMessageSignature(
   const signingKeyIds = signature.getSigningKeyIDs().map((id) => id.toHex().toUpperCase());
   const extractedFingerprint = packetInfo.issuerFingerprint ?? signingKeyIds[0] ?? "";
 
+  if (
+    (options?.expectedTo !== undefined &&
+      (submission.statement.to.environmentId !== options.expectedTo.environmentId ||
+        submission.statement.to.threadId !== options.expectedTo.threadId)) ||
+    (options?.expectedMessageId !== undefined &&
+      submission.statement.id !== options.expectedMessageId)
+  ) {
+    return {
+      signatureHash,
+      fingerprint: extractedFingerprint,
+      checkedAt,
+      verdict: { is: "bad", why: "wrong_address" },
+      checkedSigners: [],
+      uncheckedSigners: [],
+      keyRemovedLater: false,
+    };
+  }
+
   const candidates: Array<{ readonly rosterKey: RosterKey; readonly cached: CachedParsedKey }> = [];
   for (const rosterKey of roster.keys) {
     const cached = await readCachedPublicKey(rosterKey.publicKey);
@@ -930,40 +948,6 @@ export async function verifyMessageSignature(
     } else {
       uncheckedSigners.push(signer);
     }
-  }
-
-  if (options?.expectedTo !== undefined) {
-    if (
-      submission.statement.to.environmentId !== options.expectedTo.environmentId ||
-      submission.statement.to.threadId !== options.expectedTo.threadId
-    ) {
-      return {
-        signatureHash,
-        fingerprint: matchedKey.fingerprint,
-        checkedAt,
-        verdict: { is: "bad", why: "wrong_address" },
-        signerKey: matchedKey,
-        checkedSigners,
-        uncheckedSigners,
-        keyRemovedLater,
-      };
-    }
-  }
-
-  if (
-    options?.expectedMessageId !== undefined &&
-    submission.statement.id !== options.expectedMessageId
-  ) {
-    return {
-      signatureHash,
-      fingerprint: matchedKey.fingerprint,
-      checkedAt,
-      verdict: { is: "bad", why: "wrong_address" },
-      signerKey: matchedKey,
-      checkedSigners,
-      uncheckedSigners,
-      keyRemovedLater,
-    };
   }
 
   if (

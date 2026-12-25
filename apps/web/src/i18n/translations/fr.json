@@ -3731,10 +3731,10 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " sont dépensés. Entrée enregistre et arrête le fil."],
-  "90256daf8a7509fd": [
+  "a38328ac389e5801": [["used"], " sont dépensés : le fil s’arrête avec ce montant."],
+  "cb85ab90322ce999": [
     ["used"],
-    " sont dépensés. Entrée enregistre, et le fil s’arrête à ",
+    " sont dépensés. Avec ce montant, le fil s’arrête à ",
     ["stop"],
     "."
   ],
@@ -10883,6 +10883,7 @@
   "b2b01d5cbb80a81e": "Entrée retire le montant.",
   "7acc5cde129bdb38": "Saisissez un montant, par exemple 900.",
   "0f737f3d5049a75a": [["amount"], ". Entrée enregistre."],
+  "ca864f0bf9af0c32": [["warning"], " Entrée enregistre."],
   "de21883e6e2a57a1": "Budget",
   "8aa1dcbd0ec99e6d": [
     [

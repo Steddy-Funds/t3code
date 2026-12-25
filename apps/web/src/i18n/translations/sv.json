@@ -3666,13 +3666,8 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " är använt. Enter sparar och stoppar tråden."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " är använt. Enter sparar, och tråden stoppar vid ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " är använt, så det här stoppar tråden."],
+  "cb85ab90322ce999": [["used"], " är använt. Med det här stoppar tråden vid ", ["stop"], "."],
   "a5950b9316b9269b": "Tråden ovanför förfaller före det.",
   "fde783b88a186a93": "Budgeten ovanför har inte plats för det.",
   "6d45bb0f3a3c1a51": "Du kan inte ändra den här budgeten.",
@@ -10752,6 +10747,7 @@
   "b2b01d5cbb80a81e": "Enter tar bort beloppet.",
   "7acc5cde129bdb38": "Skriv ett belopp, till exempel 900.",
   "0f737f3d5049a75a": [["amount"], ". Enter sparar."],
+  "ca864f0bf9af0c32": [["warning"], " Enter sparar."],
   "de21883e6e2a57a1": "Budget",
   "8aa1dcbd0ec99e6d": [
     [

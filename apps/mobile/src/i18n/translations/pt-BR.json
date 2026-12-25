@@ -8512,13 +8512,8 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " já foram gastos. Enter salva e para a thread."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " já foram gastos. Enter salva, e a thread para em ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " já foram gastos, então isso para a thread."],
+  "cb85ab90322ce999": [["used"], " já foram gastos. Com isso, a thread para em ", ["stop"], "."],
   "a5950b9316b9269b": "O prazo da thread acima vence antes disso.",
   "fde783b88a186a93": "O orçamento acima não tem margem para isso.",
   "6d45bb0f3a3c1a51": "Você não pode alterar este orçamento.",

@@ -8537,13 +8537,8 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " sind ausgegeben. Enter speichert und stoppt den Thread."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " sind ausgegeben. Enter speichert, und der Thread stoppt bei ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " sind ausgegeben, damit stoppt der Thread."],
+  "cb85ab90322ce999": [["used"], " sind ausgegeben. Damit stoppt der Thread bei ", ["stop"], "."],
   "a5950b9316b9269b": "Der Thread darüber ist früher fällig.",
   "fde783b88a186a93": "Das Budget darüber hat dafür keinen Platz.",
   "6d45bb0f3a3c1a51": "Du kannst dieses Budget nicht ändern.",

@@ -15,6 +15,8 @@ import {
   stopReasonWords,
   threadBudgetBreakdown,
   threadBudgetChange,
+  threadBudgetStops,
+  type ThreadBudgetDue,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
   type ThreadBudgetMoney,
@@ -112,6 +114,7 @@ function BudgetLines({
         <DueRow
           threadRef={threadRef}
           budget={budget}
+          due={view.due}
           nowMs={nowMs}
           end={
             reason === "pastDue" ? (
@@ -138,6 +141,7 @@ function BudgetLines({
           budget={budget}
           view={view}
           money={view.money}
+          nowMs={nowMs}
           used={used}
           end={
             reason === "outOfBudget" ? (
@@ -386,12 +390,17 @@ interface EditableRowProps {
   readonly end: ReactNode;
 }
 
-function DueRow({ threadRef, budget, nowMs, end }: EditableRowProps) {
+function DueRow({
+  threadRef,
+  budget,
+  due,
+  nowMs,
+  end,
+}: EditableRowProps & { readonly due: ThreadBudgetDue }) {
   const gt = useGT();
   const locale = useLocale();
   const noteId = useId();
   const momentOf = useBudgetMoment(nowMs);
-  const dueAt = budget.dueAt!;
   const read = (text: string, now: Date): TypedEdit => {
     const typed = readTypedDue(text, now, locale);
     switch (typed.type) {
@@ -423,7 +432,7 @@ function DueRow({ threadRef, budget, nowMs, end }: EditableRowProps) {
   const edit = useBudgetEdit({
     threadRef,
     budget,
-    typed: dueAsTyped(DateTime.toDateUtc(dueAt), new Date(nowMs)),
+    typed: dueAsTyped(DateTime.toDateUtc(due.at), new Date(nowMs)),
     read,
   });
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text, new Date(nowMs));
@@ -442,7 +451,7 @@ function DueRow({ threadRef, budget, nowMs, end }: EditableRowProps) {
                 isInvalid={edit.error !== null || typed?.tone === "error"}
                 width="w-36"
               >
-                {momentOf(DateTime.formatIso(dueAt))}
+                {momentOf(DateTime.formatIso(due.at))}
               </EditableValue>
             </Var>
           </T>
@@ -460,8 +469,9 @@ function MoneyRow({
   view,
   money,
   used,
+  nowMs,
   end,
-}: Omit<EditableRowProps, "nowMs"> & {
+}: EditableRowProps & {
   readonly view: ThreadBudgetView;
   readonly money: ThreadBudgetMoney;
   readonly used: ReactNode;
@@ -477,13 +487,18 @@ function MoneyRow({
     threadRef,
     (shell) => shell?.lineage.parentThreadId == null,
   );
+  const isPastStop = (usd: number | null) => {
+    const stop = threadBudgetStops({ ...budget, usd }, { overPercent, isTopThread }).at;
+    return stop !== null && DateTime.toEpochMillis(stop) <= nowMs;
+  };
+  const stopsWithoutAmount = !isPastStop(budget.usd) && isPastStop(null);
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
     switch (typed.type) {
       case "empty":
         return budget.dueAt === null
           ? { edit: { usd: null }, note: gt`Enter takes the budget off.` }
-          : isTopThread && view.due !== null && view.due.leftMs <= 0
+          : stopsWithoutAmount
             ? {
                 edit: { usd: null },
                 note: gt`It is past due. Enter takes the amount off and stops the thread.`,
@@ -499,7 +514,11 @@ function MoneyRow({
               edit: { usd: typed.usd },
               note: gt`${{ amount: formatBudgetUsd(typed.usd) }}. Enter saves.`,
             }
-          : { edit: { usd: typed.usd }, note: spent, tone: "warning" };
+          : {
+              edit: { usd: typed.usd },
+              note: gt`${{ warning: spent }} Enter saves.`,
+              tone: "warning",
+            };
       }
     }
   };

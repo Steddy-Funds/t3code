@@ -22,6 +22,7 @@ import {
   threadBudgetBreakdown,
   threadBudgetChange,
   threadBudgetStopped,
+  threadBudgetStops,
   threadBudgetView,
   timeLeftWords,
   whereItStopsWords,
@@ -110,11 +111,35 @@ describe("the amount", () => {
     const view = threadBudgetView(budget(), amounts(), NOW);
     const words = (usd: number, over = view) => spentAlreadyWords(over, usd, { overPercent: 25 });
     expect(words(553)).toBeNull();
-    expect(words(500)).toBe("$552 is spent. Enter saves it, and the thread stops at $625.");
-    expect(words(400)).toBe("$552 is spent. Enter saves it and stops the thread.");
+    expect(words(500)).toBe("$552 is spent. With this, the thread stops at $625.");
+    expect(words(400)).toBe("$552 is spent, so this stops the thread.");
     expect(words(552, threadBudgetView(budget({ hard: true }), amounts(), NOW))).toBe(
-      "$552 is spent. Enter saves it and stops the thread.",
+      "$552 is spent, so this stops the thread.",
     );
+  });
+});
+
+describe("where a budget stops", () => {
+  const DUE = at("2027-01-05T17:30:00Z");
+  const LATER = at("2027-01-05T19:45:00Z");
+  const stops = (fields: Partial<ThreadBudget>, isTopThread = true) =>
+    threadBudgetStops(budget(fields), { overPercent: 25, isTopThread });
+
+  it("is over the amount, and at the due date only without one or when hard", () => {
+    expect(stops({ dueAt: DUE })).toEqual({ usd: 750, at: null });
+    expect(stops({ dueAt: DUE, hard: true })).toEqual({ usd: 600, at: DUE });
+    expect(stops({ dueAt: DUE, usd: null })).toEqual({ usd: null, at: DUE });
+    expect(stops({ dueAt: DUE, usd: null }, false)).toEqual({ usd: null, at: null });
+  });
+
+  it("moves with a thread that went on, and so does its due date", () => {
+    const wentOn = { dueAt: DUE, usd: null, wentOnTo: { at: LATER } };
+    expect(stops(wentOn).at).toEqual(LATER);
+    expect(stops({ wentOnTo: { usd: 900 } }).usd).toBe(900);
+    expect(threadBudgetView(budget(wentOn), null, NOW).due).toMatchObject({
+      at: LATER,
+      leftMs: 105 * 60_000,
+    });
   });
 });
 

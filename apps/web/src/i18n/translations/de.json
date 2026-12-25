@@ -3745,13 +3745,8 @@
     ["stop"],
     "."
   ],
-  "53249900a2492f9a": [["used"], " sind ausgegeben. Enter speichert und stoppt den Thread."],
-  "90256daf8a7509fd": [
-    ["used"],
-    " sind ausgegeben. Enter speichert, und der Thread stoppt bei ",
-    ["stop"],
-    "."
-  ],
+  "a38328ac389e5801": [["used"], " sind ausgegeben, damit stoppt der Thread."],
+  "cb85ab90322ce999": [["used"], " sind ausgegeben. Damit stoppt der Thread bei ", ["stop"], "."],
   "a5950b9316b9269b": "Der Thread darüber ist früher fällig.",
   "fde783b88a186a93": "Das Budget darüber hat dafür keinen Platz.",
   "6d45bb0f3a3c1a51": "Du kannst dieses Budget nicht ändern.",
@@ -10916,6 +10911,7 @@
   "b2b01d5cbb80a81e": "Enter entfernt den Betrag.",
   "7acc5cde129bdb38": "Gib einen Betrag ein, etwa 900.",
   "0f737f3d5049a75a": [["amount"], ". Enter speichert."],
+  "ca864f0bf9af0c32": [["warning"], " Enter speichert."],
   "de21883e6e2a57a1": "Budget",
   "8aa1dcbd0ec99e6d": [
     [

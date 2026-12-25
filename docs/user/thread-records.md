@@ -12,8 +12,9 @@ until you do, and each environment has its own setting.
 
 ## See a record
 
-Ask the agent in the thread, for example "what is left from this thread?" or "show me the record".
-It links the record as a Markdown file you can open.
+Ask the agent in the thread, for example "what is left from this thread?" or "show me its artifacts".
+A thread's artifacts are its record and the notes agents keep beside it. The agent links the record
+as a Markdown file you can open.
 
 Each ask is **not started**, **in progress**, **put off**, **built** or **dropped**, with your own
 words and the date. An ask counts as built only with proof such as a pull request, and only your

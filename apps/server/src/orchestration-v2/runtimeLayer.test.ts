@@ -4913,6 +4913,57 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent replies", (it) => 
     }),
   );
 
+  it.effect("a step started again finds its thread, also when it asks for another model now", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("workflow-again");
+      yield* projects.create({
+        commandId: CommandId.make("workflow-again:project"),
+        projectId,
+        title: "Workflow again",
+        workspaceRoot: "/tmp/workflow-again",
+      });
+      yield* Effect.gen(function* () {
+        const agents = yield* WorkflowAgents;
+        const step = {
+          key: "again/fix/0",
+          origin: { runId: "run", workflow: "triage", step: "fix" },
+          title: "triage: fix",
+          prompt: "Fix it.",
+          outputSchema: undefined,
+          model: modelSelection,
+          project: projectId,
+          environment: undefined,
+          thread: undefined,
+          issue: undefined,
+        };
+        const started = yield* agents.start(step);
+        const again = {
+          ...step,
+          model: { ...modelSelection, instanceId: alternateInstanceId },
+        };
+        assert.deepEqual(yield* agents.start(again), started);
+        const { thread, messages } = yield* orchestrator.getThreadProjection(
+          ThreadId.make(started.threadId),
+        );
+        assert.deepEqual(thread.modelSelection, modelSelection);
+        assert.lengthOf(messages, 1);
+      }).pipe(
+        Effect.provide(
+          WorkflowAgentThreads.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerWorkflowAgentThreadsDependencies,
+                Layer.succeed(WorkflowForge, unavailableForge),
+              ),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("starts a step's turn without waiting on its issue tracker, and gives up on it", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;

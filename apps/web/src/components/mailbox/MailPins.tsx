@@ -97,6 +97,20 @@ export function useMailCommentPlaceName(comment: MailComment): string {
     : gt`${{ position }} · ${{ title }}`;
 }
 
+export function MailCommentPlaceName({ comment }: { readonly comment: MailComment }) {
+  const gt = useGT();
+  const place = mailCommentPlace(useMailPins().messages, comment);
+  if (place.on === "words") return <span className="truncate">{place.title}</span>;
+  return (
+    <span className="flex min-w-0 gap-1">
+      <span className="truncate">
+        {place.position} · {place.title}
+      </span>
+      {place.side === "mobile" ? <span className="shrink-0">({gt`Mobile`})</span> : null}
+    </span>
+  );
+}
+
 export function MailPinCount({ seq, file }: { readonly seq: number; readonly file: string }) {
   const gt = useGT();
   const { waiting, sent } = useMailPins().countOf({ seq, file });

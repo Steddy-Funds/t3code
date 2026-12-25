@@ -5,7 +5,7 @@ import { useState } from "react";
 import { markdownProseDirection } from "~/textDirection";
 
 import { Button } from "../ui/button";
-import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { MailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 4;
 
@@ -17,7 +17,7 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
   const shown = folds && !expanded ? comments.slice(0, SHOWN_AT_FIRST) : comments;
   return (
     <div className="flex flex-col items-start gap-1 border-border not-last:border-b not-last:pb-2">
-      <ul aria-label={gt`Comments`} className="flex flex-col gap-2.5">
+      <ul aria-label={gt`Comments`} className="flex max-w-full flex-col gap-2.5">
         {shown.map((comment) => (
           <SentComment key={comment.id} comment={comment} />
         ))}
@@ -40,20 +40,21 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
   const { open } = useMailPins();
-  const about = useMailCommentPlaceName(comment);
   const { id, seq, on, text } = comment;
   return (
     <li className="flex min-w-0 flex-col items-start">
       {on.what === "picture" ? (
         <button
           type="button"
-          className="max-w-full cursor-pointer truncate rounded-sm text-2xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="flex max-w-full cursor-pointer rounded-sm text-2xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           onClick={() => open(seq, on.file, id)}
         >
-          {about}
+          <MailCommentPlaceName comment={comment} />
         </button>
       ) : (
-        <span className="max-w-full truncate text-2xs text-muted-foreground">{about}</span>
+        <span className="flex max-w-full text-2xs text-muted-foreground">
+          <MailCommentPlaceName comment={comment} />
+        </span>
       )}
       <p className="whitespace-pre-wrap wrap-anywhere" dir={markdownProseDirection(text)}>
         {text}

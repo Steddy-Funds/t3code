@@ -8,7 +8,7 @@ import { textDirection } from "~/textDirection";
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 2;
 
@@ -66,16 +66,22 @@ export function MailCommentStrip() {
           </ComposerBanner.Children>
         </ComposerBanner.Scroll>
         {folds ? (
-          <div className="ps-6 sm:ps-5">
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <T>Show fewer</T> : <HiddenComments hidden={hidden} />}
-            </Button>
-          </div>
+          <ComposerBanner.Row
+            render={
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              />
+            }
+          >
+            <ComposerBanner.Icon />
+            <ComposerBanner.Content>
+              <span className="truncate text-muted-foreground">
+                {expanded ? <T>Show fewer</T> : <HiddenComments hidden={hidden} />}
+              </span>
+            </ComposerBanner.Content>
+          </ComposerBanner.Row>
         ) : null}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
@@ -102,7 +108,9 @@ function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const { id, seq, text, on } = comment;
   const words = (
     <>
-      <span className="max-w-1/2 shrink-0 truncate font-medium">{about}</span>
+      <span className="flex max-w-3/5 shrink-0 font-medium">
+        <MailCommentPlaceName comment={comment} />
+      </span>
       <span className="truncate text-muted-foreground" dir={textDirection(text)}>
         {text}
       </span>

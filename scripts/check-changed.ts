@@ -50,6 +50,7 @@ import {
   formatGiB,
   freeMemory,
   GiB,
+  KNIP_BYTES,
   splitByMemory,
   type CheckPart,
 } from "./check-changed-memory.ts";
@@ -743,7 +744,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           memoryBytes,
         }))
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip ? [{ ...command("knip", ["run", "knip:check"]), memoryBytes: KNIP_BYTES }] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),

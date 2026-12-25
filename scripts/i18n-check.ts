@@ -12,6 +12,7 @@ const APPS = ["apps/web", "apps/mobile", "apps/desktop"];
 const root = NodePath.resolve(import.meta.dirname, "..");
 let failed = false;
 let drifted = false;
+let killed = false;
 
 const gtCliExists = (cwd: string) =>
   Effect.runPromise(
@@ -38,6 +39,7 @@ for (const app of APPS) {
   if (gt.status !== 0) {
     failed = true;
     if (gt.error || gt.signal) {
+      killed ||= gt.signal === "SIGKILL";
       console.error(`${app}: GT check did not complete: ${gt.error?.message ?? gt.signal}`);
       continue;
     }
@@ -52,7 +54,7 @@ if (failed) {
       "\nIf catalogs drifted, run `vp run i18n:generate` in the app and translate any new keys.",
     );
   }
-  process.exitCode = 1;
+  process.exitCode = killed && !drifted ? 137 : 1;
 } else {
   console.log(`i18n catalogs match the source in ${APPS.join(", ")}.`);
 }

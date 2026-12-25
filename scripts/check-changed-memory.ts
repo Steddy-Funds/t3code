@@ -14,6 +14,9 @@ const FOLDER_GIB: Readonly<Record<string, number>> = {
   evals: 0.7,
 };
 const OTHER_FOLDER_GIB = 0.5;
+export const KNIP_BYTES = 5 * GiB;
+
+const HEADROOM_GIB = 1;
 const MEASURED_PEAK_GIB = { withWeb: 13.5, withoutWeb: 7.5 };
 
 export interface CheckPart {
@@ -42,8 +45,9 @@ export const splitByMemory = (
 ): ReadonlyArray<ReadonlyArray<CheckPart>> => {
   const largestFirst = parts.toSorted((a, b) => checkMemory([b]) - checkMemory([a]));
   const batches: Array<Array<CheckPart>> = [];
+  const usableBytes = freeBytes - HEADROOM_GIB * GiB;
   for (const part of largestFirst) {
-    const batch = batches.find((other) => checkMemory([...other, part]) <= freeBytes);
+    const batch = batches.find((other) => checkMemory([...other, part]) <= usableBytes);
     if (batch) batch.push(part);
     else batches.push([part]);
   }

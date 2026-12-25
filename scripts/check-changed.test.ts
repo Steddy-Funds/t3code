@@ -477,7 +477,7 @@ it("splits the type check only when the free memory does not hold it whole", () 
     splitByMemory(parts, free * GiB).map((batch) => batch.map(({ name }) => name));
 
   expect(names(32)).toHaveLength(1);
-  expect(names(9.8)).toEqual([
+  expect(names(10.8)).toEqual([
     ["apps/web", "packages/ssh"],
     ["apps/server", "files outside packages"],
   ]);
@@ -493,7 +493,7 @@ it("splits the type check only when the free memory does not hold it whole", () 
       parts.toSorted((a, b) => a.name.localeCompare(b.name)),
     );
     for (const batch of batches) {
-      expect(batch.length === 1 || checkMemory(batch) <= free * GiB).toBe(true);
+      expect(batch.length === 1 || checkMemory(batch) < free * GiB).toBe(true);
     }
   }
 });

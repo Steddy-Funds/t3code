@@ -25,7 +25,10 @@ import {
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
-import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
+import {
+  isTopThread,
+  stopsWithoutAmount,
+} from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import {
   type BudgetedThread,
   budgetStopCause,
@@ -590,14 +593,9 @@ function MoneyRow({
     serverEnvironment.configValueAtom(threadRef.environmentId),
     (config) => config?.settings.budgets.overPercent ?? 0,
   );
-  const isTopThread = useQuietThreadShellSelector(
+  const isTop = useQuietThreadShellSelector(
     threadRef,
-    (shell) =>
-      shell !== null &&
-      shell.lineage.parentThreadId == null &&
-      shell.delegatedFrom == null &&
-      shell.linkOrigin == null &&
-      (shell.source.budgetsAbove ?? []).length === 0,
+    (shell) => shell !== null && isTopThread(shell.source),
   );
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
@@ -605,7 +603,7 @@ function MoneyRow({
       case "empty":
         return budget.dueAt === null
           ? { edit: { usd: null }, note: gt`Enter takes the budget off.` }
-          : stopsWithoutAmount(budget, { overPercent, isTopThread, nowMs })
+          : stopsWithoutAmount(budget, { overPercent, isTopThread: isTop, nowMs })
             ? {
                 edit: { usd: null },
                 note: gt`It is past due. Enter takes the amount off and stops the thread.`,

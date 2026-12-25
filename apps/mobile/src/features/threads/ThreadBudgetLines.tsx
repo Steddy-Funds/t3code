@@ -26,7 +26,10 @@ import {
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
+import {
+  isTopThread,
+  stopsWithoutAmount,
+} from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import {
   type ScopedThreadRef,
   type ThreadBudget,
@@ -256,7 +259,7 @@ function BudgetValue(props: {
 function BudgetBar({ view }: { readonly view: ThreadBudgetView }) {
   const { money } = view;
   if (money === null) return null;
-  const end = view.isHard ? money.limitUsd : Math.max(money.limitUsd, money.stopUsd ?? 0);
+  const end = Math.max(money.limitUsd, money.stopUsd ?? 0);
   const limitPercent = (money.limitUsd / end) * 100;
   const usedPercent = Math.min(100, (money.usedUsd / end) * 100);
   return (
@@ -551,10 +554,11 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
     const shell = registry.get(environmentThreadShells.threadShellAtom(thread));
     const budget = shell?.source.budget;
     const stops =
+      shell != null &&
       budget != null &&
       stopsWithoutAmount(budget, {
         overPercent: readOverPercent(),
-        isTopThread: shell?.source.lineage.parentThreadId == null,
+        isTopThread: isTopThread(shell.source),
         nowMs: toServerClock(environmentId, Date.now()),
       });
     if (!stops) {

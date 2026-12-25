@@ -1,7 +1,22 @@
-import type { ThreadBudget, ThreadBudgetSettings } from "@t3tools/contracts";
+import type {
+  OrchestrationV2ThreadShell,
+  ThreadBudget,
+  ThreadBudgetSettings,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { threadBudgetStops } from "./threadBudgetStop.ts";
+
+export const isTopThread = (
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "lineage" | "delegatedFrom" | "linkOrigin" | "budgetsAbove"
+  >,
+): boolean =>
+  thread.lineage.parentThreadId == null &&
+  thread.delegatedFrom == null &&
+  thread.linkOrigin == null &&
+  (thread.budgetsAbove ?? []).length === 0;
 
 export function stopsWithoutAmount(
   budget: Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">,

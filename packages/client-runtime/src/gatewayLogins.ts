@@ -95,7 +95,7 @@ function needsReportedBy(environmentId: EnvironmentId, machine: OutageMachine) {
   });
 }
 
-export function loginNeeds(machines: ReadonlyArray<OutageMachine>): ReadonlyArray<LoginNeed> {
+function loginNeeds(machines: ReadonlyArray<OutageMachine>): ReadonlyArray<LoginNeed> {
   const needs = new Map<string, LoginNeed>();
   for (const machine of reportingGateway(machines)) {
     for (const need of needsReportedBy(machine.environmentId, machine)) {

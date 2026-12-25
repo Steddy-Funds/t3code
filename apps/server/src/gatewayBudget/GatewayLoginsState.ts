@@ -40,7 +40,7 @@ const reportedLogins = ({ providers }: GatewayBudgetsOn) =>
     ),
   );
 
-export function gatewayLoginsOf(url: string, budgets: GatewayBudgetsOn): GatewayLogins | null {
+function gatewayLoginsOf(url: string, budgets: GatewayBudgetsOn): GatewayLogins | null {
   const reported = reportedLogins(budgets);
   if (reported.length === 0) return null;
   const { dashboard_url: dashboardUrl } = budgets;

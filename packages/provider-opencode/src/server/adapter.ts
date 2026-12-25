@@ -3454,6 +3454,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               const failure = makeProviderFailure({
                 message: openCodeErrorMessage(event),
                 code: error?.name ?? null,
+                httpStatus: error?.name === "APIError" ? error.data.statusCode : null,
                 class: usageLimit ? "usage_limit" : "provider_error",
               });
               if (

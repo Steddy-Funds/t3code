@@ -67,6 +67,7 @@ function withFakeClaudeEnv<A, E, R>(
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
+    retriesMustBe?: string;
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
@@ -94,6 +95,7 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
+      T3_FAKE_CLAUDE_RETRIES_MUST_BE: input.retriesMustBe,
     };
     const environment: NodeJS.ProcessEnv = {
       ...Object.fromEntries(
@@ -324,6 +326,28 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  it.effect.each([
+    { isAvailabilityCheck: true, retriesMustBe: "0" },
+    { isAvailabilityCheck: false, retriesMustBe: "unset" },
+  ])("retries a title but not an availability check ($isAvailabilityCheck)", (row) =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { title: "Hello" } }),
+        retriesMustBe: row.retriesMustBe,
+      },
+      (textGeneration) =>
+        textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Hello",
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+          },
+          isAvailabilityCheck: row.isAvailabilityCheck,
+        }),
+    ),
   );
 
   it.effect("passes --settings from the instance launch args to Claude text generation", () =>

@@ -47,6 +47,7 @@ export interface Request<S extends Schema.Top> {
         readonly projectCwd: string;
       }
     | undefined;
+  readonly isAvailabilityCheck?: boolean | undefined;
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
@@ -208,6 +209,7 @@ export function fromRunner(
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       attachments: input.attachments,
+      isAvailabilityCheck: input.isAvailabilityCheck,
       ...buildThreadTitlePrompt({
         message: input.message,
         projectTitle: input.projectTitle,

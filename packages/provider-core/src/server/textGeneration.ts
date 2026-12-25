@@ -76,6 +76,7 @@ export interface ThreadTitleGenerationInput {
   instructions?: string | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  isAvailabilityCheck?: boolean | undefined;
 }
 
 export interface ThreadTitleGenerationResult {

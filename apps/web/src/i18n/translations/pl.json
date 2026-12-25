@@ -14328,6 +14328,8 @@
   "c9cae7bac5f42342": "Wczytaj więcej",
   "54f59582f641cbaf": "Zgłoszenia",
   "5e187b57c02408b8": "Zgłoszenia przypisane do mnie",
+  "eaa940998a964b59": "Wiadomości z odpowiedzią",
+  "8b47a9633cdfc90e": "Z odpowiedzią",
   "bd9f449016e9688c": ["Wycofane przez: ", ["agent"]],
   "5cd690ed3dbf0105": "Odpowiedziano na telefonie",
   "1cf3a866e3da00f6": "Odpowiedziano w aplikacji na komputer",
@@ -14451,6 +14453,8 @@
   ],
   "81353cccfb7acd83": "Poczta",
   "87f6533b148f5a72": "Poczta",
+  "ac4af68920aaa994": "Brak wiadomości z odpowiedzią.",
+  "7733b97bac87289a": "Nie udało się wczytać wiadomości z odpowiedzią.",
   "46dd1c4eaaa202a0": "Otwórz ustawienia",
   "95c13ce1ac77056b": [
     ["machine"],

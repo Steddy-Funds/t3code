@@ -13176,6 +13176,8 @@
   "c9cae7bac5f42342": "Cargar más",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues asignadas a mí",
+  "eaa940998a964b59": "Correo respondido",
+  "8b47a9633cdfc90e": "Respondido",
   "bd9f449016e9688c": ["Retirado por ", ["agent"]],
   "5cd690ed3dbf0105": "Respondido en tu teléfono",
   "1cf3a866e3da00f6": "Respondido en la app de escritorio",
@@ -13293,6 +13295,8 @@
   ],
   "81353cccfb7acd83": "Correo",
   "87f6533b148f5a72": "Correo",
+  "ac4af68920aaa994": "Todavía no hay correo respondido.",
+  "7733b97bac87289a": "No se pudo cargar el correo respondido.",
   "46dd1c4eaaa202a0": "Abrir ajustes",
   "95c13ce1ac77056b": [
     "No se puede acceder a ",

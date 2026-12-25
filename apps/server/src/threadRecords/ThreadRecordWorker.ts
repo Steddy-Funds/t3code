@@ -781,8 +781,10 @@ const make = Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const artifact = yield* artifacts.get(threadId);
         if (Option.isNone(artifact)) return;
-        const { record, activity, dueAt } = artifact.value;
+        const { record, activity, dueAt, revision, writtenRevision } = artifact.value;
         if (record === null || isGoal(record.goal)) return;
+        // The real goal may be in a version that its history does not have yet.
+        if (revision !== writtenRevision) return;
         yield* artifacts.finish({
           threadId,
           activity,
@@ -890,7 +892,8 @@ const make = Effect.gen(function* () {
   ) {
     yield* forkParked(Stream.runForEach(events, observe));
     yield* forkParked(
-      restoreGoals().pipe(
+      saveChanged().pipe(
+        Effect.andThen(restoreGoals()),
         Effect.catchCause((cause) => Effect.logWarning("Thread record work failed", { cause })),
       ),
     );

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { IsoDateTime, NonNegativeInt, PositiveInt, ThreadId } from "./baseSchemas.ts";
 import { OrchestratorMcpEnvironmentTarget } from "./orchestratorMcp.ts";
@@ -81,8 +82,13 @@ export type ThreadRecord = typeof ThreadRecord.Type;
  * lost. Every key is required because OpenAI's structured output accepts no optional ones.
  */
 export const ThreadRecordChanges = Schema.Struct({
-  /** Empty for no change: a model that may answer null here sometimes writes its own text for it. */
-  goal: Schema.String,
+  /** Empty for no change: a model asked for null here sometimes writes its own text for it. */
+  goal: Schema.NullOr(Schema.String).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({ decode: (goal) => goal ?? "", encode: (goal) => goal }),
+    ),
+  ),
   asks: Schema.Array(
     Schema.Struct({
       id: Schema.NullOr(Schema.String),

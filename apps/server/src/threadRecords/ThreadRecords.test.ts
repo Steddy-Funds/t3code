@@ -848,6 +848,7 @@ it.effect("puts back a goal that a writer's own text for no change had replaced"
     yield* store("Ship owner tabs.", "goal changed");
     yield* store('{"unchanged": null}', "goal changed");
     yield* store("{{null}}", "goal changed");
+    yield* worker.restoreGoals();
     yield* worker.saveChanged();
 
     yield* worker.restoreGoals();

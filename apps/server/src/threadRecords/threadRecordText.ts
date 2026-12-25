@@ -56,7 +56,7 @@ const written = (text: string) =>
   clean(text.replace(/\s*\((?:in |see )?m\d+(?:, ?m\d+)*\)|\bm\d+: */gu, ""));
 
 /** False for a writer's own way to say "no change", such as `{"unchanged": null}`. */
-export const isGoal = (text: string) => !/^\s*[{[<]/u.test(text);
+export const isGoal = (text: string) => !/^\s*\{/u.test(text);
 
 /** The goal that a rendered record states, if it is one. */
 export const goalIn = (rendered: string) => {

@@ -42,7 +42,7 @@ const roomFrom = Effect.fn("threadBudget.roomFrom")(function* (
 
 const raisedUsd = (
   { action, usd, hard }: Input,
-  current: NonNullable<ThreadBudgetRead["budget"]>,
+  current: Pick<NonNullable<ThreadBudgetRead["budget"]>, "usd" | "stopUsd" | "hard">,
 ) => {
   if (action === "go_on")
     return usd !== undefined && current.stopUsd !== null && usd > current.stopUsd ? usd : null;

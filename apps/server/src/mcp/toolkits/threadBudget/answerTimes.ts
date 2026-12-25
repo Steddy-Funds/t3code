@@ -14,7 +14,8 @@ export const onUsersClock = Effect.fn("threadBudget.onUsersClock")(function* (
       onNone: () => Effect.succeed(time),
       onSome: (moment) => clock.say(moment),
     });
-  const sayAny = (time: string | null) => (time === null ? Effect.succeed(null) : say(time));
+  const sayAny = (time: string | null): Effect.Effect<string | null> =>
+    time === null ? Effect.succeed(null) : say(time);
   const sayReading = Effect.fnUntraced(function* (reading: ThreadBudgetAnswer["budget"]) {
     return (
       reading && {

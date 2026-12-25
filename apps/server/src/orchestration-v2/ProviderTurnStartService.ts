@@ -61,6 +61,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import { BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
@@ -562,6 +563,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+    const budgetTurnLine = yield* BudgetTurnLine;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -2484,6 +2486,7 @@ export const layer: Layer.Layer<
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
         elsewhereCommands.length === 0 ? "" : elsewhereCommandsNote(elsewhereCommands),
         scheduledContext,
+        slashCommandMessageIds.has(run.userMessageId) ? "" : yield* budgetTurnLine(threadId),
       ]
         .filter((part) => part !== "")
         .join("\n\n");

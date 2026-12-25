@@ -467,19 +467,17 @@ it.effect(
           }),
         ),
       );
-      const loadPause = {
-        runId,
-        episodeId: "episode:1",
-        pausedAt: DateTime.formatIso(now),
-        reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
-        containersPaused: [{ id: "container:busy" }],
+      const owed = {
+        afterRunId: RunId.make("run:latest"),
+        cutRunId: runId,
+        staysHeldRunIds: [RunId.make("run:held")],
       };
       const cleanup = (continueRun: boolean) =>
-        EffectOutbox.loadPauseCleanupEffect({
+        EffectOutbox.pauseCleanupEffect({
           commandId: CommandId.make(`command:resume:${continueRun}`),
           threadId,
-          loadPause,
-          continueRun,
+          containersPaused: [{ id: "container:busy" }],
+          ...(continueRun ? { continuation: { episodeId: "episode:1", owed } } : {}),
         })!;
       yield* Effect.gen(function* () {
         const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
@@ -503,7 +501,7 @@ it.effect(
           commandId: `load-pause-continue:${threadId}:episode:1`,
           messageId: `load-pause-continue:${threadId}:episode:1`,
           threadId,
-          loadPauseContinuationOfRunId: runId,
+          pauseContinuation: owed,
           text: "Continue where you left off.",
           attachments: [],
           dispatchMode: { type: "start_immediately" },
@@ -535,11 +533,10 @@ it.effect(
         "dispatch",
       ]);
       assert.isNull(
-        EffectOutbox.loadPauseCleanupEffect({
+        EffectOutbox.pauseCleanupEffect({
           commandId: CommandId.make("command:resume:empty"),
           threadId,
-          loadPause: { ...loadPause, containersPaused: [] },
-          continueRun: false,
+          containersPaused: [],
         }),
       );
       assert.include(

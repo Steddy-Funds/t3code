@@ -15,7 +15,6 @@ import {
   stopReasonWords,
   threadBudgetBreakdown,
   threadBudgetChange,
-  threadBudgetStops,
   type ThreadBudgetDue,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
@@ -24,6 +23,7 @@ import {
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
+import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
 import { dueAsTyped, readTypedDue } from "@t3tools/client-runtime/state/threadBudgetDue";
 import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/contracts";
@@ -439,8 +439,8 @@ function DueRow({
   const label = gt({ context: "label before a thread's due date" })`Due`;
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+        <span className="flex min-h-6 flex-auto items-center gap-1 whitespace-nowrap">
           <T context="a thread's due date, then the date itself">
             Due{" "}
             <Var>
@@ -456,7 +456,7 @@ function DueRow({
             </Var>
           </T>
         </span>
-        <span className="shrink-0">{end}</span>
+        <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>
@@ -487,18 +487,13 @@ function MoneyRow({
     threadRef,
     (shell) => shell?.lineage.parentThreadId == null,
   );
-  const isPastStop = (usd: number | null) => {
-    const stop = threadBudgetStops({ ...budget, usd }, { overPercent, isTopThread }).at;
-    return stop !== null && DateTime.toEpochMillis(stop) <= nowMs;
-  };
-  const stopsWithoutAmount = !isPastStop(budget.usd) && isPastStop(null);
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
     switch (typed.type) {
       case "empty":
         return budget.dueAt === null
           ? { edit: { usd: null }, note: gt`Enter takes the budget off.` }
-          : stopsWithoutAmount
+          : stopsWithoutAmount(budget, { overPercent, isTopThread, nowMs })
             ? {
                 edit: { usd: null },
                 note: gt`It is past due. Enter takes the amount off and stops the thread.`,
@@ -527,8 +522,8 @@ function MoneyRow({
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text);
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+        <span className="flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap">
           <T context="money spent, of the amount a thread may spend">
             <Var>{used}</Var> of{" "}
             <Var>
@@ -546,7 +541,7 @@ function MoneyRow({
           </T>
         </span>
         <BudgetBar money={money} isHard={budget.hard} />
-        <span className="shrink-0">{end}</span>
+        <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>

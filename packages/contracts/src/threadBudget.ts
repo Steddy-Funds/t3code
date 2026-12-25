@@ -29,6 +29,15 @@ export type ThreadBudgetStop = typeof ThreadBudgetStop.Type;
 export const ThreadBudgetWarnedPercent = Schema.Struct({ usd: Percent, due: Percent });
 export type ThreadBudgetWarnedPercent = typeof ThreadBudgetWarnedPercent.Type;
 
+const ThreadBudgetAlert = Schema.Struct({ key: TrimmedNonEmptyString, at: Time });
+
+export const ThreadBudgetAlerts = Schema.Struct({
+  over: Schema.optionalKey(ThreadBudgetAlert),
+  late: Schema.optionalKey(ThreadBudgetAlert),
+  stopped: Schema.optionalKey(ThreadBudgetAlert),
+});
+export type ThreadBudgetAlerts = typeof ThreadBudgetAlerts.Type;
+
 export const ThreadBudgetLinkedMachine = Schema.Struct({
   environmentId: EnvironmentId,
   usedUsd: Usd,
@@ -40,6 +49,7 @@ export type ThreadBudgetLinkedMachine = typeof ThreadBudgetLinkedMachine.Type;
 export const ThreadBudget = Schema.Struct({
   id: ThreadBudgetId,
   startedAt: Time,
+  dueFrom: Schema.optional(Time),
   changedAt: Time,
   offsetUsd: Schema.Finite,
   usd: Schema.NullOr(UsdLimit),
@@ -49,6 +59,7 @@ export const ThreadBudget = Schema.Struct({
   usedUsd: Usd,
   warnedPercent: ThreadBudgetWarnedPercent,
   linked: ForwardCompatibleArray(ThreadBudgetLinkedMachine),
+  alerts: ForwardCompatibleOptional(ThreadBudgetAlerts),
 }).check(
   Schema.makeFilter(
     (budget) =>

@@ -75,7 +75,7 @@ import * as Stream from "effect/Stream";
 
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
-import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
+import { isPaused, isPauseInterrupt } from "./ThreadPause.ts";
 import { providerTurnCapabilities } from "./CommandPolicy.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -119,6 +119,7 @@ export function withCreationProvenance(
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
+        budget: _budget,
         gatewayKey: _gatewayKey,
         ...rest
       } = command;
@@ -137,8 +138,11 @@ export function withCreationProvenance(
     }
     case "runtime-request.respond":
     case "thread.merge_back":
-    case "delegated_task.request":
       return { ...command, ...provenance };
+    case "delegated_task.request": {
+      const { budget: _budget, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     default:
       return command;
   }
@@ -490,7 +494,7 @@ export interface ThreadManagementServiceShape {
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Orchestrator.DispatchCommand,
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -726,7 +730,7 @@ export function latestActiveRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-function latestSteerableRun(
+export function latestSteerableRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
 ): OrchestrationV2Run | undefined {
   return projection.runs
@@ -1846,36 +1850,34 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
-  /** Ends what a load pause still owes an ended run; undefined when it owes that run nothing. */
-  const interruptLoadPausedRun = Effect.fn("ThreadManagementService.interruptLoadPausedRun")(
-    function* (
-      input: ThreadManagementInterruptInput,
-      target: ProjectionRecords<"runs">,
-      runId: RunId | undefined,
-    ) {
-      const run = latestExecutedRun(target.runs);
-      if (run === null || isActiveRun(run) || (runId !== undefined && runId !== run.id)) {
-        return undefined;
-      }
-      if (target.thread.loadPause == null) {
-        if (run.status !== "interrupted") return undefined;
-        const { turnItems } = yield* orchestrator.getThreadRecords(input.threadId, ["turnItems"], {
-          turnItemTypes: ["run_interrupt_request"],
-          turnItemRunIds: [run.id],
-        });
-        if (!turnItems.some(isLoadPauseInterrupt)) return undefined;
-      }
-      const dispatch = yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        runId: run.id,
-        allowAlreadySettled: true,
-        ...(input.reason === undefined ? {} : { reason: input.reason }),
+  /** Ends what a pause still owes an ended run; undefined when it owes that run nothing. */
+  const interruptPausedRun = Effect.fn("ThreadManagementService.interruptPausedRun")(function* (
+    input: ThreadManagementInterruptInput,
+    target: ProjectionRecords<"runs">,
+    runId: RunId | undefined,
+  ) {
+    const run = latestExecutedRun(target.runs);
+    if (run === null || isActiveRun(run) || (runId !== undefined && runId !== run.id)) {
+      return undefined;
+    }
+    if (!isPaused(target.thread)) {
+      if (run.status !== "interrupted") return undefined;
+      const { turnItems } = yield* orchestrator.getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+        turnItemRunIds: [run.id],
       });
-      return { type: "interrupt_requested", run, dispatch } as const;
-    },
-  );
+      if (!turnItems.some(isPauseInterrupt)) return undefined;
+    }
+    const dispatch = yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      runId: run.id,
+      allowAlreadySettled: true,
+      ...(input.reason === undefined ? {} : { reason: input.reason }),
+    });
+    return { type: "interrupt_requested", run, dispatch } as const;
+  });
 
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
@@ -1908,7 +1910,7 @@ const make = Effect.gen(function* () {
           runId: result.run.id,
         });
       }
-      const paused = yield* interruptLoadPausedRun(input, target, result.run.id);
+      const paused = yield* interruptPausedRun(input, target, result.run.id);
       if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
@@ -1916,7 +1918,7 @@ const make = Effect.gen(function* () {
       } as const;
     }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
-      const paused = yield* interruptLoadPausedRun(input, target, explicitRun.id);
+      const paused = yield* interruptPausedRun(input, target, explicitRun.id);
       if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
@@ -1937,7 +1939,7 @@ const make = Effect.gen(function* () {
     const interruptibleRun = latestActiveRun(target);
     if (interruptibleRun === undefined) {
       if (input.runId === undefined) {
-        const paused = yield* interruptLoadPausedRun(input, target, undefined);
+        const paused = yield* interruptPausedRun(input, target, undefined);
         return paused ?? ({ type: "no_active_run" } as const);
       }
       return yield* new ThreadManagementThreadNotInterruptibleError({
@@ -2052,12 +2054,12 @@ const make = Effect.gen(function* () {
                 providerTurnId: providerTurn.id,
                 reason: FORCE_STOP_REASON,
               });
-        // The run ended under the load pause's request, not a Stop's, so the pause would continue it.
+        // The run ended under the pause's request, not a Stop's, so the pause would continue it.
         const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []);
-        if (thread.loadPause != null) {
+        if (isPaused(thread)) {
           yield* orchestrator.dispatch({
             type: "thread.stop",
-            commandId: CommandId.make(`${commandId}:load-pause`),
+            commandId: CommandId.make(`${commandId}:pause`),
             threadId: input.threadId,
             stopDelegatedTasks: false,
             reason: FORCE_STOP_REASON,
@@ -2358,7 +2360,7 @@ const make = Effect.gen(function* () {
       hasStoppableRun ||
       hasPendingRecovery ||
       child.thread.limitRecovery?.autoResume === true ||
-      child.thread.loadPause != null ||
+      isPaused(child.thread) ||
       (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
       derivePendingBackgroundWork({
         latestRun,

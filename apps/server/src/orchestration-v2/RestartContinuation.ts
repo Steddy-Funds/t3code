@@ -20,7 +20,7 @@ import type {
 
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
-import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
+import { isPauseInterrupt } from "./ThreadPause.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -119,7 +119,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
         (item) =>
           item.runId === source.id &&
           item.type === "run_interrupt_request" &&
-          !isLoadPauseInterrupt(item),
+          !isPauseInterrupt(item),
       )
     )
       return true;
@@ -147,7 +147,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       turnItemTypes: ["run_interrupt_request"],
       turnItemStatuses: ["completed"],
       turnItemRunIds: [task.runId],
-    })).turnItems.some((item) => !isLoadPauseInterrupt(item));
+    })).turnItems.some((item) => !isPauseInterrupt(item));
   },
 );
 

@@ -1,0 +1,1120 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ProviderTurnId,
+  pauseOf,
+  type ThreadBudget,
+  type ThreadBudgetError,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
+import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as BudgetCounting from "./BudgetCounting.ts";
+import * as BudgetFigures from "./BudgetFigures.ts";
+import * as BudgetMessages from "./BudgetMessages.ts";
+import * as BudgetPauses from "./BudgetPauses.ts";
+import * as BudgetQuickAction from "./BudgetQuickAction.ts";
+import * as BudgetStore from "./BudgetStore.ts";
+import * as BudgetTurnLine from "./BudgetTurnLine.ts";
+import type { ThreadBudgetBy } from "./ThreadBudgets.ts";
+import * as ThreadBudgetsLive from "./ThreadBudgetsLive.ts";
+import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
+
+const HERE = EnvironmentId.make("environment-here");
+const THERE = EnvironmentId.make("environment-there");
+const instanceId = ProviderInstanceId.make("codex");
+const driver = ProviderDriverKind.make("codex");
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const sessionOf = (id: ProviderSessionId, now: DateTime.Utc) => ({
+  id,
+  driver,
+  providerInstanceId: instanceId,
+  status: "running" as const,
+  cwd: process.cwd(),
+  model: modelSelection.model,
+  capabilities: CodexProviderCapabilities,
+  extensionStatuses: [],
+  createdAt: now,
+  updatedAt: now,
+  lastError: null,
+});
+const adapter = {
+  instanceId,
+  driver,
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: ({ providerSessionId }) =>
+    DateTime.now.pipe(
+      Effect.map(
+        (now) =>
+          ({
+            instanceId,
+            driver,
+            providerSessionId,
+            providerSession: sessionOf(providerSessionId, now),
+            events: Stream.never,
+          }) as unknown as ProviderAdapter.ProviderAdapterSessionRuntime,
+      ),
+    ),
+} as ProviderAdapter.ProviderAdapter["Service"];
+
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerServer = Layer.mergeAll(
+  ThreadPauseService.layer,
+  BudgetStore.layer,
+  RuntimeLayer.layerEventSink,
+  IdAllocator.layer,
+).pipe(
+  Layer.provideMerge(
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "thread-budgets" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer: layerDatabase, runEffectWorker: false },
+    ),
+  ),
+  Layer.provideMerge(ProjectionStore.layer),
+  Layer.provideMerge(ServerSettings.layerTest({})),
+  Layer.provideMerge(layerDatabase),
+  Layer.provideMerge(NodeCrypto.layer),
+);
+
+interface Cost {
+  readonly threadId: ThreadId;
+  readonly usd: number;
+  readonly atMs: number;
+}
+
+const makeWorld = () => ({
+  costs: [] as Array<Cost>,
+  managerOf: new Map<ThreadId, ThreadId>(),
+  reads: 0,
+  writes: 0,
+  failsToSend: false,
+  failsToWrite: false,
+  pausedAtUsd: new Map<ThreadId, number | undefined>(),
+  failsToStop: new Set<ThreadId>(),
+});
+type World = ReturnType<typeof makeWorld>;
+
+const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => ({
+  readAll: (asks) =>
+    Effect.sync(() => {
+      world.reads += 1;
+      const isUnder = (threadId: ThreadId, top: ThreadId): boolean => {
+        const manager = world.managerOf.get(threadId);
+        return threadId === top || (manager !== undefined && isUnder(manager, top));
+      };
+      return new Map(
+        asks.map(({ threadId, since }): [ThreadId, BudgetCounting.BudgetCount] => {
+          const costs = world.costs.filter(
+            (cost) =>
+              isUnder(cost.threadId, threadId) &&
+              (since === null || cost.atMs >= since.epochMilliseconds),
+          );
+          const sumOf = (some: ReadonlyArray<Cost>) => some.reduce((sum, { usd }) => sum + usd, 0);
+          const ids = [...new Set(costs.map((cost) => cost.threadId))];
+          return [
+            threadId,
+            {
+              usedUsd: sumOf(costs),
+              ownUsd: sumOf(costs.filter((cost) => cost.threadId === threadId)),
+              threads: ids.length,
+              isPartial: false,
+              agents: ids
+                .filter((id) => id !== threadId)
+                .map((id) => ({
+                  environmentId: HERE,
+                  threadId: id,
+                  title: id,
+                  usedUsd: sumOf(costs.filter((cost) => cost.threadId === id)),
+                })),
+              unpricedModels: [],
+              uncounted: [],
+            },
+          ];
+        }),
+      );
+    }),
+});
+
+const startServer = (world: World) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const pauses = yield* BudgetPauses.make;
+    const figures = yield* BudgetFigures.make;
+    const watched: Orchestrator.OrchestratorV2["Service"] = {
+      ...orchestrator,
+      dispatch: (command) => {
+        if (command.type === "thread.budget.write") world.writes += 1;
+        if (command.type === "message.dispatch" && world.failsToSend)
+          return Effect.die("the server went down");
+        return orchestrator.dispatch(
+          command.type === "thread.budget.write" && world.failsToWrite
+            ? { ...command, basedOn: null }
+            : command,
+        );
+      },
+    };
+    const layer = Layer.mergeAll(
+      Layer.succeed(Orchestrator.OrchestratorV2, watched),
+      Layer.succeed(BudgetFigures.BudgetFigures, figures),
+      Layer.succeed(BudgetCounting.BudgetCounting, countingOf(world)),
+      Layer.succeed(BudgetPauses.BudgetPauses, {
+        ...pauses,
+        stop: (at) =>
+          world.failsToStop.has(at.threadId)
+            ? Effect.die("still making its sandbox")
+            : threadOf(at.threadId).pipe(
+                Effect.orDie,
+                Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+                Effect.tap(({ budget }) =>
+                  Effect.sync(() => world.pausedAtUsd.set(at.threadId, budget?.usedUsd)),
+                ),
+                Effect.andThen(pauses.stop(at)),
+              ),
+      }),
+      Layer.succeed(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(HERE),
+        getDescriptor: Effect.die("not asked here"),
+      }),
+    );
+    return yield* Effect.gen(function* () {
+      const messages = yield* BudgetMessages.make;
+      return yield* Effect.gen(function* () {
+        const worker = yield* ThreadBudgetWorker.make;
+        const budgets = yield* ThreadBudgetsLive.make.pipe(
+          Effect.provideService(ThreadBudgetWorker.ThreadBudgetWorker, worker),
+        );
+        const action = yield* BudgetQuickAction.make;
+        const turnLine = yield* BudgetTurnLine.make;
+        return { ...worker, budgets, action, turnLine, figures };
+      }).pipe(Effect.provideService(BudgetMessages.BudgetMessages, messages));
+    }).pipe(Effect.provide(layer));
+  });
+
+const threadOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    return (yield* projections.getThreadRecords(threadId, [])).thread;
+  });
+
+const patchThread = (threadId: ThreadId, patch: Partial<OrchestrationV2AppThread>) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const thread = yield* threadOf(threadId);
+    const occurredAt = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make(
+        `event:${threadId}:${JSON.stringify(patch)}:${occurredAt.epochMilliseconds}`,
+      ),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt,
+      payload: { ...thread, ...patch },
+    });
+  });
+
+const newThread = (
+  world: World,
+  name: string,
+  options: {
+    readonly under?: ThreadId;
+    readonly launchedBy?: ThreadId;
+    readonly budget?: ThreadBudget;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make(name);
+    const { under, launchedBy, budget } = options;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create:${name}`),
+      threadId,
+      projectId: ProjectId.make("project"),
+      title: name,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: launchedBy === undefined ? "user" : "agent",
+      creationSource: launchedBy === undefined ? "web" : "mcp",
+      ...(budget && { budget }),
+    });
+    const manager = under ?? launchedBy;
+    if (manager !== undefined) world.managerOf.set(threadId, manager);
+    if (under !== undefined) {
+      const parent = yield* threadOf(under);
+      yield* patchThread(threadId, {
+        lineage: {
+          parentThreadId: under,
+          relationshipToParent: "subagent",
+          rootThreadId: parent.lineage.rootThreadId,
+        },
+      });
+    }
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`send:${name}`),
+      threadId,
+      messageId: MessageId.make(`message:${name}`),
+      text: "work",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: launchedBy === undefined ? "user" : "agent",
+      creationSource: launchedBy === undefined ? "web" : "mcp",
+      ...(launchedBy && { senderThreadId: launchedBy }),
+    });
+    return threadId;
+  });
+
+const launchOf = (name: string) => ({
+  type: "thread.create" as const,
+  commandId: CommandId.make(`create:${name}`),
+  threadId: ThreadId.make(name),
+  projectId: ProjectId.make("project"),
+  title: name,
+  modelSelection,
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+  branch: null,
+  worktreePath: null,
+  createdBy: "agent" as const,
+  creationSource: "mcp" as const,
+});
+
+const firstWords = (name: string) => ({
+  messageId: MessageId.make(`message:${name}`),
+  text: "work",
+  attachments: [],
+});
+
+const emptyLaunch = (name: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(launchOf(name));
+    return ThreadId.make(name);
+  });
+
+const setRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { runs, providerThreads } = yield* projections.getThreadRecords(threadId, [
+      "runs",
+      "providerThreads",
+    ]);
+    const run = runs.at(-1)!;
+    const now = yield* DateTime.now;
+    const isRunning = status === "running";
+    const sessionId = ProviderSessionId.make(`session:${threadId}`);
+    const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+    if (!(yield* sessions.isLive(sessionId)))
+      yield* sessions.open({
+        threadId,
+        providerSessionId: sessionId,
+        modelSelection,
+        runtimePolicy: {
+          cwd: process.cwd(),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        },
+      });
+    const base = { threadId, occurredAt: now, runId: run.id };
+    yield* projections.apply({
+      ...base,
+      id: EventId.make(`event:${run.id}:session`),
+      type: "provider-session.attached",
+      payload: sessionOf(sessionId, now),
+    });
+    yield* projections.apply({
+      ...base,
+      id: EventId.make(`event:${run.id}:provider-thread`),
+      type: "provider-thread.updated",
+      payload: {
+        ...providerThreads.find(({ id }) => id === run.providerThreadId)!,
+        providerSessionId: sessionId,
+      },
+    });
+    yield* projections.apply({
+      ...base,
+      id: EventId.make(`event:${run.id}:turn:${status}`),
+      type: "provider-turn.updated",
+      payload: {
+        id: ProviderTurnId.make(`turn:${run.id}`),
+        providerThreadId: run.providerThreadId!,
+        nodeId: run.rootNodeId!,
+        runAttemptId: run.activeAttemptId!,
+        nativeTurnRef: null,
+        ordinal: run.ordinal,
+        status: isRunning ? "running" : "completed",
+        startedAt: now,
+        completedAt: isRunning ? null : now,
+      },
+    });
+    yield* projections.apply({
+      ...base,
+      id: EventId.make(`event:${run.id}:${status}`),
+      type: "run.updated",
+      payload: {
+        ...run,
+        status,
+        startedAt: run.startedAt ?? now,
+        completedAt: isRunning ? null : now,
+      },
+    });
+  });
+
+const working = (world: World, name: string, options?: Parameters<typeof newThread>[2]) =>
+  newThread(world, name, options).pipe(Effect.tap((threadId) => setRun(threadId, "running")));
+
+const spend = (world: World, threadId: ThreadId, usd: number) =>
+  Effect.gen(function* () {
+    world.costs.push({ threadId, usd, atMs: (yield* DateTime.now).epochMilliseconds });
+  });
+
+const noticesTo = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+    return messages.filter(({ notification }) => notification !== undefined);
+  });
+
+const heardBy = (threadId: ThreadId) =>
+  noticesTo(threadId).pipe(Effect.map((notices) => notices.map(({ text }) => text)));
+
+const warningsTo = (threadId: ThreadId) =>
+  noticesTo(threadId).pipe(
+    Effect.map((notices) =>
+      notices.filter(({ notification }) => notification?.budget?.kind === "warned"),
+    ),
+  );
+
+const runsOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    return (yield* projections.getThreadRecords(threadId, ["runs"])).runs;
+  });
+
+const linesOf = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"]);
+    return turnItems.flatMap((item) => (item.type === "system_notice" ? [item] : []));
+  });
+
+const isStopped = (threadId: ThreadId) =>
+  threadOf(threadId).pipe(Effect.map((thread) => pauseOf(thread) !== null));
+
+const budgetOf = (threadId: ThreadId) =>
+  threadOf(threadId).pipe(Effect.map(({ budget }) => budget ?? null));
+
+const inMinutes = (minutes: number) =>
+  DateTime.now.pipe(Effect.map((now) => DateTime.add(now, { minutes })));
+
+const user: ThreadBudgetBy = { type: "user" };
+const agent = (threadId: ThreadId): ThreadBudgetBy => ({ type: "agent", threadId });
+
+const reasonOf = <A, R>(effect: Effect.Effect<A, ThreadBudgetError, R>) =>
+  effect.pipe(
+    Effect.as("allowed" as const),
+    Effect.catch(({ reason }) => Effect.succeed(reason)),
+  );
+
+const saySomething = (threadId: ThreadId, key: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`say:${key}`),
+      threadId,
+      messageId: MessageId.make(`say:${key}`),
+      text: "go on then",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+  });
+
+const scenario = <E>(
+  body: (world: World) => Effect.Effect<void, E, Layer.Success<typeof layerServer>>,
+) => Effect.suspend(() => body(makeWorld())).pipe(Effect.provide(layerServer));
+
+describe("the worker", () => {
+  it.effect(
+    "does nothing without a budget, reads every 30 s with one, and writes only changes",
+    () =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          yield* server.poll();
+          assert.equal(world.reads, 0);
+
+          yield* server.budgets.set(user, { threadId: top, usd: 100 });
+          const [reads, writes] = [world.reads, world.writes];
+          for (const _ of Array.from({ length: 5 })) {
+            yield* TestClock.adjust("5 seconds");
+            yield* server.poll();
+          }
+          assert.equal(world.reads, reads);
+          yield* TestClock.adjust("5 seconds");
+          yield* server.poll();
+          assert.equal(world.reads, reads + 1);
+          assert.equal(world.writes, writes);
+        }),
+      ),
+  );
+
+  it.effect("warns once for several steps, into the running turn, and again after 5% more", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 89);
+        yield* server.refresh;
+        assert.deepEqual(yield* warningsTo(top), []);
+
+        yield* spend(world, top, 8);
+        yield* server.refresh;
+        yield* server.refresh;
+        const first = yield* warningsTo(top);
+        assert.lengthOf(first, 1);
+        assert.include(first[0]?.text, "$97 of this thread's $100 budget is used");
+
+        yield* spend(world, top, 4);
+        yield* server.refresh;
+        assert.lengthOf(yield* warningsTo(top), 2);
+        assert.lengthOf(yield* runsOf(top), 1);
+      }),
+    ),
+  );
+
+  it.effect("wakes an idle thread only at 100%, and only while an agent of it works", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* setRun(top, "completed");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+
+        yield* spend(world, child, 92);
+        yield* server.refresh;
+        assert.deepEqual(yield* warningsTo(top), []);
+        assert.lengthOf(yield* linesOf(top), 1);
+
+        yield* spend(world, child, 9);
+        yield* server.refresh;
+        assert.lengthOf(yield* warningsTo(top), 1);
+
+        yield* setRun(child, "completed");
+        yield* setRun(top, "completed");
+        yield* spend(world, child, 5);
+        yield* server.refresh;
+        assert.lengthOf(yield* warningsTo(top), 1);
+      }),
+    ),
+  );
+
+  it.effect("tells each thing once over a restart, also when the server goes down in between", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const before = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* before.budgets.set(user, { threadId: top, usd: 100 });
+        yield* before.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(60) });
+        yield* spend(world, top, 91);
+        yield* TestClock.adjust("60 minutes");
+        world.failsToSend = true;
+        yield* before.refresh;
+        world.failsToSend = false;
+        yield* TestClock.adjust("6 minutes");
+
+        const between = yield* startServer(world);
+        yield* between.refresh;
+        const after = yield* startServer(world);
+        yield* after.refresh;
+        const toTop = yield* heardBy(top);
+        assert.lengthOf(
+          toTop.filter((text) => text.includes('Your agent "child"')),
+          1,
+        );
+        assert.lengthOf(
+          [...toTop, ...(yield* linesOf(top)).map(({ message }) => message)].filter((text) =>
+            text?.includes("$91 of"),
+          ),
+          1,
+        );
+      }),
+    ),
+  );
+
+  it.effect("wakes the manager of a late agent at the date and at 25% late, never the user", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        const launched = yield* working(world, "launched", { launchedBy: top });
+        const dueAt = yield* inMinutes(100);
+        yield* server.budgets.set(agent(top), { threadId: child, dueAt });
+        yield* server.budgets.set(agent(top), { threadId: launched, dueAt });
+        const about = (name: string) =>
+          heardBy(top).pipe(
+            Effect.map((texts) => texts.filter((text) => text.includes(`Your agent "${name}"`))),
+          );
+
+        for (const [minutes, times] of [
+          [99, 0],
+          [1, 1],
+          [20, 1],
+          [5, 2],
+          [600, 2],
+        ] as const) {
+          yield* TestClock.adjust(`${minutes} minutes`);
+          yield* server.refresh;
+          assert.lengthOf(yield* about("child"), times);
+          assert.lengthOf(yield* about("launched"), times);
+        }
+        for (const threadId of [child, launched]) {
+          assert.isFalse(yield* isStopped(threadId));
+          assert.isUndefined((yield* budgetOf(threadId))?.alerts);
+        }
+      }),
+    ),
+  );
+
+  it.effect(
+    "tells the user of a top thread once per event, and again only after it was undone",
+    () =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          yield* server.budgets.set(user, { threadId: top, usd: 100 });
+          const alerts = budgetOf(top).pipe(Effect.map((budget) => budget?.alerts));
+
+          yield* spend(world, top, 111);
+          yield* server.refresh;
+          const over = (yield* alerts)?.over;
+          assert.isDefined(over);
+          yield* TestClock.adjust("1 minute");
+          yield* server.refresh;
+          assert.deepEqual((yield* alerts)?.over, over);
+
+          yield* spend(world, top, 15);
+          yield* server.refresh;
+          const stopped = (yield* alerts)?.stopped;
+          assert.isDefined(stopped);
+          assert.isTrue(yield* isStopped(top));
+
+          yield* TestClock.adjust("1 minute");
+          yield* server.budgets.set(user, { threadId: top, usd: 200 });
+          assert.isUndefined(yield* alerts);
+          assert.isFalse(yield* isStopped(top));
+
+          yield* spend(world, top, 130);
+          yield* setRun(top, "running");
+          yield* server.refresh;
+          assert.notEqual((yield* alerts)?.stopped?.key, stopped?.key);
+          assert.isTrue(yield* isStopped(top));
+        }),
+      ),
+  );
+
+  it.effect(
+    "stops a thread and all under it, a child born meanwhile too, and lets them go on",
+    () =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          const child = yield* working(world, "child", { under: top });
+          const grandchild = yield* working(world, "grandchild", { under: child });
+          const launched = yield* working(world, "launched", { launchedBy: child });
+          const other = yield* working(world, "other");
+          yield* server.budgets.set(user, { threadId: top, usd: 100 });
+          yield* spend(world, launched, 125);
+          world.failsToStop.add(grandchild);
+          yield* server.refresh;
+          for (const threadId of [top, child, launched]) assert.isTrue(yield* isStopped(threadId));
+          assert.isFalse(yield* isStopped(grandchild));
+          assert.isFalse(yield* isStopped(other));
+
+          world.failsToStop.clear();
+          const late = yield* working(world, "late", { under: top });
+          const after = yield* startServer(world);
+          yield* after.refresh;
+          assert.isTrue(yield* isStopped(grandchild));
+          assert.isTrue(yield* isStopped(late));
+
+          const own = yield* linesOf(top);
+          assert.lengthOf(own, 1);
+          assert.deepInclude(own[0]?.budget, { kind: "stopped", above: null });
+          const [below] = yield* linesOf(child);
+          assert.equal(
+            below?.budget?.kind === "stopped" ? below.budget.above?.threadId : undefined,
+            top,
+          );
+
+          yield* after.budgets.goOn(user, { threadId: top });
+          for (const threadId of [top, child, grandchild, launched, late])
+            assert.isFalse(yield* isStopped(threadId));
+          assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 150);
+        }),
+      ),
+  );
+
+  it.effect("starts nothing under a stopped thread, from the user's one turn either", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* setRun(top, "completed");
+        yield* saySomething(top, "more");
+        yield* setRun(top, "running");
+        const prepared = yield* emptyLaunch("prepared");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 125);
+        yield* server.refresh;
+        yield* setRun(top, "interrupted");
+        yield* saySomething(top, "why");
+        yield* setRun(top, "running");
+
+        const [first, ...later] = yield* runsOf(top);
+        const turn = later.at(-1);
+        const delegate = (key: string) =>
+          orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`delegate:${key}`),
+            parentThreadId: top,
+            parentRunId: turn!.id,
+            parentNodeId: turn!.rootNodeId!,
+            task: "look into it",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        const launch = (key: string) =>
+          orchestrator.dispatch({
+            ...launchOf(`launch:${key}`),
+            initialMessage: { ...firstWords(`launch:${key}`), senderThreadId: top },
+          });
+        const fork = (key: string, createdBy: "agent" | "user") =>
+          orchestrator.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`fork:${key}`),
+            sourceThreadId: top,
+            targetThreadId: ThreadId.make(`fork:${key}`),
+            sourcePoint: { type: "run", runId: first!.id },
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+          });
+        const start = orchestrator.dispatch({
+          ...firstWords("prepared"),
+          type: "message.dispatch",
+          commandId: CommandId.make("start:prepared"),
+          threadId: prepared,
+          senderThreadId: top,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        for (const refused of [delegate("held"), launch("held"), fork("held", "agent"), start])
+          assert.include(String((yield* Effect.flip(refused)).cause), 'A budget stopped "top"');
+        assert.deepEqual(yield* runsOf(prepared), []);
+
+        yield* fork("mine", "user");
+        const mine = ThreadId.make("fork:mine");
+        world.managerOf.set(mine, top);
+        assert.isTrue(yield* isStopped(mine));
+        assert.isNull((yield* threadOf(mine)).pause?.cutRunId ?? null);
+        yield* saySomething(mine, "in the fork");
+        const [asked] = yield* runsOf(mine);
+        assert.notEqual(asked?.status, "queued");
+        yield* server.refresh;
+        assert.equal((yield* runsOf(mine))[0]?.status, asked?.status);
+
+        yield* server.budgets.goOn(user, { threadId: top });
+        assert.isFalse(yield* isStopped(mine));
+        yield* delegate("allowed");
+        yield* launch("allowed");
+        yield* fork("allowed", "agent");
+      }),
+    ),
+  );
+
+  it.effect("has written the amount that stops a thread before it stops it", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const dueAt = yield* inMinutes(600);
+        yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt, hard: true });
+        yield* spend(world, top, 99.5);
+        yield* server.refresh;
+        assert.isFalse(yield* isStopped(top));
+
+        yield* spend(world, top, 0.6);
+        world.failsToWrite = true;
+        yield* server.refresh;
+        assert.isFalse(yield* isStopped(top));
+        world.failsToWrite = false;
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(top));
+        assert.equal(world.pausedAtUsd.get(top), 100.1);
+      }),
+    ),
+  );
+
+  it.effect("keeps a stopped tree stopped when its top thread is archived", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+        yield* spend(world, top, 10);
+        yield* server.refresh;
+        yield* patchThread(top, { archivedAt: yield* DateTime.now });
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(top));
+        assert.isTrue(yield* isStopped(child));
+      }),
+    ),
+  );
+
+  it.effect("goes on with what a budget from the start command says", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const budget = yield* server.budgets.first(agent(top), { parentThreadId: top, usd: 5 });
+        const child = yield* working(world, "child", { launchedBy: top, budget });
+        yield* spend(world, child, 5);
+        yield* TestClock.adjust("30 seconds");
+        yield* server.poll();
+        assert.lengthOf(yield* warningsTo(child), 1);
+      }),
+    ),
+  );
+});
+
+describe("what a due date does", () => {
+  it.effect.each([
+    { name: "a top thread's stops it", usd: undefined, hard: false, isChild: false, stops: true },
+    { name: "one beside an amount only shows", usd: 50, hard: false, isChild: false, stops: false },
+    { name: "a hard one stops", usd: 50, hard: true, isChild: false, stops: true },
+    { name: "an agent's never stops it", usd: undefined, hard: false, isChild: true, stops: false },
+    { name: "an agent's hard one does", usd: undefined, hard: true, isChild: true, stops: true },
+  ])("$name", ({ usd, hard, isChild, stops }) =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const under = yield* working(world, "under", { under: top });
+        const threadId = isChild ? under : top;
+        yield* server.budgets.set(user, {
+          threadId,
+          dueAt: yield* inMinutes(60),
+          hard,
+          ...(usd !== undefined && { usd }),
+        });
+        yield* TestClock.adjust("59 minutes");
+        yield* server.refresh;
+        assert.isFalse(yield* isStopped(threadId));
+        yield* TestClock.adjust("1 minute");
+        yield* server.refresh;
+        assert.equal(yield* isStopped(threadId), stops);
+        assert.equal(yield* isStopped(under), stops);
+      }),
+    ),
+  );
+
+  it.effect("pulls later dates below it forward, and tells the agents", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(600) });
+        assert.equal(
+          yield* reasonOf(
+            server.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(601) }),
+          ),
+          "dueAfterManager",
+        );
+        yield* server.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(500) });
+        const earlier = yield* inMinutes(300);
+        yield* server.budgets.set(user, { threadId: top, dueAt: earlier });
+        yield* server.refresh;
+        assert.deepEqual((yield* budgetOf(child))?.dueAt, earlier);
+        assert.lengthOf(
+          (yield* heardBy(child)).filter((text) =>
+            text.includes("The thread above it is due then"),
+          ),
+          1,
+        );
+      }),
+    ),
+  );
+
+  it.effect("counts its span from the change, and moves no money when it does", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt: yield* inMinutes(100) });
+        yield* spend(world, top, 20);
+        yield* spend(world, child, 30);
+        yield* TestClock.adjust("80 minutes");
+        const before = yield* server.budgets.read(top);
+        const dueAt = yield* inMinutes(100);
+        const after = yield* server.budgets.set(user, { threadId: top, dueAt });
+        for (const { ownUsd, agents, rest, budget } of [before, after]) {
+          assert.equal(ownUsd, 20);
+          assert.deepEqual(
+            agents.map((one) => [one.threadId, one.usedUsd]),
+            [[child, 30]],
+          );
+          assert.equal(rest.usedUsd, 0);
+          assert.equal(budget?.usedUsd, 50);
+        }
+        yield* TestClock.adjust("89 minutes");
+        yield* server.refresh;
+        assert.equal((yield* budgetOf(top))?.warnedPercent.due, 0);
+        yield* TestClock.adjust("1 minute");
+        yield* server.refresh;
+        assert.equal((yield* budgetOf(top))?.warnedPercent.due, 90);
+      }),
+    ),
+  );
+});
+
+describe("who may change it", () => {
+  it.effect("follows the thread's place, on this machine and over a link", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        const sibling = yield* working(world, "sibling", { under: top });
+        const launched = yield* working(world, "launched", { launchedBy: child });
+        const linked = yield* working(world, "linked");
+        const manager = ThreadId.make("manager-there");
+        yield* patchThread(linked, {
+          delegatedFrom: { environmentId: THERE, threadId: manager, title: "manager" },
+          linkOrigin: { sessionId: "session-there", label: "There" },
+        });
+        yield* TestClock.adjust("1 second");
+        for (const threadId of [top, child, launched, linked])
+          yield* server.budgets.set(user, { threadId, usd: 10 });
+        const over = (
+          environmentId: EnvironmentId,
+          threadId: ThreadId,
+          linkSessionId?: string,
+        ): ThreadBudgetBy => ({
+          type: "agent",
+          threadId,
+          environmentId,
+          ...(linkSessionId && { linkSessionId }),
+        });
+
+        let usd = 10;
+        const raise = (by: ThreadBudgetBy, threadId: ThreadId) =>
+          reasonOf(server.budgets.set(by, { threadId, usd: (usd += 0.01) }));
+        const cases: ReadonlyArray<[string, ThreadBudgetBy, ThreadId, boolean]> = [
+          ["the user, a top thread", user, top, true],
+          ["the user, an agent", user, child, true],
+          ["a top thread's own agent", agent(top), top, false],
+          ["an agent, its own", agent(child), child, false],
+          ["its parent", agent(top), child, true],
+          ["the parent of its launcher", agent(top), launched, true],
+          ["its launcher", agent(child), launched, true],
+          ["a sibling", agent(sibling), child, false],
+          ["its own agent's child", agent(child), top, false],
+          ["the thread there that started it", over(THERE, manager, "session-there"), linked, true],
+          ["the same over another link", over(THERE, manager, "session-other"), linked, false],
+          ["the same over no link", over(THERE, manager), linked, false],
+          ["a bare id of a thread there", agent(manager), linked, false],
+          [
+            "a thread there named like the parent here",
+            over(THERE, top, "session-there"),
+            child,
+            false,
+          ],
+          ["a link that names a thread here", over(HERE, top, "session-there"), child, false],
+        ];
+        for (const [name, by, threadId, isAllowed] of cases)
+          assert.equal(yield* raise(by, threadId), isAllowed ? "allowed" : "notAllowed", name);
+
+        yield* TestClock.adjust("1 second");
+        yield* saySomething(top, "raise-it");
+        yield* saySomething(child, "raise-it-too");
+        assert.equal(yield* raise(agent(top), top), "allowed");
+        assert.equal(yield* raise(agent(top), top), "notAllowed");
+        assert.equal(yield* raise(agent(child), child), "notAllowed");
+        assert.equal(
+          yield* reasonOf(server.budgets.set(agent(top), { threadId: top, usd: 5 })),
+          "allowed",
+        );
+      }),
+    ),
+  );
+
+  it.effect("an agent above goes up to the room above it", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* server.budgets.set(agent(top), { threadId: child, usd: 10 });
+        yield* spend(world, top, 40);
+        yield* spend(world, child, 10);
+        assert.equal(
+          yield* reasonOf(server.budgets.set(agent(top), { threadId: child, usd: 500 })),
+          "noRoomAbove",
+        );
+        assert.equal(
+          yield* reasonOf(server.budgets.set(agent(top), { threadId: child, usd: 50 })),
+          "allowed",
+        );
+      }),
+    ),
+  );
+});
+
+describe("Let it go on", () => {
+  it.effect(
+    "is offered on the thread that has the budget, says its target, and moves it once",
+    () =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const top = yield* working(world, "top");
+          const child = yield* working(world, "child", { under: top });
+          yield* server.budgets.set(user, { threadId: top, usd: 600 });
+          const offerOn = (threadId: ThreadId) =>
+            projections
+              .getThreadRecords(threadId, ["runs"])
+              .pipe(Effect.flatMap(({ thread, runs }) => server.action.actionsFor(thread, runs)));
+          assert.isNull(yield* offerOn(top));
+
+          yield* spend(world, child, 760);
+          yield* server.refresh;
+          assert.isNull(yield* offerOn(child));
+          const offer = yield* offerOn(top);
+          assert.deepEqual(
+            offer?.actions.map(({ label }) => label),
+            ["Let it go on, to $900"],
+          );
+          const from = { type: "socket", offer: offer! } as const;
+          const id = offer!.actions[0]!.id;
+          const stopped = yield* threadOf(top);
+          const moved = yield* server.action.onClick(stopped, id, "", from);
+          assert.equal(moved.budget?.wentOnTo.usd, 900);
+          assert.deepEqual(yield* server.action.onClick(moved, id, "", from), moved);
+          assert.deepEqual(yield* server.action.onClick(stopped, `${id}0`, "", from), stopped);
+
+          yield* patchThread(top, { budget: moved.budget! });
+          yield* server.poll();
+          assert.isFalse(yield* isStopped(top));
+          assert.isFalse(yield* isStopped(child));
+        }),
+      ),
+  );
+});
+
+describe("what is used", () => {
+  it.effect("never falls when costs vanish, over a restart too", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 60);
+        yield* server.refresh;
+        world.costs.length = 0;
+        yield* server.refresh;
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 60);
+        const after = yield* startServer(world);
+        yield* after.refresh;
+        assert.equal((yield* after.budgets.read(top)).budget?.usedUsd, 60);
+      }),
+    ),
+  );
+
+  it.effect("starts at nothing, whatever the thread cost before", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* spend(world, top, 500);
+        const { budget } = yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        assert.equal(budget?.usedUsd, 0);
+      }),
+    ),
+  );
+});
+
+describe("the line at a turn's start", () => {
+  it.effect("says the date always and the money past 90%, from the nearest budget", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        assert.equal(yield* server.turnLine(child), "");
+        yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt: yield* inMinutes(120) });
+        const early = yield* server.turnLine(child);
+        assert.include(early, "2h left");
+        assert.notInclude(early, "$");
+        yield* spend(world, child, 93);
+        yield* server.refresh;
+        assert.include(yield* server.turnLine(top), "$93 of this thread's $100 budget is used");
+        assert.include(
+          yield* server.turnLine(child),
+          '$93 of the $100 budget of "top", which this thread works under, is used',
+        );
+      }),
+    ),
+  );
+});

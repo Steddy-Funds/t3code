@@ -7,7 +7,12 @@ import {
 } from "@t3tools/client-runtime/state/loadPause";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { effectiveThreadPriority, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import {
+  effectiveThreadPriority,
+  type EnvironmentId,
+  loadPauseCauseOf,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { View } from "react-native";
@@ -35,7 +40,7 @@ export function LoadPauseCard({
   const setPriority = useAtomCommand(threadEnvironment.setPriority, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pause = thread.loadPause;
+  const pause = loadPauseCauseOf(thread);
   if (!loadPauseResumeShown(serverConfig, pause)) return null;
   const offerNormal =
     loadPriorityControlsShown(serverConfig) && effectiveThreadPriority(thread.source) === "low";

@@ -1,5 +1,5 @@
 import { DEFAULT_SERVER_SETTINGS, type ThreadBudgetSettings as Values } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -65,6 +65,7 @@ function PercentRow({
   readonly isOver?: boolean;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const setting = useSearchableSetting()(id);
   const value = useScopedSettings((settings) => settings.budgets[name]);
   const isMixed = useScopedSettingsMixed(["budgets"]);
@@ -74,7 +75,7 @@ function PercentRow({
   const words = (percent: number) =>
     isOver
       ? gt({ context: "that far over a thread's budget" })`${{ percent }}% over`
-      : `${percent}%`;
+      : new Intl.NumberFormat(locale, { style: "percent" }).format(percent / 100);
   const choices = [...new Set([...CHOICES[name], value])].sort((left, right) => left - right);
   return (
     <SettingsRow

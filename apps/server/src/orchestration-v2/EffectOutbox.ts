@@ -6,8 +6,8 @@ import {
   ModelSelection,
   NodeId,
   NonNegativeInt,
-  type OrchestrationV2LoadPause,
   OrchestrationV2LoadPausedContainer,
+  OrchestrationV2PauseContinuation,
   OrchestrationV2ProviderThread,
   ProviderSessionId,
   RunAttemptId,
@@ -130,11 +130,18 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("machine-claims.cleanup"),
   }),
-  /** Unpauses a cleared pause's containers, then continues its interrupted run when set. */
+  /** Unpauses an ended pause's containers, then continues the work it cut when set. */
   Schema.Struct({
     type: Schema.Literal("load-pause.cleanup"),
     containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
-    continuation: Schema.optional(Schema.Struct({ runId: RunId, episodeId: Schema.String })),
+    continuation: Schema.optional(
+      Schema.Struct({
+        /** Older releases read only `runId` and `episodeId`, and wrote only them. */
+        runId: RunId,
+        episodeId: Schema.String,
+        owed: Schema.optional(OrchestrationV2PauseContinuation),
+      }),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
@@ -159,24 +166,27 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
 
 /** Null when the pause has no containers to unpause and no run to continue. */
-export function loadPauseCleanupEffect(input: {
+export function pauseCleanupEffect(input: {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
-  readonly loadPause: OrchestrationV2LoadPause;
-  readonly continueRun: boolean;
+  readonly containersPaused: ReadonlyArray<OrchestrationV2LoadPausedContainer>;
+  readonly continuation?: {
+    readonly episodeId: string;
+    readonly owed: OrchestrationV2PauseContinuation;
+  };
 }): PendingOrchestrationEffectV2 | null {
-  const { loadPause } = input;
-  if (loadPause.containersPaused.length === 0 && !input.continueRun) return null;
+  const { containersPaused, continuation } = input;
+  if (containersPaused.length === 0 && continuation === undefined) return null;
   return {
     id: `effect:${input.commandId}:load-pause.cleanup`,
     commandId: input.commandId,
     threadId: input.threadId,
     request: {
       type: "load-pause.cleanup",
-      containersPaused: loadPause.containersPaused,
-      ...(input.continueRun
-        ? { continuation: { runId: loadPause.runId, episodeId: loadPause.episodeId } }
-        : {}),
+      containersPaused,
+      ...(continuation === undefined
+        ? {}
+        : { continuation: { runId: continuation.owed.afterRunId, ...continuation } }),
     },
   };
 }

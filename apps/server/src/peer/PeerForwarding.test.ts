@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
@@ -297,28 +298,33 @@ const wrapBoxLaunches = (seen: Ref.Ref<Seen>) =>
     Effect.map(ThreadLaunch.ThreadLaunchService, (real) =>
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
-        launch: (input) =>
-          Ref.update(seen, (current) => ({
+        launch: (input) => {
+          const projection = idleThreadProjection({
+            ...liveThreadShell(input.threadId!, {
+              runtimeMode: input.runtimeMode,
+              interactionMode: input.interactionMode,
+            }),
+            projectId: input.projectId,
+            title: input.title,
+            modelSelection: input.modelSelection ?? {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5.4",
+            },
+          });
+          return Ref.update(seen, (current) => ({
             ...current,
             launches: [...current.launches, input],
           })).pipe(
             Effect.as({
               threadId: input.threadId!,
-              projection: idleThreadProjection({
-                ...liveThreadShell(input.threadId!, {
-                  runtimeMode: input.runtimeMode,
-                  interactionMode: input.interactionMode,
-                }),
-                projectId: input.projectId,
-                title: input.title,
-                modelSelection: input.modelSelection ?? {
-                  instanceId: ProviderInstanceId.make("codex"),
-                  model: "gpt-5.4",
-                },
-              }),
+              projection: {
+                ...projection,
+                thread: { ...projection.thread, gatewayKey: input.gatewayKey },
+              },
               resumed: false,
             }),
-          ),
+          );
+        },
       }),
     ),
   );
@@ -431,27 +437,34 @@ const layerNamedProjectsRoot = Layer.effect(
   ),
 );
 
+const layerKeysWith = (hasSpareKey: boolean) =>
+  Layer.effect(
+    GatewayKeys.GatewayKeys,
+    Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
+      ...keys,
+      choiceOf: (_instanceId, name) =>
+        Effect.succeed(
+          name === "own" || !hasSpareKey
+            ? { name: "own" }
+            : { name, url: "https://gateway.example", key: Redacted.make("made-up-key") },
+        ),
+      nameForStart: (startedBy) =>
+        Effect.succeed(
+          typeof startedBy === "object" &&
+            ("spendsSpareTokens" in startedBy
+              ? startedBy.spendsSpareTokens
+              : startedBy.threadId === "thread:laptop-full")
+            ? "spare"
+            : "own",
+        ),
+    })),
+  );
+
 /**
  * The orchestrator and project toolkits on B's real `/mcp`, behind its real
  * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
  * as one that link started.
  */
-const layerKeys = Layer.effect(
-  GatewayKeys.GatewayKeys,
-  Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
-    ...keys,
-    nameForStart: (startedBy) =>
-      Effect.succeed(
-        typeof startedBy === "object" &&
-          ("spendsSpareTokens" in startedBy
-            ? startedBy.spendsSpareTokens
-            : startedBy.threadId === "thread:laptop-full")
-          ? "spare"
-          : "own",
-      ),
-  })),
-);
-
 const serveBox = (
   seen: Ref.Ref<Seen>,
   linkSession: Ref.Ref<string>,
@@ -890,9 +903,21 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect.each([[true], [false]] as const)(
-  "starts on spare tokens there what a thread on spare tokens launches, when it can: %s",
-  ([spareTokens]) =>
+it.effect.each([
+  ["and says nothing more", { spareTokens: true, hasSpareKey: true }, undefined],
+  [
+    "or says its T3 is too old",
+    { spareTokens: false, hasSpareKey: true },
+    "too old to start this on spare tokens",
+  ],
+  [
+    "or says it has no usable key for them",
+    { spareTokens: true, hasSpareKey: false },
+    "no usable key for spare tokens",
+  ],
+] as const)(
+  "starts on spare tokens there what a thread on spare tokens launches, %s",
+  ([_says, { spareTokens, hasSpareKey }, word]) =>
     Effect.scoped(
       Effect.gen(function* () {
         const seen = yield* Ref.make<Seen>(nothingSeen);
@@ -900,9 +925,9 @@ it.effect.each([[true], [false]] as const)(
           seen,
           yield* Ref.make(""),
           descriptorOf("environment-box", "Box", { spareTokens }),
-          layerKeys,
+          layerKeysWith(hasSpareKey),
         );
-        const a = yield* makeLaptopWith(layerKeys);
+        const a = yield* makeLaptopWith(layerKeysWith(true));
         yield* linkTo(a.links, b, "full-access");
         const launch = (caller: string) =>
           a.call(caller, "t3_thread_launch", {
@@ -926,9 +951,8 @@ it.effect.each([[true], [false]] as const)(
         expect(launches.map(({ gatewayKey }) => gatewayKey)).toEqual(["spare", undefined]);
         const nextOf = (result: McpSchema.CallToolResult) =>
           (result.structuredContent as { readonly next?: string }).next;
-        expect(nextOf(spare)?.includes("too old to start this on spare tokens") ?? false).toBe(
-          !spareTokens,
-        );
+        if (word === undefined) expect(nextOf(spare)).toBeUndefined();
+        else expect(nextOf(spare)).toContain(word);
         expect(nextOf(other)).toBeUndefined();
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),

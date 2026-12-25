@@ -37,17 +37,17 @@ export interface MailTextAnchor {
   readonly suffix: string;
 }
 
-export interface NewMailTextComment extends MailTextTarget, MailTextAnchor {
+interface NewMailTextComment extends MailTextTarget, MailTextAnchor {
   readonly id: string;
   readonly text: string;
 }
 
-export type MailTextLabel =
+type MailTextLabel =
   | { readonly kind: "row"; readonly label: string }
   | { readonly kind: "heading"; readonly label: string }
   | { readonly kind: "quote"; readonly label: string };
 
-export interface ParsedMarkdownTableQuote {
+interface ParsedMarkdownTableQuote {
   readonly kind: "row" | "table";
   readonly headerCells: ReadonlyArray<string>;
   readonly rowCells: ReadonlyArray<string>;
@@ -289,7 +289,7 @@ function cleanElementText(element: Element): string {
   return normalizeSpace(clone.textContent ?? "");
 }
 
-export function headingForNode(source: HTMLElement, target: Node): string | undefined {
+function headingForNode(source: HTMLElement, target: Node): string | undefined {
   const element =
     target.nodeType === Node.ELEMENT_NODE ? (target as Element) : target.parentElement;
   if (!element || !source.contains(element)) return undefined;

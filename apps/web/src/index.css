@@ -2193,6 +2193,10 @@ code {
     );
 }
 
+:where(tr)[data-swipe-reply-release] {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .swipe-reply-indicator {
   transition:
     background-color 120ms,

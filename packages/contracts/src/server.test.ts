@@ -99,7 +99,7 @@ describe("provider status deltas", () => {
       model: "gpt",
       since: "2026-04-10T00:00:00.000Z",
       message: "503 auth_unavailable: no auth available (providers=codex)",
-      vendor: "codex",
+      vendors: ["codex"],
     };
     const codex = decodeServerProvider({
       ...baseProviderSnapshot,

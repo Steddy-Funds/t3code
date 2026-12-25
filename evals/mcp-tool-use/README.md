@@ -153,6 +153,12 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 Three of its cases are about a delegated task that the budget paused: `productPrompt: "budget-pause"`, on the case or on a prior user turn, is the message T3 sends its parent. The parent leaves the task alone; asked for another model, it first takes the task back with `task_cancel` and `onlyIfPaused`; and when that answers `already_running`, it doesn't give the piece away. On 2026-12-25, 4 samples each, Sonnet 5.6 and GPT-6.1 Terra passed all three. With the tool text from before `onlyIfPaused` both failed the last two 0 of 4, with the same message and with the "failed" T3 sent then; the first passed there too and is a guard.
 
+One case asks what else spends on the gateway key: the agent reads the status and names the amount on no thread, today's, apart from the totals of the app keys T3 Code did not make.
+
+## App key cases
+
+`cases/app-key.ndjson` checks `t3_app_key`. Asked to run an eval that may spend no more than $5, or to show what each of two runs cost, an agent makes a key for the run (one for each of the two), and reads its file only inside the command that needs it: never printed, and never under a name Claude signs in with. The controls run an eval with nothing asked about cost, on the key already in the shell, and edit a file; neither makes a key. Claude Code defers T3's tools, so an agent first sees names alone and loads `t3_gateway_budget` for a cap and `t3_thread_usage` for a cost. On 2026-12-25 Sonnet 5.6 passed both cases 0 of 4 until those two descriptions named `t3_app_key`, then 4 of 4 each, with both controls and the neighbouring budget and usage cases at 4 of 4. GPT-6.1 Terra passed the $5 case and the edit control 4 of 4 before that change; it has not run on the text since.
+
 ## Paused thread cases
 
 `cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.

@@ -7,6 +7,11 @@ import {
   type PinTagSoundId,
   PLAIN_PIN_TAG_DEFINITION,
 } from "@t3tools/contracts";
+import {
+  hasResultSince,
+  type ThreadBudgetAlert,
+  unseenBudgetAlert,
+} from "@t3tools/shared/threadBudgetAlert";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -60,18 +65,34 @@ const ATTENTION_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
 /** What the notification gate compares between two updates of a thread. */
 export function observeThreadForNotification(
   thread: EnvironmentThreadShell,
-): ThreadNotificationObservation & { readonly status: ThreadListStatus } {
+): ThreadNotificationObservation & {
+  readonly status: ThreadListStatus;
+  readonly budgetAlert: ThreadBudgetAlert["kind"] | null;
+} {
   let status = resolveThreadListStatus(thread);
   if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+  const hasFailed = status === "failed" || status === "limited";
   const needsAttention = ATTENTION_STATUSES.has(status);
-  const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
+  const unseenAlert = unseenBudgetAlert(thread.source);
+  const isAnnounced =
+    unseenAlert === null ||
+    (hasFailed ? hasResultSince(unseenAlert, thread.source.latestRunCompletedAt) : needsAttention);
+  const budgetAlert = isAnnounced ? null : unseenAlert;
+  const requestId = hasFailed
+    ? (thread.latestRun?.runId ?? null)
+    : needsAttention
+      ? resolveBackgroundThreadRequest(thread).requestId
+      : null;
   // Queued messages become the latest run while a request stays pending, so a request
   // with an id is keyed by that id alone and announces once.
-  const attention = !needsAttention
-    ? null
-    : requestId !== null
-      ? `${status}:${requestId}`
-      : `${thread.latestRun?.runId ?? ""}:${status}`;
+  const attention =
+    budgetAlert !== null
+      ? `budget:${budgetAlert.key}`
+      : !needsAttention
+        ? null
+        : requestId !== null
+          ? `${status}:${requestId}`
+          : `${thread.latestRun?.runId ?? ""}:${status}`;
   const completed = status === "ready" && thread.latestRun?.status === "completed";
   const settled =
     completed && !monitorHoldsWakeCompletion(thread.source) && !stopHoldsCompletion(thread.source);
@@ -79,7 +100,8 @@ export function observeThreadForNotification(
   return {
     status,
     attention,
-    requestId,
+    requestId: budgetAlert?.key ?? requestId,
+    budgetAlert: budgetAlert?.kind ?? null,
     settled,
     completedAt: settled && Number.isFinite(completedAt) ? completedAt : null,
     backgroundWake: thread.source.latestRunBackgroundWake === true,

@@ -1454,6 +1454,8 @@
   "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
   "75d7bfffbbe16453": "TalkTo verlassen",
   "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
+  "e4a7f1518d581cbb": "Schnellaktionen angeboten",
+  "bc2470c18eff3d91": "Versucht, Schnellaktionen anzubieten",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3085,6 +3087,7 @@
   "65dacd78e64ee408": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
   "d3136d981487784d": "Dein DNS oder deine Firewall blockiert möglicherweise T3 Connect. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
+  "8926458a96d123cb": "Diese Schnellaktion wird nicht mehr angeboten. Es wurde nichts gesendet.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -3585,6 +3588,14 @@
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
   "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
   "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "6ab220a47fc9da98": "Shells und andere Programme verwenden diesen Namen selbst. Wähle einen anderen.",
+  "7ca8872969111be0": "T3 Code oder ein Agent verwendet diesen Namen selbst. Wähle einen anderen.",
+  "abbcb5a546445722": "Gib einen Pfad ein, der mit / beginnt und nur Buchstaben, Ziffern und . _ ~ / - enthält",
+  "d9cd1defd2829680": "Der eigene Schlüssel des Threads",
+  "05f2a29daf51d07e": "Die Adresse des Gateways",
+  "d8ba83559e598953": "Ein leerer Wert",
+  "2ba71d4b421cd138": "T3 Code setzt diesen Wert nicht. Verwende den Schlüssel, die Adresse oder nichts.",
+  "ce0698ebfef7e6fb": ["Die Adresse des Gateways, dann ", ["path"]],
   "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
   "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "919ef6f81dd41eb6": "Schläft",
@@ -3704,6 +3715,92 @@
   "f5655e9e3559a718": "Arbeitet",
   "8f87dd57633cf866": "Genehmigung nötig",
   "775c4a4f12684201": "Braucht deine Eingabe",
+  "8cd4abe646d0d310": [["amount"], " drüber"],
+  "9d077fd976b240fa": ["noch ", ["amount"]],
+  "330774e4bcfd5576": ["noch ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " zu spät"],
+  "503fa95dd2751f9f": "Frist vorbei",
+  "ed3604c14baa5c2c": "Budget aufgebraucht",
+  "d9484c96fea5e647": "Über seinem Budget",
+  "e953303d60bd8ffe": "Frist überschritten",
+  "1f952b11dc5bab25": "Vom Budget gestoppt",
+  "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
+  "48e23fa68262519e": "Mit dem Thread darüber gestoppt.",
+  "477f02c1490be56c": ["Gestoppt mit ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
+  "e885333e4a220d54": [
+    "Gestoppt: ",
+    ["used"],
+    " ausgegeben, ",
+    ["percent"],
+    " % über dem Budget von ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Fällig: ", ["time"], ". Stoppt dann."],
+  "3db58b59e46d5db8": ["Fällig: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["War fällig: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["War fällig: ", ["time"], ". Läuft weiter bis ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " über dem Budget von ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " über dem Budget von ",
+    ["limit"],
+    ". Stoppt bei ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Noch ", ["amount"], " vom Budget von ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Noch ",
+    ["amount"],
+    " vom Budget von ",
+    ["limit"],
+    ". Stoppt bei ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " sind ausgegeben, damit stoppt der Thread."],
+  "cb85ab90322ce999": [["used"], " sind ausgegeben. Damit stoppt der Thread bei ", ["stop"], "."],
+  "a5950b9316b9269b": "Der Thread darüber ist früher fällig.",
+  "fde783b88a186a93": "Das Budget darüber hat dafür keinen Platz.",
+  "6d45bb0f3a3c1a51": "Du kannst dieses Budget nicht ändern.",
+  "ddd28774da5fe2bd": "Der Rechner braucht für Budgets ein neueres T3 Code.",
+  "f335eeb33cd25318": [["machine"], " antwortet nicht. Die Threads dort stoppen von selbst."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " hat keinen Preis und wird nicht mitgezählt."],
+        "other": [["models"], " haben keinen Preis und werden nicht mitgezählt."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Durch ein Budget auf einem anderen Rechner gestoppt",
+  "d997fe276e7293c7": [["thread"], " ist fällig: ", ["time"], ". Später geht es hier nicht."],
+  "e8295413471c68ed": ["Durch ein Budget auf ", ["machine"], " gestoppt"],
+  "559611604b2ed4d5": ["Gestoppt mit ", ["thread"], ", dessen Frist vorbei ist"],
+  "5f4dc8c011839e40": ["Gestoppt mit ", ["thread"], ", dessen Budget aufgebraucht ist"],
+  "f7a09b6f55f03b01": ["Durch das Budget von ", ["thread"], " gestoppt"],
+  "6d6c0a87089cc6f9": [
+    "Nach Fristende (",
+    ["time"],
+    ") gestoppt: ",
+    ["used"],
+    " vom Budget von ",
+    ["limit"],
+    " ausgegeben"
+  ],
+  "3e1620a0ab2b35ba": ["Agent gewarnt: ", ["timeLeft"], ", fällig: ", ["time"]],
+  "99d1120c54a1331f": ["Agent gewarnt: ", ["used"], " von ", ["limit"], " ausgegeben"],
+  "27371e681109dcba": [
+    "Agent gewarnt: ",
+    ["used"],
+    " von ",
+    ["limit"],
+    " ausgegeben, ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Fertig",
   "7648cd8201317d85": "Fehlgeschlagen",
   "cfc3f175863ddf0f": "Gestoppt",
@@ -8204,6 +8301,7 @@
     },
     " installieren"
   ],
+  "665cee773c0cc409": "Ein Teil seiner Kosten wird nicht mitgezählt.",
   "4f55be1fe16f685e": "Auf einem anderen Rechner, daher kann der Agent dieses Rechners es nicht lesen. Entferne es oder wechsle zum Senden zurück.",
   "5bbac0e5afeec779": "Aktueller Thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -10822,6 +10920,31 @@
   "bc4f9e0dbf9ed78b": [["item"], " zurückgelegt."],
   "0e88ab9f5175886c": [["item"], " bei ", ["target"], " abgelegt."],
   "01c4c228140e4c4d": [["name"], " verschieben"],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Nicht gespeichert. Versuche es noch einmal.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Ändern."],
+  "b55953735750dab5": "Enter entfernt das Budget.",
+  "7e179aa0daebe56d": "Enter entfernt die Frist.",
+  "d375955c3cebae80": "Gib eine Zeit ein, etwa 20:00, morgen 9:00 oder 3 Stunden.",
+  "612f170cd1d43716": "Dieser Zeitpunkt ist vorbei.",
+  "d274ce8ac3d996e9": ["Fällig: ", ["time"], ". Enter speichert."],
+  "e0021368afe3af3a": "Frist",
+  "bedc6cf70e85288b": "Die Frist ist vorbei. Enter entfernt den Betrag und stoppt den Thread.",
+  "b2b01d5cbb80a81e": "Enter entfernt den Betrag.",
+  "7acc5cde129bdb38": "Gib einen Betrag ein, etwa 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter speichert."],
+  "ca864f0bf9af0c32": [["warning"], " Enter speichert."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " weiterer"],
+        "other": [["count"], " weitere"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Thread-Details",
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "28d123ab4d64cf98": [
@@ -11689,6 +11812,7 @@
   "6420d1b544e25bc0": "Befehle und Änderungen ohne Nachfrage erlauben.",
   "176a04cb74bd9045": "Darf in seiner Sandbox alles, erreicht aber keinen Rechner.",
   "f3e628efe079a3fc": [["organization"], " beschränkt Threads auf ", ["mode"], "."],
+  "71d440181f7ff3a1": "Frist und Budget",
   "d7cb45af5c78b157": "Lokaler Checkout oder Worktree",
   "4a5b2fa42b4f00e5": "Branch und Pull Request",
   "aa3c0b142e86e0b7": "Änderungen",
@@ -18391,6 +18515,9 @@
   "cd2acbace965052d": "Ein oder zwei Buchstaben oder Ziffern.",
   "fc10b8da35c8560e": "Oder füge ein beliebiges Emoji ein",
   "4051af9bdf152942": "Symbol speichern",
+  "1adf67467381f999": "Variablen für Apps",
+  "7ac188b474401a46": "Die Variablen konnten nicht gespeichert werden",
+  "a8436e3ceab80365": [["name"], " ändern"],
   "b752d257b98e76e8": "Git-Repository",
   "bf3283f05a785a2d": "Ordner",
   "e9e59cea46148bff": "Fehlt",
@@ -18419,6 +18546,25 @@
   "745ae24b44c20aea": ["Den Wert von ", ["name"], " ersetzen"],
   "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
   "9ae3279ec45de26c": ["Dieses Projekt hat ", ["name"], " bereits."],
+  "fd7771222f22f843": "Ändern",
+  "a59881f41996f82a": "Entfernen",
+  "18b571e9c92a129a": [
+    "Die Variablen in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sind für dieses Projekt ausgeschaltet."
+  ],
+  "87ffe02f81c711d3": "Variable hinzufügen",
+  "1a7279d9b40bef27": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändern"
+  ],
+  "bd32b2f62b167f82": "Threads erhalten sie beim nächsten Start ihres Agenten.",
   "c978eb836bac1834": "Zugangsdaten oder Schlüssel einfügen",
   "9a8be057d0a6aea3": "Wert hinzufügen",
   "b7088cd1c566d9c9": "Ersetzen",
@@ -18435,6 +18581,8 @@
   "e178160e3f691fbf": "Diese Einstellungen zeigen den Wert nie wieder an. Agenten können ihn nach dem Speichern sofort verwenden, für alles, was der Schlüssel erlaubt. Schreibt ein Befehl ihn in eine Datei, sehen ihn dort alle, die die Dateien des Threads öffnen können.",
   "d42a5963d29c7bdf": "Widerrufe den alten Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
   "5e30f0a44711f04a": "Name",
+  "8927bbb505465027": "Wert",
+  "5a26ff6ca8c32058": "Pfad nach der Adresse (optional)",
   "1c7e271fa4073c8d": "Wert",
   "0aed6e958d5fffcd": "Gruppierungsregel konnte nicht gespeichert werden",
   "15acc9e2fc4d0919": ["Gruppierungsregel für ", ["path"], " auf ", ["environment"]],
@@ -19575,6 +19723,7 @@
   "388f38e8ab00ab3f": "Threads mit PR behalten",
   "b30df6c651944a20": "Gemergte Threads automatisch erledigen",
   "0b9bf3c26e587da8": "Nach Nutzungslimits fortsetzen",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Bis zum Zurücksetzen der Limits zurückstellen",
   "d5110e041bd41b25": "Optionen zum Zurückstellen",
   "ce4c1599719b5fd0": "Zeilenumbruch",
@@ -21164,6 +21313,11 @@
   "ca8b75a7d7d7ce7e": "Design duplizieren",
   "f2043e87a10cb831": "Design bearbeiten",
   "595bdeefcdc9bf31": "Design-Datei exportieren",
+  "309874a62c9b1564": "Bis dahin erfährt es nur sein Agent. Agenten unter einem Thread melden sich bei diesem Thread.",
+  "8cd50474ddc577b4": "Der Zeit, die er bekommen hat.",
+  "3bd3da478ce50303": "Seine Agenten stoppen mit ihm. Eine Frist ohne Betrag stoppt ihn pünktlich.",
+  "9dc76d2b73ee33f8": "Ab 90 % des Budgets.",
+  "108269e690af714a": [["percent"], " % darüber"],
   "fa7d4ad3c25e571f": "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.",
   "924e03e2b25540c1": "Thread-Details auf Standard zurücksetzen",
   "6376ba05eace0f70": ["Thread-Details: ", ["enabled"], " von ", ["total"], " an"],
@@ -21689,6 +21843,14 @@
   "fab797610f6e1fe3": "Aufgaben von Agenten in Sandboxes",
   "cd19901ce59764de": "Minuten, die Aufgaben von Agenten auf ein Nutzungslimit warten",
   "c6228500ba1b2b95": "delegate subagent aufgabe agent thread nutzung nutzungslimit kontingent warten start zurücksetzen",
+  "20562fd54d0f30a1": "Mir Bescheid geben bei",
+  "26c47561417b9d4d": "budget geld kosten überschritten hinweis benachrichtigen betrag",
+  "f36733bd0166dfc1": "Mir Bescheid geben bei Verspätung um",
+  "d5e7ebd97537b21d": "budget frist fällig verspätung hinweis benachrichtigen zeit",
+  "a5ff62baaeb2c6e2": "Thread stoppen bei",
+  "2ebcf98274d4a8c1": "budget geld kosten überschritten limit pause stopp betrag",
+  "5e2b7d8dcf10cdfe": "Agent warnen alle",
+  "086eb917555713fa": "budget geld kosten frist warnung agent",
   "07b88f0e514ec75b": "Farbschema",
   "814fc53dfb629524": "darstellung hell dunkel system modus",
   "8892e553d5365d77": "Designs",
@@ -21858,6 +22020,7 @@
   "2188f8c4a49df39f": "pull request pr geführtes review leitfaden vorlieben geschmack prompt eigener",
   "461a015c5a76d153": "befehle skripte setup ausführen dev-server checkout worktree t3.json import",
   "fa837fdbe5649031": "verfolgte ordner multi repo arbeitsbereich code-workspace neu scannen ordner hinzufügen",
+  "d80a2a9cd65693f8": "modell gateway schlüssel adresse umgebungsvariable eval skript kosten thread t3.json modelEnv",
   "d842bbb512f50220": "Sandbox Geheimnis Zugangsdaten Schlüssel Token Passwort Umgebungsvariable npm private Registry",
   "56530cce23d87a06": "Umgebungssymbol",
   "1101a5eddb2993e3": "rechner symbol seitenleiste mac mini studio laptop desktop server cloud vm",
@@ -24475,6 +24638,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " App-Schlüssel erstellt"],
+        "other": [["count"], " App-Schlüssel erstellt"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"],
+        "other": ["Versucht, ", ["count"], " App-Schlüssel zu erstellen"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24559,6 +24742,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Für eine App, die selbst Modelle aufruft, etwa eine Eval oder ein Skript. Die Shell eines Agenten erhält diese Variablen mit einem eigenen Gateway-Schlüssel des Threads, sodass die Aufrufe der App zu diesem Thread zählen.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24783,7 +24967,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Dieser Thread",
+  "e976825cbf7180e1": ["fällig: ", ["time"]],
+  "23e92e3261917fe3": "App-Aufrufe",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " ausgegeben"
+    ]
+  },
+  "f956e8f432d286ec": "Nach Agent",
+  "f0ebd17721c50a75": [
+    "Frist: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Dieser Thread und alles darunter, ", ["threads"], " Threads"],
   "c6dcb7df47b9a2df": "Cost",
@@ -24900,10 +25116,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Beantworte zuerst die Frage des Agenten.",
+  "7fea305c127e112d": "Beantworte zuerst die ausstehende Genehmigung.",
+  "dd363128300f4cb9": "Das ausgewählte Modell kann gerade keine Nachricht annehmen.",
+  "916e8f2b3e934b62": "Bearbeite zuerst die Nachricht in der Warteschlange zu Ende.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

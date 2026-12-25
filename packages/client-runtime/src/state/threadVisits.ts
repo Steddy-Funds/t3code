@@ -1,6 +1,13 @@
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -43,6 +50,18 @@ interface VisitedShell {
    * when later than `updatedAt`) so leaving clears Woke cleanly.
    */
   readonly wokeAt?: string | null | undefined;
+  readonly source?:
+    | Pick<OrchestrationV2ThreadShell, "budget" | "lastVisitedAt" | "settledOverride">
+    | undefined;
+}
+
+function newsToSee({ wokeAt, source }: VisitedShell) {
+  const alert = source === undefined ? null : unseenBudgetAlert(source);
+  const wokeAtMs = wokeAt ? Date.parse(wokeAt) : NaN;
+  const alertAtMs = alert === null ? NaN : DateTime.toEpochMillis(alert.at);
+  return alert !== null && !(wokeAtMs > alertAtMs)
+    ? { at: DateTime.formatIso(alert.at), atMs: alertAtMs }
+    : { at: wokeAt ?? null, atMs: wokeAtMs };
 }
 
 export interface ThreadVisitTrackerOptions {
@@ -226,10 +245,10 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
 
     const shellUpdatedAtMs = Date.parse(shell.updatedAt);
     if (Number.isNaN(shellUpdatedAtMs)) return;
-    const wokeAtMs = shell.wokeAt ? Date.parse(shell.wokeAt) : NaN;
-    const wakeIsLatest = wokeAtMs > shellUpdatedAtMs;
-    const visitedAt = wakeIsLatest && shell.wokeAt ? shell.wokeAt : shell.updatedAt;
-    const updatedAtMs = wakeIsLatest ? wokeAtMs : shellUpdatedAtMs;
+    const news = newsToSee(shell);
+    const newsIsLatest = news.atMs > shellUpdatedAtMs;
+    const visitedAt = newsIsLatest && news.at ? news.at : shell.updatedAt;
+    const updatedAtMs = newsIsLatest ? news.atMs : shellUpdatedAtMs;
     if (shell.lastVisitedAt === undefined) {
       hooks.markLocalVisit?.(ref, visitedAt);
       return;
@@ -306,18 +325,18 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     const hasUnseenCompletion =
       !Number.isNaN(completedAtMs) &&
       (Number.isNaN(lastVisitedAtMs) || completedAtMs > lastVisitedAtMs);
-    // A sent or accepted wake visit covers the wake before its echo lands,
+    // A sent or accepted visit covers the wake or alert before its echo lands,
     // so streaming in that window stays throttled.
-    const wakeSeenAtMs = Math.max(
+    const newsSeenAtMs = Math.max(
       Number.isNaN(lastVisitedAtMs) ? -Infinity : lastVisitedAtMs,
       lastAcceptedUpdatedAt === null ? -Infinity : Date.parse(lastAcceptedUpdatedAt),
       lastDispatchedUpdatedAt === null ? -Infinity : Date.parse(lastDispatchedUpdatedAt),
     );
-    const hasUnseenWake = !Number.isNaN(wokeAtMs) && wokeAtMs > wakeSeenAtMs;
+    const hasUnseenNews = !Number.isNaN(news.atMs) && news.atMs > newsSeenAtMs;
     if (
       retryPending ||
       hasUnseenCompletion ||
-      hasUnseenWake ||
+      hasUnseenNews ||
       elapsed >= VISIT_DISPATCH_THROTTLE_MS
     ) {
       dispatch(shell, visitedAt, false);

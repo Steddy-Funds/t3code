@@ -44,8 +44,10 @@ import {
   type NodeId,
   type ModelSelection,
   OrchestrationV2Command,
+  type OrchestrationMessageContext,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
+  isStoppedByBudget,
   loadPauseCauseOf,
   pauseOf,
   type OrchestrationV2PauseContinuation,
@@ -211,8 +213,11 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
+import { budgetAfterWrite } from "../budget/budgetChange.ts";
+import { isLaunchedByAgent, startRefusedText } from "../budget/budgetStarts.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
+import { quickActionsProblem, storedQuickActions } from "@t3tools/shared/quickActions";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
@@ -234,6 +239,15 @@ import {
   decideGuestShareCommand,
   type GuestShareCommand,
 } from "./GuestShareDecider.ts";
+import {
+  FindMailSentFromHere,
+  isSentByUser,
+  type MessageDispatchCommand,
+  QuickActionSourcesBeforeStored,
+  takeQuickAction,
+  withoutQuickAction,
+  withQuickAction,
+} from "./QuickActions.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -519,6 +533,21 @@ export class OrchestratorCommandIdConflictError extends Schema.TaggedError<Orche
   }
 }
 
+const withoutSenderMarks = <
+  C extends { readonly context?: OrchestrationMessageContext | undefined },
+>(
+  message: C,
+): C => withoutGuestAttribution(withoutQuickAction(message));
+
+export class OrchestratorQuickActionNotOfferedError extends Schema.TaggedError<OrchestratorQuickActionNotOfferedError>()(
+  "OrchestratorQuickActionNotOfferedError",
+  { commandId: CommandId, threadId: ThreadId },
+) {
+  override get message(): string {
+    return "The quick actions changed, so nothing was sent.";
+  }
+}
+
 export const OrchestratorV2Error = Schema.Union([
   OrchestratorDispatchError,
   OrchestratorThreadAlreadyExistsError,
@@ -534,15 +563,20 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
   OrchestratorSteerBlockedByQuestionError,
+  OrchestratorQuickActionNotOfferedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
 type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }> & {
   readonly allowAlreadySettled?: true;
 };
-type DispatchCommand =
-  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
-  | RunInterruptCommand;
+export type DispatchCommand =
+  | Exclude<
+      OrchestrationV2ServerCommand,
+      { readonly type: "run.interrupt" } | { readonly type: "message.dispatch" }
+    >
+  | RunInterruptCommand
+  | MessageDispatchCommand;
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
@@ -900,8 +934,10 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.parentThreadId;
     case "secret_request.record":
     case "link_request.record":
+    case "thread.budget.write":
     case "thread.pause.add":
     case "thread.pause.drop":
+    case "thread.quick-actions.set":
     case "review_note.record":
     case "review_reply.record":
     case "feedback_request.record":
@@ -2075,6 +2111,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
+  const quickActionSourcesBeforeStored = yield* QuickActionSourcesBeforeStored;
+  const findMailSentFromHere = yield* FindMailSentFromHere;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
@@ -3075,16 +3113,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
       .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
 
+  const KEPT_KEY_PAUSE_MS = 60_000;
   const queuesBehindWork = new Set<ThreadId>();
   const serverScope = yield* Effect.scope;
-  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+  const startQueueAfterWork = (
+    threadId: ThreadId,
+    limited: OrchestrationV2Run,
+    every: Duration.Input = "5 seconds",
+  ) =>
     Effect.suspend(() => {
       if (queuesBehindWork.has(threadId)) return Effect.void;
       queuesBehindWork.add(threadId);
       return projectionStore.canStartQueuedRun(threadId).pipe(
         Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
         Effect.orElseSucceed(() => false),
-        Effect.delay("5 seconds"),
+        Effect.delay(every),
         Effect.repeat({ while: (isBusy) => isBusy }),
         Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
         Effect.andThen(startQueue(threadId)),
@@ -3123,6 +3166,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
     if (name === (limited.gatewayKey ?? "own")) return false;
     const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (limited.keptGatewayKey) {
+      const allRuns = yield* projectionStore.getThreadRecords(thread.id, ["runs"]).pipe(
+        Effect.map((records) => records.runs),
+        Effect.orElseSucceed(() => runs),
+      );
+      const before = latestExecutedRun(
+        allRuns.filter((run) => run.providerInstanceId === instanceId && run.id !== limited.id),
+      );
+      if (before?.keptGatewayKey && before.status === "failed") return false;
+      const endedAt = limited.completedAt ?? limited.requestedAt;
+      const since = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt);
+      if (isBusy || since < KEPT_KEY_PAUSE_MS) {
+        yield* startQueueAfterWork(thread.id, limited, KEPT_KEY_PAUSE_MS);
+        return false;
+      }
+    }
     if (!isBusy) return true;
     yield* startQueueAfterWork(thread.id, limited);
     return false;
@@ -5331,6 +5390,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ],
           }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.budget === undefined ? {} : { budget: command.budget }),
       ...(command.gatewayKey && { gatewayKey: command.gatewayKey }),
       lineage: {
         parentThreadId: null,
@@ -5667,6 +5727,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: decided.success.thread,
     });
     return decided.success;
+  });
+
+  const applyQuickActionClick = Effect.fn("Orchestrator.applyQuickActionClick")(function* (
+    command: MessageDispatchCommand,
+    thread: OrchestrationV2AppThread,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { quickActionClick: click, ...sent } = withoutQuickAction(command);
+    if (click === undefined) {
+      if (command.steerFollowUpOfRunId === undefined) return sent;
+      const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+        messageIds: [command.messageId],
+      });
+      const quickAction = messages[0]?.context?.quickAction;
+      return quickAction === undefined ? sent : withQuickAction(sent, quickAction);
+    }
+    const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
+    const outcome = yield* takeQuickAction({
+      command,
+      click,
+      thread,
+      runs,
+      sourcesBeforeStored: quickActionSourcesBeforeStored,
+      findMailSentFromHere,
+      mailWasUsed: (mailId) =>
+        loadProjectionForCommand(command, ["messages"], { messageRoles: ["user"] }).pipe(
+          Effect.map(({ messages }) =>
+            messages.some((message) => message.context?.quickAction?.mailId === mailId),
+          ),
+        ),
+    });
+    if (outcome.type === "not-offered") {
+      if (click.from.type === "mail") return sent;
+      return yield* new OrchestratorQuickActionNotOfferedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+      });
+    }
+    if (outcome.thread !== thread) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: outcome.thread,
+      });
+    }
+    return withQuickAction(sent, outcome.action);
   });
 
   const budgetPauseToEnd = Effect.fn("Orchestrator.budgetPauseToEnd")(function* (
@@ -6537,7 +6648,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
-            pause: null,
+            pause: thread.pause == null ? null : ThreadPause.afterStop(thread.pause, []),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
@@ -7753,6 +7864,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const refuseUnderBudgetStop = Effect.fn("orchestrationV2.dispatch.refuseUnderBudgetStop")(
+    function* (
+      command: OrchestrationV2ServerCommand,
+      manager: Pick<OrchestrationV2AppThread, "title" | "pause"> | null,
+    ) {
+      if (manager === null || !isStoppedByBudget(manager)) return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: startRefusedText(manager),
+      });
+    },
+  );
+
   const refuseAboveRuntimeModeCeiling = Effect.fn(
     "orchestrationV2.dispatch.refuseAboveRuntimeModeCeiling",
   )(function* (
@@ -7809,6 +7934,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Read under the source's lock; validate the modes copied here, not an earlier read.
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
+    if (command.createdBy !== "user")
+      yield* refuseUnderBudgetStop(command, sourceProjection.thread);
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -9321,6 +9448,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         containersPaused: ThreadPause.containersToUnpause(pausedBefore, pause),
       });
     }
+    if (projection.thread.quickActions != null && isSentByUser(command)) {
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, quickActions: null },
+      });
+      projection = applyToProjection(projection, event);
+    }
+    if (
+      command.senderThreadId !== undefined &&
+      projection.runs.length === 0 &&
+      isLaunchedByAgent(projection.thread)
+    )
+      yield* refuseUnderBudgetStop(command, yield* findThread(command.senderThreadId));
     const goesOnFromRunId = command.restartContinuationOfRunId ?? command.steerFollowUpOfRunId;
     const pauseHolds =
       goesOnFromRunId === undefined
@@ -9406,6 +9552,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? `Thread ${command.threadId} is deleted.`
             : `Thread ${command.threadId} is archived.`,
       });
+    }
+
+    const offerBeforeCompaction =
+      command.idleCompaction === "beforeCacheExpires"
+        ? storedQuickActions(projection.thread, projection.runs)
+        : null;
+    if (offerBeforeCompaction !== null) {
+      const runId = idAllocator.derive.run({
+        threadId: command.threadId,
+        ordinal: nextRunOrdinal(projection),
+      });
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, quickActions: { ...offerBeforeCompaction, runId } },
+      });
+      projection = applyToProjection(projection, event);
     }
 
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
@@ -9749,6 +9917,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !(
             command.restartContinuationOfRunId !== undefined &&
             dispatchMode.type === "start_immediately"
+          ) &&
+          !(
+            command.creationSource === "server" &&
+            command.notification.source.kind === "system" &&
+            dispatchMode.type === "steer_active"
           )))
     ) {
       return yield* new OrchestratorDispatchError({
@@ -12245,6 +12418,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent run ${command.parentRunId} is stopping.`,
         });
       }
+      yield* refuseUnderBudgetStop(command, parentProjection.thread);
       const parentNode = parentProjection.nodes.find(
         (candidate) => candidate.id === command.parentNodeId,
       );
@@ -12305,6 +12479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
+        ...(command.budget === undefined ? {} : { budget: command.budget }),
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
         ...((yield* gatewayKeys.nameForStart({ threadId: command.parentThreadId })) === "spare" && {
           gatewayKey: "spare",
@@ -12972,6 +13147,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is stopping.`,
       });
     }
+    yield* refuseUnderBudgetStop(command, parentProjection.thread);
     const now = yield* DateTime.now;
     const taskNodeId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
@@ -15652,7 +15828,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedRun.rootNodeId === null ? {} : { nodeId: queuedRun.rootNodeId }),
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
-      payload: withoutGuestAttribution({
+      payload: withoutSenderMarks({
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
         ...editedAttachments,
@@ -15668,7 +15844,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(queuedRun.rootNodeId === null ? {} : { nodeId: queuedRun.rootNodeId }),
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: withoutGuestAttribution({
+        payload: withoutSenderMarks({
           ...queuedTurnItem,
           text: command.text,
           ...editedAttachments,
@@ -17247,6 +17423,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies PendingOrchestrationEffectV2,
     ]);
     return;
+  });
+
+  const dispatchQuickActionsSet = Effect.fn("Orchestrator.dispatchQuickActionsSet")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.quick-actions.set" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"]);
+    const run = latestExecutedRun(runs);
+    const refusal =
+      thread.deletedAt !== null ||
+      thread.archivedAt !== null ||
+      run === null ||
+      run.id !== command.runId ||
+      !isLiveRun(run)
+        ? "Quick actions can only be offered while the turn runs."
+        : quickActionsProblem(command.actions);
+    if (refusal !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: refusal,
+      });
+    }
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      occurredAt: yield* DateTime.now,
+      payload: {
+        ...thread,
+        quickActions:
+          command.actions.length === 0 ? null : { runId: command.runId, actions: command.actions },
+      },
+    });
   });
 
   const dispatchPauseAdd = Effect.fn("Orchestrator.dispatchPauseAdd")(function* (
@@ -20048,7 +20260,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
-            withoutGuestAttribution(initialMessage),
+            withoutSenderMarks(initialMessage),
             events,
             effects,
           );
@@ -20271,11 +20483,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         };
       }
+      case "thread.budget.write": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        const { isRefused, budget } = budgetAfterWrite(thread.budget ?? null, command);
+        if (isRefused || thread.deletedAt !== null)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The thread's budget changed meanwhile.",
+          });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, budget },
+        });
+        break;
+      }
       case "thread.pause.add":
         cancelUnsettledEffects = yield* dispatchPauseAdd(command, events, effects);
         break;
       case "thread.pause.drop":
         yield* dispatchPauseDrop(command, events, effects);
+        break;
+      case "thread.quick-actions.set":
+        yield* dispatchQuickActionsSet(command, events);
         break;
       case "thread.archive":
       case "thread.unarchive": {
@@ -20408,7 +20643,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : yield* emitGuestMessageSent(command, command.guestMessageId, thread, events);
         const dispatched =
           guestSend === undefined
-            ? withoutGuestAttribution(command)
+            ? yield* applyQuickActionClick(withoutGuestAttribution(command), thread, events)
             : {
                 ...command,
                 text: guestSend.text,
@@ -20912,7 +21147,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            cause._tag === "OrchestratorQuickActionNotOfferedError"
           ) {
             return yield* cause;
           }

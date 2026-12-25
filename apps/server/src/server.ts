@@ -302,8 +302,19 @@ import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsag
 import * as ThreadOrders from "./usage/ThreadOrders.ts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
+import * as BudgetCounting from "./budget/BudgetCounting.ts";
+import * as BudgetFigures from "./budget/BudgetFigures.ts";
+import * as BudgetMessages from "./budget/BudgetMessages.ts";
+import * as BudgetPauses from "./budget/BudgetPauses.ts";
+import * as BudgetQuickAction from "./budget/BudgetQuickAction.ts";
+import * as BudgetStore from "./budget/BudgetStore.ts";
+import * as BudgetTurnLine from "./budget/BudgetTurnLine.ts";
+import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
+import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ReportedClock from "./userClock/ReportedClock.ts";
+import * as UserClock from "./userClock/UserClock.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -764,6 +775,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ),
       layerMachineStatus,
       GitVcsDriver.layer,
+      T3ProjectFileLoader.layer,
     ),
   ),
   Layer.provide(layerServerSettings),
@@ -1068,6 +1080,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       ThreadSnoozeLog.layer,
       PendingSettleScripts.layer,
+      UserClock.layer.pipe(Layer.provideMerge(ReportedClock.layer)),
     ),
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
@@ -1084,7 +1097,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(
+      Layer.provideMerge(layerCompute),
+      Layer.provideMerge(layerAppKeys),
+    ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
@@ -1159,7 +1175,28 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+const layerThreadBudgets = ThreadBudgetsLive.layer.pipe(
+  Layer.provide(ThreadBudgetWorker.layer),
+  Layer.provide(BudgetMessages.layer),
+  Layer.provide(BudgetPauses.layer),
+  Layer.provide(BudgetCounting.layer),
+  Layer.provide(
+    Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, ProjectionStoreV2.layer),
+  ),
+);
+
+const layerRuntimeDependencies = layerThreadBudgets.pipe(
+  Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(
+    Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
+      Layer.provideMerge(
+        Layer.merge(
+          BudgetFigures.layer,
+          BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
+        ),
+      ),
+    ),
+  ),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

@@ -1,8 +1,10 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
 import { type M, msg } from "gt-i18n";
 import { stopHoldsCompletion } from "./stoppedAgents.ts";
+import { type BudgetedThread, budgetStopCause } from "./threadBudgetStop.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -20,6 +22,7 @@ export type ThreadListStatus =
   | "limited"
   | "paused"
   | "checking"
+  | "stopped"
   | "ready";
 
 export type ThreadListStatusInput = Pick<
@@ -35,7 +38,9 @@ export type ThreadListStatusInput = Pick<
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?:
-    | Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "budgetStop">
+    | (Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "budgetStop"> &
+        BudgetedThread &
+        Partial<Pick<EnvironmentThreadShell["source"], "lastVisitedAt" | "settledOverride">>)
     | undefined;
 };
 
@@ -100,6 +105,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (connectionStatus !== null) return connectionStatus;
   const budgetStop = thread.source?.budgetStop?.state;
   if (budgetStop === "paused" || budgetStop === "checking") return budgetStop;
+  if (thread.source && budgetStopCause(thread.source)?.by === "own") return "stopped";
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }
@@ -151,6 +157,12 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
       : "ready";
 }
 
+export function hasUnseenBudgetAlert({ source }: Pick<ThreadListStatusInput, "source">): boolean {
+  if (source === undefined) return false;
+  const { budget, lastVisitedAt, settledOverride = null } = source;
+  return unseenBudgetAlert({ budget, lastVisitedAt, settledOverride }) !== null;
+}
+
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */
 export function shouldRecedeThreadListRow(input: {
   readonly status: ThreadListStatus;
@@ -158,8 +170,10 @@ export function shouldRecedeThreadListRow(input: {
   readonly isWoke: boolean;
   readonly isActive: boolean;
   readonly isSelected: boolean;
+  readonly hasUnseenAlert?: boolean;
 }): boolean {
   if (
+    input.hasUnseenAlert === true ||
     input.isActive ||
     input.isSelected ||
     input.status === "input" ||

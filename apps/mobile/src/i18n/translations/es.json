@@ -6101,6 +6101,8 @@
   "6783923ca6581fcb": "Intentó leer TalkTo",
   "75d7bfffbbe16453": "Salió de TalkTo",
   "519f58bd17a2e607": "Intentó salir de TalkTo",
+  "e4a7f1518d581cbb": "Ofreció acciones rápidas",
+  "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7730,6 +7732,7 @@
   "65dacd78e64ee408": "Este navegador no puede decodificar la transmisión de este dispositivo (WebCodecs no disponible).",
   "d3136d981487784d": "Puede que tu DNS o tu firewall estén bloqueando T3 Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",
+  "8926458a96d123cb": "Esa acción rápida ya no se ofrece. No se ha enviado nada.",
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
@@ -8351,6 +8354,14 @@
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
   "706d2488c425d873": "Credenciales y claves para los comandos en los sandboxes de este proyecto. Un agente indica la que necesita un comando, y el comando la recibe como variable de entorno.",
   "2839fda8f264bc95": "Usa letras, dígitos y guiones bajos, y no empieces por un dígito.",
+  "6ab220a47fc9da98": "Los shells y otros programas usan este nombre. Elige otro.",
+  "7ca8872969111be0": "T3 Code o un agente usa este nombre. Elige otro.",
+  "abbcb5a546445722": "Introduce una ruta que empiece por / y solo tenga letras, dígitos y . _ ~ / -",
+  "d9cd1defd2829680": "La clave propia del hilo",
+  "05f2a29daf51d07e": "La dirección del gateway",
+  "d8ba83559e598953": "Un valor vacío",
+  "2ba71d4b421cd138": "T3 Code no define este valor. Usa la clave, la dirección o nada.",
+  "ce0698ebfef7e6fb": ["La dirección del gateway, seguida de ", ["path"]],
   "a25bd35d23a77e9a": "Un comando ya usa este nombre. Elige otro.",
   "9be7fe1b4a4908ea": ["Introduce entre ", ["min"], " y ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "En reposo",
@@ -8468,6 +8479,98 @@
   "f5655e9e3559a718": "Trabajando",
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
+  "8cd4abe646d0d310": [["amount"], " de más"],
+  "9d077fd976b240fa": ["quedan ", ["amount"]],
+  "330774e4bcfd5576": ["quedan ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retraso"],
+  "503fa95dd2751f9f": "Fuera de plazo",
+  "ed3604c14baa5c2c": "Sin presupuesto",
+  "d9484c96fea5e647": "Por encima de su presupuesto",
+  "e953303d60bd8ffe": "Fuera de plazo",
+  "1f952b11dc5bab25": "Detenido por su presupuesto",
+  "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Detenido con ",
+    ["used"],
+    " gastados, un ",
+    ["percent"],
+    " % por encima de su presupuesto de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Vence: ", ["time"], ". Se detiene entonces."],
+  "3db58b59e46d5db8": ["Vence: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Venció: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Venció: ", ["time"], ". Sigue hasta ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " por encima de su presupuesto de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " por encima de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Quedan ", ["amount"], " de su presupuesto de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Quedan ",
+    ["amount"],
+    " de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Ya se gastaron ", ["used"], ", así que esto detiene el hilo."],
+  "cb85ab90322ce999": [
+    "Ya se gastaron ",
+    ["used"],
+    ". Con esto, el hilo se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
+  "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " no tienen precio y no se cuentan."],
+        "one": [["models"], " no tiene precio y no se cuenta."],
+        "other": [["models"], " no tienen precio y no se cuentan."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "d997fe276e7293c7": [["thread"], " vence: ", ["time"], ". Esto no puede ser más tarde."],
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
+  ],
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",
   "914c456caa0095e0": ["Cargando plugins de ", ["provider"]],
@@ -12635,6 +12738,14 @@
   ],
   "97dc8d17b7903d75": "Actualizar",
   "29ae57a173db626e": "Aún no hay ninguna versión más reciente.",
+  "7ac188b474401a46": "No se pudieron guardar las variables",
+  "373a431aa984e70d": "Añadir una variable",
+  "b80aee6a7a3b1f15": "Ruta después de la dirección (opcional)",
+  "fdeff5b932246f75": "Siguiente",
+  "9ae3279ec45de26c": ["Este proyecto ya tiene ", ["name"], "."],
+  "a62038f663ebc6b7": "Quitar",
+  "4f98a58a8f112e36": "Añadir variable",
+  "f274820b4705cd3e": ["Usar ", ["file"]],
   "4e75e24839ff0af8": ["Quitar ", ["name"], " del proyecto"],
   "37e80263a4e725ab": "Quitar",
   "81ab183754e08ba1": ["Permitir que los agentes usen ", ["name"]],
@@ -12757,6 +12868,8 @@
   "ece74a6a5db59887": ["No se pudo quitar \"", ["project"], "\""],
   "631cdfb02e12bd33": "Desarchivar proyecto",
   "ae211d5b43d0bd29": "Oculta el proyecto en los selectores de proyectos. Se conservan los hilos y archivos.",
+  "1adf67467381f999": "Variables para apps",
+  "88e3b5061772e02d": ["Variables para apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Peligro",
   "728196a992e71c49": "Quitar este proyecto en todas partes",
   "d58cd2a76b084587": "Elimina las entradas de checkout de la máquina seleccionada y sus hilos. No se tocan las demás máquinas ni los archivos en disco.",
@@ -15348,6 +15461,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Creó ", ["count"], " clave de app"],
+        "other": ["Creó ", ["count"], " claves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó crear ", ["count"], " clave de app"],
+        "other": ["Intentó crear ", ["count"], " claves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15432,6 +15565,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para una app que llama a modelos por su cuenta, como una eval o un script. El shell de un agente recibe estas variables con una clave del gateway propia del hilo, así que las llamadas de la app cuentan en ese hilo.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

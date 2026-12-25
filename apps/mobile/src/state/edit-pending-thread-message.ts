@@ -8,6 +8,7 @@ import {
   threadOutboxRevision,
   type QueuedThreadMessage,
 } from "./thread-outbox";
+import { sentMessageContent } from "./thread-outbox-model";
 import { removeThreadOutboxMessage } from "./thread-outbox-removal";
 import {
   flushComposerDrafts,
@@ -54,7 +55,7 @@ export async function editPendingThreadMessage(message: QueuedThreadMessage): Pr
       );
     }
     try {
-      await mergeComposerDraftContent(draftKey, message);
+      await mergeComposerDraftContent(draftKey, { ...message, ...sentMessageContent(message) });
     } finally {
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }

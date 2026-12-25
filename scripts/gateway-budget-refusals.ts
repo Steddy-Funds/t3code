@@ -22,7 +22,8 @@ import {
 const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <checkout>] [--first-app <checkout>] [--auto-resume] [--provider codex] [--codex-key env|login|loginAndHeader] [--keep-bodies] [--cause budget|login|listedLogin|providerLimit|error]
 
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
-refuses on a key budget, and prints what each thread did.
+refuses on a key budget, and prints what each thread did. The home is removed at the end; --keep-bodies
+keeps it, with the body of every call.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
 pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysCompactFirst, keysBehindWork, keysBehindRefusal.
 The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
@@ -530,6 +531,8 @@ class Machine {
   async end() {
     await this.kill();
     this.gateway.stop();
+    if (this.options.keepBodies) return this.note(`kept ${this.home}`);
+    NodeFS.rmSync(this.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
@@ -1184,6 +1187,8 @@ if (args.length === 0 || args.some((name) => cases[name] === undefined)) {
 for (const name of args) {
   const machine = new Machine(options);
   machine.hasOtherInstance = name === "keysMoved";
+  const stop = () => void machine.end().finally(() => process.exit(1));
+  process.once("SIGINT", stop).once("SIGTERM", stop);
   console.log(
     `\n=== ${name} ${options.provider} ${options.cause}${options.autoResume ? " auto-resume" : ""} ${machine.home}`,
   );
@@ -1196,6 +1201,7 @@ for (const name of args) {
     machine.report("at the failure");
     process.exitCode = 1;
   } finally {
+    process.off("SIGINT", stop).off("SIGTERM", stop);
     await machine.end();
   }
 }

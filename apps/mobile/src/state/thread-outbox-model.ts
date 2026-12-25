@@ -6,6 +6,7 @@ import {
 import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   CommandId,
+  ComposerAction,
   ComputeStartAccess,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
@@ -17,6 +18,8 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  ReaderClock,
+  ThreadQuickActions,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
@@ -30,6 +33,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-outbox";
 import * as Schema from "effect/Schema";
 import { normalizeQueuedCodexEffort } from "@t3tools/shared/model";
+import { quickActionMessage } from "@t3tools/shared/quickActions";
 
 export {
   resolveThreadOutboxDeliveryAction,
@@ -40,6 +44,7 @@ export {
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
+import type { QuickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -78,6 +83,14 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   dispatchMode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   compactBeforeSend: Schema.optional(Schema.Boolean),
   freshContext: Schema.optional(Schema.Boolean),
+  quickAction: Schema.optional(
+    Schema.Struct({
+      offer: ThreadQuickActions,
+      action: ComposerAction,
+      clock: Schema.optional(ReaderClock),
+      reading: Schema.Struct({ readAt: Schema.String, timeZone: Schema.String }),
+    }),
+  ),
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
   creation: Schema.optional(QueuedThreadCreationSchema),
@@ -110,6 +123,13 @@ export interface QueuedThreadCreation {
   readonly machineAccess?: ComputeStartAccess;
 }
 
+export interface QueuedQuickAction {
+  readonly offer: ThreadQuickActions;
+  readonly action: ComposerAction;
+  readonly clock?: ReaderClock | undefined;
+  readonly reading: QuickActionReading;
+}
+
 export interface QueuedThreadMessage {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -128,9 +148,20 @@ export interface QueuedThreadMessage {
   readonly compactBeforeSend?: boolean;
   /** Starts a new provider session (`/clear`). */
   readonly freshContext?: boolean;
+  readonly quickAction?: QueuedQuickAction;
   readonly creation?: QueuedThreadCreation;
   readonly createdAt: string;
 }
+
+export const sentMessageContent = (
+  message: QueuedThreadMessage,
+): Pick<QueuedThreadMessage, "text" | "context"> =>
+  message.quickAction === undefined
+    ? message
+    : quickActionMessage(message.quickAction.action, message.text, message.context, {
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(message.quickAction.clock && { clock: message.quickAction.clock }),
+      });
 
 export interface ThreadSettingsSnapshot {
   readonly modelSelection: ModelSelectionType;

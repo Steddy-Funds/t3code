@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 
 import { useThreadLiveSiteLines } from "../../state/servedSites";
 import type { SidebarThreadSummary } from "../../types";
+import { ThreadBudgetRowMark } from "../ThreadBudgetMark";
 import { ThreadSitesIndicator } from "../ThreadStatusIndicators";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -58,6 +59,14 @@ const LoadPauseMark: RowMark = ({ thread }) => {
 const LiveSitesMark: RowMark = ({ thread }) => (
   <ThreadSitesIndicator
     lines={useThreadLiveSiteLines({ environmentId: thread.environmentId, threadId: thread.id })}
+  />
+);
+
+export const SidebarBudgetMark: RowMark = ({ thread }) => (
+  <ThreadBudgetRowMark
+    threadRef={{ environmentId: thread.environmentId, threadId: thread.id }}
+    thread={thread.source}
+    isSettled={thread.settledOverride === "settled"}
   />
 );
 

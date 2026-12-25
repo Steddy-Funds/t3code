@@ -3,6 +3,7 @@ import { ProviderEvents } from "./ProviderEvents.ts";
 import * as Runner from "./Runner.ts";
 import * as Step from "./Step.ts";
 
+export { Budget } from "./Budgets.ts";
 export { Thread } from "./ThreadCommands.ts";
 export type { StoryOptions, StoryRunner } from "./Runner.ts";
 export type { Steps } from "./Step.ts";

@@ -12,6 +12,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -134,7 +135,7 @@ const planFork = (
   }).pipe(Effect.provide(ThreadForkService.layer));
 
 it.effect(
-  "resets a fork's pin, pin class, snooze, settle and delegation state but keeps its origin",
+  "resets a fork's pin, pin class, snooze, settle, delegation and budget state but keeps its origin",
   () =>
     Effect.gen(function* () {
       const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
@@ -174,6 +175,20 @@ it.effect(
         historyOrigin: "v1_import",
         linkOrigin,
         tags: ["private", "pin:incident"],
+        budget: {
+          id: ThreadBudgetId.make("budget:source"),
+          startedAt: sourceCreatedAt,
+          changedAt: sourceCreatedAt,
+          offsetUsd: 0,
+          usd: 50,
+          dueAt: null,
+          hard: false,
+          wentOnTo: {},
+          usedUsd: 0,
+          warnedPercent: { usd: 0, due: 0 },
+          linked: [],
+        },
+        budgetsAbove: [],
       };
       const sourceRun = makeSourceRun("completed");
       const result = yield* planFork(sourceRun, {
@@ -193,6 +208,8 @@ it.effect(
       assert.isUndefined(result.targetThread.pullRequests?.[0]?.reviewTarget);
       assert.isUndefined(result.targetThread.delegatedFrom);
       assert.isUndefined(result.targetThread.handoff);
+      assert.isUndefined(result.targetThread.budget);
+      assert.isUndefined(result.targetThread.budgetsAbove);
       assert.equal(result.targetThread.historyOrigin, "v1_import");
       assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
       assert.deepEqual(result.targetThread.tags, ["private"]);

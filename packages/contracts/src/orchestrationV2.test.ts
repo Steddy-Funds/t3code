@@ -95,6 +95,42 @@ describe("orchestration V2 contracts", () => {
     ).toThrow();
   });
 
+  it("keeps a budget line's text when its budget part comes from a newer server", () => {
+    const notice = (budget: unknown) => ({
+      id: "item-budget",
+      type: "system_notice",
+      threadId: "thread-1",
+      runId: "run-1",
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: "Budget",
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.formatIso(now),
+      message: "Stopped at $750",
+      budget,
+    });
+    const stopped = {
+      kind: "stopped",
+      budgetId: "budget-1",
+      money: { usedUsd: 751, usd: 600, stopUsd: 750 },
+      due: null,
+      above: { environmentId: "environment-1", threadId: "thread-2", title: "Manager" },
+    };
+
+    const known = decodeOrchestrationV2TurnItemJson(notice(stopped));
+    const future = decodeOrchestrationV2TurnItemJson(notice({ kind: "rolled-over", weeks: 2 }));
+
+    expect(encodeOrchestrationV2TurnItemJson(known)).toMatchObject({ budget: stopped });
+    expect(future).toMatchObject({ type: "system_notice", message: "Stopped at $750" });
+    expect(future).not.toHaveProperty("budget");
+  });
+
   it("skips turn item types from a newer server in snapshots and turn-item events", () => {
     const decodeWireItems = Schema.decodeUnknownSync(
       Schema.toCodecJson(Schema.Array(OrchestrationV2RpcSchemas.subscribeThread.output)),

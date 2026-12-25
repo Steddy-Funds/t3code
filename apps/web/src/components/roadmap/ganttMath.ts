@@ -58,6 +58,28 @@ const ZOOM_DAY_WIDTH_PX: Record<GanttZoomLevel, number> = {
   months: 6.5,
 };
 
+const ZOOM_MAX_SPAN_EACH_SIDE_DAYS: Record<GanttZoomLevel, number> = {
+  days: 120,
+  weeks: 365 * 3,
+  months: 365 * 5,
+};
+
+export function localDateToIsoCalendarDate(date: Date): IsoCalendarDate {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function getLocalTodayIsoDate(): IsoCalendarDate {
+  return localDateToIsoCalendarDate(new Date());
+}
+
+export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  return Math.max(1000, nextMidnight.getTime() - now.getTime());
+}
+
 export function isoDateToDayNumber(iso: string): number {
   const parts = iso.split("-");
   const year = Number(parts[0]);
@@ -133,10 +155,16 @@ export function buildGanttTimelineGeometry(input: {
     }
   }
 
+  const maxSpan = ZOOM_MAX_SPAN_EACH_SIDE_DAYS[input.zoom];
+  const minAllowedDay = todayDay - maxSpan;
+  const maxAllowedDay = todayDay + maxSpan;
+  minDay = Math.max(minAllowedDay, Math.min(todayDay - 7, minDay));
+  maxDay = Math.min(maxAllowedDay, Math.max(todayDay + 35, maxDay));
+
   const paddingBefore = input.zoom === "days" ? 4 : input.zoom === "weeks" ? 2 : 14;
   const paddingAfter = input.zoom === "days" ? 10 : input.zoom === "weeks" ? 10 : 35;
-  let rangeStartDay = minDay - paddingBefore;
-  let rangeEndDay = maxDay + paddingAfter;
+  let rangeStartDay = Math.max(minAllowedDay, minDay - paddingBefore);
+  let rangeEndDay = Math.min(maxAllowedDay, maxDay + paddingAfter);
 
   if (input.zoom === "weeks") {
     const dow = dayOfWeekFromDayNumber(rangeStartDay);
@@ -240,14 +268,30 @@ export function computeBarPlacement(
   geometry: GanttTimelineGeometry,
   startDate: IsoCalendarDate,
   targetDate: IsoCalendarDate,
-): { readonly leftPx: number; readonly widthPx: number } {
+): {
+  readonly leftPx: number;
+  readonly widthPx: number;
+  readonly clippedStart: boolean;
+  readonly clippedEnd: boolean;
+} {
   const startDay = isoDateToDayNumber(startDate);
   const endDay = Math.max(startDay, isoDateToDayNumber(targetDate));
-  const leftPx = Math.round((startDay - geometry.rangeStartDay) * geometry.dayWidthPx);
-  const rawWidth = Math.round((endDay - startDay + 1) * geometry.dayWidthPx);
+  const clippedStart = startDay < geometry.rangeStartDay;
+  const clippedEnd = endDay > geometry.rangeEndDay;
+  const visibleStartDay = Math.max(
+    geometry.rangeStartDay,
+    Math.min(geometry.rangeEndDay, startDay),
+  );
+  const visibleEndDay = Math.max(visibleStartDay, Math.min(geometry.rangeEndDay, endDay));
+  const rawWidth = Math.round((visibleEndDay - visibleStartDay + 1) * geometry.dayWidthPx);
+  const widthPx = Math.max(24, rawWidth);
+  const rawLeft = Math.round((visibleStartDay - geometry.rangeStartDay) * geometry.dayWidthPx);
+  const leftPx = Math.max(0, Math.min(rawLeft, Math.max(0, geometry.totalWidthPx - widthPx)));
   return {
     leftPx,
-    widthPx: Math.max(24, rawWidth),
+    widthPx,
+    clippedStart,
+    clippedEnd,
   };
 }
 

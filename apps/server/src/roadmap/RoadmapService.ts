@@ -5,6 +5,7 @@ import {
   ProgressCheckpointId,
   type ProgressCheckpointInput,
   type ProgressStatus,
+  type RoadmapAddCheckpointInput,
   type RoadmapDeleteInitiativeInput,
   RoadmapError,
   RoadmapInitiativeId,
@@ -70,15 +71,47 @@ function deriveStatusFromPoints(
   return "not_started";
 }
 
-function normalizeCheckpoints(
+const normalizeCheckpoints = Effect.fn("RoadmapService.normalizeCheckpoints")(function* (
   inputs: ReadonlyArray<ProgressCheckpointInput>,
   existing: ReadonlyArray<ProgressCheckpoint>,
   nowIso: IsoDateTime,
-): ReadonlyArray<ProgressCheckpoint> {
+  mintId: Effect.Effect<string>,
+) {
   const existingById = new Map(existing.map((checkpoint) => [checkpoint.id, checkpoint]));
+  const reservedIds = new Set<string>();
+  for (const item of inputs) {
+    if (item.id !== undefined) reservedIds.add(item.id);
+  }
+
   const usedIds = new Set<string>();
-  return inputs.map((item, index) => {
-    const baseId = item.id ?? `cp-${index + 1}`;
+  const claimedExistingIds = new Set<ProgressCheckpointId>();
+  const result: Array<ProgressCheckpoint> = [];
+
+  for (const item of inputs) {
+    let prev: ProgressCheckpoint | undefined;
+    let baseId: string;
+
+    if (item.id !== undefined) {
+      const candidateId = ProgressCheckpointId.make(item.id);
+      prev = existingById.get(candidateId);
+      if (prev !== undefined) claimedExistingIds.add(prev.id);
+      baseId = item.id;
+    } else {
+      const normalizedLabel = item.label.trim().toLowerCase();
+      prev = existing.find(
+        (candidate) =>
+          !claimedExistingIds.has(candidate.id) &&
+          !reservedIds.has(candidate.id) &&
+          candidate.label.trim().toLowerCase() === normalizedLabel,
+      );
+      if (prev !== undefined) {
+        claimedExistingIds.add(prev.id);
+        baseId = prev.id;
+      } else {
+        baseId = `cp_${(yield* mintId).slice(0, 8)}`;
+      }
+    }
+
     let uniqueId = baseId;
     let suffix = 2;
     while (usedIds.has(uniqueId)) {
@@ -87,16 +120,25 @@ function normalizeCheckpoints(
     }
     usedIds.add(uniqueId);
     const id = ProgressCheckpointId.make(uniqueId);
-    const prev = existingById.get(id);
     const done = item.done ?? prev?.done ?? false;
     const completedAt = done ? (prev?.done ? (prev.completedAt ?? nowIso) : nowIso) : null;
-    return {
+    result.push({
       id,
       label: item.label,
       points: roundScore(item.points),
       done,
       completedAt,
-    };
+    });
+  }
+
+  return result;
+});
+
+function snapshotContentKey(snapshot: RoadmapSnapshot): string {
+  return JSON.stringify({
+    threadProgress: snapshot.threadProgress,
+    initiatives: snapshot.initiatives,
+    summaryTotals: snapshot.summaryTotals,
   });
 }
 
@@ -110,6 +152,9 @@ export class RoadmapService extends Context.Service<
     ) => Effect.Effect<ThreadProgressRollup | null, RoadmapError>;
     readonly updateThreadProgress: (
       input: RoadmapUpdateThreadProgressInput,
+    ) => Effect.Effect<ThreadProgressRollup, RoadmapError>;
+    readonly addCheckpoint: (
+      input: RoadmapAddCheckpointInput,
     ) => Effect.Effect<ThreadProgressRollup, RoadmapError>;
     readonly toggleCheckpoint: (
       input: RoadmapToggleCheckpointInput,
@@ -156,33 +201,49 @@ const make = Effect.gen(function* () {
 
   const initialSnapshot = yield* buildSnapshotUnlocked();
   const snapshotRef = yield* SubscriptionRef.make<RoadmapSnapshot>(initialSnapshot);
+  const mintUuid = random.uuidV4().pipe(Effect.map((id) => id.replaceAll("-", "")));
 
   const refreshUnlocked = Effect.fnUntraced(function* () {
+    const current = yield* SubscriptionRef.get(snapshotRef);
     const next = yield* buildSnapshotUnlocked();
-    yield* SubscriptionRef.set(snapshotRef, next);
+    if (snapshotContentKey(current) !== snapshotContentKey(next)) {
+      yield* SubscriptionRef.set(snapshotRef, next);
+      return next;
+    }
     return next;
   });
 
   const refresh = lock.withPermits(1)(refreshUnlocked());
 
+  const handleThreadDeleted = Effect.fnUntraced(function* (threadId: ThreadId) {
+    yield* lock.withPermits(1)(
+      store
+        .pruneDeletedThread(threadId)
+        .pipe(Effect.catch(mapStoreError("pruneDeletedThread")), Effect.andThen(refreshUnlocked())),
+    );
+  });
+
   if (Option.isSome(orchestrator)) {
     yield* orchestrator.value.streamDomainEvents.pipe(
-      Stream.runForEach((event) =>
-        THREAD_LINEAGE_EVENTS.has(event.type) ? refresh.pipe(Effect.ignore) : Effect.void,
-      ),
+      Stream.runForEach((event) => {
+        if (event.type === "thread.deleted") {
+          return handleThreadDeleted(event.payload.id).pipe(Effect.ignore);
+        }
+        return THREAD_LINEAGE_EVENTS.has(event.type) ? refresh.pipe(Effect.ignore) : Effect.void;
+      }),
       Effect.ignore,
       Effect.forkScoped,
     );
   }
 
   const getSnapshot = Effect.fn("RoadmapService.getSnapshot")(function* () {
-    return yield* refresh;
+    return yield* buildSnapshotUnlocked();
   });
 
   const getThreadProgress = Effect.fn("RoadmapService.getThreadProgress")(function* (
     threadId: ThreadId,
   ) {
-    const snapshot = yield* refresh;
+    const snapshot = yield* buildSnapshotUnlocked();
     return snapshot.threadProgress.find((item) => item.threadId === threadId) ?? null;
   });
 
@@ -200,7 +261,12 @@ const make = Effect.gen(function* () {
         const managed = input.managed ?? existing?.managed ?? true;
         const checkpoints =
           input.checkpoints !== undefined
-            ? normalizeCheckpoints(input.checkpoints, existing?.checkpoints ?? [], now)
+            ? yield* normalizeCheckpoints(
+                input.checkpoints,
+                existing?.checkpoints ?? [],
+                now,
+                mintUuid,
+              )
             : (existing?.checkpoints ?? []);
         const checkpointTotal = roundScore(checkpoints.reduce((sum, item) => sum + item.points, 0));
         const checkpointDone = roundScore(
@@ -213,12 +279,29 @@ const make = Effect.gen(function* () {
             : input.checkpoints !== undefined && checkpoints.length > 0
               ? checkpointTotal
               : (existing?.pointsTotal ?? checkpointTotal);
-        const pointsCompleted =
+        let pointsCompleted =
           input.pointsCompleted !== undefined
             ? roundScore(input.pointsCompleted)
             : input.checkpoints !== undefined && checkpoints.length > 0
               ? checkpointDone
               : (existing?.pointsCompleted ?? checkpointDone);
+
+        if (
+          input.status === "completed" &&
+          input.pointsCompleted === undefined &&
+          input.checkpoints === undefined
+        ) {
+          pointsCompleted = pointsTotal;
+        }
+
+        if (input.pointsCompleted !== undefined && pointsCompleted > pointsTotal) {
+          return yield* invalid(
+            `Completed points (${pointsCompleted}) cannot exceed total points (${pointsTotal}).`,
+          );
+        }
+        if (pointsCompleted > pointsTotal) {
+          pointsCompleted = pointsTotal;
+        }
 
         const startDate =
           input.startDate !== undefined ? input.startDate : (existing?.startDate ?? null);
@@ -274,6 +357,83 @@ const make = Effect.gen(function* () {
           childContributions: [],
           initiativeIds: [],
         };
+      }),
+    );
+  });
+
+  const addCheckpoint = Effect.fn("RoadmapService.addCheckpoint")(function* (
+    input: RoadmapAddCheckpointInput,
+  ) {
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const existingOpt = yield* store
+          .getThreadProgress(input.threadId)
+          .pipe(Effect.catch(mapStoreError("getThreadProgress")));
+        const existing = Option.getOrUndefined(existingOpt);
+        const now = yield* nowIso;
+        const done = input.done ?? false;
+        const points = roundScore(input.points);
+
+        const existingCheckpoints = existing?.checkpoints ?? [];
+        const existingIds = new Set<string>(existingCheckpoints.map((item) => item.id));
+        let candidateId = `cp_${(yield* mintUuid).slice(0, 8)}`;
+        while (existingIds.has(candidateId)) {
+          candidateId = `cp_${(yield* mintUuid).slice(0, 8)}`;
+        }
+        const newCheckpoint: ProgressCheckpoint = {
+          id: ProgressCheckpointId.make(candidateId),
+          label: input.label,
+          points,
+          done,
+          completedAt: done ? now : null,
+        };
+        const checkpoints = [...existingCheckpoints, newCheckpoint];
+
+        const oldCheckpointTotal = roundScore(
+          existingCheckpoints.reduce((sum, item) => sum + item.points, 0),
+        );
+        const oldCheckpointDone = roundScore(
+          existingCheckpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
+        );
+        const newCheckpointTotal = roundScore(oldCheckpointTotal + points);
+        const newCheckpointDone = roundScore(oldCheckpointDone + (done ? points : 0));
+
+        const trackedByCheckpoints =
+          existing === undefined ||
+          (existing.pointsTotal === oldCheckpointTotal &&
+            existing.pointsCompleted === oldCheckpointDone);
+
+        const pointsTotal = trackedByCheckpoints
+          ? newCheckpointTotal
+          : Math.max(existing.pointsTotal, newCheckpointTotal);
+        const pointsCompleted = trackedByCheckpoints
+          ? newCheckpointDone
+          : Math.min(pointsTotal, roundScore(existing.pointsCompleted + (done ? points : 0)));
+
+        const status = deriveStatusFromPoints(pointsCompleted, pointsTotal, existing?.status);
+
+        const record: ThreadProgressRecord = {
+          threadId: input.threadId,
+          managed: true,
+          pointsTotal,
+          pointsCompleted,
+          scoreLabel: existing?.scoreLabel ?? null,
+          status,
+          checkpoints,
+          startDate: existing?.startDate ?? null,
+          targetDate: existing?.targetDate ?? null,
+          updatedAt: now,
+        };
+
+        yield* store
+          .upsertThreadProgress(record)
+          .pipe(Effect.catch(mapStoreError("upsertThreadProgress")));
+        const snapshot = yield* refreshUnlocked();
+        const rollup = snapshot.threadProgress.find((item) => item.threadId === input.threadId);
+        if (rollup === undefined) {
+          return yield* notFound(`No progress rollup found for thread ${input.threadId}.`);
+        }
+        return rollup;
       }),
     );
   });
@@ -452,6 +612,7 @@ const make = Effect.gen(function* () {
     getSnapshot: getSnapshot(),
     getThreadProgress,
     updateThreadProgress,
+    addCheckpoint,
     toggleCheckpoint,
     upsertInitiative,
     deleteInitiative,

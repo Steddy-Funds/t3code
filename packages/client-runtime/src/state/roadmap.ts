@@ -44,6 +44,10 @@ export function createRoadmapEnvironmentAtoms<R, E>(
       label: "environment-data:roadmap:update-thread-progress",
       tag: WS_METHODS.roadmapUpdateThreadProgress,
     }),
+    addCheckpoint: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:roadmap:add-checkpoint",
+      tag: WS_METHODS.roadmapAddCheckpoint,
+    }),
     toggleCheckpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:roadmap:toggle-checkpoint",
       tag: WS_METHODS.roadmapToggleCheckpoint,

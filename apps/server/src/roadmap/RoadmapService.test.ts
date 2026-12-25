@@ -35,12 +35,12 @@ describe("RoadmapService", () => {
           (
             ${rootId}, ${projectId}, 'Checkout Rewrite', 'codex', 'full-access', 'default',
             NULL, '2026-12-18T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL,
-            '{"lineage":{"parentThreadId":null}}'
+            '{"lineage":{"parentThreadId":null,"relationshipToParent":null}}'
           ),
           (
             ${childId}, ${projectId}, 'Stripe Webhooks', 'codex', 'full-access', 'default',
             NULL, '2026-12-19T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL,
-            '{"lineage":{"parentThreadId":"root-checkout"}}'
+            '{"lineage":{"parentThreadId":"root-checkout","relationshipToParent":"subagent"}}'
           )
       `;
 
@@ -127,5 +127,120 @@ describe("RoadmapService", () => {
         .pipe(Effect.flip);
       expect(missingCheckpoint.reason).toBe("not-found");
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "adds checkpoints safely without wiping direct points, enforces point bounds, preserves checkpoint labels, and avoids broadcasting on reads",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* RoadmapService.RoadmapService;
+        const projectId = ProjectId.make("proj-acme");
+        const directThread = ThreadId.make("thread-direct");
+        const labelThread = ThreadId.make("thread-labels");
+
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            active_provider_thread_id, created_at, updated_at, archived_at, deleted_at, payload_json
+          )
+          VALUES
+            (
+              ${directThread}, ${projectId}, 'Direct Points Thread', 'codex', 'full-access', 'default',
+              NULL, '2026-12-18T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL,
+              '{"lineage":{"parentThreadId":null,"relationshipToParent":null}}'
+            ),
+            (
+              ${labelThread}, ${projectId}, 'Label Checkpoints Thread', 'codex', 'full-access', 'default',
+              NULL, '2026-12-18T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL,
+              '{"lineage":{"parentThreadId":null,"relationshipToParent":null}}'
+            )
+        `;
+
+        yield* service.updateThreadProgress({
+          threadId: directThread,
+          pointsTotal: 13,
+          pointsCompleted: 5,
+        });
+
+        const afterAdd = yield* service.addCheckpoint({
+          threadId: directThread,
+          label: "Smoke test",
+          points: 2,
+        });
+        expect(afterAdd.pointsCompleted).toBe(5);
+        expect(afterAdd.pointsTotal).toBe(13);
+        expect(afterAdd.checkpoints.map((cp) => cp.label)).toEqual(["Smoke test"]);
+
+        const overflowErr = yield* service
+          .updateThreadProgress({
+            threadId: directThread,
+            pointsTotal: 10,
+            pointsCompleted: 20,
+          })
+          .pipe(Effect.flip);
+        expect(overflowErr.reason).toBe("invalid");
+
+        const lowered = yield* service.updateThreadProgress({
+          threadId: directThread,
+          pointsTotal: 3,
+        });
+        expect(lowered.pointsTotal).toBe(3);
+        expect(lowered.pointsCompleted).toBe(3);
+
+        yield* service.updateThreadProgress({
+          threadId: directThread,
+          pointsTotal: 8,
+          pointsCompleted: 0,
+          status: "in_progress",
+        });
+        const completed = yield* service.updateThreadProgress({
+          threadId: directThread,
+          status: "completed",
+        });
+        expect(completed.pointsCompleted).toBe(8);
+        expect(completed.percent).toBe(100);
+
+        const seededLabels = yield* service.updateThreadProgress({
+          threadId: labelThread,
+          checkpoints: [
+            { label: "Alpha", points: 3, done: true },
+            { label: "Beta", points: 5, done: false },
+          ],
+        });
+        const alphaId = seededLabels.checkpoints[0]?.id;
+        const prepended = yield* service.updateThreadProgress({
+          threadId: labelThread,
+          checkpoints: [
+            { label: "Prep", points: 2 },
+            { label: "Alpha", points: 3 },
+            { label: "Beta", points: 5 },
+          ],
+        });
+        expect(prepended.checkpoints.map((cp) => ({ label: cp.label, done: cp.done }))).toEqual([
+          { label: "Prep", done: false },
+          { label: "Alpha", done: true },
+          { label: "Beta", done: false },
+        ]);
+        expect(prepended.checkpoints[1]?.id).toBe(alphaId);
+
+        const updates = yield* Queue.unbounded<RoadmapSnapshot>();
+        const subscribed = yield* Deferred.make<void>();
+        yield* service.changes.pipe(
+          Stream.runForEach((snapshot) =>
+            Queue.offer(updates, snapshot).pipe(
+              Effect.andThen(Deferred.succeed(subscribed, undefined)),
+            ),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(subscribed);
+        yield* Queue.take(updates);
+
+        yield* service.getSnapshot;
+        yield* service.getThreadProgress(directThread);
+        const queuedAfterReads = yield* Queue.size(updates);
+        expect(queuedAfterReads).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

@@ -217,4 +217,95 @@ describe("computeRoadmapSnapshot", () => {
     expect(snapshot.initiatives[0]?.pointsTotal).toBe(16);
     expect(snapshot.initiatives[0]?.pointsCompleted).toBe(11);
   });
+
+  it("excludes deleted or missing threads from totals, bars, and registeredThreadIds", () => {
+    const nodes = [node("live-1", "Live Thread")];
+    const records = [
+      progress("live-1", { pointsTotal: 10, pointsCompleted: 4 }),
+      progress("deleted-1", { pointsTotal: 20, pointsCompleted: 20, status: "completed" }),
+    ];
+    const initiatives: ReadonlyArray<RoadmapInitiativeRecord> = [
+      {
+        id: RoadmapInitiativeId.make("init-prune"),
+        title: "Cleanup Initiative",
+        description: null,
+        startDate: "2026-12-15",
+        targetDate: "2026-12-31",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [ThreadId.make("live-1"), ThreadId.make("deleted-1")],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    const snapshot = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives,
+      threadNodes: nodes,
+      nowIso: NOW,
+    });
+
+    expect(snapshot.threadProgress.map((item) => item.threadId)).toEqual([ThreadId.make("live-1")]);
+    const initiative = snapshot.initiatives[0]!;
+    expect(initiative.pointsTotal).toBe(10);
+    expect(initiative.pointsCompleted).toBe(4);
+    expect(initiative.registeredThreadIds).toEqual([ThreadId.make("live-1")]);
+    expect(initiative.threads.map((bar) => bar.threadId)).toEqual([ThreadId.make("live-1")]);
+  });
+
+  it("computes deduplicated summaryTotals grouped by unit and caps incomplete progress at 99%", () => {
+    const nodes = [
+      node("shared-pts", "Shared Backend"),
+      node("near-done", "Large Migration"),
+      node("design-hrs", "Design Review"),
+    ];
+    const records = [
+      progress("shared-pts", { pointsTotal: 8, pointsCompleted: 5, scoreLabel: "pts" }),
+      progress("near-done", { pointsTotal: 200, pointsCompleted: 199, scoreLabel: "pts" }),
+      progress("design-hrs", { pointsTotal: 4, pointsCompleted: 2, scoreLabel: "hrs" }),
+    ];
+    const initiatives: ReadonlyArray<RoadmapInitiativeRecord> = [
+      {
+        id: RoadmapInitiativeId.make("init-1"),
+        title: "Initiative One",
+        description: null,
+        startDate: "2026-12-10",
+        targetDate: "2027-01-10",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [ThreadId.make("shared-pts"), ThreadId.make("near-done")],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: RoadmapInitiativeId.make("init-2"),
+        title: "Initiative Two",
+        description: null,
+        startDate: "2026-12-12",
+        targetDate: "2027-01-12",
+        status: "active",
+        scoreLabel: null,
+        registeredThreadIds: [ThreadId.make("shared-pts"), ThreadId.make("design-hrs")],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    const snapshot = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives,
+      threadNodes: nodes,
+      nowIso: NOW,
+    });
+
+    const nearDone = snapshot.threadProgress.find(
+      (item) => item.threadId === ThreadId.make("near-done"),
+    );
+    expect(nearDone?.percent).toBe(99);
+    expect(snapshot.summaryTotals).toEqual([
+      { unit: "pts", pointsCompleted: 204, pointsTotal: 208, percent: 98 },
+      { unit: "hrs", pointsCompleted: 2, pointsTotal: 4, percent: 50 },
+    ]);
+  });
 });

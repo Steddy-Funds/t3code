@@ -107,7 +107,10 @@ const sampleInitiatives: ReadonlyArray<RoadmapInitiativeSummary> = [
   },
 ];
 
-function GanttHarness(props: { readonly onOpenThread: (threadId: ThreadId) => void }) {
+function GanttHarness(props: {
+  readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onDeleteInitiative?: (initiative: RoadmapInitiativeSummary) => void;
+}) {
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<RoadmapInitiativeId>>(
     () => new Set(),
   );
@@ -131,7 +134,7 @@ function GanttHarness(props: { readonly onOpenThread: (threadId: ThreadId) => vo
         }}
         onOpenThread={props.onOpenThread}
         onEditInitiative={() => {}}
-        onDeleteInitiative={() => {}}
+        onDeleteInitiative={props.onDeleteInitiative ?? (() => {})}
       />
     </div>
   );
@@ -140,13 +143,17 @@ function GanttHarness(props: { readonly onOpenThread: (threadId: ThreadId) => vo
 describe("RoadmapGantt", () => {
   it("renders initiative progress, collapses nested threads, and opens threads on click", async () => {
     const onOpenThread = vi.fn();
+    const onDeleteInitiative = vi.fn();
     await page.viewport(1280, 900);
-    await using screen = await render(<GanttHarness onOpenThread={onOpenThread} />);
+    await using screen = await render(
+      <GanttHarness onOpenThread={onOpenThread} onDeleteInitiative={onDeleteInitiative} />,
+    );
 
     await expect
       .element(screen.getByTestId(`roadmap-initiative-bar-${INITIATIVE_ID}`))
       .toHaveTextContent("Q1 Checkout Rewrite62% · 13/21 pts");
     await expect.element(screen.getByTestId("roadmap-today-line")).toBeInTheDocument();
+    await expect.element(screen.getByTestId("roadmap-shared-grid")).toBeInTheDocument();
     await expect
       .element(screen.getByTestId(`roadmap-thread-row-${THREAD_API}`))
       .toBeInTheDocument();
@@ -163,6 +170,11 @@ describe("RoadmapGantt", () => {
     await expect
       .element(screen.getByTestId(`roadmap-thread-row-${THREAD_API}`))
       .toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Delete Q1 Checkout Rewrite" }).click({ force: true });
+    expect(onDeleteInitiative).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Confirm delete Q1 Checkout Rewrite" }).click();
+    expect(onDeleteInitiative).toHaveBeenCalledTimes(1);
   });
 
   it("validates fields and submits selected threads in RoadmapInitiativeDialog", async () => {

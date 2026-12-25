@@ -220,6 +220,7 @@ import {
   OrchestrationGetTurnDiffFileContentsError,
 } from "./checkpointDiff.ts";
 import {
+  RoadmapAddCheckpointInput,
   RoadmapDeleteInitiativeInput,
   RoadmapError,
   RoadmapGetThreadProgressInput,
@@ -781,6 +782,7 @@ export const WS_METHODS = {
   roadmapSubscribe: "roadmap.subscribe",
   roadmapGetThreadProgress: "roadmap.getThreadProgress",
   roadmapUpdateThreadProgress: "roadmap.updateThreadProgress",
+  roadmapAddCheckpoint: "roadmap.addCheckpoint",
   roadmapToggleCheckpoint: "roadmap.toggleCheckpoint",
   roadmapUpsertInitiative: "roadmap.upsertInitiative",
   roadmapDeleteInitiative: "roadmap.deleteInitiative",
@@ -2703,6 +2705,12 @@ const WsRoadmapUpdateThreadProgressRpc = Rpc.make(WS_METHODS.roadmapUpdateThread
   error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
 });
 
+const WsRoadmapAddCheckpointRpc = Rpc.make(WS_METHODS.roadmapAddCheckpoint, {
+  payload: RoadmapAddCheckpointInput,
+  success: ThreadProgressRollup,
+  error: Schema.Union([RoadmapError, EnvironmentAuthorizationError]),
+});
+
 const WsRoadmapToggleCheckpointRpc = Rpc.make(WS_METHODS.roadmapToggleCheckpoint, {
   payload: RoadmapToggleCheckpointInput,
   success: ThreadProgressRollup,
@@ -3558,6 +3566,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsRoadmapSubscribeRpc,
   WsRoadmapGetThreadProgressRpc,
   WsRoadmapUpdateThreadProgressRpc,
+  WsRoadmapAddCheckpointRpc,
   WsRoadmapToggleCheckpointRpc,
   WsRoadmapUpsertInitiativeRpc,
   WsRoadmapDeleteInitiativeRpc,

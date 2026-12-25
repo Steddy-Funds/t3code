@@ -106,17 +106,27 @@ describe("RoadmapStore", () => {
           (
             'root-1', ${projectId}, 'Checkout Coordinator', 'codex', 'full-access', 'default',
             NULL, '2026-12-18T00:00:00.000Z', '2026-12-25T00:00:00.000Z', NULL, NULL,
-            '{"lineage":{"parentThreadId":null}}'
+            '{"lineage":{"parentThreadId":null,"relationshipToParent":null}}'
           ),
           (
             'child-1', ${projectId}, 'Stripe Webhook Worker', 'codex', 'full-access', 'default',
             NULL, '2026-12-19T00:00:00.000Z', '2026-12-25T01:00:00.000Z', NULL, NULL,
-            '{"lineage":{"parentThreadId":"root-1"}}'
+            '{"lineage":{"parentThreadId":"root-1","relationshipToParent":"subagent"}}'
+          ),
+          (
+            'fork-1', ${projectId}, 'Exploratory Fork', 'codex', 'full-access', 'default',
+            NULL, '2026-12-19T00:00:00.000Z', '2026-12-25T01:30:00.000Z', NULL, NULL,
+            '{"lineage":{"parentThreadId":"root-1","relationshipToParent":"fork"}}'
+          ),
+          (
+            'side-1', ${projectId}, 'Side Chat', 'codex', 'full-access', 'default',
+            NULL, '2026-12-19T00:00:00.000Z', '2026-12-25T01:45:00.000Z', NULL, NULL,
+            '{"lineage":{"parentThreadId":"root-1","relationshipToParent":"fork","sideChat":true}}'
           ),
           (
             'deleted-1', ${projectId}, 'Removed Draft', 'codex', 'full-access', 'default',
             NULL, '2026-12-19T00:00:00.000Z', '2026-12-25T02:00:00.000Z', NULL, '2026-12-25T02:00:00.000Z',
-            '{"lineage":{"parentThreadId":"root-1"}}'
+            '{"lineage":{"parentThreadId":"root-1","relationshipToParent":"subagent"}}'
           )
       `;
 
@@ -124,6 +134,8 @@ describe("RoadmapStore", () => {
         expect(nodes.map((node) => ({ id: node.threadId, parent: node.parentThreadId }))).toEqual([
           { id: ThreadId.make("root-1"), parent: null },
           { id: ThreadId.make("child-1"), parent: ThreadId.make("root-1") },
+          { id: ThreadId.make("fork-1"), parent: null },
+          { id: ThreadId.make("side-1"), parent: null },
         ]);
       }).pipe(Effect.provide(layerTest)),
   );

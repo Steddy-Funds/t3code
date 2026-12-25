@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, Link2Icon, PencilIcon, Trash2Icon } from "lucide-react";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -132,6 +132,7 @@ export function RoadmapGantt({
   readonly onDeleteInitiative: (initiative: RoadmapInitiativeSummary) => void;
 }) {
   const gt = useGT();
+  const [confirmDeleteId, setConfirmDeleteId] = useState<RoadmapInitiativeId | null>(null);
   const geometry = buildGanttTimelineGeometry({
     initiatives,
     todayIso,
@@ -214,6 +215,27 @@ export function RoadmapGantt({
         <div className="relative flex flex-col">
           <div
             aria-hidden
+            data-testid="roadmap-shared-grid"
+            className="pointer-events-none absolute top-0 bottom-0 z-0"
+            style={{
+              left: "var(--gantt-label-w)",
+              width: `${geometry.totalWidthPx}px`,
+            }}
+          >
+            {geometry.tickColumns.map((column) => (
+              <div
+                key={column.key}
+                className={cn(
+                  "absolute top-0 bottom-0 border-r border-border/25",
+                  column.isWeekend && "bg-muted/15",
+                )}
+                style={{ left: `${column.leftPx}px`, width: `${column.widthPx}px` }}
+              />
+            ))}
+          </div>
+
+          <div
+            aria-hidden
             data-testid="roadmap-today-line"
             className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-primary/70"
             style={{ left: `calc(var(--gantt-label-w) + ${geometry.todayOffsetPx}px)` }}
@@ -282,49 +304,80 @@ export function RoadmapGantt({
                       {initiative.title}
                     </SharedTooltipTrigger>
 
-                    <div className="pointer-events-none absolute right-2.5 z-10 flex items-center gap-0.5 rounded-sm bg-background/95 ps-1 opacity-0 transition-opacity group-hover/init-row:pointer-events-auto group-hover/init-row:opacity-100 group-focus-within/init-row:pointer-events-auto group-focus-within/init-row:opacity-100">
+                    <div
+                      className={cn(
+                        "absolute right-2.5 z-10 flex items-center gap-0.5 rounded-sm bg-background/95 ps-1 transition-opacity",
+                        confirmDeleteId === initiative.id
+                          ? "pointer-events-auto opacity-100"
+                          : "pointer-events-none opacity-0 group-hover/init-row:pointer-events-auto group-hover/init-row:opacity-100 group-focus-within/init-row:pointer-events-auto group-focus-within/init-row:opacity-100",
+                      )}
+                    >
                       {canOperate ? (
-                        <>
-                          <SharedTooltipTrigger
-                            label={<T>Manage threads</T>}
-                            render={
-                              <Button
-                                aria-label={gt`Manage threads for ${{ title: initiative.title }}`}
-                                size="icon-micro"
-                                variant="ghost-muted"
-                                onClick={() => onEditInitiative(initiative)}
-                              />
-                            }
-                          >
-                            <Link2Icon />
-                          </SharedTooltipTrigger>
-                          <SharedTooltipTrigger
-                            label={<T>Edit initiative</T>}
-                            render={
-                              <Button
-                                aria-label={gt`Edit ${{ title: initiative.title }}`}
-                                size="icon-micro"
-                                variant="ghost-muted"
-                                onClick={() => onEditInitiative(initiative)}
-                              />
-                            }
-                          >
-                            <PencilIcon />
-                          </SharedTooltipTrigger>
-                          <SharedTooltipTrigger
-                            label={<T>Delete initiative</T>}
-                            render={
-                              <Button
-                                aria-label={gt`Delete ${{ title: initiative.title }}`}
-                                size="icon-micro"
-                                variant="ghost-destructive"
-                                onClick={() => onDeleteInitiative(initiative)}
-                              />
-                            }
-                          >
-                            <Trash2Icon />
-                          </SharedTooltipTrigger>
-                        </>
+                        confirmDeleteId === initiative.id ? (
+                          <>
+                            <Button
+                              aria-label={gt`Confirm delete ${{ title: initiative.title }}`}
+                              size="micro"
+                              variant="destructive"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onDeleteInitiative(initiative);
+                              }}
+                            >
+                              <T>Delete</T>
+                            </Button>
+                            <Button
+                              aria-label={gt`Cancel delete ${{ title: initiative.title }}`}
+                              size="micro"
+                              variant="ghost"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              <T>Cancel</T>
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <SharedTooltipTrigger
+                              label={<T>Manage threads</T>}
+                              render={
+                                <Button
+                                  aria-label={gt`Manage threads for ${{ title: initiative.title }}`}
+                                  size="icon-micro"
+                                  variant="ghost-muted"
+                                  onClick={() => onEditInitiative(initiative)}
+                                />
+                              }
+                            >
+                              <Link2Icon />
+                            </SharedTooltipTrigger>
+                            <SharedTooltipTrigger
+                              label={<T>Edit initiative</T>}
+                              render={
+                                <Button
+                                  aria-label={gt`Edit ${{ title: initiative.title }}`}
+                                  size="icon-micro"
+                                  variant="ghost-muted"
+                                  onClick={() => onEditInitiative(initiative)}
+                                />
+                              }
+                            >
+                              <PencilIcon />
+                            </SharedTooltipTrigger>
+                            <SharedTooltipTrigger
+                              label={<T>Delete initiative</T>}
+                              render={
+                                <Button
+                                  aria-label={gt`Delete ${{ title: initiative.title }}`}
+                                  size="icon-micro"
+                                  variant="ghost-destructive"
+                                  onClick={() => setConfirmDeleteId(initiative.id)}
+                                />
+                              }
+                            >
+                              <Trash2Icon />
+                            </SharedTooltipTrigger>
+                          </>
+                        )
                       ) : null}
                     </div>
 
@@ -339,25 +392,17 @@ export function RoadmapGantt({
                     className="relative shrink-0"
                     style={{ width: `${geometry.totalWidthPx}px` }}
                   >
-                    {geometry.tickColumns.map((column) => (
-                      <div
-                        key={column.key}
-                        aria-hidden
-                        className={cn(
-                          "pointer-events-none absolute top-0 bottom-0 border-r border-border/30",
-                          column.isWeekend && "bg-muted/20",
-                        )}
-                        style={{ left: `${column.leftPx}px`, width: `${column.widthPx}px` }}
-                      />
-                    ))}
-
                     <button
                       type="button"
                       onClick={() => onToggleCollapse(initiative.id)}
                       data-testid={`roadmap-initiative-bar-${initiative.id}`}
+                      data-clipped-start={initBar.clippedStart ? "true" : undefined}
+                      data-clipped-end={initBar.clippedEnd ? "true" : undefined}
                       className={cn(
                         "absolute top-2 bottom-2 flex cursor-pointer items-center overflow-hidden rounded-md border px-2 text-left transition-colors hover:brightness-95 dark:hover:brightness-110",
                         initiativeBarTrackClass(initiative.status),
+                        initBar.clippedStart && "rounded-s-none border-dashed",
+                        initBar.clippedEnd && "rounded-e-none border-dashed",
                       )}
                       style={{ left: `${initBar.leftPx}px`, width: `${initBar.widthPx}px` }}
                     >
@@ -449,26 +494,15 @@ export function RoadmapGantt({
                             className="relative shrink-0"
                             style={{ width: `${geometry.totalWidthPx}px` }}
                           >
-                            {geometry.tickColumns.map((column) => (
-                              <div
-                                key={column.key}
-                                aria-hidden
-                                className={cn(
-                                  "pointer-events-none absolute top-0 bottom-0 border-r border-border/25",
-                                  column.isWeekend && "bg-muted/15",
-                                )}
-                                style={{
-                                  left: `${column.leftPx}px`,
-                                  width: `${column.widthPx}px`,
-                                }}
-                              />
-                            ))}
-
                             <div
                               data-testid={`roadmap-thread-bar-${thread.threadId}`}
+                              data-clipped-start={threadBar.clippedStart ? "true" : undefined}
+                              data-clipped-end={threadBar.clippedEnd ? "true" : undefined}
                               className={cn(
                                 "absolute top-2 bottom-2 flex items-center rounded-sm border",
                                 threadBarTrackClass(thread.status),
+                                threadBar.clippedStart && "rounded-s-none border-dashed",
+                                threadBar.clippedEnd && "rounded-e-none border-dashed",
                               )}
                               style={{
                                 left: `${threadBar.leftPx}px`,

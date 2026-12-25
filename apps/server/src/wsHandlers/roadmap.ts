@@ -17,6 +17,10 @@ export const roadmapHandlers = Effect.gen(function* () {
       Effect.annotateCurrentSpan({ "thread.id": input.threadId }).pipe(
         Effect.andThen(roadmap.updateThreadProgress(input)),
       ),
+    [WS_METHODS.roadmapAddCheckpoint]: (input) =>
+      Effect.annotateCurrentSpan({ "thread.id": input.threadId }).pipe(
+        Effect.andThen(roadmap.addCheckpoint(input)),
+      ),
     [WS_METHODS.roadmapToggleCheckpoint]: (input) =>
       Effect.annotateCurrentSpan({
         "thread.id": input.threadId,

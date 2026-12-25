@@ -13,7 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -45,9 +45,7 @@ const ThreadProgressUpdateTool = Tool.make("t3_thread_progress_update", {
     targetDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
   }),
   success: ThreadProgressRollup,
-})
-  .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+}).annotate(Tool.Destructive, false);
 
 const ThreadProgressGetTool = Tool.make("t3_thread_progress_get", {
   ...shared,
@@ -92,9 +90,7 @@ const RoadmapManageTool = Tool.make("t3_roadmap_manage", {
     initiatives: Schema.optionalKey(Schema.Array(RoadmapInitiativeSummary)),
     deleted: Schema.optionalKey(Schema.Boolean),
   }),
-})
-  .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+}).annotate(Tool.Destructive, false);
 
 export const RoadmapToolkit = Toolkit.make(
   ThreadProgressUpdateTool,

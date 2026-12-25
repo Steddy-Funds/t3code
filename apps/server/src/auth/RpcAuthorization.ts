@@ -298,6 +298,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.roadmapSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.roadmapGetThreadProgress]: AuthOrchestrationReadScope,
   [WS_METHODS.roadmapUpdateThreadProgress]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapAddCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapToggleCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapUpsertInitiative]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapDeleteInitiative]: AuthOrchestrationOperateScope,

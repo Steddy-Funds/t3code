@@ -98,9 +98,12 @@ export function RoadmapInitiativeDialog(props: {
     props.initialInitiative?.status ?? "active",
   );
   const [scoreLabel, setScoreLabel] = useState(props.initialInitiative?.scoreLabel ?? "");
-  const [selectedThreadIds, setSelectedThreadIds] = useState<ReadonlyArray<ThreadId>>(
-    props.initialInitiative?.registeredThreadIds ?? [],
+  const availableThreadIdSet = new Set(props.threads.map((thread) => thread.id));
+  const initialSelectedIds = (props.initialInitiative?.registeredThreadIds ?? []).filter((id) =>
+    availableThreadIdSet.has(id),
   );
+  const [selectedThreadIds, setSelectedThreadIds] =
+    useState<ReadonlyArray<ThreadId>>(initialSelectedIds);
   const [threadSearch, setThreadSearch] = useState("");
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
 
@@ -112,7 +115,7 @@ export function RoadmapInitiativeDialog(props: {
     setTargetDate(props.initialInitiative?.targetDate ?? addCalendarDays(props.todayIso, 28));
     setStatus(props.initialInitiative?.status ?? "active");
     setScoreLabel(props.initialInitiative?.scoreLabel ?? "");
-    setSelectedThreadIds(props.initialInitiative?.registeredThreadIds ?? []);
+    setSelectedThreadIds(initialSelectedIds);
     setThreadSearch("");
     setAttemptedSubmit(false);
   }

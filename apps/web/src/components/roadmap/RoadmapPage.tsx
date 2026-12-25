@@ -2,7 +2,6 @@ import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
   formatScoreNumber,
-  formatScoreUnit,
   type IsoCalendarDate,
   type RoadmapInitiativeId,
   type RoadmapInitiativeSummary,
@@ -13,7 +12,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { CalendarRangeIcon, PlusIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
@@ -39,7 +38,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import type { GanttZoomLevel } from "./ganttMath";
+import { getLocalTodayIsoDate, msUntilNextLocalMidnight, type GanttZoomLevel } from "./ganttMath";
 import { RoadmapGantt } from "./RoadmapGantt";
 import {
   RoadmapInitiativeDialog,
@@ -47,7 +46,26 @@ import {
   type RoadmapSelectableThread,
 } from "./RoadmapInitiativeDialog";
 
-const FALLBACK_TODAY_ISO: IsoCalendarDate = "2026-12-25";
+function subscribeLocalToday(onStoreChange: () => void): () => void {
+  let timerId: number | undefined;
+  const scheduleNextMidnight = () => {
+    timerId = window.setTimeout(() => {
+      onStoreChange();
+      scheduleNextMidnight();
+    }, msUntilNextLocalMidnight());
+  };
+  const onFocusOrVisible = () => {
+    onStoreChange();
+  };
+  scheduleNextMidnight();
+  window.addEventListener("focus", onFocusOrVisible);
+  document.addEventListener("visibilitychange", onFocusOrVisible);
+  return () => {
+    if (timerId !== undefined) window.clearTimeout(timerId);
+    window.removeEventListener("focus", onFocusOrVisible);
+    document.removeEventListener("visibilitychange", onFocusOrVisible);
+  };
+}
 
 export function RoadmapPage() {
   const gt = useGT();
@@ -83,14 +101,15 @@ export function RoadmapPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingInitiative, setEditingInitiative] = useState<RoadmapInitiativeSummary | null>(null);
   const [saving, setSaving] = useState(false);
+  const todayIso: IsoCalendarDate = useSyncExternalStore(
+    subscribeLocalToday,
+    getLocalTodayIsoDate,
+    getLocalTodayIsoDate,
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const todayIso: IsoCalendarDate =
-    snapshot !== null && snapshot.generatedAt.length >= 10
-      ? snapshot.generatedAt.slice(0, 10)
-      : FALLBACK_TODAY_ISO;
-
   const initiatives = snapshot?.initiatives ?? [];
+  const summaryTotals = snapshot?.summaryTotals ?? [];
   const progressByThreadId = new Map<ThreadId, ThreadProgressRollup>();
   for (const rollup of snapshot?.threadProgress ?? []) {
     progressByThreadId.set(rollup.threadId, rollup);
@@ -110,11 +129,6 @@ export function RoadmapPage() {
       parentThreadId: thread.lineage.parentThreadId,
       projectName: projectNameById.get(thread.projectId) ?? null,
     }));
-
-  const totalPoints = initiatives.reduce((sum, item) => sum + item.pointsTotal, 0);
-  const completedPoints = initiatives.reduce((sum, item) => sum + item.pointsCompleted, 0);
-  const overallPercent =
-    totalPoints > 0 ? Math.min(100, Math.round((completedPoints / totalPoints) * 100)) : 0;
 
   const handleScrollToToday = () => {
     const scroller = scrollContainerRef.current;
@@ -221,14 +235,14 @@ export function RoadmapPage() {
                 </span>
               </WorkspaceBreadcrumbItem>
             </WorkspaceBreadcrumb>
-            {initiatives.length > 0 ? (
-              <Badge size="sm" variant="secondary">
+            {summaryTotals.map((total) => (
+              <Badge key={total.unit} size="sm" variant="secondary">
                 <span className="tabular-nums">
-                  {formatScoreNumber(completedPoints)} / {formatScoreNumber(totalPoints)}{" "}
-                  {formatScoreUnit(null)} · {overallPercent}%
+                  {formatScoreNumber(total.pointsCompleted)} /{" "}
+                  {formatScoreNumber(total.pointsTotal)} {total.unit} · {total.percent}%
                 </span>
               </Badge>
-            ) : null}
+            ))}
           </div>
 
           <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">

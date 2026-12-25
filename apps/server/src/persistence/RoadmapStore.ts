@@ -44,6 +44,7 @@ export class RoadmapStore extends Context.Service<
       record: ThreadProgressRecord,
     ) => Effect.Effect<void, RoadmapStoreError>;
     readonly deleteThreadProgress: (threadId: ThreadId) => Effect.Effect<void, RoadmapStoreError>;
+    readonly pruneDeletedThread: (threadId: ThreadId) => Effect.Effect<void, RoadmapStoreError>;
     readonly listInitiatives: Effect.Effect<
       ReadonlyArray<RoadmapInitiativeRecord>,
       RoadmapStoreError
@@ -277,6 +278,7 @@ const make = Effect.gen(function* () {
         project_id AS "projectId",
         CASE
           WHEN json_valid(payload_json)
+            AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
             AND json_type(payload_json, '$.lineage.parentThreadId') = 'text'
           THEN json_extract(payload_json, '$.lineage.parentThreadId')
           ELSE NULL
@@ -350,6 +352,17 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM thread_progress WHERE thread_id = ${threadId}`;
       },
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.deleteThreadProgress")),
+    ),
+    pruneDeletedThread: Effect.fn("RoadmapStore.pruneDeletedThread")(
+      function* (threadId) {
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM thread_progress WHERE thread_id = ${threadId}`;
+            yield* sql`DELETE FROM roadmap_initiative_threads WHERE thread_id = ${threadId}`;
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("RoadmapStore.pruneDeletedThread")),
     ),
     listInitiatives: Effect.gen(function* () {
       const headers = yield* listInitiativeHeaderRows(undefined);

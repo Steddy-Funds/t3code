@@ -133,6 +133,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
   [WS_METHODS.roadmapUpdateThreadProgress]: AuthOrchestrationOperateScope,
+  [WS_METHODS.roadmapAddCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapToggleCheckpoint]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapUpsertInitiative]: AuthOrchestrationOperateScope,
   [WS_METHODS.roadmapDeleteInitiative]: AuthOrchestrationOperateScope,

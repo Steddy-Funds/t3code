@@ -86,7 +86,7 @@ export function ThreadProgressHeader(props: {
   const toggleCheckpoint = useOrchestrationCommand(roadmapEnvironment.toggleCheckpoint, {
     reportFailure: false,
   });
-  const updateThreadProgress = useOrchestrationCommand(roadmapEnvironment.updateThreadProgress, {
+  const addCheckpoint = useOrchestrationCommand(roadmapEnvironment.addCheckpoint, {
     reportFailure: false,
   });
 
@@ -125,25 +125,13 @@ export function ThreadProgressHeader(props: {
     const parsedPoints = Number(newPoints);
     if (trimmed.length === 0 || !Number.isFinite(parsedPoints) || parsedPoints < 0) return;
     setSavingCheckpoint(true);
-    const nextCheckpoints = [
-      ...rollup.checkpoints.map((cp) => ({
-        id: cp.id,
-        label: cp.label,
-        points: cp.points,
-        done: cp.done,
-      })),
-      {
-        label: trimmed,
-        points: parsedPoints,
-        done: false,
-      },
-    ];
-    const result = await updateThreadProgress({
+    const result = await addCheckpoint({
       environmentId: props.environmentId,
       input: {
         threadId: props.threadId,
-        managed: true,
-        checkpoints: nextCheckpoints,
+        label: trimmed,
+        points: parsedPoints,
+        done: false,
       },
     });
     setSavingCheckpoint(false);

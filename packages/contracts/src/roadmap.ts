@@ -194,9 +194,18 @@ export const RoadmapInitiativeSummary = Schema.Struct({
 });
 export type RoadmapInitiativeSummary = typeof RoadmapInitiativeSummary.Type;
 
+export const RoadmapScoreUnitTotal = Schema.Struct({
+  unit: TrimmedNonEmptyString,
+  pointsTotal: NonNegativeScore,
+  pointsCompleted: NonNegativeScore,
+  percent: ProgressPercent,
+});
+export type RoadmapScoreUnitTotal = typeof RoadmapScoreUnitTotal.Type;
+
 export const RoadmapSnapshot = Schema.Struct({
   threadProgress: Schema.Array(ThreadProgressRollup),
   initiatives: Schema.Array(RoadmapInitiativeSummary),
+  summaryTotals: Schema.Array(RoadmapScoreUnitTotal),
   generatedAt: IsoDateTime,
 });
 export type RoadmapSnapshot = typeof RoadmapSnapshot.Type;
@@ -218,6 +227,14 @@ export const RoadmapUpdateThreadProgressInput = Schema.Struct({
   targetDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
 });
 export type RoadmapUpdateThreadProgressInput = typeof RoadmapUpdateThreadProgressInput.Type;
+
+export const RoadmapAddCheckpointInput = Schema.Struct({
+  threadId: ThreadId,
+  label: TrimmedNonEmptyString,
+  points: NonNegativeScore,
+  done: Schema.optionalKey(Schema.Boolean),
+});
+export type RoadmapAddCheckpointInput = typeof RoadmapAddCheckpointInput.Type;
 
 export const RoadmapToggleCheckpointInput = Schema.Struct({
   threadId: ThreadId,

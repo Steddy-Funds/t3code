@@ -13,6 +13,7 @@ import {
   computeCheckpointDotOffsets,
   dayNumberToIsoDate,
   isoDateToDayNumber,
+  localDateToIsoCalendarDate,
 } from "./ganttMath";
 
 const sampleInitiative: RoadmapInitiativeSummary = {
@@ -96,5 +97,30 @@ describe("ganttMath", () => {
     expect(dots[0]!.leftPercent).toBeGreaterThan(0);
     expect(dots[1]!.leftPercent).toBeCloseTo(50, 1);
     expect(dots[2]!.leftPercent).toBeLessThan(100);
+  });
+
+  it("clamps extreme outlier dates to a bounded window and reports clipped bars", () => {
+    const outlier: RoadmapInitiativeSummary = {
+      ...sampleInitiative,
+      startDate: "0001-01-01",
+      targetDate: "9999-12-31",
+    };
+    for (const zoom of ["days", "weeks", "months"] as const) {
+      const geometry = buildGanttTimelineGeometry({
+        initiatives: [outlier],
+        todayIso: "2026-12-25",
+        zoom,
+      });
+      expect(geometry.tickColumns.length).toBeLessThanOrEqual(400);
+      const placement = computeBarPlacement(geometry, outlier.startDate, outlier.targetDate);
+      expect(placement.clippedStart).toBe(true);
+      expect(placement.clippedEnd).toBe(true);
+      expect(placement.widthPx).toBeGreaterThan(0);
+    }
+  });
+
+  it("formats local calendar date from local Date components without UTC day shift", () => {
+    expect(localDateToIsoCalendarDate(new Date(2026, 11, 25, 23, 30, 0))).toBe("2026-12-25");
+    expect(localDateToIsoCalendarDate(new Date(2027, 0, 1, 0, 5, 0))).toBe("2027-01-01");
   });
 });

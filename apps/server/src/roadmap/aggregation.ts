@@ -1,4 +1,5 @@
 import {
+  formatScoreUnit,
   isValidIsoCalendarDate,
   type IsoCalendarDate,
   type IsoDateTime,
@@ -7,6 +8,7 @@ import {
   type RoadmapInitiativeRecord,
   type RoadmapInitiativeSummary,
   type RoadmapInitiativeThreadBar,
+  type RoadmapScoreUnitTotal,
   type RoadmapSnapshot,
   type ThreadId,
   type ThreadProgressChildContribution,
@@ -33,8 +35,10 @@ function computeProgressPercent(
   if (pointsTotal <= 0) {
     return status === "completed" ? 100 : 0;
   }
+  if (pointsCompleted <= 0) return 0;
+  if (pointsCompleted >= pointsTotal) return 100;
   const raw = Math.round((pointsCompleted / pointsTotal) * 100);
-  return Math.max(0, Math.min(100, raw));
+  return Math.max(0, Math.min(99, raw));
 }
 
 function isoDatePrefix(iso: string | null | undefined): IsoCalendarDate | null {
@@ -106,20 +110,21 @@ function collectSubtreeIds(
 }
 
 export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot {
-  const progressById = new Map<ThreadId, ThreadProgressRecord>();
-  for (const record of input.progressRecords) {
-    progressById.set(record.threadId, record);
-  }
-
   const nodeById = new Map<ThreadId, ThreadLineageNode>();
   for (const node of input.threadNodes) {
     nodeById.set(node.threadId, node);
   }
 
+  const progressById = new Map<ThreadId, ThreadProgressRecord>();
+  for (const record of input.progressRecords) {
+    if (!nodeById.has(record.threadId)) continue;
+    progressById.set(record.threadId, record);
+  }
+
   const childrenByParent = new Map<ThreadId, Array<ThreadId>>();
   for (const node of input.threadNodes) {
     const parentId = node.parentThreadId;
-    if (parentId === null || parentId === node.threadId) continue;
+    if (parentId === null || parentId === node.threadId || !nodeById.has(parentId)) continue;
     const list = childrenByParent.get(parentId);
     if (list === undefined) {
       childrenByParent.set(parentId, [node.threadId]);
@@ -140,6 +145,7 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
 
   for (const initiative of input.initiatives) {
     for (const registeredId of initiative.registeredThreadIds) {
+      if (!nodeById.has(registeredId)) continue;
       const reachable = collectSubtreeIds(registeredId, childrenByParent);
       for (const threadId of reachable) {
         addThreadInitiative(threadId, initiative.id);
@@ -148,11 +154,11 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
   }
 
   const candidateThreadIds = new Set<ThreadId>();
-  for (const record of input.progressRecords) {
+  for (const record of progressById.values()) {
     candidateThreadIds.add(record.threadId);
     let cursor = nodeById.get(record.threadId)?.parentThreadId ?? null;
     const seenAncestors = new Set<ThreadId>([record.threadId]);
-    while (cursor !== null && !seenAncestors.has(cursor)) {
+    while (cursor !== null && nodeById.has(cursor) && !seenAncestors.has(cursor)) {
       seenAncestors.add(cursor);
       candidateThreadIds.add(cursor);
       cursor = nodeById.get(cursor)?.parentThreadId ?? null;
@@ -160,6 +166,7 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
   }
   for (const initiative of input.initiatives) {
     for (const registeredId of initiative.registeredThreadIds) {
+      if (!nodeById.has(registeredId)) continue;
       for (const threadId of collectSubtreeIds(registeredId, childrenByParent)) {
         candidateThreadIds.add(threadId);
       }
@@ -196,7 +203,7 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
 
       managedCount += 1;
       pointsTotal += record.pointsTotal;
-      pointsCompleted += record.pointsCompleted;
+      pointsCompleted += Math.min(record.pointsCompleted, record.pointsTotal);
       checkpointsTotal += record.checkpoints.length;
       checkpointsCompleted += record.checkpoints.filter((cp) => cp.done).length;
       managedStatuses.push(record.status);
@@ -324,12 +331,26 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
     .filter((rollup) => rollup.hasScore || rollup.initiativeIds.length > 0)
     .toSorted((a, b) => a.threadId.localeCompare(b.threadId));
 
+  const allInitiativeUnionThreads = new Set<ThreadId>();
+  const initiativeFallbackLabelsByThread = new Map<ThreadId, Set<string>>();
+
   const initiatives: Array<RoadmapInitiativeSummary> = input.initiatives.map((initiative) => {
-    const registeredSet = new Set<ThreadId>(initiative.registeredThreadIds);
+    const registeredSet = new Set<ThreadId>(
+      initiative.registeredThreadIds.filter((id) => nodeById.has(id)),
+    );
     const unionThreads = new Set<ThreadId>();
     for (const registeredId of registeredSet) {
       for (const id of getSubtree(registeredId)) {
         unionThreads.add(id);
+        allInitiativeUnionThreads.add(id);
+        if (initiative.scoreLabel !== null) {
+          const labels = initiativeFallbackLabelsByThread.get(id);
+          if (labels === undefined) {
+            initiativeFallbackLabelsByThread.set(id, new Set([initiative.scoreLabel]));
+          } else {
+            labels.add(initiative.scoreLabel);
+          }
+        }
       }
     }
 
@@ -427,9 +448,51 @@ export function computeRoadmapSnapshot(input: AggregationInput): RoadmapSnapshot
     };
   });
 
+  const totalsByUnitMap = new Map<
+    string,
+    { pointsTotal: number; pointsCompleted: number; statuses: Array<ProgressStatus> }
+  >();
+  for (const threadId of allInitiativeUnionThreads) {
+    const record = progressById.get(threadId);
+    if (record === undefined || !record.managed) continue;
+    const fallbackLabels = initiativeFallbackLabelsByThread.get(threadId);
+    const singleFallback =
+      fallbackLabels !== undefined && fallbackLabels.size === 1 ? [...fallbackLabels][0]! : null;
+    const unit = formatScoreUnit(record.scoreLabel ?? singleFallback);
+    const bucket = totalsByUnitMap.get(unit) ?? {
+      pointsTotal: 0,
+      pointsCompleted: 0,
+      statuses: [],
+    };
+    bucket.pointsTotal += record.pointsTotal;
+    bucket.pointsCompleted += Math.min(record.pointsCompleted, record.pointsTotal);
+    bucket.statuses.push(record.status);
+    totalsByUnitMap.set(unit, bucket);
+  }
+
+  const summaryTotals: Array<RoadmapScoreUnitTotal> = [...totalsByUnitMap.entries()]
+    .toSorted(([a], [b]) => (a === "pts" ? -1 : b === "pts" ? 1 : a.localeCompare(b)))
+    .map(([unit, bucket]) => {
+      const pointsTotal = roundScore(bucket.pointsTotal);
+      const pointsCompleted = roundScore(bucket.pointsCompleted);
+      const status = deriveAggregateStatus(
+        undefined,
+        bucket.statuses,
+        pointsCompleted,
+        pointsTotal,
+      );
+      return {
+        unit,
+        pointsTotal,
+        pointsCompleted,
+        percent: computeProgressPercent(pointsCompleted, pointsTotal, status),
+      };
+    });
+
   return {
     threadProgress,
     initiatives,
+    summaryTotals,
     generatedAt: input.nowIso,
   };
 }

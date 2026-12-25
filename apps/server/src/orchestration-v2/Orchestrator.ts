@@ -3060,16 +3060,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
       .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
 
+  const KEPT_KEY_PAUSE_MS = 60_000;
   const queuesBehindWork = new Set<ThreadId>();
   const serverScope = yield* Effect.scope;
-  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+  const startQueueAfterWork = (
+    threadId: ThreadId,
+    limited: OrchestrationV2Run,
+    every: Duration.Input = "5 seconds",
+  ) =>
     Effect.suspend(() => {
       if (queuesBehindWork.has(threadId)) return Effect.void;
       queuesBehindWork.add(threadId);
       return projectionStore.canStartQueuedRun(threadId).pipe(
         Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
         Effect.orElseSucceed(() => false),
-        Effect.delay("5 seconds"),
+        Effect.delay(every),
         Effect.repeat({ while: (isBusy) => isBusy }),
         Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
         Effect.andThen(startQueue(threadId)),
@@ -3108,6 +3113,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
     if (name === (limited.gatewayKey ?? "own")) return false;
     const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (limited.keptGatewayKey) {
+      const allRuns = yield* projectionStore.getThreadRecords(thread.id, ["runs"]).pipe(
+        Effect.map((records) => records.runs),
+        Effect.orElseSucceed(() => runs),
+      );
+      const before = latestExecutedRun(
+        allRuns.filter((run) => run.providerInstanceId === instanceId && run.id !== limited.id),
+      );
+      if (before?.keptGatewayKey && before.status === "failed") return false;
+      const endedAt = limited.completedAt ?? limited.requestedAt;
+      const since = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt);
+      if (isBusy || since < KEPT_KEY_PAUSE_MS) {
+        yield* startQueueAfterWork(thread.id, limited, KEPT_KEY_PAUSE_MS);
+        return false;
+      }
+    }
     if (!isBusy) return true;
     yield* startQueueAfterWork(thread.id, limited);
     return false;

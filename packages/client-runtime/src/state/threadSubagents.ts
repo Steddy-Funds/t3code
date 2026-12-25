@@ -20,7 +20,9 @@ import {
   projectedSubagentsToRuntime,
   type SubagentWorkflowGroup,
 } from "./subagentRuntime.ts";
-import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
+import { threadKey } from "./entities.ts";
+import { type AgentTree, selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
+import type { AgentLineageNode } from "./threadShell.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -262,6 +264,34 @@ export function normalizeSubagentStatus(
     : "idle";
 }
 
+/** The status a row shows. The tree says whether an agent is at work, as in every agent count. */
+function agentStatus(
+  status: OrchestrationV2TurnItemStatus,
+  agent: AgentTree<AgentLineageNode> | undefined,
+): OrchestrationV2TurnItemStatus {
+  if (agent === undefined) return status;
+  if (agent.lastSeenWorking) return "idle";
+  if (agent.working) return isOrchestrationV2WorkActive(status) ? status : "running";
+  return agent.live > 0 ? "waiting" : status;
+}
+
+/** A record in another state than it recorded; its times and result belong to the earlier run. */
+function subagentWithStatus(
+  subagent: Subagent,
+  status: OrchestrationV2TurnItemStatus,
+  shell: OrchestrationV2ThreadShell | null,
+): Subagent {
+  if (isOrchestrationV2WorkActive(subagent.status)) return { ...subagent, status };
+  const { progress: _progress, ...rest } = subagent;
+  return {
+    ...rest,
+    status,
+    startedAt: shell?.activityRunStartedAt ?? null,
+    completedAt: null,
+    result: null,
+  };
+}
+
 function shellSubagentStatus(
   shell: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">,
 ): OrchestrationV2TurnItemStatus {
@@ -398,6 +428,16 @@ export function resolveOverviewSubagentStopTarget(input: {
   return null;
 }
 
+export interface OverviewRemoteAgent {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  /** The environment's name. */
+  readonly label: string;
+  readonly title?: string | undefined;
+  /** Null when this client does not hold the thread. */
+  readonly shell: OrchestrationV2ThreadShell | null;
+}
+
 export interface ThreadSubagentOverviewRow {
   readonly key: string;
   readonly depth: number;
@@ -406,16 +446,42 @@ export interface ThreadSubagentOverviewRow {
   readonly subagent: Subagent | null;
   readonly rawSubagent: Subagent | null;
   readonly childShell: OrchestrationV2ThreadShell | null;
+  /** Set for an agent that runs in another environment; it has no `childThreadId` or `childShell`. */
+  readonly remote: OverviewRemoteAgent | null;
   readonly workflowGroup: SubagentWorkflowGroup | null;
   readonly stopTarget: OverviewSubagentStopTarget | null;
   readonly status: OrchestrationV2TurnItemStatus;
   readonly active: boolean;
+  /** Counts as a live agent. One that only waits on its own agents is active, but not working. */
+  readonly working: boolean;
+  /** Was at work when its environment was last reached. */
+  readonly offline: boolean;
   readonly subtreeActive: boolean;
   readonly childCount: number;
   readonly startedAt: DateTime.Utc | null;
   readonly completedAt: DateTime.Utc | null;
   readonly updatedAt: DateTime.Utc | null;
   readonly sortTimeMs: number;
+}
+
+/** A row as an agent record; one without a record shows what its thread or its parent knows. */
+export function overviewRowSubagent(row: ThreadSubagentOverviewRow) {
+  if (row.subagent !== null) return { ...row.subagent, status: row.status };
+  const shell = row.childShell ?? row.remote?.shell ?? null;
+  if (shell === null && row.remote === null) return null;
+  return {
+    threadId: row.parentThreadId,
+    childThreadId: row.childThreadId,
+    ...(row.remote === null ? {} : { remoteChild: row.remote }),
+    model: shell?.modelSelection.model ?? null,
+    ...(shell === null
+      ? {}
+      : { modelSelection: shell.modelSelection, providerInstanceId: shell.providerInstanceId }),
+    title: shell?.title || row.remote?.title || null,
+    prompt: "",
+    status: row.status,
+    result: null,
+  };
 }
 
 const DEFAULT_FOCUSED_SETTLED_SUBAGENT_LIMIT = 8;
@@ -436,8 +502,22 @@ export interface ThreadSubagentsOverview {
   >;
   readonly statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>;
   readonly totalCount: number;
+  /** Agents at work, as every agent count has them. */
   readonly liveCount: number;
   readonly settledCount: number;
+  /** Agents last seen at work in an environment out of reach; part of `totalCount` alone. */
+  readonly offlineCount: number;
+}
+
+type OverviewAgentTree = AgentTree<AgentLineageNode>;
+
+const remoteAgentKey = (ref: Pick<OverviewRemoteAgent, "environmentId" | "threadId">) =>
+  threadKey({ environmentId: ref.environmentId, threadId: ref.threadId });
+
+/** The thread an agent runs in, or null for one whose thread does not exist yet. */
+function agentTreeRef({ node, remote }: OverviewAgentTree) {
+  if (node !== null) return { environmentId: node.environmentId, threadId: node.thread.id };
+  return remote ?? null;
 }
 
 interface OverviewTreeNode {
@@ -481,7 +561,11 @@ export function partitionProjectionSubagents(
   projection: Pick<Projection, "runs" | "subagents"> | null | undefined,
 ) {
   if (projection == null) {
-    return { eligible: [] as Subagent[], rolledBackOnlyChildThreadIds: new Set<ThreadId>() };
+    return {
+      eligible: [] as Subagent[],
+      rolledBackOnlyChildThreadIds: new Set<ThreadId>(),
+      rolledBackOnlyRemoteKeys: new Set<string>(),
+    };
   }
   const rolledBackRunIds = new Set(
     projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
@@ -489,16 +573,21 @@ export function partitionProjectionSubagents(
   const eligible: Subagent[] = [];
   const kept = new Set<ThreadId>();
   const rolledBackOnly = new Set<ThreadId>();
+  const rolledBackOnlyRemoteKeys = new Set<string>();
   for (const subagent of projection.subagents) {
     if (subagent.runId !== null && rolledBackRunIds.has(subagent.runId)) {
       collectSubagentThreadIds(subagent, rolledBackOnly);
+      if (subagent.remoteChild) rolledBackOnlyRemoteKeys.add(remoteAgentKey(subagent.remoteChild));
       continue;
     }
     eligible.push(subagent);
     collectSubagentThreadIds(subagent, kept);
   }
   for (const threadId of kept) rolledBackOnly.delete(threadId);
-  return { eligible, rolledBackOnlyChildThreadIds: rolledBackOnly };
+  for (const { remoteChild } of eligible) {
+    if (remoteChild) rolledBackOnlyRemoteKeys.delete(remoteAgentKey(remoteChild));
+  }
+  return { eligible, rolledBackOnlyChildThreadIds: rolledBackOnly, rolledBackOnlyRemoteKeys };
 }
 
 /** Excludes child shells whose ancestor is only referenced by rolled-back runs. */
@@ -606,7 +695,11 @@ export function deriveThreadSubagentsOverview(input: {
   readonly currentThreadId: ThreadId;
   readonly projection: Pick<Projection, "runs" | "subagents"> | null | undefined;
   readonly shells: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly reopenedRemoteTaskIds?: ReadonlySet<NodeId> | undefined;
+  /**
+   * The thread's agents on every machine. It decides which agents are at work, as in the agent
+   * counts, and brings the ones other environments run.
+   */
+  readonly agentTree?: OverviewAgentTree | null | undefined;
   readonly isThreadHidden?: ((threadId: ThreadId) => boolean) | undefined;
   /** True once a settled family read backs `shells`, so a missing child shell means it is gone. */
   readonly childShellsComplete?: boolean | undefined;
@@ -624,7 +717,8 @@ export function deriveThreadSubagentsOverview(input: {
   const earlierLimit = includeEarlier
     ? Math.max(0, input.earlierLimit ?? Number.POSITIVE_INFINITY)
     : 0;
-  const { eligible, rolledBackOnlyChildThreadIds } = partitionProjectionSubagents(input.projection);
+  const { eligible, rolledBackOnlyChildThreadIds, rolledBackOnlyRemoteKeys } =
+    partitionProjectionSubagents(input.projection);
   const focusRunId = resolveFocusSubagentRunId(input.projection, eligible);
   const latestByChildThread = selectLatestSubagentsByChildThread(eligible);
   // Archived and deleted children leave the active shells, but the parent keeps its record. Only a
@@ -681,26 +775,47 @@ export function deriveThreadSubagentsOverview(input: {
     }
   }
 
+  const ownEnvironmentId = input.agentTree?.node?.environmentId;
+  const agentsByKey = new Map<string, OverviewAgentTree>();
+  /** Agents in other environments, by the local thread that started them. */
+  const agentsElsewhereByThreadId = new Map<ThreadId, OverviewAgentTree[]>();
+  const indexAgents = (parent: OverviewAgentTree, localPath: ReadonlyArray<ThreadId>) => {
+    for (const agent of parent.children) {
+      const ref = agentTreeRef(agent);
+      if (ref === null || agent.node?.thread.lineage.sideChat === true) continue;
+      agentsByKey.set(remoteAgentKey(ref), agent);
+      const parentId = localPath.at(-1);
+      if (ref.environmentId === ownEnvironmentId && parentId !== undefined) {
+        indexAgents(agent, [...localPath, ref.threadId]);
+        continue;
+      }
+      if (parentId !== undefined) {
+        const list = agentsElsewhereByThreadId.get(parentId);
+        if (list) list.push(agent);
+        else agentsElsewhereByThreadId.set(parentId, [agent]);
+        if (agent.live > 0) for (const id of localPath) activeSubtreeThreadIds.add(id);
+      }
+      indexAgents(agent, []);
+    }
+  };
+  if (input.agentTree != null) indexAgents(input.agentTree, [input.currentThreadId]);
+  // The parent lists every agent it started elsewhere; the tree leaves out the ones that are gone.
+  const goneRemoteKeys = new Set(
+    (input.agentTree?.node?.thread.remoteAgents ?? [])
+      .map(remoteAgentKey)
+      .filter((key) => !agentsByKey.has(key)),
+  );
+
   const latestByRemoteKey = new Map<string, Subagent>();
   const threadlessNative: Subagent[] = [];
   for (const subagent of eligible) {
     if (subagent.childThreadId !== null) continue;
     if (subagent.remoteChild !== undefined) {
-      let candidate: Subagent = subagent;
-      if (input.reopenedRemoteTaskIds?.has(subagent.id) === true) {
-        const { progress: _progress, ...rest } = subagent;
-        candidate = {
-          ...rest,
-          status: "running",
-          startedAt: null,
-          completedAt: null,
-          result: null,
-        };
-      }
-      const key = `${subagent.remoteChild.environmentId}:${subagent.remoteChild.threadId}`;
+      const key = remoteAgentKey(subagent.remoteChild);
+      if (goneRemoteKeys.has(key) && !isActiveSubagentStatus(subagent.status)) continue;
       const existing = latestByRemoteKey.get(key);
-      if (existing === undefined || isPreferredRemoteSubagent(candidate, existing)) {
-        latestByRemoteKey.set(key, candidate);
+      if (existing === undefined || isPreferredRemoteSubagent(subagent, existing)) {
+        latestByRemoteKey.set(key, subagent);
       }
       continue;
     }
@@ -807,39 +922,63 @@ export function deriveThreadSubagentsOverview(input: {
     readonly projected: Subagent | null;
     readonly workflowGroup?: SubagentWorkflowGroup | null;
     readonly launcherId?: NodeId | null;
+    readonly remote?: Omit<OverviewRemoteAgent, "shell">;
+    /** Set below an agent of another environment, where only the tree knows the children. */
+    readonly agent?: OverviewAgentTree | undefined;
   }): OverviewTreeNode => {
     const { childThreadId, projected } = params;
     if (childThreadId !== null) visited.add(childThreadId);
-    const childShell = childThreadId === null ? null : (shellsById.get(childThreadId) ?? null);
+    const agent =
+      params.agent ??
+      (childThreadId === null || ownEnvironmentId === undefined
+        ? undefined
+        : agentsByKey.get(threadKey({ environmentId: ownEnvironmentId, threadId: childThreadId })));
+    const agentShell =
+      (childThreadId === null ? undefined : shellsById.get(childThreadId)) ??
+      agent?.node?.thread ??
+      null;
+    const childShell = params.remote === undefined ? agentShell : null;
+    const remote = params.remote === undefined ? null : { ...params.remote, shell: agentShell };
     const workflowGroup =
       params.workflowGroup !== undefined
         ? params.workflowGroup
         : projected === null
           ? null
           : (workflowGroupsById.get(projected.id) ?? null);
-    const reconciled =
-      projected === null ? null : reconcileProjectedSubagentWithShell(projected, childShell);
-    const status = workflowGroup
+    const recorded =
+      projected === null ? null : reconcileProjectedSubagentWithShell(projected, agentShell);
+    const recordedStatus = workflowGroup
       ? normalizeSubagentStatus(workflowGroup.workflow.status)
-      : reconciled !== null
-        ? normalizeSubagentStatus(reconciled.status)
-        : childShell !== null
-          ? shellSubagentStatus(childShell)
+      : recorded !== null
+        ? normalizeSubagentStatus(recorded.status)
+        : agentShell !== null
+          ? shellSubagentStatus(agentShell)
           : "idle";
-    const active = isOrchestrationV2WorkActive(status);
+    const offline = workflowGroup === null && agent?.lastSeenWorking === true;
+    const status = workflowGroup ? recordedStatus : agentStatus(recordedStatus, agent);
+    // A finished agent whose own agents still work waits on them; its times stay those it recorded.
+    const onlyAwaits = agent?.working === false && !isOrchestrationV2WorkActive(recordedStatus);
+    const active = isOrchestrationV2WorkActive(status) && !onlyAwaits;
+    const reconciled =
+      recorded === null || workflowGroup || status === recordedStatus || (onlyAwaits && !offline)
+        ? recorded
+        : subagentWithStatus(recorded, status, agentShell);
     const startedAt =
-      reconciled !== null
-        ? reconciled.startedAt
-        : active
-          ? (childShell?.activityRunStartedAt ?? null)
-          : (childShell?.latestRunStartedAt ?? childShell?.createdAt ?? null);
-    const completedAt = active
-      ? null
-      : reconciled !== null
-        ? reconciled.completedAt
-        : (childShell?.latestRunCompletedAt ?? null);
+      offline || (onlyAwaits && status !== recordedStatus)
+        ? null
+        : reconciled !== null
+          ? reconciled.startedAt
+          : active
+            ? (agentShell?.activityRunStartedAt ?? null)
+            : (agentShell?.latestRunStartedAt ?? agentShell?.createdAt ?? null);
+    const completedAt =
+      active || offline
+        ? null
+        : reconciled !== null
+          ? reconciled.completedAt
+          : (agentShell?.latestRunCompletedAt ?? null);
     const updatedAt =
-      childShell?.updatedAt ??
+      agentShell?.updatedAt ??
       completedAt ??
       reconciled?.updatedAt ??
       reconciled?.startedAt ??
@@ -867,6 +1006,21 @@ export function deriveThreadSubagentsOverview(input: {
         }
       }
     }
+    childNodes.push(
+      ...buildAgentNodes(
+        remote === null && params.agent === undefined
+          ? childThreadId === null
+            ? []
+            : (agentsElsewhereByThreadId.get(childThreadId) ?? [])
+          : (agent?.children ?? []),
+        {
+          depth: params.depth + 1,
+          threadId: childThreadId ?? remote?.threadId ?? params.parentThreadId,
+          shell: agentShell,
+          remote,
+        },
+      ),
+    );
     childNodes.sort(compareOverviewNodes);
 
     return {
@@ -878,15 +1032,20 @@ export function deriveThreadSubagentsOverview(input: {
         subagent: reconciled,
         rawSubagent: projected,
         childShell,
+        remote,
         workflowGroup,
-        stopTarget: resolveOverviewSubagentStopTarget({
-          subagent: projected,
-          childThreadId,
-          childShell,
-          active,
-        }),
+        stopTarget: offline
+          ? null
+          : resolveOverviewSubagentStopTarget({
+              subagent: projected,
+              childThreadId,
+              childShell,
+              active,
+            }),
         status,
         active,
+        working: agent === undefined || workflowGroup ? active : agent.working,
+        offline,
         subtreeActive: active || childNodes.some((child) => child.row.subtreeActive),
         childCount: childNodes.length,
         startedAt,
@@ -896,13 +1055,57 @@ export function deriveThreadSubagentsOverview(input: {
           dateTimeMillis(startedAt),
           dateTimeMillis(completedAt),
           dateTimeMillis(reconciled?.updatedAt),
-          dateTimeMillis(childShell?.updatedAt),
-          dateTimeMillis(childShell?.createdAt),
+          dateTimeMillis(agentShell?.updatedAt),
+          dateTimeMillis(agentShell?.createdAt),
         ),
       },
       children: childNodes,
     };
   };
+
+  /** Rows for agents only the tree holds: ones in other environments, and everything below them. */
+  const buildAgentNodes = (
+    agents: ReadonlyArray<OverviewAgentTree>,
+    parent: {
+      readonly depth: number;
+      readonly threadId: ThreadId;
+      readonly shell: OrchestrationV2ThreadShell | null;
+      readonly remote: OverviewRemoteAgent | null;
+    },
+  ): OverviewTreeNode[] =>
+    agents.flatMap((agent) => {
+      const ref = agentTreeRef(agent);
+      if (ref === null || agent.node?.thread.lineage.sideChat === true) return [];
+      const key = remoteAgentKey(ref);
+      const shared = {
+        depth: parent.depth,
+        parentThreadId: parent.threadId,
+        projected: null,
+        agent,
+      };
+      if (ref.environmentId === ownEnvironmentId) {
+        return visited.has(ref.threadId)
+          ? []
+          : [buildNode({ ...shared, key: `thread:${ref.threadId}`, childThreadId: ref.threadId })];
+      }
+      const named =
+        agent.remote ??
+        parent.shell?.remoteAgents?.find((candidate) => remoteAgentKey(candidate) === key) ??
+        (parent.remote?.environmentId === ref.environmentId ? parent.remote : undefined);
+      return [
+        buildNode({
+          ...shared,
+          key: `remote:${key}`,
+          childThreadId: null,
+          remote: {
+            environmentId: ref.environmentId,
+            threadId: ref.threadId,
+            label: named?.label ?? ref.environmentId,
+            title: agent.node?.thread.title ?? agent.remote?.title,
+          },
+        }),
+      ];
+    });
 
   /** Builds a row owned by this thread, or null when it is already shown. */
   const buildLocalNode = (entry: LocalEntry, depth: number): OverviewTreeNode | null => {
@@ -1001,7 +1204,8 @@ export function deriveThreadSubagentsOverview(input: {
     | {
         readonly kind: "remote";
         readonly key: string;
-        readonly subagent: Subagent;
+        readonly remoteKey: string;
+        readonly subagent: Subagent | null;
         readonly active: boolean;
         readonly inFocusTurn: boolean;
         readonly sortTimeMs: number;
@@ -1048,15 +1252,26 @@ export function deriveThreadSubagentsOverview(input: {
       sortTimeMs: quickSortTimeMs(entry.projected, childShell),
     });
   }
-  for (const [remoteKey, remoteSubagent] of latestByRemoteKey.entries()) {
-    const active = isOrchestrationV2WorkActive(normalizeSubagentStatus(remoteSubagent.status));
+  const remoteCandidates = new Map<string, Subagent | null>(latestByRemoteKey);
+  for (const agent of agentsElsewhereByThreadId.get(input.currentThreadId) ?? []) {
+    const remoteKey = remoteAgentKey(agentTreeRef(agent)!);
+    if (!remoteCandidates.has(remoteKey) && !rolledBackOnlyRemoteKeys.has(remoteKey)) {
+      remoteCandidates.set(remoteKey, null);
+    }
+  }
+  for (const [remoteKey, subagent] of remoteCandidates) {
+    const agent = agentsByKey.get(remoteKey);
     rootCandidates.push({
       kind: "remote",
       key: `remote:${remoteKey}`,
-      subagent: remoteSubagent,
-      active,
-      inFocusTurn: focusRunId === null || remoteSubagent.runId === focusRunId,
-      sortTimeMs: quickSortTimeMs(remoteSubagent, null),
+      remoteKey,
+      subagent,
+      active:
+        agent === undefined
+          ? subagent !== null && isActiveSubagentStatus(normalizeSubagentStatus(subagent.status))
+          : agent.live > 0,
+      inFocusTurn: focusRunId === null || subagent?.runId === focusRunId,
+      sortTimeMs: quickSortTimeMs(subagent, agent?.node?.thread ?? null),
     });
   }
 
@@ -1083,17 +1298,30 @@ export function deriveThreadSubagentsOverview(input: {
     primaryCandidates.push(...earlierCandidates.splice(0, focusedSettledLimit));
   }
 
-  const buildCandidateNode = (candidate: RootCandidate): OverviewTreeNode | null =>
-    candidate.kind === "local"
-      ? buildLocalNode(candidate.entry, 0)
-      : buildNode({
-          key: candidate.key,
+  const buildCandidateNode = (candidate: RootCandidate): OverviewTreeNode | null => {
+    if (candidate.kind === "local") return buildLocalNode(candidate.entry, 0);
+    const agent = agentsByKey.get(candidate.remoteKey);
+    if (candidate.subagent?.remoteChild === undefined) {
+      return (
+        buildAgentNodes(agent === undefined ? [] : [agent], {
           depth: 0,
-          parentThreadId: input.currentThreadId,
-          childThreadId: null,
-          projected: candidate.subagent,
-          workflowGroup: null,
-        });
+          threadId: input.currentThreadId,
+          shell: input.agentTree?.node?.thread ?? null,
+          remote: null,
+        })[0] ?? null
+      );
+    }
+    return buildNode({
+      key: candidate.key,
+      depth: 0,
+      parentThreadId: input.currentThreadId,
+      childThreadId: null,
+      projected: candidate.subagent,
+      workflowGroup: null,
+      remote: candidate.subagent.remoteChild,
+      agent,
+    });
+  };
 
   let primaryRootNodes: OverviewTreeNode[] = [];
   for (const candidate of primaryCandidates) {
@@ -1142,6 +1370,14 @@ export function deriveThreadSubagentsOverview(input: {
         );
       }
     }
+    memberChildNodes.push(
+      ...buildAgentNodes(agentsElsewhereByThreadId.get(memberThreadId) ?? [], {
+        depth: 1,
+        threadId: memberThreadId,
+        shell: shellsById.get(memberThreadId) ?? null,
+        remote: null,
+      }),
+    );
     if (memberChildNodes.length === 0) continue;
     memberChildNodes.sort(compareOverviewNodes);
     workflowMemberDescendants.set(memberThreadId, flattenOverviewNodes(memberChildNodes));
@@ -1182,18 +1418,26 @@ export function deriveThreadSubagentsOverview(input: {
   let totalCount = 0;
   let liveCount = 0;
   let settledCount = 0;
-  const countStatus = (effectiveStatus: OrchestrationV2TurnItemStatus) => {
+  let offlineCount = 0;
+  const countStatus = (
+    effectiveStatus: OrchestrationV2TurnItemStatus,
+    working = isActiveSubagentStatus(effectiveStatus),
+  ) => {
     totalCount += 1;
-    statuses.push(effectiveStatus);
-    if (isActiveSubagentStatus(effectiveStatus)) liveCount += 1;
+    // An agent that waits for an answer is still at work, unlike one that waits on its agents.
+    statuses.push(working && effectiveStatus === "waiting" ? "running" : effectiveStatus);
+    if (working) liveCount += 1;
     else if (isTerminalSubagentStatus(effectiveStatus)) settledCount += 1;
   };
   const countRow = (row: ThreadSubagentOverviewRow) => {
-    const effectiveStatus =
-      row.workflowGroup !== null && !row.active
-        ? (activeWorkflowMemberStatus(row.workflowGroup) ?? row.status)
-        : row.status;
-    countStatus(effectiveStatus);
+    if (row.offline) {
+      totalCount += 1;
+      offlineCount += 1;
+    } else if (row.workflowGroup !== null && !row.active) {
+      countStatus(activeWorkflowMemberStatus(row.workflowGroup) ?? row.status);
+    } else {
+      countStatus(row.status, row.working);
+    }
   };
   for (const row of rows) countRow(row);
   for (const descendants of workflowMemberDescendants.values()) {
@@ -1201,6 +1445,15 @@ export function deriveThreadSubagentsOverview(input: {
   }
 
   let unmaterializedEarlierCount = 0;
+  const countUnmaterializedNodes = (
+    nodes: ReadonlyArray<OverviewTreeNode>,
+    countAsEarlierRow: boolean,
+  ) => {
+    for (const row of flattenOverviewNodes(nodes)) {
+      if (countAsEarlierRow) unmaterializedEarlierCount += 1;
+      countRow(row);
+    }
+  };
   const countUnmaterializedShellDescendants = (
     parentId: ThreadId,
     seenThreads: Set<ThreadId>,
@@ -1213,6 +1466,15 @@ export function deriveThreadSubagentsOverview(input: {
       countStatus(shellSubagentStatus(child));
       countUnmaterializedShellDescendants(child.id, seenThreads, countAsEarlierRow);
     }
+    countUnmaterializedNodes(
+      buildAgentNodes(agentsElsewhereByThreadId.get(parentId) ?? [], {
+        depth: 1,
+        threadId: parentId,
+        shell: shellsById.get(parentId) ?? null,
+        remote: null,
+      }),
+      countAsEarlierRow,
+    );
   };
   const countUnmaterializedLocal = (
     entry: LocalEntry,
@@ -1266,8 +1528,8 @@ export function deriveThreadSubagentsOverview(input: {
     const seenThreads = new Set<ThreadId>(visited);
     for (const candidate of skippedEarlierSlice) {
       if (candidate.kind === "remote") {
-        unmaterializedEarlierCount += 1;
-        countStatus(normalizeSubagentStatus(candidate.subagent.status));
+        const node = buildCandidateNode(candidate);
+        if (node !== null) countUnmaterializedNodes([node], true);
       } else {
         countUnmaterializedLocal(candidate.entry, seenEntries, seenThreads);
       }
@@ -1285,5 +1547,6 @@ export function deriveThreadSubagentsOverview(input: {
     totalCount,
     liveCount,
     settledCount,
+    offlineCount,
   };
 }

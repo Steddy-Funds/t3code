@@ -166,9 +166,11 @@ describe("threadShelves", () => {
   });
 
   it("applies showsAgentBadge thresholds for active vs full lineage", () => {
-    const agents = { live: 0, size: 2, descendantsLive: 0, unreachable: 0 };
+    const agents = { live: 0, size: 2, descendantsLive: 0, subagentsLive: 0, unreachable: 0 };
     expect(showsAgentBadge({ ...agents, live: 1, size: 1 }, false)).toBe(false);
-    expect(showsAgentBadge({ ...agents, live: 2, descendantsLive: 1 }, false)).toBe(true);
+    expect(
+      showsAgentBadge({ ...agents, live: 2, descendantsLive: 1, subagentsLive: 1 }, false),
+    ).toBe(true);
     expect(showsAgentBadge({ ...agents, live: 1, unreachable: 1 }, false)).toBe(true);
     expect(showsAgentBadge(agents, false)).toBe(false);
     expect(showsAgentBadge(agents, true)).toBe(true);

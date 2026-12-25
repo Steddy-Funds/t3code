@@ -104,25 +104,6 @@ export function resolvePanelSubagentStopTarget(input: {
   return (target.kind === "workflow" ? input.canOperateWorkflow : input.canOperate) ? target : null;
 }
 
-/** Whether any direct, nested, remote, or directly prompted child subagent is actively running. */
-export function hasActiveFamilySubagents(input: {
-  readonly projectedSubagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status">>;
-  readonly pendingSubagentTasks: ReadonlyArray<unknown>;
-  readonly runningSubagentCount: number;
-  readonly childSubagentShells: ReadonlyArray<
-    Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">
-  >;
-  readonly reopenedRemoteTaskIds: ReadonlySet<NodeId>;
-}): boolean {
-  return (
-    input.pendingSubagentTasks.length > 0 ||
-    input.runningSubagentCount > 0 ||
-    input.reopenedRemoteTaskIds.size > 0 ||
-    input.projectedSubagents.some((agent) => isOrchestrationV2WorkActive(agent.status)) ||
-    input.childSubagentShells.some(isSubagentShellActive)
-  );
-}
-
 /**
  * Stable key and active-id key representing the thread's subagents for proactive panel tracking.
  * Excludes workflow member threads (covered by their workflow id) and idle non-projected shells.

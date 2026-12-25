@@ -39,6 +39,8 @@ import {
   type AgentEnvironmentState,
   type AgentTree,
   buildAgentTree,
+  liveSubagentCount,
+  sameAgentTree,
 } from "./threadRelationships.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -89,6 +91,8 @@ export interface AgentTreeSummary {
   readonly size: number;
   /** Live agents below the thread. */
   readonly descendantsLive: number;
+  /** Live agents below the thread, its side chats left out. */
+  readonly subagentsLive: number;
   /** Agents last seen at work in an environment this client cannot reach, not counted as live. */
   readonly unreachable: number;
 }
@@ -97,6 +101,7 @@ const EMPTY_AGENT_TREE_SUMMARY: AgentTreeSummary = {
   live: 0,
   size: 0,
   descendantsLive: 0,
+  subagentsLive: 0,
   unreachable: 0,
 };
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
@@ -1228,7 +1233,13 @@ export function createEnvironmentThreadShellAtoms(input: {
           (children.get(parent.key) ?? []).map((child) => node(child.environmentId, child.thread)),
         environmentState,
       );
-    }).pipe(Atom.withLabel(`environment-agent-tree:${key}`)),
+    }).pipe(
+      Atom.withEquality<AgentTree<AgentLineageNode> | null>(
+        (left, right) =>
+          left === right || (left !== null && right !== null && sameAgentTree(left, right)),
+      ),
+      Atom.withLabel(`environment-agent-tree:${key}`),
+    ),
   );
 
   // Counts only, kept by identity while they hold, so a row re-renders only when one changes.
@@ -1243,13 +1254,15 @@ export function createEnvironmentThreadShellAtoms(input: {
               live: tree.live,
               size: tree.size,
               descendantsLive: tree.live - (tree.working ? 1 : 0),
+              subagentsLive: liveSubagentCount(tree),
               unreachable: tree.unreachable,
             };
       if (
         previous.live === next.live &&
         previous.size === next.size &&
         previous.unreachable === next.unreachable &&
-        previous.descendantsLive === next.descendantsLive
+        previous.descendantsLive === next.descendantsLive &&
+        previous.subagentsLive === next.subagentsLive
       ) {
         return previous;
       }

@@ -4,6 +4,8 @@ import {
   NodeId,
   ThreadId,
   type OrchestrationV2ThreadFamily,
+  type OrchestrationV2ThreadShell,
+  type ScopedThreadRef,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -26,6 +28,7 @@ const state = vi.hoisted(() => ({
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
   archivedThreads: [] as unknown[],
+  agentTree: null as AgentTree<AgentLineageNode> | null,
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -65,7 +68,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 }));
 
 vi.mock(import("../../state/entities"), () => ({
-  useReopenedRemoteTasks: () => new Set(),
+  useAgentTree: () => state.agentTree,
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
     ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
   useQuietThreadShellSelector: ((
@@ -112,6 +115,9 @@ vi.mock(import("../../state/use-atom-command"), () => ({
 }));
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { buildAgentTree, type AgentTree } from "@t3tools/client-runtime/state/thread-relationships";
+import type { AgentLineageNode } from "@t3tools/client-runtime/state/threads";
 
 import { render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";
@@ -134,6 +140,7 @@ function setup() {
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
   state.archivedThreads = [];
+  state.agentTree = null;
   state.projection = {
     thread: {
       id: threadId,
@@ -359,6 +366,26 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
     updatedAt: DateTime.makeUnsafe(startedAt),
   });
   state.remoteShells.set("linked/remote-thread", { title: "Remote work" });
+  const agent = (ref: ScopedThreadRef) => ({
+    key: threadKey(ref),
+    environmentId: ref.environmentId,
+    unreachable: false,
+    thread: {
+      id: ref.threadId,
+      activityRunStatus: "running",
+      lineage: {},
+      modelSelection: {},
+    } as unknown as OrchestrationV2ThreadShell,
+  });
+  const parent = {
+    ...agent({ environmentId, threadId: projection.thread.id }),
+    thread: { id: projection.thread.id, lineage: {} } as unknown as OrchestrationV2ThreadShell,
+  };
+  const remote = agent(remoteChild);
+  const nested = agent({ ...remoteChild, threadId: ThreadId.make("nested") });
+  state.agentTree = buildAgentTree(parent, (node) =>
+    node === parent ? [remote] : node === remote ? [nested] : [],
+  );
   state.projection = {
     ...projection,
     subagents: [
@@ -375,7 +402,9 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
       showSideChats
     />,
   );
-  await expect.element(screen.getByText("Lineage · 1 running")).toBeVisible();
+  await expect.element(screen.getByText("Lineage · 2 running")).toBeVisible();
+  // The agent's own agent on that machine has no row here, but its row says it is at work.
+  await expect.element(screen.getByText("1 agent working")).toBeInTheDocument();
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
 });

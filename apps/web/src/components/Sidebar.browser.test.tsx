@@ -1510,7 +1510,13 @@ describe("sidebar thread card layout", () => {
         { key: thread.id, thread: { ...thread, activityRunStatus: thread.latestRun?.status } },
         () => [],
       );
-      return { live, size, descendantsLive: live - (working ? 1 : 0), unreachable };
+      return {
+        live,
+        size,
+        descendantsLive: live - (working ? 1 : 0),
+        subagentsLive: 0,
+        unreachable,
+      };
     });
     stack.defer(() => vi.mocked(useAgentTreeSummary).mockRestore());
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);

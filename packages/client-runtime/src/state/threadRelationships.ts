@@ -249,6 +249,38 @@ export function buildAgentTree<Node extends AgentTreeNode>(
   return build(root, false);
 }
 
+/** Agents at work below a thread, its side chats left out: they are listed on their own. */
+export function liveSubagentCount(
+  tree: AgentTree<{
+    readonly thread: { readonly lineage?: { readonly sideChat?: boolean | undefined } | undefined };
+  }> | null,
+): number {
+  return (tree?.children ?? []).reduce(
+    (count, agent) => count + (agent.node?.thread.lineage?.sideChat === true ? 0 : agent.live),
+    0,
+  );
+}
+
+/** Whether two trees show the same, so a reader can keep the one it has. */
+export function sameAgentTree<Node extends AgentTreeNode>(
+  left: AgentTree<Node>,
+  right: AgentTree<Node>,
+): boolean {
+  return (
+    left.working === right.working &&
+    left.lastSeenWorking === right.lastSeenWorking &&
+    left.live === right.live &&
+    left.unreachable === right.unreachable &&
+    left.size === right.size &&
+    left.remote === right.remote &&
+    left.node?.key === right.node?.key &&
+    left.node?.thread === right.node?.thread &&
+    left.node?.unreachable === right.node?.unreachable &&
+    left.children.length === right.children.length &&
+    left.children.every((child, index) => sameAgentTree(child, right.children[index]!))
+  );
+}
+
 /** What to call an agent whose thread this client does not hold: its task and its machine. */
 export function remoteAgentName(agent: Pick<OrchestrationV2RemoteAgent, "title" | "label">) {
   const title = agent.title?.trim();

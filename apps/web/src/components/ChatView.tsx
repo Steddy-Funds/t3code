@@ -67,10 +67,7 @@ import {
   hasAnyThreadSubagents,
   partitionProjectionSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import {
-  deriveProactiveSubagentsKey,
-  hasActiveFamilySubagents,
-} from "./chat/threadSubagentsPanel.logic";
+import { deriveProactiveSubagentsKey } from "./chat/threadSubagentsPanel.logic";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -364,6 +361,7 @@ import {
   useDescendantSubagentShells,
   useQuietThreadShell,
   useQuietThreadShellSelector,
+  useAgentTreeSummary,
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
 } from "../state/entities";
@@ -2525,13 +2523,7 @@ export default function ChatView(props: ChatViewProps) {
     rolledBackOnlyChildThreadIds,
   );
   const reopenedRemoteTasks = useReopenedRemoteTasks(subagentsOwnerRef);
-  const hasActiveSubagents = hasActiveFamilySubagents({
-    projectedSubagents,
-    pendingSubagentTasks,
-    runningSubagentCount: activeThreadShell?.runningSubagentCount ?? 0,
-    childSubagentShells,
-    reopenedRemoteTaskIds: reopenedRemoteTasks,
-  });
+  const hasActiveSubagents = useAgentTreeSummary(subagentsOwnerRef).subagentsLive > 0;
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&

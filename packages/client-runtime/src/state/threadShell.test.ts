@@ -200,8 +200,8 @@ describe("v2 thread shell lists", () => {
     const unmount = registry.mount(summary);
     const wait = () => resolveThreadWait(registry.get(threads.threadShellAtom(ref))!).reason;
 
-    const reached = { live: 1, size: 2, descendantsLive: 1, unreachable: 0 };
-    const outOfReach = { live: 0, size: 2, descendantsLive: 0, unreachable: 1 };
+    const reached = { live: 1, size: 2, descendantsLive: 1, subagentsLive: 1, unreachable: 0 };
+    const outOfReach = { live: 0, size: 2, descendantsLive: 0, subagentsLive: 0, unreachable: 1 };
     expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
     for (const phase of ["reconnecting", "offline", "error"] as const) {
       registry.set(connectionPhaseAtom(remoteEnvironmentId), phase);

@@ -231,9 +231,13 @@ export function correctSessionTurns(
       if (inputOf(counts) < (promptSizes.get(log) ?? 0) / 2) compactions += 1;
       promptSizes.set(log, inputOf(counts));
     }
+    // A turn around this one has already taken this one's requests out of the window.
+    const seen = mine.filter(
+      (request) => run?.has(request) === true || request.timestampMs <= endedMs,
+    );
     const unlogged = unloggedUse(
       usage,
-      run === undefined ? logged : [...new Set([...logged, ...run])],
+      [...new Set([...logged, ...seen])],
       compactions,
       lastPrompt,
     );

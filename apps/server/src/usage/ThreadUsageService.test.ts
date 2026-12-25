@@ -53,6 +53,7 @@ import {
   correctSessionTurns,
   countedBeyondLog,
   type LoggedRequest,
+  type SessionTurn,
 } from "./turnUsageCorrection.ts";
 import {
   summarizeThreadUsage,
@@ -687,6 +688,30 @@ describe("usage corrected from a session's logs", () => {
       turn("lost", 900, 900, usage({ inputTokens: 950, outputTokens: 2 })),
     ];
     expect(correctSessionTurns(lost, [logged(150, 1_000)]).get("lost")).toBeNull();
+  });
+
+  it("counts a turn inside another turn's time once", () => {
+    const recorded = (inputTokens: number, outputTokens: number) =>
+      usage({ inputTokens, outputTokens, otherUsage: { inputTokens: 0, outputTokens: 0 } });
+    const total = (turns: ReadonlyArray<SessionTurn>, requests: ReadonlyArray<LoggedRequest>) =>
+      [...correctSessionTurns(turns, requests).values()]
+        .flatMap((corrected) => corrected?.modelUsage ?? [])
+        .reduce((sum, row) => sum + row.cachedInputTokens, 0);
+    // One run replayed the wakes from both sides of a user's turn.
+    const around = [
+      turn("before", 0, 100, recorded(1_000, 1)),
+      turn("wakes", 250, 870, recorded(4_100, 2)),
+      turn("user", 300, 800, recorded(3_000, 1)),
+    ];
+    const requests = [logged(50, 1_000), logged(260, 2_000), logged(500, 3_000)];
+    expect(total(around, [...requests, logged(860, 2_100)])).toBe(8_100);
+    const inside = [
+      turn("before", 0, 100, recorded(1_000, 1)),
+      turn("user", 250, 870, recorded(3_000, 2)),
+      turn("wake", 300, 800, recorded(2_000, 1)),
+    ];
+    const nested = [logged(50, 1_000), logged(260, 1_000), logged(500, 2_000), logged(860, 2_000)];
+    expect(total(inside, nested)).toBe(6_000);
   });
 
   /** One Claude session: its turns, its logs in a real folder, and the job that corrects them. */

@@ -11,6 +11,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
@@ -42,11 +43,10 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   return (
     <MailboxShell>
       {newest === undefined ? <NoMail /> : <MailQueue />}
-      {isSidebarVisible ? null : (
-        <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) pb-3 empty:hidden">
-          <MailUndoNotice />
-        </div>
-      )}
+      <div className="mx-auto flex w-full max-w-160 shrink-0 flex-col gap-2 px-(--workspace-gutter-start) pb-3 empty:hidden">
+        <MailboxAwayNotice />
+        {isSidebarVisible ? null : <MailUndoNotice />}
+      </div>
     </MailboxShell>
   );
 }

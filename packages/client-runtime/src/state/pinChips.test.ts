@@ -147,6 +147,29 @@ describe("resolvePinChips", () => {
     expect(incident.shown).toBe(2);
   });
 
+  it("asks for attention when a budget stopped a member that still waits for its agent", () => {
+    const waiting = {
+      status: "interrupted" as const,
+      pendingBackgroundTasks: [{ taskId: "agent", kind: "subagent" as const }],
+    };
+    const chip = chipOf(
+      resolve([
+        shell("going", { overrides: waiting }),
+        shell("stopped", {
+          overrides: {
+            ...waiting,
+            pause: {
+              cutRunId: null,
+              causes: [{ type: "budget", id: "budget-1", at: "2026-06-20T02:00:00.000Z" }],
+            },
+          },
+        }),
+      ]),
+      "pin",
+    );
+    expect(chip).toMatchObject({ working: [key("going")], attention: [key("stopped")] });
+  });
+
   it("counts working members for focus and every member for total", () => {
     const chips = resolve([
       shell("a", { tags: ["pin:focus"] }),

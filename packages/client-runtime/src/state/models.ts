@@ -3,7 +3,7 @@ import {
   backgroundWorkNeedsUserAction,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
-import { pauseOf } from "@t3tools/contracts";
+import { isStoppedByBudget, pauseOf } from "@t3tools/contracts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
@@ -26,6 +26,7 @@ import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { workingBackgroundTasks } from "./stoppedAgents.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
@@ -300,7 +301,7 @@ export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boo
 // remaining roster is stronger than checkpoint-oriented waiting.
 export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
   const parkAtIdle =
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    backgroundWorkHoldsCompletion(workingBackgroundTasks(thread, thread.pendingBackgroundTasks)) &&
     thread.status !== "failed";
   // A provider-native subagent's work has no run; the server reports it as activity alone.
   if (thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null) {
@@ -423,10 +424,11 @@ export function presentThreadShell(
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
-    pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
-    runningSubagentCount:
-      thread.runningSubagentCount ??
-      (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length,
+    pendingBackgroundTasks: workingBackgroundTasks(thread, thread.pendingBackgroundTasks),
+    runningSubagentCount: isStoppedByBudget(thread)
+      ? 0
+      : (thread.runningSubagentCount ??
+        (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length),
     providerInstanceHistory: thread.providerInstanceHistory ?? [],
     goal: thread.goal ?? null,
     itemCount: thread.itemCount,

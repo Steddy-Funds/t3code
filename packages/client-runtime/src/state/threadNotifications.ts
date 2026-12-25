@@ -16,6 +16,7 @@ import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2Pendi
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import { type PinChip, type PinTagCatalogs, resolvePinChips } from "./pinChips.ts";
+import { stopHoldsCompletion } from "./stoppedAgents.ts";
 import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
 import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
 
@@ -93,7 +94,8 @@ export function observeThreadForNotification(
           ? `${status}:${requestId}`
           : `${thread.latestRun?.runId ?? ""}:${status}`;
   const completed = status === "ready" && thread.latestRun?.status === "completed";
-  const settled = completed && !monitorHoldsWakeCompletion(thread.source);
+  const settled =
+    completed && !monitorHoldsWakeCompletion(thread.source) && !stopHoldsCompletion(thread.source);
   const completedAt = Date.parse(thread.latestRun?.completedAt ?? "");
   return {
     status,

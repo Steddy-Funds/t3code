@@ -196,6 +196,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | T3 notices when a model can't run (login, bill, usage, never opens), tells the user once and refuses agents' new starts on it with the reason (`outages`; builds on #286, #297, #298)            | #299                                                             | f5d43ba |
 | The user hears once that a login at the gateway needs a sign-in or was blocked by its provider, also while every call is answered (builds on #299, #300)                                         | #304                                                             | 8bc5111 |
 | A usage limit T3 finds with its own check names its end, and marks another model on the same used-up login out at once (builds on #299)                                                          | #308                                                             | d3011bf |
+| T3 asks the gateway why it refused Codex with the API key in that instance's own login file too, so a closed budget isn't shown as a used-up login (builds on #299)                              | #310                                                             | 1e39525 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

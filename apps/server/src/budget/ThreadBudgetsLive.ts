@@ -157,8 +157,8 @@ export const make = Effect.gen(function* () {
           ],
     ),
     ...remote.flatMap(({ budgetsAbove }) =>
-      budgetsAbove.map(({ stopUsd, dueAt }) => ({
-        title: "The thread on another machine",
+      budgetsAbove.map(({ title, stopUsd, dueAt }) => ({
+        title: title ?? "The thread on another machine",
         stopUsd,
         stopAt: null,
         dueAt,

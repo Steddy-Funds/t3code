@@ -11,6 +11,7 @@ import {
   type AuthMcpTokenResult,
   type AuthMcpClientAccess,
   type AuthEnvironmentScope,
+  EnvironmentId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   managedCapabilityDenial,
@@ -31,6 +32,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { HttpServerRequest } from "effect/http";
 
 import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
@@ -39,6 +41,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
+import { recordPairedMachine } from "./peerLinkSessions.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
@@ -61,6 +64,7 @@ const MAX_REDIRECT_URI_LENGTH = 512;
 // under Node's 16 KB header cap for an encoded redirect_uri and state.
 const MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS = 5;
 const MAX_CLIENT_ID_LENGTH = 10_240;
+const MAX_ENVIRONMENT_ID_LENGTH = 128;
 const DEFAULT_CLIENT_NAME = "MCP client";
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -153,14 +157,19 @@ const ClientIdPayload = Schema.Struct({
   r: Schema.Array(Schema.String),
   /** Registered as another T3 Code environment's peer link. */
   p: Schema.optionalKey(Schema.Literal(1)),
+  e: Schema.optionalKey(EnvironmentId),
 });
 const decodeClientIdPayload = Schema.decodeUnknownOption(Schema.fromJsonString(ClientIdPayload));
+const decodePeerEnvironmentId = Schema.decodeUnknownOption(
+  EnvironmentId.check(Schema.isMaxLength(MAX_ENVIRONMENT_ID_LENGTH)),
+);
 
 export interface McpOAuthClient {
   readonly clientId: string;
   readonly name: string;
   readonly redirectUris: ReadonlyArray<string>;
   readonly peerLink: boolean;
+  readonly peerEnvironmentId?: EnvironmentId | undefined;
 }
 
 export class McpOAuthPageError extends Schema.TaggedError<McpOAuthPageError>()(
@@ -265,6 +274,7 @@ export const redirectForError = (error: McpOAuthRedirectError, issuer: string) =
 
 const make = Effect.gen(function* () {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const sql = yield* SqlClient.SqlClient;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
@@ -277,9 +287,19 @@ const make = Effect.gen(function* () {
 
   const sign = (domain: string, payload: string) => signer.sign(`${domain}.${payload}`);
 
-  const signClientId = (name: string, redirectUris: ReadonlyArray<string>, peerLink: boolean) => {
+  const signClientId = (
+    name: string,
+    redirectUris: ReadonlyArray<string>,
+    peerLink: boolean,
+    peerEnvironmentId: EnvironmentId | undefined,
+  ) => {
     const body = base64UrlEncode(
-      JSON.stringify({ v: 1, n: name, r: redirectUris, ...(peerLink ? { p: 1 } : {}) }),
+      JSON.stringify({
+        v: 1,
+        n: name,
+        r: redirectUris,
+        ...(peerLink ? { p: 1, e: peerEnvironmentId } : {}),
+      }),
     );
     return sign("mcp-client-id", body).pipe(Effect.map((signature) => `${body}.${signature}`));
   };
@@ -301,6 +321,7 @@ const make = Effect.gen(function* () {
           name: payload.n,
           redirectUris: payload.r,
           peerLink: payload.p === 1,
+          peerEnvironmentId: payload.e,
         })),
       ),
     );
@@ -354,7 +375,10 @@ const make = Effect.gen(function* () {
           error_description: linksDisabled,
         });
       }
-      const clientId = yield* signClientId(name, redirectUris, peerLink);
+      const peerEnvironmentId = peerLink
+        ? Option.getOrUndefined(decodePeerEnvironmentId(metadata.t3_environment_id))
+        : undefined;
+      const clientId = yield* signClientId(name, redirectUris, peerLink, peerEnvironmentId);
       if (
         redirectUris.length > MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS &&
         clientId.length > MAX_CLIENT_ID_LENGTH
@@ -369,6 +393,7 @@ const make = Effect.gen(function* () {
         name,
         redirectUris,
         peerLink,
+        peerEnvironmentId,
       };
     },
   );
@@ -551,7 +576,8 @@ const make = Effect.gen(function* () {
           "code, redirect_uri, client_id and code_verifier are required.",
         );
       }
-      if ((yield* parseClientId(clientId)) === undefined) {
+      const registered = yield* parseClientId(clientId);
+      if (registered === undefined) {
         return yield* fail("invalid_client", "The client is unknown.");
       }
       // A presented code is spent even when a later check fails (RFC 6749 §4.1.2).
@@ -593,6 +619,10 @@ const make = Effect.gen(function* () {
                   ),
                 ),
           ),
+        );
+      if (pending.peerLink && registered.peerEnvironmentId !== undefined)
+        yield* recordPairedMachine(sql, issued.sessionId, registered.peerEnvironmentId).pipe(
+          Effect.ignoreCause({ log: true }),
         );
       return {
         access_token: issued.token,

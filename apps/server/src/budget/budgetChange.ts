@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { machinesAfter } from "./budgetLines.ts";
 import {
   alertsStillOn,
   type BudgetFigures,
@@ -46,12 +47,15 @@ export const budgetAfterWrite = (
   if (current === null || next === null || current.id !== next.id)
     return { isRefused: false, budget: next };
   const usedUsd = Math.max(current.usedUsd, next.usedUsd);
-  if (!isUnchanged(current, next)) return { isRefused: false, budget: { ...next, usedUsd } };
+  const linked = machinesAfter(current.linked, next.linked);
+  if (!isUnchanged(current, next))
+    return { isRefused: false, budget: { ...next, usedUsd, linked } };
   return {
     isRefused: false,
     budget: {
       ...next,
       usedUsd,
+      linked,
       warnedPercent: {
         usd: Math.max(current.warnedPercent.usd, next.warnedPercent.usd),
         due: Math.max(current.warnedPercent.due, next.warnedPercent.due),

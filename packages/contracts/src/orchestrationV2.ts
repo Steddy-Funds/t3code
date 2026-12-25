@@ -16,6 +16,7 @@ import {
 } from "./agentFeedback.ts";
 import {
   GitRefName,
+  AuthSessionId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -70,7 +71,13 @@ import {
 import { ThreadGuestShare } from "./guestShare.ts";
 import { ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
-import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
+import {
+  ThreadBudget,
+  ThreadBudgetAbove,
+  ThreadBudgetFields,
+  ThreadBudgetId,
+  ThreadManagedFrom,
+} from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -685,6 +692,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
   quickActions: Schema.optional(ForwardCompatibleNullable(ThreadQuickActions)),
   ...ThreadBudgetFields,
+  managedFrom: Schema.optional(ThreadManagedFrom),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -4431,6 +4439,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     basedOn: Schema.NullOr(Schema.Struct({ id: ThreadBudgetId, changedAt: Schema.DateTimeUtc })),
     budget: Schema.NullOr(ThreadBudget),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.budget-lines.write"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    replaces: Schema.Array(AuthSessionId),
+    lines: Schema.Array(ThreadBudgetAbove),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pause.add"),

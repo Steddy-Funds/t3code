@@ -1737,9 +1737,14 @@ export const make = Effect.gen(function* () {
   )(function* (token) {
     const session = yield* sessions.verify(token).pipe(
       Effect.asSome,
-      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () => Effect.succeedNone),
+      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, (error) =>
+        error._tag === "SessionTokenExpiredError" && error.peerLink === true
+          ? Effect.succeed(error)
+          : Effect.succeedNone,
+      ),
       Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
     );
+    if (session._tag === "SessionTokenExpiredError") return yield* revokeSession(session.sessionId);
     if (
       Option.isNone(session) ||
       session.value.subject !== MCP_CLIENT_SUBJECT ||

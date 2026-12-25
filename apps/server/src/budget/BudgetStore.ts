@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ForwardCompatibleArray,
+  isMovedThreadId,
   ProviderInstanceId,
   ThreadBudget,
   ThreadBudgetAbove,
@@ -53,6 +54,7 @@ interface ThreadRow {
   readonly from_environment: string | null;
   readonly from_thread: string | null;
   readonly link_session: string | null;
+  readonly link_label: string | null;
   readonly launched_over_link: number;
   readonly archived_at: string | null;
   readonly deleted_at: string | null;
@@ -106,9 +108,16 @@ const make = Effect.gen(function* () {
       json_extract(t.payload_json, '$.providerInstanceId') AS instance_id,
       json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
       json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_id,
-      json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS from_environment,
-      json_extract(t.payload_json, '$.delegatedFrom.threadId') AS from_thread,
+      COALESCE(
+        json_extract(t.payload_json, '$.delegatedFrom.environmentId'),
+        json_extract(t.payload_json, '$.managedFrom.environmentId')
+      ) AS from_environment,
+      COALESCE(
+        json_extract(t.payload_json, '$.delegatedFrom.threadId'),
+        json_extract(t.payload_json, '$.managedFrom.threadId')
+      ) AS from_thread,
       json_extract(t.payload_json, '$.linkOrigin.sessionId') AS link_session,
+      json_extract(t.payload_json, '$.linkOrigin.label') AS link_label,
       json_extract(t.payload_json, '$.linkOrigin.sessionId') IS NOT NULL
         AND json_extract(t.payload_json, '$.linkOrigin.adopted') IS NOT 1
         AND json_extract(t.payload_json, '$.createdBy') = 'agent' AS launched_over_link,
@@ -144,7 +153,8 @@ const make = Effect.gen(function* () {
             threadId: ThreadId.make(row.from_thread),
           },
     linkSessionId: row.link_session,
-    isLaunchedOverLink: row.launched_over_link === 1,
+    linkLabel: row.link_label,
+    isLaunchedOverLink: row.launched_over_link === 1 && !isMovedThreadId(row.thread_id),
     isArchived: row.archived_at !== null,
     isDeleted: row.deleted_at !== null,
     isSettled: row.settled === 1,

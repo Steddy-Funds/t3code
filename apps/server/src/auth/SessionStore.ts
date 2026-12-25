@@ -116,6 +116,7 @@ export class SessionTokenExpiredError extends Schema.TaggedError<SessionTokenExp
     sessionId: AuthSessionId,
     expiresAt: Schema.DateTimeUtc,
     observedAt: Schema.DateTimeUtc,
+    peerLink: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -914,6 +915,7 @@ const make = Effect.gen(function* () {
           sessionId: claims.sid,
           expiresAt: row.value.expiresAt,
           observedAt,
+          ...(claims.plk === 1 && { peerLink: true as const }),
         });
       }
 

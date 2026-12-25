@@ -118,6 +118,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         handoff: _handoff,
         budget: _budget,
         budgetsAbove: _budgetsAbove,
+        managedFrom: _managedFrom,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
         gatewayKey: sourceKey,

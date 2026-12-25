@@ -14,6 +14,7 @@ import {
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
+import { ensurePeerLinkSessions } from "../auth/peerLinkSessions.ts";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
@@ -223,6 +224,7 @@ function toPersistenceSqlOrDecodeError(
 /** @public */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* ensurePeerLinkSessions(sql).pipe(Effect.orDie);
 
   const insertSessionRow = (ignoreExisting: boolean) =>
     SqlSchema.void({
@@ -333,7 +335,11 @@ export const make = Effect.gen(function* () {
           revoked_at AS "revokedAt"
         FROM auth_sessions
         WHERE revoked_at IS NULL
-          AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+          AND (
+            expires_at > ${now}
+            OR ${sql.in("session_id", connectedSessionIds)}
+            OR session_id IN (SELECT session_id FROM peer_link_sessions WHERE holds_budget_lines = 1)
+          )
         ORDER BY issued_at DESC, session_id DESC
       `,
   });

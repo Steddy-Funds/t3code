@@ -301,8 +301,13 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
+import * as BudgetAppKeys from "./budget/BudgetAppKeys.ts";
 import * as BudgetCounting from "./budget/BudgetCounting.ts";
 import * as BudgetFigures from "./budget/BudgetFigures.ts";
+import * as BudgetLinesHere from "./budget/BudgetLinesHere.ts";
+import * as BudgetLinesHttp from "./budget/budgetLinesHttp.ts";
+import * as BudgetLinks from "./budget/BudgetLinks.ts";
+import * as BudgetMachineCosts from "./budget/BudgetMachineCosts.ts";
 import * as BudgetMessages from "./budget/BudgetMessages.ts";
 import * as BudgetPauses from "./budget/BudgetPauses.ts";
 import * as BudgetQuickAction from "./budget/BudgetQuickAction.ts";
@@ -1162,8 +1167,20 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
+const layerBudgetLinks = BudgetLinks.layer.pipe(
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
 const layerThreadBudgets = ThreadBudgetsLive.layer.pipe(
   Layer.provide(ThreadBudgetWorker.layer),
+  Layer.provideMerge(BudgetLinesHere.layer),
+  Layer.provide(
+    Layer.merge(layerBudgetLinks, BudgetAppKeys.layer.pipe(Layer.provide(layerAppKeys))),
+  ),
+  Layer.provide(BudgetMachineCosts.layer),
   Layer.provide(BudgetMessages.layer),
   Layer.provide(BudgetPauses.layer),
   Layer.provide(BudgetCounting.layer),
@@ -1231,6 +1248,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    BudgetLinesHttp.layer,
     ComputeHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

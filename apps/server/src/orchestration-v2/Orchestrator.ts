@@ -213,6 +213,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
 import { budgetAfterWrite } from "../budget/budgetChange.ts";
+import { linesAfterWrite } from "../budget/budgetLines.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import { quickActionsProblem } from "@t3tools/shared/quickActions";
@@ -932,6 +933,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "secret_request.record":
     case "link_request.record":
     case "thread.budget.write":
+    case "thread.budget-lines.write":
     case "thread.pause.add":
     case "thread.pause.drop":
     case "thread.quick-actions.set":
@@ -20349,6 +20351,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: thread.id,
           occurredAt: yield* DateTime.now,
           payload: { ...thread, budget },
+        });
+        break;
+      }
+      case "thread.budget-lines.write": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        const budgetsAbove = linesAfterWrite(thread.budgetsAbove ?? [], command);
+        if (budgetsAbove === null || thread.deletedAt !== null) break;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, budgetsAbove },
         });
         break;
       }

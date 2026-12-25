@@ -10,7 +10,7 @@ const endpointHost = (endpoint: string) =>
 const minute = (at: string) => `${at.slice(0, 16).replace("T", " ")} UTC`;
 
 function outageReason(
-  { kind, vendors }: ProviderOutage,
+  { kind, vendors, model }: ProviderOutage,
   auth: ServerProvider["auth"] | undefined,
 ): string {
   const at = auth?.endpoint ? ` at ${endpointHost(auth.endpoint)}` : "";
@@ -23,7 +23,7 @@ function outageReason(
     case "usage_limit":
       return `its usage limit${at} is used up`;
     case "key_budget":
-      return `the budget of this provider instance's key${at} is used up`;
+      return `the key of this provider instance has used up its budget${model ? " for it" : ""}${at}`;
     case "no_usable_login":
       return `no ${login}${at} can serve it, and the endpoint doesn't say why`;
     case "switched_off":

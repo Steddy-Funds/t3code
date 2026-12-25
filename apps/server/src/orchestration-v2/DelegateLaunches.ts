@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
+import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -248,7 +249,7 @@ function holdByModel(account: Account) {
   if (account.models) return;
   account.models = new Map();
   const out = account.outs.get(EVERY_MODEL);
-  if (!out || out.kind === "key_budget") return;
+  if (!out) return;
   account.outs.delete(EVERY_MODEL);
   account.outs.set(out.ask.model, out);
 }
@@ -422,8 +423,8 @@ function launchKey(binding: string, model: string | undefined) {
 const isPerModel = (account: Account, key: string) =>
   account.models !== undefined || isOpenCode(key);
 
-const scopeOf = (account: Account, key: string, kind: Out["kind"], model: string) =>
-  isPerModel(account, key) && kind !== "key_budget" ? model : EVERY_MODEL;
+const scopeOf = (account: Account, key: string, model: string) =>
+  isPerModel(account, key) ? model : EVERY_MODEL;
 
 function openCodePools(instanceId: ProviderInstanceId, window: ServerProviderUsageWindow) {
   const models = window.modelIds ?? window.providerIds?.map((id) => `${id}/`) ?? ["opencode-go/"];
@@ -555,10 +556,6 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
     const out = account.outs.get(key);
     if (!out || startedAt <= out.refusedAt) continue;
     account.outs.delete(key);
-    if (out.kind === "key_budget" && account.quota?.reset) {
-      delete account.quota;
-      account.pressure = transition(account.pressure, now, { type: "quota-opened" });
-    }
   }
 }
 
@@ -699,6 +696,7 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
   );
   const usageLimitResets = yield* UsageLimitResetFallback;
+  const keyBudgets = yield* GatewayKeyBudget;
   const layerScope = yield* Effect.scope;
   const lookPermits = yield* Semaphore.make(MAX_ASKS);
   const accounts = new Map<string, Account>();
@@ -771,7 +769,7 @@ const make = Effect.gen(function* () {
       )
         account.pressure = previous.pressure;
       for (const [model, out] of previous.outs) {
-        const scope = scopeOf(account, key, out.kind, model || out.ask.model);
+        const scope = scopeOf(account, key, model || out.ask.model);
         if (!account.outs.has(scope)) account.outs.set(scope, out);
       }
       previous.outs.clear();
@@ -1052,7 +1050,7 @@ const make = Effect.gen(function* () {
     answer: Extract<LookAnswer, { type: "refused" }>,
     now: number,
   ) => {
-    const scope = scopeOf(account, key, answer.kind, ask.model);
+    const scope = scopeOf(account, key, ask.model);
     const other = scope === EVERY_MODEL ? ask.model : EVERY_MODEL;
     const previous = account.outs.get(scope);
     if (account.outs.get(other)?.kind !== answer.kind) account.outs.delete(other);
@@ -1088,12 +1086,24 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const dated = Effect.fnUntraced(function* (
+  const explained = Effect.fnUntraced(function* (
     answer: LookAnswer,
-    { driverKind, snapshot }: ProviderInstance,
+    { driverKind, snapshot, gatewayAccess }: ProviderInstance,
     model: string,
+    askedAt: number,
   ) {
-    if (answer.type !== "refused" || answer.resetsAt !== undefined) return answer;
+    if (answer.type !== "refused") return answer;
+    const gateway =
+      answer.kind === "usage_limit" && gatewayAccess ? yield* gatewayAccess : undefined;
+    const refusal = gateway && (yield* keyBudgets.refusalOf(gateway, model, askedAt));
+    if (refusal)
+      return {
+        ...answer,
+        kind: "key_budget",
+        resetsAt: refusal.opensAt,
+        isNamed: true,
+      } satisfies LookAnswer;
+    if (answer.resetsAt !== undefined) return answer;
     if (answer.kind !== "no_usable_login" && answer.kind !== "usage_limit") return answer;
     const { endpoint } = (yield* snapshot.getSnapshot).auth;
     const resetAt = endpoint && (yield* usageLimitResets.resetAt(driverKind, endpoint, model));
@@ -1137,7 +1147,7 @@ const make = Effect.gen(function* () {
             Effect.map(Option.getOrElse((): LookAnswer => ({ type: "silent" }))),
           )
       : { type: "silent" };
-    const answer = instance ? yield* dated(heard, instance, model) : heard;
+    const answer = instance ? yield* explained(heard, instance, model, startedAt) : heard;
     const now = yield* Clock.currentTimeMillis;
     if (account.loginSwitches !== loginSwitches) return;
     account.looks.set(model, now);
@@ -1170,7 +1180,7 @@ const make = Effect.gen(function* () {
     if (now < (account.models?.get(ask.model)?.trustedAt ?? 0)) return;
     const { failures: added, ...reason } = failed;
     const isRetry = added === 0;
-    const scope = scopeOf(account, key, reason.kind, ask.model);
+    const scope = scopeOf(account, key, ask.model);
     const previous = account.outs.get(scope);
     if (isRetry && (previous || heardLately(account, ask.model, now))) return;
     const failures = (previous?.failures ?? 0) + added;
@@ -1527,9 +1537,7 @@ const make = Effect.gen(function* () {
       return isTrialDue(out, now) ? undefined : yield* knownOutage(account, instanceId, model);
     const looks: Array<Deferred.Deferred<void>> = [];
     const isOver = out?.resetsAt !== undefined && out.resetsAt <= now;
-    const siblingIsOut =
-      isPerModel(account, key) &&
-      account.outs.values().some((other) => isOut(other) && other.kind !== "key_budget");
+    const siblingIsOut = isPerModel(account, key) && account.outs.values().some(isOut);
     if (
       out
         ? !isFresh(out.lookedAt, now) || isOver
@@ -1704,7 +1712,7 @@ const make = Effect.gen(function* () {
       yield* noteFailure({ instanceId, model }, (account, key, ask) => {
         const isUnconfirmed = !account.login && !isOpenCode(key);
         if (kind !== "usage_limit" || resetsAt === undefined || account.models || isUnconfirmed) {
-          account.outs.set(scope ?? scopeOf(account, key, kind, ask.model), {
+          account.outs.set(scope ?? scopeOf(account, key, ask.model), {
             ...known,
             standing: "restored",
             nextAt: now,

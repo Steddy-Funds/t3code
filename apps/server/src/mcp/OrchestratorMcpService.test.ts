@@ -4012,9 +4012,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           "Can't run since 2026-03-01 08:00 UTC: its usage limit at gateway.example is used up. It opens again around 2026-03-01 12:30 UTC.",
         );
         assert.isTrue(spare.canRunChildTask);
-        assert.deepEqual(spare.constraints, [
-          "Can't run since 2026-03-01 08:00 UTC: the budget of this provider instance's key at gateway.example is used up. It opens again around 2026-03-01 12:30 UTC. delegate_task waits for it by itself.",
-        ]);
+        assert.deepEqual(spare.constraints, []);
+        assert.deepEqual(
+          spare.models.map(({ outage }) => outage),
+          [
+            "Can't run since 2026-03-01 08:00 UTC: the key of this provider instance has used up its budget for it at gateway.example. It opens again around 2026-03-01 12:30 UTC. delegate_task waits for it by itself.",
+            undefined,
+          ],
+        );
       }).pipe(
         Effect.provide(
           layerOut({
@@ -4025,6 +4030,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               [spareInstanceId]: [
                 {
                   kind: "key_budget",
+                  model: "gpt-5.4",
                   since,
                   message: "Gateway budget: key example has used its pace.",
                   resetsAt,

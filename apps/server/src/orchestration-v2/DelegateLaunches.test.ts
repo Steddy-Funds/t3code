@@ -1,3 +1,6 @@
+import * as NodeUtil from "node:util";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderInstanceId,
@@ -9,17 +12,32 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { gatewayOpensInMs, providerWords } from "@t3tools/provider-core/server/outage";
 import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
+import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  FAKE_GATEWAY_URL,
+  FAKE_READER_KEY,
+  fakeBudgets,
+  makeFakeBudgetGateway,
+} from "../../testkit/FakeBudgetGateway.ts";
+import { codexGatewayAccess } from "../compute/CodexRoute.ts";
+import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayBudgetOpenings from "../gatewayBudget/GatewayBudgetOpenings.ts";
+import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
@@ -56,7 +74,11 @@ const makeLogin = Effect.fnUntraced(function* (
     sourceResetsAt = null,
     isChecked = true,
     known = {},
+    gatewayAccess,
+    layerKeyBudget = Layer.empty,
   }: {
+    readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
+    readonly layerKeyBudget?: Layer.Layer<never>;
     readonly known?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
     readonly isChecked?: boolean;
     readonly others?: ReadonlyArray<string>;
@@ -92,11 +114,13 @@ const makeLogin = Effect.fnUntraced(function* (
       (instanceId) => ({ ...report(instanceId), outages: shown.get(instanceId) ?? [] }),
     );
   const changes = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
+  const news = yield* Queue.unbounded<void>();
   const providers = ids.map(
     (instanceId) =>
       ({
         instanceId,
         driverKind: "claudeAgent",
+        ...(gatewayAccess && { gatewayAccess }),
         auth: { credentialBinding: { owner: "provider", key: "limited" } },
         snapshot: {
           getSnapshot: Effect.sync(() => ({
@@ -120,7 +144,9 @@ const makeLogin = Effect.fnUntraced(function* (
         },
       }) as unknown as ProviderInstance,
   );
-  const layer = DelegateLaunches.layer.pipe(
+  const layer = GatewayBudgetOpenings.layer.pipe(
+    Layer.provideMerge(DelegateLaunches.layer),
+    Layer.provide(layerKeyBudget),
     Layer.provide(
       Layer.succeed(UsageLimitResetFallback, {
         resetAt: (_driver, source, model) =>
@@ -143,9 +169,10 @@ const makeLogin = Effect.fnUntraced(function* (
           streamChanges: Stream.fromQueue(changes),
           refreshUsageLimits: () => Effect.void,
           setOutages: (outages: (typeof published)[number]) =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               shown = outages;
               published.push(outages);
+              return Queue.offer(news, undefined);
             }),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
       ),
@@ -204,6 +231,7 @@ const makeLogin = Effect.fnUntraced(function* (
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const at = yield* DateTime.now;
+    const opensIn = gatewayOpensInMs(providerWords(text).text);
     yield* launches.observe(
       limited,
       {
@@ -214,7 +242,10 @@ const makeLogin = Effect.fnUntraced(function* (
         failure: makeProviderFailure({
           message: text,
           providerText: text,
-          class: "provider_error",
+          class: text === usedUpWithoutEnd ? "usage_limit" : "provider_error",
+          ...(opensIn !== undefined && {
+            resetAt: DateTime.formatIso(DateTime.add(at, { milliseconds: opensIn })),
+          }),
         }),
         ...(isRetrying
           ? { status: "running", retry: { attempt: 1, maxAttempts: 5, retryDelayMs: null } }
@@ -255,11 +286,12 @@ const makeLogin = Effect.fnUntraced(function* (
     layer,
     asked,
     started,
+    published,
+    nextNews: Queue.take(news),
     shown: heldUntil,
     serves,
     silent,
     words,
-    published,
     outages,
     publish,
     signIn,
@@ -624,11 +656,10 @@ it.effect("a start that waits when the login goes out ends with that reason", ()
   }),
 );
 
-it.effect("a key's budget holds its own instance, not another on the same endpoint", () =>
+it.effect("a key's budget holds the refused model on its instance, and nothing beside it", () =>
   Effect.gen(function* () {
-    const { layer, asked, serves, words, outages, fail, check } = yield* makeLogin(endpoint, {
-      others: ["second"],
-    });
+    const login = yield* makeLogin(endpoint, { others: ["second"] });
+    const { layer, asked, started, serves, words, outages, fail, check, start } = login;
     yield* Effect.gen(function* () {
       words.set("one", keyBudget);
       yield* fail("one", keyBudget, { isProviderSubagent: true });
@@ -637,10 +668,23 @@ it.effect("a key's budget holds its own instance, not another on the same endpoi
       yield* fail("one", keyBudget);
       const [outage] = outages();
       assert.deepInclude(outage, { kind: "key_budget", resetsAt: "1970-01-01T00:30:00.003Z" });
-      assert.notProperty(outage, "model");
+      assert.propertyVal(outage, "model", "one");
       assert.notProperty(outage, "startsWait");
-      assert.propertyVal(yield* check("two"), "kind", "key_budget");
+      serves.add("two");
+      yield* start("one");
+      yield* start("two");
+      yield* TestClock.adjust(1);
+      assert.isEmpty(started);
+      assert.isUndefined(yield* check("two"));
+      assert.deepEqual(asked, ["one", "two"]);
+      yield* TestClock.adjust(1);
+      yield* TestClock.adjust("40 seconds");
+      assert.deepEqual(started, ["two"]);
+      assert.propertyVal(yield* check("one"), "kind", "key_budget");
       assert.isUndefined(yield* check("one", "second"));
+      assert.isUndefined(yield* check("two", "second"));
+      assert.deepEqual(asked, ["one", "two"]);
+      assert.isEmpty(outages("second"));
       words.set("one", keyBudget.replace("30m0s", "14m0s"));
       yield* TestClock.adjust("1 minute");
       assert.propertyVal(outages()[0], "startsWait", true);
@@ -649,6 +693,160 @@ it.effect("a key's budget holds its own instance, not another on the same endpoi
       assert.isEmpty(outages());
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect("a budget that opens at its gateway is looked at at once, whatever login it is for", () =>
+  Effect.gen(function* () {
+    const { layer, asked, serves, words, outages, fail, check } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const { opened } = yield* GatewayBudgetOpenings.GatewayBudgetOpenings;
+      words.set("one", keyBudget);
+      yield* fail("one", keyBudget);
+      assert.propertyVal(outages()[0], "kind", "key_budget");
+      serves.add("one");
+      yield* TestClock.adjust(1);
+      yield* opened({ gatewayUrl: "https://other.test/v1", provider: "claude" });
+      assert.deepEqual(asked, ["one"]);
+      yield* opened({ gatewayUrl: `${endpoint.endpoint}/v1`, provider: "codex" });
+      yield* TestClock.adjust(1);
+      assert.deepEqual(asked, ["one", "one"]);
+      assert.isEmpty(outages());
+      assert.isUndefined(yield* check("one"));
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+const codexAtGateway = Effect.fnUntraced(function* (signIn: string, env: NodeJS.ProcessEnv = {}) {
+  const fs = yield* FileSystem.FileSystem;
+  const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-budget-" });
+  yield* fs.writeFileString(
+    `${homePath}/config.toml`,
+    `model_provider = "gateway"
+[model_providers.gateway]
+base_url = "${FAKE_GATEWAY_URL}/v1"
+${signIn}
+[model_providers.other]
+base_url = "https://other.test/v1"
+experimental_bearer_token = "other-token"
+`,
+  );
+  const gateway = makeFakeBudgetGateway();
+  const access = yield* codexGatewayAccess(fs, env, { homePath, launchArgs: "" });
+  const login = yield* makeLogin(endpoint, {
+    gatewayAccess: Effect.succeed(access),
+    layerKeyBudget: GatewayKeyBudget.layer.pipe(
+      Layer.provide(GatewayBudgetClient.layer),
+      Layer.provide(gateway.layer),
+    ),
+  });
+  const refusals = (lastRefused: Schema.Json | undefined) => {
+    gateway.budgets = {
+      ...fakeBudgets,
+      now: "2030-01-01T15:00:00.6Z",
+      keys: (fakeBudgets.keys as ReadonlyArray<Schema.JsonObject>).map((line) =>
+        lastRefused === undefined || line.key !== "swarm"
+          ? line
+          : { ...line, last_refused: lastRefused },
+      ),
+    };
+  };
+  return { ...login, gateway, refusals };
+});
+const bearerToken = `experimental_bearer_token = "${FAKE_READER_KEY}"`;
+const refusedNow = {
+  provider: "codex",
+  model: "one",
+  reason: "pace",
+  at: "2030-01-01T15:00:00Z",
+  retry_at: "2030-01-01T15:39:00Z",
+};
+
+it.effect.each([
+  { form: "token in its settings", signIn: bearerToken, env: {} },
+  { form: "variable", signIn: 'env_key = "KEY"', env: { KEY: FAKE_READER_KEY } },
+])("Codex's usage limit is its key's budget when the gateway says so, asked by $form", (codex) =>
+  Effect.gen(function* () {
+    const login = yield* codexAtGateway(codex.signIn, codex.env);
+    const { layer, words, serves, asked, published, gateway, nextNews, refusals } = login;
+    const { outages, fail, check } = login;
+    const shown: unknown[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (at, exit) => {
+          shown.push(span.name, [...span.attributes], span.events, String(exit), exit);
+          end(at, exit);
+        };
+        return span;
+      },
+    });
+    const layerLogger = Logger.layer([
+      Logger.make(({ message, cause }) => void shown.push(message, String(cause))),
+    ]);
+    yield* Effect.gen(function* () {
+      refusals([{ ...refusedNow, model: "two" }, refusedNow]);
+      words.set("one", usedUpWithoutEnd);
+      serves.add("two");
+      yield* fail("one", usedUpWithoutEnd);
+      yield* nextNews;
+      assert.deepEqual(
+        gateway.requests.map(({ path, key }) => [path, key]),
+        [["/v1/budgets", FAKE_READER_KEY]],
+      );
+      const { kind, model, resetsAt } = outages()[0]!;
+      assert.deepEqual([kind, model, resetsAt], ["key_budget", "one", "2030-01-01T15:39:00.000Z"]);
+      assert.isUndefined(yield* check("two"));
+      assert.deepEqual(asked, ["one", "two"]);
+      gateway.fault = { _tag: "Answers", status: 401, body: `{"error":"${FAKE_READER_KEY}"}` };
+      yield* TestClock.adjust("1 minute");
+      yield* nextNews;
+      assert.lengthOf(gateway.requests, 2);
+      assert.propertyVal(outages()[0], "kind", "usage_limit");
+      const kinds = published.slice(0, 1).flatMap((all) => [...all.values()].flat());
+      assert.deepEqual(
+        kinds.map((outage) => outage.kind),
+        ["key_budget"],
+      );
+      shown.push(published.map((all) => [...all]));
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(layerLogger))), Effect.withTracer(tracer));
+    const text = NodeUtil.inspect(shown, { depth: 12 });
+    assert.include(text, "GatewayKeyBudget.refusalOf");
+    assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  ["the gateway has no such field", undefined],
+  ["the field is null", null],
+  ["the list is empty", []],
+  ["only another model was refused", [{ ...refusedNow, model: "two" }]],
+  ["the refusal is older than the look", [{ ...refusedNow, at: "2030-01-01T14:59:50Z" }]],
+  ["the gateway doesn't answer in time", "hangs"],
+  ["the gateway is down", "down"],
+  ["the key isn't accepted there", "unknown key"],
+] as const)("Codex's usage limit stays one when %s", ([, lastRefused]) =>
+  Effect.gen(function* () {
+    const login = yield* codexAtGateway(
+      lastRefused === "unknown key" ? 'experimental_bearer_token = "no-such-key"' : bearerToken,
+    );
+    const { layer, words, published, gateway, nextNews, refusals, outages, fail } = login;
+    yield* Effect.gen(function* () {
+      refusals(typeof lastRefused === "string" ? [refusedNow] : lastRefused);
+      if (lastRefused === "hangs") gateway.fault = { _tag: "Hangs" };
+      if (lastRefused === "down") gateway.fault = { _tag: "Down" };
+      words.set("one", usedUpWithoutEnd);
+      yield* fail("one", usedUpWithoutEnd);
+      if (lastRefused === "hangs") {
+        assert.isEmpty(outages());
+        yield* TestClock.adjust("5 seconds");
+      }
+      yield* nextNews;
+      assert.lengthOf(gateway.requests, 1);
+      assert.deepInclude(outages()[0], { kind: "usage_limit", model: "one" });
+      assert.lengthOf(published, 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a dead login is out for every instance on it, until another one signs in", () =>
@@ -865,7 +1063,7 @@ it.effect.each(["usage_limit", "key_budget"] as const)(
       const limit = {
         ...knownLogin,
         kind,
-        ...(kind === "usage_limit" && { model: "one" }),
+        model: "one",
         resetsAt: "1970-01-01T04:00:00.000Z",
       } satisfies ProviderOutage;
       const { layer, words, serves, started, outages, check, start } = yield* makeLogin(endpoint, {

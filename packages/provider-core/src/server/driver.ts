@@ -13,6 +13,7 @@ import type {
   ServerProviderWorkspaceSnapshot,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
@@ -40,6 +41,11 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     /** The directory's catalog could not be read, so keep the models found before. */
     readonly workspaceModelsPending?: boolean;
   };
+
+export interface GatewayAccess {
+  readonly url: string;
+  readonly key: Redacted.Redacted<string>;
+}
 
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
@@ -80,6 +86,7 @@ export interface ProviderInstance {
   readonly auth?: ProviderAuthController;
   /** When the login's allowance is narrower than the session credential binding. */
   readonly usageLimitKey?: string;
+  readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

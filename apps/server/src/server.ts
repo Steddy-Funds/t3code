@@ -155,6 +155,7 @@ import * as GatewayBudgetFirstRead from "./gatewayBudget/GatewayBudgetFirstRead.
 import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
 import * as GatewayBudgetMessenger from "./gatewayBudget/GatewayBudgetMessenger.ts";
 import * as GatewayBudgetOpenings from "./gatewayBudget/GatewayBudgetOpenings.ts";
+import * as GatewayKeyBudget from "./gatewayBudget/GatewayKeyBudget.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -819,6 +820,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
+  Layer.provide(GatewayKeyBudget.layer),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
@@ -1208,7 +1210,7 @@ const layerMakeRoutes = Layer.mergeAll(
   GatewayBudgetKeyFile.layerWatch,
   GatewayBudgetMessenger.layer.pipe(
     Layer.provide(GatewayBudgetFirstRead.layer),
-    Layer.provide(GatewayBudgetOpenings.layerIgnored),
+    Layer.provide(GatewayBudgetOpenings.layer),
     Layer.provide(CommandReceiptStore.layer),
   ),
 ).pipe(

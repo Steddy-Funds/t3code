@@ -95,6 +95,14 @@ export type GatewayBudgetProvider = typeof Provider.Type;
 
 const Usage = Schema.Struct({ calls: Schema.Number, usd: Schema.Number });
 
+const LastRefused = Schema.Struct({
+  provider: orNull(Schema.String),
+  model: Schema.String,
+  reason: orNull(Schema.String),
+  at: Time,
+  retry_at: orNull(Time),
+});
+
 const Key = Schema.Struct({
   key: Schema.String,
   mode: Schema.String,
@@ -129,6 +137,7 @@ const Key = Schema.Struct({
       empty: Schema.Number,
     }),
   ),
+  last_refused: listOf(LastRefused),
 });
 export type GatewayBudgetKey = typeof Key.Type;
 

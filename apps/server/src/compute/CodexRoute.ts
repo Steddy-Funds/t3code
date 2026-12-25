@@ -3,6 +3,7 @@ import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { parse, stringify } from "smol-toml";
 
@@ -96,6 +97,19 @@ export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvide
       model_providers?.[model_provider] !== undefined
       ? model_provider
       : undefined;
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
+export const codexGatewayAccess = Effect.fn("Compute.codexGatewayAccess")(
+  function* (...input: Parameters<typeof readRoute>) {
+    const [, source] = input;
+    const { model_provider, model_providers } = yield* readRoute(...input);
+    const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
+    if (typeof table?.base_url !== "string") return undefined;
+    const { env_key, experimental_bearer_token } = yield* decodeTable(table);
+    const key = env_key ? source[env_key] : experimental_bearer_token;
+    return key?.trim() ? { url: table.base_url, key: Redacted.make(key) } : undefined;
   },
   Effect.orElseSucceed(() => undefined),
 );

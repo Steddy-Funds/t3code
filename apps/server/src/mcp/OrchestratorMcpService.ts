@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   type ProviderInstanceId,
   type RunId,
+  type ThreadBudget,
   idleCompactionOf,
   isProviderAvailable,
   MessageId,
@@ -114,6 +115,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import { firstBudget } from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
@@ -1232,6 +1235,19 @@ const threadBudgetStop = ({ budgetStop }: Pick<OrchestrationV2ThreadShell, "budg
     ? {}
     : { budgetStop: budgetStop.state };
 
+const threadDetailBudget = (budget: ThreadBudget | null | undefined) =>
+  budget == null
+    ? {}
+    : {
+        budget: {
+          usd: budget.usd,
+          usedUsd: budget.usedUsd,
+          dueAt: budget.dueAt && DateTime.formatIso(budget.dueAt),
+          hard: budget.hard,
+          startedAt: DateTime.formatIso(budget.startedAt),
+        },
+      };
+
 function threadDetail(
   scope: McpInvocationScope,
   projection: Pick<
@@ -1300,6 +1316,7 @@ function threadDetail(
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
     ...threadBudgetStop(shell),
+    ...threadDetailBudget(projection.thread.budget),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
@@ -1677,6 +1694,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const budgets = yield* ThreadBudgets;
   const usageLeft = yield* UsageLeft.UsageLeft;
 
   const requireProject = (projectId: ProjectId) =>
@@ -3838,6 +3856,9 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const budget = isRetryOfAcceptedDelegation
+        ? undefined
+        : yield* firstBudget(budgets, scope, input);
       const committedChild = isRetryOfAcceptedDelegation
         ? yield* threadManagement
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
@@ -4003,6 +4024,7 @@ const make = Effect.gen(function* () {
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
+              ...(budget && { budget }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -4339,6 +4361,9 @@ const make = Effect.gen(function* () {
               index,
             });
             const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
+            const budget = isRetryOfAcceptedCreation
+              ? undefined
+              : yield* firstBudget(budgets, scope, request);
             const committedThread = isRetryOfAcceptedCreation
               ? yield* threadManagement
                   .getThreadShell(threadId)
@@ -4356,12 +4381,20 @@ const make = Effect.gen(function* () {
               },
               request.prompt === undefined ? "nothing-starts" : "never",
             );
-            return { request, index, commandId, threadId, isRetryOfAcceptedCreation, target };
+            return {
+              request,
+              index,
+              commandId,
+              threadId,
+              isRetryOfAcceptedCreation,
+              target,
+              budget,
+            };
           }),
         );
         const created = yield* Effect.forEach(
           planned,
-          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target }) =>
+          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target, budget }) =>
             Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
@@ -4444,6 +4477,7 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
+                  ...(budget && { budget }),
                   ...(initialMessage === undefined
                     ? {}
                     : { initialMessage: { ...initialMessage, ...sandboxStart } }),
@@ -5108,5 +5142,6 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | DelegateLaunches.DelegateLaunches
+  | ThreadBudgets
   | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

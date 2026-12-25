@@ -30,6 +30,7 @@ import type { ComputeService } from "../../../compute/ComputeService.ts";
 import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import type { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -44,6 +45,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { recordingBudgets } from "../threadBudget/recordingBudgets.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -79,6 +81,7 @@ const clientLaunchHarness = (input: {
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
   readonly outage?: () => ProviderOutage | undefined;
+  readonly budgets?: Layer.Layer<ThreadBudgets>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -286,6 +289,7 @@ const clientLaunchHarness = (input: {
   const layerDependencies = Layer.mergeAll(
     layerSupport,
     layerWrappedLaunches,
+    input.budgets ?? Layer.empty,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -1238,6 +1242,49 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
       expect(ids[2]).not.toEqual(ids[0]);
       // Without a key every launch is new.
       expect(ids[3]).not.toEqual(ids[4]);
+    }),
+  ),
+);
+
+it.effect("a launch takes its budget along once, and a refused budget launches nothing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const budgets = recordingBudgets({
+        refuse: ({ input }) => (input.usd === 90 ? "noRoomAbove" : undefined),
+      });
+      const callerThread = liveThreadShell(ThreadId.make("thread:caller"));
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        budgets: budgets.layer,
+        callerThread,
+      });
+      const launch = (input: { readonly usd?: number; readonly clientRequestId: string }) =>
+        call("t3_thread_launch", {
+          title: "Fix",
+          projectId,
+          message: "Fix the bug",
+          ...input,
+        }).pipe(Effect.map((result) => result.at(-1)?.result));
+
+      expect(yield* launch({ usd: 90, clientRequestId: "refused" })).toMatchObject({
+        message: "Only $4.20 is left above. Nothing was started.",
+      });
+      expect(launched).toHaveLength(0);
+
+      yield* launch({ usd: 5, clientRequestId: "given" });
+      yield* launch({ usd: 5, clientRequestId: "given" });
+      yield* launch({ clientRequestId: "none" });
+      expect(launched.map(({ budget }) => budget?.usd)).toEqual([5, undefined, undefined]);
+      expect(launched[1]!.commandId).toBe(launched[0]!.commandId);
+      expect(budgets.calls.slice(1)).toEqual([
+        {
+          method: "first",
+          by: { type: "agent", threadId: callerThread.id },
+          input: { parentThreadId: callerThread.id, usd: 5 },
+        },
+      ]);
     }),
   ),
 );

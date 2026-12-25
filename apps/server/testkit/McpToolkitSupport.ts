@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import { layerNone as layerNoBudgets } from "../src/budget/ThreadBudgets.ts";
 import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import * as PendingUploadOwners from "../src/assets/PendingUploadOwners.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
@@ -97,6 +98,7 @@ const layerTerminalManager = Layer.effect(
 
 const layerFoundation = Layer.mergeAll(
   ManagedPolicy.layerTest(),
+  layerNoBudgets,
   FeatureFlags.layer,
   ProcessRunner.layer,
   VcsProcess.layer,

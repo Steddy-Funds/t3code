@@ -134,15 +134,26 @@ const requiredCapability = (toolName: string, args: Record<string, unknown>) => 
     schedule !== null &&
     "type" in schedule &&
     schedule.type === "load";
-  return toolName === "schedule_task" && isLoad
-    ? {
-        requires: {
-          capability: "loadSchedules" as const,
-          refused:
-            "runs a T3 Code version without load schedules. Update it, or schedule the task here.",
-        },
-      }
-    : {};
+  if (toolName === "schedule_task" && isLoad)
+    return {
+      requires: {
+        capability: "loadSchedules" as const,
+        refused:
+          "runs a T3 Code version without load schedules. Update it, or schedule the task here.",
+      },
+    };
+  if (
+    toolName === "t3_thread_budget" ||
+    (toolName === "t3_thread_launch" && (args.usd !== undefined || args.due !== undefined))
+  )
+    return {
+      requires: {
+        capability: "threadBudgets" as const,
+        refused:
+          "runs a T3 Code version without thread budgets. Update it, or give this work to an agent here. Nothing was done.",
+      },
+    };
+  return {};
 };
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =

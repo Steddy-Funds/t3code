@@ -24301,6 +24301,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Leyó el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó leer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estableció el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Estableció el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó establecer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó establecer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",

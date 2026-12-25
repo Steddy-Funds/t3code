@@ -384,6 +384,21 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
     forwarded,
   );
 
+/** `declaration`, which this environment also checks with `check` before a call leaves it. */
+export const beforeForwarding = <P, A, E, R>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+  check: RemoteCheck<P>,
+) => {
+  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
+  return declare(
+    checkedHandler(declaration),
+    remote === undefined
+      ? undefined
+      : (params: P) => remote(params).pipe(Effect.andThen(check(params))),
+    forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
+  );
+};
+
 const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
 const changesEnvironment = "change projects or environment settings";

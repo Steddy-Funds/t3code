@@ -59,6 +59,8 @@ export type T3McpToolSummaryAction =
   | "environment-update"
   | "machine-read"
   | "machine-buckets"
+  | "thread-budget"
+  | "thread-budget-change"
   | "gateway-budget"
   | "gateway-budget-change"
   | "resource-claims"
@@ -470,6 +472,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "environment-update",
   ),
   t3_thread_usage: tool(["Read", "Reading", "Read", "thread usage"], "thread-read"),
+  t3_thread_budget: tool(["Read", "Reading", "Read", "the thread budget"], "thread-budget"),
+  t3_thread_budget_change: tool(
+    ["Set", "Setting", "Set", "the thread budget"],
+    "thread-budget-change",
+  ),
   t3_gateway_budget: tool(["Check", "Checking", "Checked", "the gateway budget"], "gateway-budget"),
   t3_gateway_budget_change: tool(
     ["Change", "Changing", "Changed", "the gateway budget"],
@@ -610,6 +617,7 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
   t3_queue: (action) => `t3_queue_${action}`,
+  t3_thread_budget: (action) => (action === "read" ? undefined : "t3_thread_budget_change"),
   t3_gateway_budget: (action) =>
     action === "status" || action === "forecast" ? undefined : "t3_gateway_budget_change",
   t3_pending_request: (action) => `t3_pending_request_${action}`,

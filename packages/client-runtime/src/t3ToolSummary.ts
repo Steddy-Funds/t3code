@@ -646,6 +646,28 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "thread-budget": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Read the thread budget ${{ count }} time`, other: gtPart`Read the thread budget ${{ count }} times` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to read the thread budget ${{ count }} time`, other: gtPart`Tried to read the thread budget ${{ count }} times` })}`,
+          );
+      break;
+    }
+    case "thread-budget-change": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Set the thread budget ${{ count }} time`, other: gtPart`Set the thread budget ${{ count }} times` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to set the thread budget ${{ count }} time`, other: gtPart`Tried to set the thread budget ${{ count }} times` })}`,
+          );
+      break;
+    }
     case "gateway-budget": {
       const count = selected.length;
       label = done

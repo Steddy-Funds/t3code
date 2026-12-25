@@ -190,8 +190,9 @@ export const GatewayBudgetEventsPage = Schema.Struct({
 });
 export type GatewayBudgetEventsPage = typeof GatewayBudgetEventsPage.Type;
 
-export const GatewayBudgetForecast = Schema.Struct({
+const ForecastOn = Schema.Struct({
   version: Version,
+  enabled: Schema.Literal(true).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true as const))),
   now: Time,
   hours: Schema.Number,
   providers: listOf(
@@ -207,6 +208,8 @@ export const GatewayBudgetForecast = Schema.Struct({
     }),
   ),
 });
+
+export const GatewayBudgetForecast = Schema.Union([ForecastOn, BudgetsOff]);
 export type GatewayBudgetForecast = typeof GatewayBudgetForecast.Type;
 
 export type GatewayBudgetChangeRequest = {

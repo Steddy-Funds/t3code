@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import { describe } from "vite-plus/test";
 
@@ -196,6 +197,52 @@ describe("GatewayBudgetClient", () => {
     ),
   );
 
+  it.effect.each([FAKE_MANAGER_KEY, FAKE_READER_KEY])(
+    "keeps the key %s out of a refusal that repeats it, and out of the trace",
+    (key) =>
+      withGateway((client, gateway) =>
+        Effect.gen(function* () {
+          const ended: Array<Exit.Exit<unknown, unknown>> = [];
+          const tracer = Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan(options);
+              const end = span.end.bind(span);
+              span.end = (endTime, exit) => {
+                ended.push(exit);
+                end(endTime, exit);
+              };
+              return span;
+            },
+          });
+          gateway.fault = {
+            _tag: "Answers",
+            status: 403,
+            body: JSON.stringify({
+              version: 1,
+              error: {
+                code: `refused_${key}`,
+                message: `${"x".repeat(490)}${key} may not change the budgets.`,
+              },
+            }),
+          };
+          const error = yield* client
+            .change(access(key), spareExtra)
+            .pipe(Effect.flip, Effect.withTracer(tracer));
+          assert.equal(
+            error._tag === "GatewayBudgetChangeRefusedError" && error.code,
+            "refused_[key]",
+          );
+          assert.lengthOf(ended, 1);
+          const shown = [error, ...ended]
+            .map((each) => `${JSON.stringify(each)}${String(each)}`)
+            .concat(ended.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "")))
+            .join("\n");
+          assert.include(shown, "[key]");
+          assert.notInclude(shown, key.slice(0, 8));
+        }),
+      ),
+  );
+
   it.effect("reads the feed page by page from a cursor", () =>
     withGateway((client, gateway) =>
       Effect.gen(function* () {
@@ -222,9 +269,24 @@ describe("GatewayBudgetClient", () => {
     withGateway((client, gateway) =>
       Effect.gen(function* () {
         const forecast = yield* client.forecast(access(), 9);
+        assert.isTrue(forecast.enabled);
+        if (!forecast.enabled) return;
         assert.equal(forecast.providers[0]?.spare_expected_usd, 136);
         assert.isNull(forecast.providers[1]?.spare_now_usd);
         assert.deepEqual(gateway.requests[0]?.query, { hours: "9" });
+      }),
+    ),
+  );
+
+  it.effect("tells of budgets that are off in the forecast as in the status", () =>
+    withGateway((client, gateway) =>
+      Effect.gen(function* () {
+        gateway.forecast = { version: 1, enabled: false };
+        assert.deepEqual(yield* client.forecast(access(), 9), {
+          version: 1,
+          enabled: false,
+          problems: [],
+        });
       }),
     ),
   );

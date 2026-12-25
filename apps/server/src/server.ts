@@ -914,6 +914,12 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+const layerGatewayBudget = GatewayBudgetKeyFile.layer.pipe(
+  Layer.provideMerge(GatewayBudgetConnection.layer),
+  Layer.provideMerge(GatewayBudgetClient.layer),
+  Layer.provide(SecretResolver.layer),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
@@ -1020,7 +1026,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+  Layer.provideMerge(Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, layerGatewayBudget)),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
@@ -1131,12 +1137,6 @@ const layerCommandReadiness = HttpRouter.middleware(
   { global: true },
 );
 
-const layerGatewayBudget = GatewayBudgetKeyFile.layer.pipe(
-  Layer.provideMerge(GatewayBudgetConnection.layer),
-  Layer.provideMerge(GatewayBudgetClient.layer),
-  Layer.provide(SecretResolver.layer),
-);
-
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -1231,7 +1231,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(BrowserRun.layer.pipe(Layer.provide(SecretResolver.layer))),
     ),
   ),
-  Layer.provide(Layer.merge(PreviewBrowser.layer, layerGatewayBudget)),
+  Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(

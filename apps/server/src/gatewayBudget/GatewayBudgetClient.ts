@@ -131,6 +131,9 @@ const statusFailure = (status: number) => {
   return unavailable("unexpected_answer");
 };
 
+const withoutKey = (text: string, key: Redacted.Redacted<string>) =>
+  text.replaceAll(Redacted.value(key).trim(), "[key]");
+
 const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
 
@@ -204,8 +207,8 @@ const make = Effect.gen(function* () {
     if (isSuccess(status)) return (yield* readChange(body)).change;
     const { error } = yield* readRefusal(body).pipe(Effect.mapError(() => statusFailure(status)));
     return yield* new GatewayBudgetChangeRefusedError({
-      code: error.code.slice(0, MAX_REFUSAL_CODE),
-      explanation: error.message.slice(0, MAX_REFUSAL_MESSAGE),
+      code: withoutKey(error.code, gateway.key).slice(0, MAX_REFUSAL_CODE),
+      explanation: withoutKey(error.message, gateway.key).slice(0, MAX_REFUSAL_MESSAGE),
       bound: error.bound,
       asked: error.asked,
     });

@@ -937,6 +937,7 @@ export const Rpc = {
     mount(options: {
       readonly clientKind?: "mobile" | "web" | "desktop-renderer" | "unknown";
       readonly clientId: "counting" | string;
+      readonly timeFormat?: Parameters<typeof makeBackgroundActivity>[0]["timeFormat"];
     }): StoryStep {
       return doStep("mount background activity reporter", (state) =>
         Effect.gen(function* () {
@@ -951,6 +952,7 @@ export const Rpc = {
                 ? Effect.sync(() => `mobile-device-${(actCtx.clientIdCalls += 1)}`)
                 : Effect.succeed(options.clientId),
             appState: state.platform.appState,
+            ...(options.timeFormat && { timeFormat: options.timeFormat }),
           });
           const reporterScope = yield* Scope.make();
           actCtx.activity = activity;

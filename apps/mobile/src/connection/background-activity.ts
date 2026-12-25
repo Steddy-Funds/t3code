@@ -2,6 +2,7 @@ import { BackgroundActivity } from "@t3tools/client-runtime/rpc";
 import * as Effect from "effect/Effect";
 import { AppState } from "react-native";
 
+import { shownTimeFormat } from "../i18n/timeFormat";
 import * as MobileStorage from "../persistence/mobile-storage";
 
 const activity = BackgroundActivity.makeBackgroundActivity({
@@ -18,6 +19,7 @@ const activity = BackgroundActivity.makeBackgroundActivity({
       return () => subscription.remove();
     },
   },
+  timeFormat: shownTimeFormat,
 });
 
 export const layerObserver = activity.layerObserver;

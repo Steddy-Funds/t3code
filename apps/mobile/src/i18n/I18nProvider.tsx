@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { mobilePreferencesAtom } from "../state/preferences";
-import { FormattingLocaleContext } from "./formattingLocale";
+import { FormattingLocaleContext, noteShownFormattingLocale } from "./formattingLocale";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
 
 export function useLanguagePreference(): string {
@@ -47,6 +47,7 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
       }
       if (cancelled) return;
       started.current = true;
+      noteShownFormattingLocale(next);
       setDisplayedFormat(next);
     }
     void activate();

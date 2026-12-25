@@ -13,7 +13,6 @@ import {
   sameTime,
   standingOf,
   stepsReached,
-  wentOnAfter,
 } from "./budgetPolicy.ts";
 
 export interface BudgetBasis {
@@ -72,7 +71,6 @@ export const firstBudget = (
   changedAt: now,
   offsetUsd: -countedUsd,
   ...figures,
-  wentOnTo: {},
   usedUsd: 0,
   warnedPercent: { usd: 0, due: 0 },
   linked: [],
@@ -113,7 +111,6 @@ export const withFigures = (
     {
       ...current,
       ...figures,
-      wentOnTo: wentOnAfter(current, figures),
       ...(figures.dueAt !== null && spanStart !== undefined && { dueFrom: spanStart }),
     },
     at,

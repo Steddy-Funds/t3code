@@ -1110,6 +1110,68 @@ describe("Let it go on", () => {
         }),
       ),
   );
+
+  it.effect.each([{ who: "the user" }, { who: "its own agent" }])(
+    "ends for the figure $who names again, and stops what is spent or late",
+    ({ who }) =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const by = (threadId: ThreadId) => (who === "the user" ? user : agent(threadId));
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          yield* server.budgets.set(user, { threadId: top, usd: 600 });
+          yield* spend(world, top, 760);
+          yield* server.refresh;
+          yield* server.budgets.goOn(user, { threadId: top });
+          assert.isFalse(yield* isStopped(top));
+          yield* server.budgets.set(by(top), { threadId: top, usd: 600 });
+          assert.deepEqual((yield* budgetOf(top))?.wentOnTo, {});
+          assert.isTrue(yield* isStopped(top));
+          const { changedAt } = (yield* budgetOf(top))!;
+          yield* TestClock.adjust("1 second");
+          yield* server.budgets.set(by(top), { threadId: top, usd: 600 });
+          assert.deepEqual((yield* budgetOf(top))?.changedAt, changedAt);
+
+          const late = yield* working(world, "late");
+          const dueAt = yield* inMinutes(60);
+          yield* server.budgets.set(user, { threadId: late, dueAt });
+          yield* TestClock.adjust("61 minutes");
+          yield* server.refresh;
+          assert.isTrue(yield* isStopped(late));
+          yield* server.budgets.goOn(user, { threadId: late });
+          assert.isFalse(yield* isStopped(late));
+          yield* server.budgets.set(by(late), {
+            threadId: late,
+            dueAt,
+          });
+          assert.deepEqual((yield* budgetOf(late))?.wentOnTo, {});
+          assert.isTrue(yield* isStopped(late));
+        }),
+      ),
+  );
+
+  it.effect("ends below a manager whose date is named again, in one write", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        const dueAt = yield* inMinutes(60);
+        yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt });
+        yield* server.budgets.set(user, { threadId: child, usd: 10, dueAt });
+        const on = yield* inMinutes(90);
+        yield* server.budgets.goOn(user, { threadId: top, at: on });
+        yield* server.budgets.goOn(user, { threadId: child, at: on });
+        yield* TestClock.adjust("1 second");
+        yield* server.budgets.set(user, { threadId: top, dueAt });
+        const pulled = yield* budgetOf(child);
+        assert.deepEqual(pulled?.wentOnTo, {});
+        yield* TestClock.adjust("1 second");
+        yield* server.refresh;
+        assert.deepEqual(yield* budgetOf(child), pulled);
+      }),
+    ),
+  );
 });
 
 describe("what is used", () => {

@@ -26,6 +26,7 @@ import * as BudgetPauses from "./BudgetPauses.ts";
 import {
   type BudgetStanding,
   dueOf,
+  figuresNamedIn,
   managerWakeOf,
   standingOf,
   stepsReached,
@@ -139,16 +140,12 @@ export const make = Effect.gen(function* () {
     const due = dueOf(budget);
     if (limit === null || due === null || DateTime.isLessThanOrEqualTo(due, limit)) return budget;
     const usedUsd = yield* figures.usedUsd(budget);
-    const pulled = withFigures(
-      budget,
-      { usd: budget.usd, dueAt: limit, hard: budget.hard },
-      {
-        now,
-        usedUsd,
-        isTop: false,
-        settings,
-      },
-    );
+    const pulled = withFigures(budget, figuresNamedIn(budget, { dueAt: limit }), {
+      now,
+      usedUsd,
+      isTop: false,
+      settings,
+    });
     yield* write(id, budget, pulled);
     if (isAtWork) {
       const text = changedText(pulled, "T3 Code");

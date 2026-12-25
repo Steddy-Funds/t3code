@@ -13,6 +13,20 @@ export const ROUNDING_USD = 1e-6;
 const lowest = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.min(a, b);
 
+const capPastItsDate = (
+  { sent, usedUsd, usedBeforeUsd }: Pick<AppKeyRow, "sent" | "usedUsd" | "usedBeforeUsd">,
+  stopAt: DateTime.Utc,
+  capUsd: number | null,
+) => {
+  const usedThereUsd = Math.max(0, usedUsd - usedBeforeUsd);
+  const isShut =
+    sent !== null &&
+    sent.capUsd !== null &&
+    sent.capUsd <= usedThereUsd &&
+    DateTime.isGreaterThan(sent.expiresAt, DateTime.addDuration(stopAt, STOPS_ALONE_AFTER));
+  return isShut ? lowest(capUsd, usedUsd - ROUNDING_USD) : 0;
+};
+
 export const termsOf = (
   row: Pick<
     AppKeyRow,
@@ -31,9 +45,9 @@ export const termsOf = (
     row.sent !== null &&
     ((ended && row.sent.ended) || DateTime.isGreaterThan(row.sent.expiresAt, soonest));
   const lasting = isKept ? row.sent!.expiresAt : DateTime.addDuration(now, LASTS);
-  const capUsd = isPastItsDate
-    ? row.usedUsd - ROUNDING_USD
-    : lowest(row.ownCapUsd, row.budgetCapUsd);
+  const amountUsd = lowest(row.ownCapUsd, row.budgetCapUsd);
+  const capUsd =
+    row.stopAt !== null && isPastItsDate ? capPastItsDate(row, row.stopAt, amountUsd) : amountUsd;
   return {
     capUsd: capUsd === null ? null : Math.max(0, capUsd - row.usedBeforeUsd),
     expiresAt: stopsAlone === null ? lasting : DateTime.min(lasting, stopsAlone),

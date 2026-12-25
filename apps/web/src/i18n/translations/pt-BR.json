@@ -13216,6 +13216,48 @@
   "c9cae7bac5f42342": "Carregar mais",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues atribuídas a mim",
+  "2e32bfb2980fd31a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário removido"],
+        "other": [["count"], " comentários removidos"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário pronto"],
+        "other": [["count"], " comentários prontos"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " em ", ["pictures"], " imagens"],
+  "e2bacd6321b17abc": ["+ mais ", ["count"]],
+  "fa58658dfcbcbcd7": ["Remover comentário sobre ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Celular)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Limpar",
+  "ace3070cbeb32e31": "Mostrar menos",
+  "ea0d9a9cbc3a7d90": ["Uma resposta aceita ", ["count"], " comentários"],
+  "9475bfea9b21ca0f": "Envie estes primeiro e depois continue.",
+  "4ef3c40201d63f7b": "Imagens deste e-mail",
+  "321e7353f923c889": "Desktop e celular",
+  "a43c8b92cce07b72": "Fechar imagem",
+  "6acdf49705564f2e": "Imagem anterior",
+  "07106e0790c68a7b": "Próxima imagem",
+  "e38bf1a225138b47": "Esta imagem ainda está a caminho.",
+  "7f8ec3c49cccc28e": "Esta imagem não chegou.",
+  "54d6e8d625e8b600": "A máquina da caixa de entrada está sem espaço, então esta imagem ficou com o remetente.",
+  "f670159808c7f0d6": "Não foi possível carregar esta imagem.",
+  "a556ad72af955917": [["title"], " (Celular)"],
+  "7e2f438f5ae3c81f": ["Marcador ", ["number"], " · ", ["title"], " (Desktop)"],
+  "a9b1dbd60e76cde8": ["Marcador ", ["number"], " · ", ["title"], " (Celular)"],
+  "358b6e5030f05082": ["Marcador ", ["number"], " · ", ["title"]],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Acesso",
   "11940688ec3a7047": "Conectar",
@@ -25406,6 +25448,11 @@
   "c7640e4a50d49ea3": ["Marcador ", ["number"]],
   "f399c91dbd9f1739": "Delete pin",
   "d334a053db470e0e": "Comment on this spot…",
+  "458017c498c3949b": "Salvar comentário",
+  "a77a0bb59800869a": "Individual",
+  "f69f2ecee1f8801b": "Lado a lado",
+  "3b5027192f9a223a": "Desktop",
+  "8d9ff8d11ae284b7": "Celular",
   "3a70f07f5378999a": "Publicar",
   "786846ae791ece17": ["Marcador ", ["number"], ": ", ["comment"]],
   "032930709b34ba5e": ["New pin ", ["number"]],

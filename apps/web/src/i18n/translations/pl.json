@@ -14326,6 +14326,53 @@
   "c9cae7bac5f42342": "Wczytaj więcej",
   "54f59582f641cbaf": "Zgłoszenia",
   "5e187b57c02408b8": "Zgłoszenia przypisane do mnie",
+  "2e32bfb2980fd31a": [
+    "Usunięto ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " komentarz"],
+        "few": [["count"], " komentarze"],
+        "many": [["count"], " komentarzy"],
+        "other": [["count"], " komentarza"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " komentarz gotowy"],
+        "few": [["count"], " komentarze gotowe"],
+        "many": [["count"], " komentarzy gotowych"],
+        "other": [["count"], " komentarza gotowe"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ jeszcze ", ["count"], ", liczba obrazów: ", ["pictures"]],
+  "e2bacd6321b17abc": ["+ jeszcze ", ["count"]],
+  "fa58658dfcbcbcd7": ["Usuń komentarz do: ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Telefon)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Wyczyść",
+  "ace3070cbeb32e31": "Pokaż mniej",
+  "ea0d9a9cbc3a7d90": ["Limit komentarzy w jednej odpowiedzi: ", ["count"]],
+  "9475bfea9b21ca0f": "Wyślij najpierw te, a potem kontynuuj.",
+  "4ef3c40201d63f7b": "Obrazy w tej wiadomości",
+  "321e7353f923c889": "Komputer i telefon",
+  "a43c8b92cce07b72": "Zamknij obraz",
+  "6acdf49705564f2e": "Poprzedni obraz",
+  "07106e0790c68a7b": "Następny obraz",
+  "e38bf1a225138b47": "Ten obraz jest jeszcze w drodze.",
+  "7f8ec3c49cccc28e": "Ten obraz nie dotarł.",
+  "54d6e8d625e8b600": "Na komputerze ze skrzynką brakuje miejsca, więc ten obraz został u nadawcy.",
+  "f670159808c7f0d6": "Nie udało się wczytać tego obrazu.",
+  "a556ad72af955917": [["title"], " (Telefon)"],
+  "7e2f438f5ae3c81f": ["Pinezka ", ["number"], " · ", ["title"], " (Komputer)"],
+  "a9b1dbd60e76cde8": ["Pinezka ", ["number"], " · ", ["title"], " (Telefon)"],
+  "358b6e5030f05082": ["Pinezka ", ["number"], " · ", ["title"]],
   "d10b9053652c352a": "Aplikacja",
   "e97ae06dbdd1bb66": "Dostęp",
   "11940688ec3a7047": "Połącz",
@@ -27155,6 +27202,11 @@
   "c7640e4a50d49ea3": ["Pinezka ", ["number"]],
   "f399c91dbd9f1739": "Delete pin",
   "d334a053db470e0e": "Comment on this spot…",
+  "458017c498c3949b": "Zapisz komentarz",
+  "a77a0bb59800869a": "Pojedynczo",
+  "f69f2ecee1f8801b": "Obok siebie",
+  "3b5027192f9a223a": "Komputer",
+  "8d9ff8d11ae284b7": "Telefon",
   "3a70f07f5378999a": "Opublikuj",
   "786846ae791ece17": ["Pinezka ", ["number"], ": ", ["comment"]],
   "032930709b34ba5e": ["New pin ", ["number"]],

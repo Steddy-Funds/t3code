@@ -406,14 +406,19 @@ export function MailPictureViewer(props: {
                   style={{ color: "#ffffff" }}
                 />
                 <View className="flex-row items-center justify-end gap-2">
-                  <Button
-                    label={gt`Cancel`}
-                    size="compact"
-                    tone="secondary"
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Cancel`}
                     onPress={() => setCard(null)}
-                  />
+                    className="min-h-10 items-center justify-center rounded-full bg-white/12 px-5 active:opacity-70"
+                  >
+                    <Text textRole="body" className="font-t3-medium text-white">
+                      {gt`Cancel`}
+                    </Text>
+                  </Pressable>
                   <Button
                     label={gt`Save comment`}
+                    tone="primary"
                     size="compact"
                     disabled={card.text.trim() === ""}
                     onPress={() => {

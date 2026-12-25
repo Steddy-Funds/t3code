@@ -193,18 +193,16 @@ export const make = Effect.gen(function* () {
         );
         if (budget === null) return [];
         const count = counts.get(thread.id);
-        const knownUsd = yield* figures.usedUsd(budget);
-        const countedUsd = count === undefined ? 0 : count.usedUsd + budget.offsetUsd;
-        const usedUsd = Math.max(knownUsd, countedUsd);
+        const { usedUsd, linked, isCountShort } = yield* figures.useOf(budget, count);
         const isTop = isTopThread(tree, thread);
         const under = threadsUnder(children, thread.id).filter(({ isDeleted }) => !isDeleted);
         return [
           {
             thread,
-            budget,
+            budget: { ...budget, linked },
             isTop,
             isPartial: count?.isPartial ?? true,
-            isCountShort: countedUsd < usedUsd,
+            isCountShort,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
             isAtWork: thread.isAtWork || under.some((child) => child.isAtWork),
@@ -296,7 +294,7 @@ export const make = Effect.gen(function* () {
     const notice: ThreadBudgetNotice = { kind: "warned", budgetId: budget.id, ...parts };
     const message = { key: `warned:${key}`, text: warningText(parts, now), summary, notice };
     const isTold =
-      reachesWhole && !thread.isAtWork
+      reachesWhole && !thread.hasTurn
         ? yield* messages.wake(thread.id, message)
         : yield* messages.intoRunningTurn(thread.id, message);
     if (!isTold)
@@ -355,8 +353,7 @@ export const make = Effect.gen(function* () {
         if (isAtWork || kind === "over" || standing.isOutOfMoney)
           budget = yield* tellUser({ threadId: thread.id, budget, kind, key, at: now });
     const keepEvery = budget.usd === null ? KEEP_USD_WITHOUT_AMOUNT : budget.usd * KEEP_SHARE;
-    const notKeptUsd = standing.usedUsd - budget.usedUsd;
-    if (notKeptUsd >= keepEvery || (isCountShort && notKeptUsd > 0))
+    if (isCountShort || standing.usedUsd - budget.usedUsd >= keepEvery)
       yield* write(thread.id, budget, { ...budget, usedUsd: standing.usedUsd });
   });
 

@@ -1180,7 +1180,12 @@ const layerRuntimeDependencies = layerThreadBudgets.pipe(
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(
     Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
-      Layer.provideMerge(Layer.merge(BudgetFigures.layer, BudgetStore.layer)),
+      Layer.provideMerge(
+        Layer.merge(
+          BudgetFigures.layer,
+          BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
+        ),
+      ),
     ),
   ),
   Layer.provideMerge(layerThreadUsage),

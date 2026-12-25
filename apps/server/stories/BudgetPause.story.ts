@@ -120,6 +120,60 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
   );
 
   it.effect.each([
+    ["holds its next start", true],
+    ["refuses its next start", false],
+  ] as const)(
+    "goes on once when a restart cuts its turn off and the closed budget %s",
+    ([, isKnownClosed]) => {
+      const other = Thread.ref("budget-other");
+      return Story.make({
+        name: "budget-cut-off",
+        continueThreadsAfterServerUpdate: true,
+        gatewayCause: () => ourBudget,
+      })(
+        delegated(parent, child),
+        isKnownClosed
+          ? [
+              ...Story.runningTurn(other, "Something else"),
+              Story.emit(Provider.turnFailed(other, refusedByCodex)),
+            ]
+          : [],
+        Story.reconcile("startup"),
+        isKnownClosed
+          ? []
+          : [
+              ...Story.turnStarts(child, /Your last turn was cut short/),
+              Story.emit(Provider.turnFailed(child, refusedByCodex)),
+            ],
+        isOpenFor(parent),
+        Story.advance("10 minutes"),
+        Story.reconcile("startup"),
+        Story.runs(parent, ["completed"]),
+        Story.advance("21 minutes"),
+        isKnownClosed ? Story.turnStarts(other) : [],
+        isKnownClosed ? Story.emit(Provider.turnCompleted(other)) : [],
+        Story.advance("1 minute"),
+        ...Story.turnStarts(child, /Continue where you left off|Your last turn was cut short/),
+        Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+        Story.emit(Provider.turnCompleted(child)),
+        Story.turnStarts(parent, /WORK_DONE/),
+        Story.emit(Provider.turnCompleted(parent)),
+        Story.advance("2 hours"),
+        Story.runs(parent, ["completed", "completed"]),
+        Story.projection(child, ({ runs }) =>
+          assert.lengthOf(
+            runs.filter(({ status }) => status === "completed"),
+            1,
+          ),
+        ),
+        Story.projection(parent, ({ subagents }) =>
+          assert.equal(subagents[0]?.status, "completed"),
+        ),
+      );
+    },
+  );
+
+  it.effect.each([
     ["was off", [Story.advanceAsleep("2 days"), Story.reconcile("startup")]],
     ["slept", [Story.advance("2 days")]],
   ] as const)(

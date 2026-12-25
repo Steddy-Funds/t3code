@@ -2079,7 +2079,7 @@ const make = Effect.gen(function* () {
     const refusedInstances = new Set<ProviderInstanceId>();
     const wantedKey = yield* gatewayKeys.nameForStart({ threadId: input.parent.thread.id });
     const onItsKey = (providers: ReadonlyArray<ServerProvider>) =>
-      providersOnKey(providerRegistry, providers, wantedKey);
+      providersOnKey(providerRegistry, gatewayKeys, providers, wantedKey, input.cwd);
     let providers = yield* onItsKey(input.providers);
     while (true) {
       const target = yield* resolveTargetRechecking({ ...input, providers, refusedInstances });
@@ -3641,13 +3641,17 @@ const make = Effect.gen(function* () {
           );
         }
       }
-      const gatewayKey = yield* gatewayKeys.nameForStart(
-        parent ? { threadId: parent.thread.id } : "server",
+      const wantedKey = yield* gatewayKeys.nameForStart(
+        parent
+          ? { threadId: parent.thread.id }
+          : { spendsSpareTokens: scope.client?.spendsSpareTokens === true },
       );
       const providers = yield* providersOnKey(
         providerRegistry,
+        gatewayKeys,
         withWorkspaceModels(toScan.length > 0 ? yield* loadProviders : machineProviders, cwd),
-        gatewayKey,
+        wantedKey,
+        cwd,
       );
       const own = parent?.thread.modelSelection;
       const inherited = own && {

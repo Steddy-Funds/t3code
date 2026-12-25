@@ -436,21 +436,23 @@ const layerNamedProjectsRoot = Layer.effect(
  * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
  * as one that link started.
  */
-const layerKeys = Layer.effect(
-  GatewayKeys.GatewayKeys,
-  Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
-    ...keys,
-    nameForStart: (startedBy) =>
-      Effect.succeed(
-        typeof startedBy === "object" &&
-          ("spendsSpareTokens" in startedBy
-            ? startedBy.spendsSpareTokens
-            : startedBy.threadId === "thread:laptop-full")
-          ? "spare"
-          : "own",
-      ),
-  })),
-);
+const layerKeysHearing = (starters: Array<GatewayKeys.ThreadStarter>) =>
+  Layer.effect(
+    GatewayKeys.GatewayKeys,
+    Effect.map(GatewayKeys.GatewayKeys, (keys) => ({
+      ...keys,
+      nameForStart: (startedBy) =>
+        Effect.sync(() => {
+          starters.push(startedBy);
+          return typeof startedBy === "object" &&
+            ("spendsSpareTokens" in startedBy
+              ? startedBy.spendsSpareTokens
+              : startedBy.threadId === "thread:laptop-full")
+            ? "spare"
+            : "own";
+        }),
+    })),
+  );
 
 const serveBox = (
   seen: Ref.Ref<Seen>,
@@ -896,13 +898,14 @@ it.effect.each([[true], [false]] as const)(
     Effect.scoped(
       Effect.gen(function* () {
         const seen = yield* Ref.make<Seen>(nothingSeen);
+        const startersThere: Array<GatewayKeys.ThreadStarter> = [];
         const b = yield* serveBox(
           seen,
           yield* Ref.make(""),
           descriptorOf("environment-box", "Box", { spareTokens }),
-          layerKeys,
+          layerKeysHearing(startersThere),
         );
-        const a = yield* makeLaptopWith(layerKeys);
+        const a = yield* makeLaptopWith(layerKeysHearing([]));
         yield* linkTo(a.links, b, "full-access");
         const launch = (caller: string) =>
           a.call(caller, "t3_thread_launch", {
@@ -930,6 +933,10 @@ it.effect.each([[true], [false]] as const)(
           !spareTokens,
         );
         expect(nextOf(other)).toBeUndefined();
+        startersThere.length = 0;
+        for (const caller of ["thread:laptop-full", "thread:laptop-plan"])
+          yield* a.call(caller, "orchestrator_capabilities", { environmentId: box.environmentId });
+        expect(startersThere).toEqual([{ spendsSpareTokens: true }, { spendsSpareTokens: false }]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

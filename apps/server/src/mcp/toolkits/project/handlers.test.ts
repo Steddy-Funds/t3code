@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   EventId,
   GitRefName,
+  type GatewayKeyName,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -22,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -29,6 +31,7 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import type { ComputeService } from "../../../compute/ComputeService.ts";
 import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
+import { GatewayKeys } from "../../../gatewayBudget/GatewayKeys.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
@@ -78,7 +81,8 @@ const clientLaunchHarness = (input: {
   readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
-  readonly outage?: () => ProviderOutage | undefined;
+  readonly outage?: (gatewayKey: GatewayKeyName | undefined) => ProviderOutage | undefined;
+  readonly gatewayKeys?: Partial<Effect.Success<typeof GatewayKeys>>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -274,17 +278,26 @@ const clientLaunchHarness = (input: {
           DelegateLaunches.DelegateLaunches,
           Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
             ...real,
-            check: (instanceId, model) =>
+            check: (instanceId, model, _options, gatewayKey) =>
               Effect.sync(() => {
-                const outage = input.outage?.();
+                const outage = input.outage?.(gatewayKey);
                 const isIts = outage?.model === undefined || outage.model === model;
                 return instanceId === modelSelection.instanceId && isIts ? outage : undefined;
               }),
           })),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerGatewayKeys =
+    input.gatewayKeys === undefined
+      ? Layer.empty
+      : Layer.effect(
+          GatewayKeys,
+          Effect.map(GatewayKeys, (none) => ({ ...none, ...input.gatewayKeys })),
+        );
+
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    layerGatewayKeys,
     layerWrappedLaunches,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
@@ -1062,6 +1075,33 @@ describe("a launch on a model that is out", () => {
           names.filter((model) => model !== out),
         );
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is checked on the key that the folder it runs in gives it", () =>
+    Effect.gen(function* () {
+      const workspaceRoot = "/projects/behind-another-gateway";
+      const checkedOn: Array<GatewayKeyName | undefined> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        workspaceRoot,
+        outage: (gatewayKey) => {
+          checkedOn.push(gatewayKey);
+          return undefined;
+        },
+        gatewayKeys: {
+          nameForStart: () => Effect.succeed("spare"),
+          choiceOf: (_instanceId, _name, cwd) =>
+            Effect.succeed(
+              cwd === workspaceRoot
+                ? { name: "own" }
+                : { name: "spare", url: "https://gateway.test", key: Redacted.make("spare-key") },
+            ),
+        },
+      });
+      yield* call("t3_thread_launch", { title: "Fix", projectId, message: "Fix the bug" });
+      expect(checkedOn).toEqual(["own"]);
     }).pipe(Effect.scoped),
   );
 

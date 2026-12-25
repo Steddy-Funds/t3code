@@ -74,6 +74,7 @@ import {
   resolveProviderStatusCachePath,
   writeProviderStatusCache,
 } from "./providerStatusCache.ts";
+import { providersOnKey } from "./outagesOnKey.ts";
 import { COMPACT_SLASH_COMMAND } from "@t3tools/provider-core/server/snapshotProbe";
 import type {
   AnyProviderDriver,
@@ -1804,6 +1805,30 @@ it.layer(
             [agents, users],
           ]);
         }).pipe(Effect.provide(layerOutageFiles)),
+      );
+
+      it.effect("shows an agent what is out on the key that its folder gives it", () =>
+        Effect.gen(function* () {
+          const outage = { ...loginOut, gatewayKeys: ["own", "user"] } as const;
+          const key = Redacted.make("spare-key");
+          const shownIn = (folder: string) =>
+            providersOnKey(
+              { outagesByKey: Effect.succeed(new Map([[cachedProvider.instanceId, [outage]]])) },
+              {
+                choiceOf: (_instanceId, _name, cwd) =>
+                  Effect.succeed(
+                    cwd === "/elsewhere"
+                      ? { name: "own" }
+                      : { name: "spare", url: "https://gateway.test", key },
+                  ),
+              },
+              [cachedProvider],
+              "spare",
+              folder,
+            ).pipe(Effect.map(([provider]) => provider?.outages?.length ?? 0));
+          assert.strictEqual(yield* shownIn("/behind-the-gateway"), 0);
+          assert.strictEqual(yield* shownIn("/elsewhere"), 1);
+        }),
       );
 
       it.effect("a limit whose end passed while the server was off is over", () =>

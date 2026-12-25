@@ -621,17 +621,17 @@ const launchesThread = McpToolAccess.startsThreads(
           ),
         );
       });
+      // The thread runs in this folder, whose own provider config can add models.
+      const cwd =
+        workspaceStrategy?.type === "existing_worktree"
+          ? workspaceStrategy.worktreePath
+          : project?.workspaceRoot;
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
         const askedInstanceId = input.modelSelection.instanceId;
         const requestedSelection = yield* onChildrenInstance(input.modelSelection);
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
-        // The thread runs in this folder, whose own provider config can add models.
-        const cwd =
-          workspaceStrategy?.type === "existing_worktree"
-            ? workspaceStrategy.worktreePath
-            : project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -791,13 +791,13 @@ const launchesThread = McpToolAccess.startsThreads(
                 launches: yield* DelegateLaunches.DelegateLaunches,
                 threads: context.threads,
                 getProviders: Effect.flatMap(registry.getProviders, (providers) =>
-                  providersOnKey(registry, providers, wantedKey),
+                  providersOnKey(registry, gatewayKeys, providers, wantedKey, cwd),
                 ),
               },
               {
                 projectId,
                 modelSelection,
-                gatewayKey: (yield* gatewayKeys.choiceOf(modelSelection.instanceId, wantedKey))
+                gatewayKey: (yield* gatewayKeys.choiceOf(modelSelection.instanceId, wantedKey, cwd))
                   .name,
                 limitWait: !isRemoteDelegate
                   ? "never"

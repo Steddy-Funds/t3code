@@ -16,12 +16,13 @@ import {
   type ProviderOutage,
   type ServerConfig,
   type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
-import { act, type ReactNode } from "react";
+import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -47,6 +48,7 @@ type Machine = {
   readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly hostPressure?: HostPressure;
+  readonly settings?: ServerSettings;
 };
 
 const provider = (
@@ -76,7 +78,12 @@ const provider = (
   outages,
 });
 
-const configOf = ({ label, providers, hostPressure }: Machine) =>
+const configOf = ({
+  label,
+  providers,
+  hostPressure,
+  settings = DEFAULT_SERVER_SETTINGS,
+}: Machine) =>
   ({
     environment: {
       environmentId: EnvironmentId.make(label),
@@ -85,7 +92,7 @@ const configOf = ({ label, providers, hostPressure }: Machine) =>
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
-    settings: DEFAULT_SERVER_SETTINGS,
+    settings,
     providers,
     ...(hostPressure ? { hostPressure } : {}),
   }) as unknown as ServerConfig;
@@ -181,6 +188,61 @@ async function open(machines: ReadonlyArray<Machine>, screen: ReactNode) {
 }
 
 const home = <ThreadUndoNotice visible onOpenThread={vi.fn()} onClearanceChange={vi.fn()} />;
+const second = ProviderInstanceId.make("codex-two");
+const messagesRunOnSecond: ServerSettings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  providerInstances: {
+    [ProviderInstanceId.make("codex")]: {
+      driver: ProviderDriverKind.make("codex"),
+      userInstanceId: second,
+    },
+    [second]: { driver: ProviderDriverKind.make("codex") },
+  },
+};
+const twoInstances: Machine = {
+  label: "studio",
+  settings: messagesRunOnSecond,
+  providers: [
+    provider("codex", "Codex", [signIn], ["GPT-6"]),
+    { ...provider("codex", "Codex Two", [], ["GPT-6"]), instanceId: second },
+  ],
+};
+const usedUpBudget: Machine = {
+  label: "studio",
+  providers: [
+    provider(
+      "codex",
+      "Codex",
+      [{ ...signIn, kind: "key_budget", model: "gpt-6" }],
+      ["GPT-6", "GPT-6-mini"],
+    ),
+  ],
+};
+const picker = (
+  machine: Machine,
+  props: Partial<ComponentProps<typeof ThreadSettingsPickerScreen>> = {},
+) => {
+  const selected = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-mini" };
+  return (
+    <ThreadSettingsPickerScreen
+      environmentId={EnvironmentId.make(machine.label)}
+      projectId={null}
+      cwd={null}
+      providerGroups={groupByProvider(
+        buildModelOptions(configOf(machine), selected, undefined, null),
+      )}
+      selectedModel={selected}
+      prompt=""
+      onPromptChange={vi.fn()}
+      onSelectModel={vi.fn()}
+      onClose={vi.fn()}
+      onUpdateOptionSelections={vi.fn()}
+      runtimeMode="full-access"
+      onUpdateRuntimeMode={vi.fn()}
+      {...props}
+    />
+  );
+};
 const since = expect.stringMatching(/^All models on studio · Since Jul 24 /);
 
 describe("a model that can't run", () => {
@@ -239,33 +301,48 @@ describe("a model that can't run", () => {
         ),
       ],
     };
-    const selected = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-mini" };
     const onSelectModel = vi.fn();
-    await using screen = await open(
-      [studio],
-      <ThreadSettingsPickerScreen
-        environmentId={EnvironmentId.make("studio")}
-        projectId={null}
-        cwd={null}
-        providerGroups={groupByProvider(
-          buildModelOptions(configOf(studio), selected, undefined, null),
-        )}
-        selectedModel={selected}
-        prompt=""
-        onPromptChange={vi.fn()}
-        onSelectModel={onSelectModel}
-        onClose={vi.fn()}
-        onUpdateOptionSelections={vi.fn()}
-        runtimeMode="full-access"
-        onUpdateRuntimeMode={vi.fn()}
-      />,
-    );
+    await using screen = await open([studio], picker(studio, { onSelectModel }));
     expect(screen.words().slice(0, 4)).toEqual(["Codex", "GPT-6", "Out of usage", "GPT-6-mini"]);
     const [marked] = screen.controls("radio", "GPT-6, Out of usage");
     expect(marked?.ariaDisabled).toBeNull();
     await screen.press(marked);
     expect(onSelectModel).toHaveBeenCalledWith(
       expect.objectContaining({ selection: expect.objectContaining({ model: "gpt-6" }) }),
+    );
+  });
+
+  it("is the only one marked when its budget is used up", async () => {
+    await using screen = await open([usedUpBudget], picker(usedUpBudget));
+    expect(screen.words().slice(0, 4)).toEqual([
+      "Codex",
+      "GPT-6",
+      "Key budget used up",
+      "GPT-6-mini",
+    ]);
+    expect(screen.words().filter((word) => word === "Key budget used up")).toHaveLength(1);
+  });
+
+  it("has no mark where the user's messages run on another instance", async () => {
+    await using screen = await open([twoInstances], picker(twoInstances, { sentByUser: true }));
+    expect(screen.words()).toContain("GPT-6");
+    expect(screen.words()).not.toContain("Signed out");
+  });
+
+  it("keeps its mark where the message runs on the instance itself", async () => {
+    await using screen = await open([twoInstances], picker(twoInstances));
+    expect(screen.words()).toContain("Signed out");
+  });
+
+  it("is named in Settings when its budget is used up", async () => {
+    await using screen = await open(
+      [usedUpBudget],
+      <SettingsEnvironmentFilterProvider open>
+        <SettingsProviderAccountsRouteScreen route={{ params: undefined }} />
+      </SettingsEnvironmentFilterProvider>,
+    );
+    expect(screen.words()).toContainEqual(
+      expect.stringMatching(/^This key's budget for GPT-6 is used up since Jul 24 /),
     );
   });
 

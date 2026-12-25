@@ -16515,8 +16515,43 @@
     ]
   ],
   "06e348cb5d3b28af": ["No ", ["provider"], " login works at ", ["host"], ", since ", ["time"]],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This key's budget for ", ["model"], " is used up since ", ["time"]],
+        "other": ["This key's budget for ", ["count"], " models is used up since ", ["time"]]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["This key's budget is used up since ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This key's budget for ", ["model"], " is used up. Opens again ", ["time"]],
+        "other": ["This key's budget for ", ["count"], " models is used up. Opens again ", ["time"]]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["This key's budget is used up. Opens again ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This key's budget for ", ["model"], " is used up. Opens again around ", ["time"]],
+        "other": [
+          "This key's budget for ",
+          ["count"],
+          " models is used up. Opens again around ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": ["This key's budget is used up. Opens again around ", ["time"]],
   "c970055802c18e88": "Login switched off",
   "a9ca7617462be623": ["Login switched off at ", ["host"]],

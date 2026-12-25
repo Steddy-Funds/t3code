@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Tests name times on the device's own calendar.
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -12,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   dismissOutages,
   machineNeedsAction,
+  messageRoute,
   modelOutage,
   modelOutageLabel,
   outageAction,
@@ -27,6 +29,8 @@ import {
   outageTimeText,
   outageTitle,
   outageTitleWithMachines,
+  providerForMessage,
+  providerOutageForMessage,
   providerOutageLabel,
   providerOutageTone,
   settleOutageDismissals,
@@ -396,6 +400,42 @@ describe("Settings", () => {
     ]);
   });
 
+  it("names the models whose budget at the key is used up", () => {
+    const budget = (model: string, resetsAt?: string): ProviderOutage => ({
+      ...signIn,
+      kind: "key_budget",
+      model,
+      ...(resetsAt ? { resetsAt } : {}),
+    });
+    const end = at(15, 40);
+    expect(statusWords([budget("gpt-6.1", end)], atEndpoint)).toEqual([
+      "This key's budget for GPT-6.1 is used up. Opens again around 3:40 PM",
+    ]);
+    expect(statusWords([budget("gpt-6.1", end)])).toEqual([
+      "This key's budget for GPT-6.1 is used up. Opens again 3:40 PM",
+    ]);
+    expect(statusWords([budget("gpt-6.1")], atEndpoint)).toEqual([
+      "This key's budget for GPT-6.1 is used up since 2:20 PM",
+    ]);
+    const several = Object.keys(MODELS);
+    expect(
+      statusWords(
+        several.map((model) => budget(model, end)),
+        atEndpoint,
+      ),
+    ).toEqual(["This key's budget for 3 models is used up. Opens again around 3:40 PM"]);
+    expect(statusWords(several.map((model) => budget(model, end)))).toEqual([
+      "This key's budget for 3 models is used up. Opens again 3:40 PM",
+    ]);
+    expect(
+      statusWords(
+        several.map((model) => budget(model)),
+        atEndpoint,
+      ),
+    ).toEqual(["This key's budget for 3 models is used up since 2:20 PM"]);
+    expect(words([machine("studio", provider([budget("gpt-6.1", end)], atEndpoint))])).toEqual([]);
+  });
+
   it("puts one line under the provider's name", () => {
     const label = (...args: Parameters<typeof provider>) => {
       const message = providerOutageLabel(provider(...args));
@@ -412,6 +452,7 @@ describe("Settings", () => {
     ).toBe("2 models out");
     expect(label([{ ...signIn, kind: "not_starting" }])).toBe("Doesn't start");
     expect(label([{ ...signIn, kind: "key_budget" }])).toBe("Key budget used up");
+    expect(label([{ ...signIn, kind: "key_budget", model: "gpt-6.1" }])).toBe("1 model out");
     expect(label(undefined)).toBeNull();
   });
 
@@ -440,6 +481,12 @@ describe("the picker and the thread", () => {
       "No working login",
     );
     expect(label("opus-5", undefined)).toBeNull();
+    const budget = [{ ...signIn, kind: "key_budget" as const, model: "gpt-6.1" }];
+    expect(Object.keys(MODELS).map((slug) => label(slug, budget, atEndpoint))).toEqual([
+      "Key budget used up",
+      null,
+      null,
+    ]);
   });
 
   it("finds a model by the other name an outage uses for it", () => {
@@ -473,6 +520,53 @@ describe("the picker and the thread", () => {
     expect(why({ ...signIn, model: "gpt-6.1" }, atEndpoint)).toBe(
       "GPT-6.1 needs a sign-in at gateway.example, since 2:20 PM",
     );
+  });
+});
+
+describe("the instance a user's message runs on", () => {
+  const second = ProviderInstanceId.make("codex-two");
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: {
+      codex: { driver: ProviderDriverKind.make("codex"), userInstanceId: second },
+      [second]: { driver: ProviderDriverKind.make("codex") },
+    },
+  };
+  const marks = (
+    own: ServerProvider,
+    named: ServerProvider,
+    { startedByUser = true }: { readonly startedByUser?: boolean } = {},
+  ) => {
+    const route = messageRoute({ settings, providers: [own, named] }, null, startedByUser);
+    const whole = providerOutageForMessage(own, route);
+    return {
+      rail: whole && mSource(whole.label),
+      models: own.models.flatMap(({ slug }) =>
+        modelOutage(providerForMessage(own, slug, route), slug) ? [slug] : [],
+      ),
+    };
+  };
+  const all = Object.keys(MODELS);
+  const works = provider(undefined, { instanceId: second });
+
+  it("gives the mark, not the one in the list", () => {
+    expect(marks(provider([limit]), works)).toEqual({ rail: null, models: [] });
+    expect(marks(provider(undefined), provider([limit], { instanceId: second }))).toEqual({
+      rail: "Out of usage",
+      models: all,
+    });
+  });
+
+  it("is the listed one in a thread an agent started", () => {
+    expect(marks(provider([limit]), works, { startedByUser: false })).toEqual({
+      rail: "Out of usage",
+      models: all,
+    });
+  });
+
+  it("is the listed one for a model the named instance doesn't offer", () => {
+    const offersOne = { ...works, models: works.models.slice(0, 1) };
+    expect(marks(provider([limit]), offersOne)).toEqual({ rail: null, models: all.slice(1) });
   });
 });
 

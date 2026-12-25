@@ -16,6 +16,8 @@ import {
   type ProviderOutage,
   type ServerConfig,
   type ServerProvider,
+  type ServerSettings,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,8 +32,9 @@ import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesLoadedAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
+import { selectThreadModel } from "../../state/threads.ts";
 import { HomeNotices } from "../home/HomeNotices.tsx";
-import { openModelPickerForDraft } from "../modelPicker/ModelPicker.tsx";
+import { openModelPicker, openModelPickerForDraft } from "../modelPicker/ModelPicker.tsx";
 import { ProvidersScreen } from "../settings/ProvidersScreen.tsx";
 
 const signIn: ProviderOutage = {
@@ -44,6 +47,7 @@ type Machine = {
   readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly hostPressure?: HostPressure;
+  readonly settings?: ServerSettings;
 };
 
 const provider = (
@@ -73,7 +77,12 @@ const provider = (
   outages,
 });
 
-const configOf = ({ label, providers, hostPressure }: Machine) =>
+const configOf = ({
+  label,
+  providers,
+  hostPressure,
+  settings = DEFAULT_SERVER_SETTINGS,
+}: Machine) =>
   ({
     environment: {
       environmentId: EnvironmentId.make(label),
@@ -82,7 +91,7 @@ const configOf = ({ label, providers, hostPressure }: Machine) =>
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
-    settings: DEFAULT_SERVER_SETTINGS,
+    settings,
     providers,
     ...(hostPressure ? { hostPressure } : {}),
   }) as unknown as ServerConfig;
@@ -155,6 +164,7 @@ async function open(machines: ReadonlyArray<Machine>, show: (root: Root) => void
   return {
     words,
     controls,
+    show: (change: () => void) => act(async () => change()),
     press: (element: HTMLElement | undefined) =>
       act(async () => {
         if (element === undefined) throw new Error("nothing to press");
@@ -173,6 +183,55 @@ const inApp = (screen: ReactNode) => (root: Root) =>
   root.render(<RegistryContext value={appAtomRegistry}>{screen}</RegistryContext>);
 const home = inApp(<HomeNotices onOpenThread={vi.fn()} onClearanceChange={vi.fn()} />);
 
+const second = ProviderInstanceId.make("codex-two");
+const messagesRunOnSecond: ServerSettings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  providerInstances: {
+    [ProviderInstanceId.make("codex")]: {
+      driver: ProviderDriverKind.make("codex"),
+      userInstanceId: second,
+    },
+    [second]: { driver: ProviderDriverKind.make("codex") },
+  },
+};
+const twoInstances: Machine = {
+  label: "laptop",
+  settings: messagesRunOnSecond,
+  providers: [
+    provider("codex", "Codex", [signIn], ["GPT-6"]),
+    { ...provider("codex", "Codex Two", [], ["GPT-6"]), instanceId: second },
+  ],
+};
+const usedUpBudget: Machine = {
+  label: "studio",
+  providers: [
+    provider(
+      "codex",
+      "Codex",
+      [{ ...signIn, kind: "key_budget", model: "gpt-6" }],
+      ["GPT-6", "GPT-6-mini"],
+    ),
+  ],
+};
+const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" };
+const draftPicker = (
+  label: string,
+  target: Partial<Parameters<typeof openModelPickerForDraft>[0]> = {},
+) =>
+  openModelPickerForDraft({
+    environmentId: EnvironmentId.make(label),
+    projectId: null,
+    selection,
+    runtimeMode: "full-access",
+    onSelectModel: vi.fn(),
+    onUpdateRuntimeMode: vi.fn(),
+    ...target,
+  });
+const newThreadPicker = (label: string) => {
+  const ref = { environmentId: EnvironmentId.make(label), threadId: ThreadId.make("new") };
+  selectThreadModel(ref, selection);
+  openModelPicker(ref);
+};
 const since = expect.stringMatching(/^All models on studio · Since Jul 24 /);
 
 describe("a model that can't run", () => {
@@ -219,35 +278,36 @@ describe("a model that can't run", () => {
     expect(screen.words()).toContain("Some tasks are waiting for a free CPU.");
   });
 
-  it("is marked in the model picker and can still be picked", async () => {
+  it("is marked in the model picker by where the message runs, and can still be picked", async () => {
     const onSelectModel = vi.fn();
-    await using screen = await open(
-      [
-        {
-          label: "studio",
-          providers: [
-            provider(
-              "codex",
-              "Codex",
-              [{ ...signIn, kind: "usage_limit", model: "gpt-6" }],
-              ["GPT-6", "GPT-6-mini"],
-            ),
-          ],
-        },
-      ],
-      () =>
-        openModelPickerForDraft({
-          environmentId: EnvironmentId.make("studio"),
-          projectId: null,
-          selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-mini" },
-          runtimeMode: "full-access",
-          onSelectModel,
-          onUpdateRuntimeMode: vi.fn(),
-        }),
+    await using screen = await open([usedUpBudget, twoInstances], () =>
+      draftPicker("studio", {
+        selection: { ...selection, model: "gpt-6-mini" },
+        onSelectModel,
+      }),
     );
-    expect(screen.words().slice(0, 4)).toEqual(["Codex", "GPT-6", "Out of usage", "GPT-6-mini"]);
-    await screen.press(screen.controls("button", "GPT-6Out of usage")[0]);
+    expect(screen.words().slice(0, 4)).toEqual([
+      "Codex",
+      "GPT-6",
+      "Key budget used up",
+      "GPT-6-mini",
+    ]);
+    expect(screen.words().filter((word) => word === "Key budget used up")).toHaveLength(1);
+    await screen.press(screen.controls("button", "GPT-6Key budget used up")[0]);
     expect(onSelectModel).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6" }));
+
+    await screen.show(() => draftPicker("laptop"));
+    expect(screen.words()).toContain("Signed out");
+    await screen.show(() => newThreadPicker("laptop"));
+    expect(screen.words()).toContain("GPT-6");
+    expect(screen.words()).not.toContain("Signed out");
+  });
+
+  it("is named in Settings when its budget is used up", async () => {
+    await using screen = await open([usedUpBudget], inApp(<ProvidersScreen />));
+    expect(screen.words()).toContainEqual(
+      expect.stringMatching(/^This key's budget for GPT-6 is used up since Jul 24 /),
+    );
   });
 
   it("is on its provider's row in Settings, with the way out", async () => {

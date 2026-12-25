@@ -27379,8 +27379,63 @@
     ", desde ",
     ["time"]
   ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["O orçamento desta chave para ", ["model"], " está esgotado desde ", ["time"]],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["O orçamento desta chave está esgotado desde ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "O orçamento desta chave para ",
+          ["model"],
+          " está esgotado. Disponível de novo: ",
+          ["time"]
+        ],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado. Disponível de novo: ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["O orçamento desta chave está esgotado. Disponível de novo: ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "O orçamento desta chave para ",
+          ["model"],
+          " está esgotado. Disponível de novo por volta de ",
+          ["time"]
+        ],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado. Disponível de novo por volta de ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": [
     "O orçamento desta chave está esgotado. Disponível de novo por volta de ",
     ["time"]

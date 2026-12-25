@@ -33,6 +33,7 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
+import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
@@ -76,11 +77,13 @@ import {
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import {
+  type MessageRoute,
+  messageRoute,
   modelOutage,
   modelOutageLabel,
   outageTone,
-  providerOutageLabel,
-  providerOutageTone,
+  providerForMessage,
+  providerOutageForMessage,
 } from "@t3tools/client-runtime/provider-outages";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
@@ -313,6 +316,7 @@ type ThreadSettingsSessionProps = {
   /** The thread works in a sandbox, or this draft starts in one. */
   readonly sandboxed?: boolean;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
+  readonly sentByUser?: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly prompt: string;
@@ -338,6 +342,7 @@ type ThreadSettingsSessionValue = {
   readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly messageRoute: MessageRoute | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -431,7 +436,8 @@ function ThreadSettingsSessionProvider(
     settings,
   ]);
   // A favorite saved under an alias sits on its catalog row, in the catalog the rows come from.
-  const catalogProviders = serverConfigForCwd(config, props.cwd)?.providers ?? [];
+  const workspaceConfig = serverConfigForCwd(config, props.cwd);
+  const catalogProviders = workspaceConfig?.providers ?? [];
   const favoriteKeys = new Set(
     modelFavorites.map((favorite) =>
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
@@ -607,6 +613,7 @@ function ThreadSettingsSessionProvider(
     threadId: props.threadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providers: catalogProviders,
+    messageRoute: messageRoute(workspaceConfig, props.projectId, props.sentByUser === true),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
@@ -705,7 +712,11 @@ function ThreadSettingsModelListRow(props: {
   const format = useOutageFormat();
   const onPress = () => session.pressModel(props.option);
   const { instanceId, model } = props.option.selection;
-  const provider = session.providers.find((entry) => entry.instanceId === instanceId);
+  const provider = providerForMessage(
+    session.providers.find((entry) => entry.instanceId === instanceId),
+    model,
+    session.messageRoute,
+  );
   const outage = modelOutage(provider, model);
 
   return (
@@ -1032,13 +1043,12 @@ function ModelRail() {
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
           const provider = session.providers.find(({ instanceId }) => instanceId === key);
-          const tone = provider ? providerOutageTone(provider) : null;
-          const outage = provider && tone ? providerOutageLabel(provider) : null;
+          const outage = provider && providerOutageForMessage(provider, session.messageRoute);
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
-              accessibilityLabel={outage ? `${label}, ${m(outage)}` : label}
+              accessibilityLabel={outage ? `${label}, ${m(outage.label)}` : label}
               accessibilityState={{ selected }}
               className={cn(
                 "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
@@ -1047,7 +1057,7 @@ function ModelRail() {
               onPress={() => session.selectRail(key)}
             >
               {model ? (
-                <WithOutageDot tone={tone}>
+                <WithOutageDot tone={outage?.tone ?? null}>
                   <View style={{ opacity: selected ? 1 : 0.72 }}>
                     {model.providerBadge?.showBadge ? (
                       <ProviderInstanceIcon
@@ -1404,6 +1414,7 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       sandboxed={sandboxed}
+      sentByUser={threadStartedByUser(selectedThread.source)}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
@@ -1437,6 +1448,7 @@ export function NewTaskThreadSettingsRouteScreen() {
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}
       sandboxed={flow.place === "sandbox"}
+      sentByUser
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}

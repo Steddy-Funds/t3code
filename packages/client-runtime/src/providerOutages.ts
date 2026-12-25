@@ -5,8 +5,10 @@ import {
   ProviderDriverKind,
   type ProviderOutage,
   type ProviderOutageKind,
+  type ProjectId,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { type ProviderInstances, userModelSelection } from "@t3tools/shared/namedProviderInstance";
 import * as Schema from "effect/Schema";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -597,6 +599,45 @@ export function providerOutageTone(provider: ServerProvider): OutageTone | null 
   return outages.some((outage) => outageTone(outage) === "act") ? "act" : "wait";
 }
 
+export interface MessageRoute extends ProviderInstances {
+  readonly projectId: ProjectId | null;
+}
+
+export const messageRoute = (
+  instances: ProviderInstances | null | undefined,
+  projectId: ProjectId | null,
+  startedByUser: boolean,
+): MessageRoute | null =>
+  instances && startedByUser
+    ? { settings: instances.settings, providers: instances.providers, projectId }
+    : null;
+
+export function providerForMessage<Provider extends ServerProvider | null | undefined>(
+  provider: Provider,
+  model: string,
+  route: MessageRoute | null,
+): Provider | ServerProvider {
+  if (!provider || !route) return provider;
+  const { instanceId } = userModelSelection({
+    ...route,
+    selection: { instanceId: provider.instanceId, model },
+  });
+  return instanceId === provider.instanceId
+    ? provider
+    : (route.providers.find((candidate) => candidate.instanceId === instanceId) ?? provider);
+}
+
+export function providerOutageForMessage(provider: ServerProvider, route: MessageRoute | null) {
+  const models = provider.models.length === 0 ? [""] : provider.models.map(({ slug }) => slug);
+  const outages = [
+    ...new Set(models.map((model) => providerForMessage(provider, model, route))),
+  ].map((runsOn) => ({ tone: providerOutageTone(runsOn), label: providerOutageLabel(runsOn) }));
+  const [first] = outages;
+  return first?.tone && first.label && outages.every(({ tone }) => tone !== null)
+    ? { tone: first.tone, label: first.label }
+    : null;
+}
+
 export const machineNeedsAction = (providers: ReadonlyArray<ServerProvider>): boolean =>
   providers.some(
     (provider) =>
@@ -752,11 +793,35 @@ export function outageStatus(
     case "key_budget":
       switch (type) {
         case "since":
-          return msg`This key's budget is used up since ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up since ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up since ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up since ${{ time }}`;
         case "until":
-          return msg`This key's budget is used up. Opens again ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up. Opens again ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up. Opens again ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up. Opens again ${{ time }}`;
         case "around":
-          return msg`This key's budget is used up. Opens again around ${{ time }}`;
+          return some
+            ? msg`${plural(
+                { count },
+                {
+                  one: part`This key's budget for ${{ model }} is used up. Opens again around ${{ time }}`,
+                  other: part`This key's budget for ${{ count }} models is used up. Opens again around ${{ time }}`,
+                },
+              )}`
+            : msg`This key's budget is used up. Opens again around ${{ time }}`;
       }
     case "switched_off":
       return host === null ? msg("Login switched off") : msg`Login switched off at ${{ host }}`;

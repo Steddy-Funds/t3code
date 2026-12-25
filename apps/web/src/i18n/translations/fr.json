@@ -27519,8 +27519,63 @@
     ", depuis ",
     ["time"]
   ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Le budget de cette clé pour ", ["model"], " est épuisé depuis ", ["time"]],
+        "other": [
+          "Le budget de cette clé pour ",
+          ["count"],
+          " modèles est épuisé depuis ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["Le budget de cette clé est épuisé depuis ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Le budget de cette clé pour ",
+          ["model"],
+          " est épuisé. De nouveau disponible : ",
+          ["time"]
+        ],
+        "other": [
+          "Le budget de cette clé pour ",
+          ["count"],
+          " modèles est épuisé. De nouveau disponible : ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["Le budget de cette clé est épuisé. De nouveau disponible : ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Le budget de cette clé pour ",
+          ["model"],
+          " est épuisé. De nouveau disponible vers ",
+          ["time"]
+        ],
+        "other": [
+          "Le budget de cette clé pour ",
+          ["count"],
+          " modèles est épuisé. De nouveau disponible vers ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": ["Le budget de cette clé est épuisé. De nouveau disponible vers ", ["time"]],
   "c970055802c18e88": "Compte désactivé",
   "a9ca7617462be623": ["Compte désactivé sur ", ["host"]],

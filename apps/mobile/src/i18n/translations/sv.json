@@ -16683,8 +16683,53 @@
     ", sedan ",
     ["time"]
   ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Den här nyckelns budget för ", ["model"], " är slut sedan ", ["time"]],
+        "other": ["Den här nyckelns budget för ", ["count"], " modeller är slut sedan ", ["time"]]
+      }
+    ]
+  ],
   "5ad25b4374fa14d4": ["Den här nyckelns budget är slut sedan ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Den här nyckelns budget för ", ["model"], " är slut. Öppnar igen ", ["time"]],
+        "other": [
+          "Den här nyckelns budget för ",
+          ["count"],
+          " modeller är slut. Öppnar igen ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "c50de4820e63e39f": ["Den här nyckelns budget är slut. Öppnar igen ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Den här nyckelns budget för ",
+          ["model"],
+          " är slut. Öppnar igen omkring ",
+          ["time"]
+        ],
+        "other": [
+          "Den här nyckelns budget för ",
+          ["count"],
+          " modeller är slut. Öppnar igen omkring ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
   "d03404fb3df8fdd7": ["Den här nyckelns budget är slut. Öppnar igen omkring ", ["time"]],
   "c970055802c18e88": "Kontot är avstängt",
   "a9ca7617462be623": ["Kontot är avstängt på ", ["host"]],

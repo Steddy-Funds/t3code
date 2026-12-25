@@ -149,6 +149,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                 <textarea
                   ref={textareaRef}
                   data-mail-composer=""
+                  data-workspace-focus-default=""
                   dir={markdownProseDirection(text)}
                   rows={2}
                   maxLength={MAIL_REPLY_MAX_CHARS}

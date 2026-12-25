@@ -155,6 +155,7 @@ function MailPage({
 }) {
   const dockWidth = useComposerDockWidthStore(({ width }) => width);
   const isSidebarVisible = useSidebarVisibility();
+  const { isMobile } = useSidebarMobile();
   const [isDropping, setIsDropping] = useState(false);
   const goOn = useGoOn(mail, queue);
   const mailRef = { environmentId, mailId: mail.id };
@@ -215,7 +216,7 @@ function MailPage({
           >
             <div
               tabIndex={-1}
-              data-workspace-focus-default
+              data-workspace-focus-default={isMobile ? "" : undefined}
               className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
             >
               <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">

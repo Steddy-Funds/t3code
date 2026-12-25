@@ -144,6 +144,7 @@ import {
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
+import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadUsageToolkit } from "../../apps/server/src/mcp/toolkits/threadUsage/tools.ts";
@@ -738,6 +739,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ServedSitesToolkit,
   ThemeToolkit,
   HomeWidgetToolkit,
+  MailboxToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,

@@ -1452,6 +1452,88 @@
   "6783923ca6581fcb": "Tentative de lecture de TalkTo",
   "75d7bfffbbe16453": "TalkTo quitté",
   "519f58bd17a2e607": "Tentative de quitter TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mail envoyé"],
+        "other": [["count"], " mails envoyés"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’envoi de ", ["count"], " mail"],
+        "other": ["Tentative d’envoi de ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Mails listés",
+  "3c16b46f6baa45a2": "Tentative de listage des mails",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mail lu"],
+        "other": [["count"], " mails lus"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lecture de ", ["count"], " mail"],
+        "other": ["Tentative de lecture de ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Réponse à ", ["count"], " mail"],
+        "other": ["Réponse à ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de réponse à ", ["count"], " mail"],
+        "other": ["Tentative de réponse à ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mail retiré"],
+        "other": [["count"], " mails retirés"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de retrait de ", ["count"], " mail"],
+        "other": ["Tentative de retrait de ", ["count"], " mails"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -6054,6 +6136,12 @@
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
+  "852432dcf5037edc": "Envoyer un mail",
+  "10501b2cd3dcfe70": "Consulter les mails",
+  "e167afd759e33c58": "Lister les mails",
+  "04884b7e5b417233": "Lire un mail",
+  "845e465e5c37631b": "Répondre à un mail",
+  "46e5832c32461557": "Retirer un mail",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["L’entrée de licence ", ["number"], " n’est pas un objet."],
   "2b05c9878fcc5d2a": ["L’entrée de licence ", ["number"], " a une forme non valide."],

@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { realPathWithoutNativeResolver } from "../../../assets/MediaFile.ts";
@@ -42,6 +43,11 @@ export const mailFilePath = Effect.fn("mcp.mailFilePath")(function* (input: {
       code: "invalid_request",
       message: `This call sent nothing: there is no file \`${input.path}\`.`,
     });
+  }
+  if (!input.anywhere && Option.exists(info.nlink, (links) => links > 1)) {
+    return yield* refused(
+      `\`${input.path}\` is a hard link. Send a copy of it: only a full-access caller may send a linked file.`,
+    );
   }
   const isServerInternalPath = yield* makeIsServerInternalPath;
   if (yield* isServerInternalPath(file)) {

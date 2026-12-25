@@ -19,7 +19,13 @@ import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { type Caller, loadCaller, threadNotFound, unavailable } from "../../threadAccess.ts";
+import {
+  type Caller,
+  loadCaller,
+  readCaller,
+  threadNotFound,
+  unavailable,
+} from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
@@ -180,13 +186,6 @@ const make = Effect.gen(function* () {
     return sandbox === undefined ? send : sandboxFiles.whileCopied(sandbox, send);
   };
 
-  const withoutSavedValues = <A>(scope: Caller["scope"], found: A) => {
-    const sandbox = sandboxOf(scope);
-    return sandbox === undefined
-      ? Effect.succeed(found)
-      : sandboxFiles.withoutSavedValues(sandbox, found).pipe(Effect.mapError(unavailable));
-  };
-
   const checkoutOf = Effect.fnUntraced(function* ({ caller }: Caller) {
     if (caller === undefined) return null;
     if (caller.worktreePath !== null) return caller.worktreePath;
@@ -274,21 +273,18 @@ const make = Effect.gen(function* () {
       ({ action }) => MAIL_READ_ACTIONS.some((read) => read === action),
       McpToolAccess.reads(({ action, mailId }) =>
         Effect.gen(function* () {
+          yield* readCaller();
           const caller = yield* mailCaller();
-          const scope = yield* McpInvocationContext.McpInvocationContext;
           if (action === "list") {
             const mails = yield* outbox.list({ caller }).pipe(Effect.mapError(toFailure));
-            return yield* withoutSavedValues(scope, {
+            return {
               mails: mails.map(summary).toSorted((a, b) => b.sentAt.localeCompare(a.sentAt)),
-            });
+            };
           }
           const mail = yield* outbox
             .read({ caller, mailId: yield* requireMailId(mailId) })
             .pipe(Effect.mapError(toFailure));
-          return yield* withoutSavedValues(scope, {
-            mail: summary(mail),
-            messages: mail.messages.map(messageOf),
-          });
+          return { mail: summary(mail), messages: mail.messages.map(messageOf) };
         }),
       ),
       McpToolAccess.writes(

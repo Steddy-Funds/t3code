@@ -58,6 +58,7 @@ const harness = Effect.fnUntraced(function* (options?: {
   readonly runtimeMode?: RuntimeMode;
   readonly client?: Client;
   readonly title?: () => string;
+  readonly deleted?: boolean;
   readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
@@ -94,8 +95,6 @@ const harness = Effect.fnUntraced(function* (options?: {
     }),
     layerStub({
       readToPublish: (_, { path }) => options!.sandboxFile!(path),
-      hideSavedValues: (_, said) =>
-        Effect.succeed(JSON.parse(JSON.stringify(said).replaceAll(/hunter2|post(?=")/g, "***"))),
     }),
     Layer.effect(
       ThreadManagement.ThreadManagementService,
@@ -104,7 +103,7 @@ const harness = Effect.fnUntraced(function* (options?: {
           ...real,
           getThreadShell: (id) =>
             Effect.succeed(
-              id === threadId || id === otherThreadId
+              options?.deleted !== true && (id === threadId || id === otherThreadId)
                 ? {
                     ...liveThreadShell(id, { runtimeMode: options?.runtimeMode ?? "full-access" }),
                     title: options?.title?.() ?? `Title of ${id}`,
@@ -235,19 +234,28 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
         const supervised = yield* harness({ runtimeMode: "approval-required" });
-        for (const path of ["../outside.png", supervised.outside, "linked.png", "missing.png"]) {
+        yield* fs.link(supervised.outside, `${supervised.checkout}/hard.png`);
+        for (const path of [
+          "../outside.png",
+          supervised.outside,
+          "linked.png",
+          "hard.png",
+          "missing.png",
+        ]) {
           expect(
             yield* supervised.call("t3_mail_send", { ...decision, files: [{ path }] }),
           ).toMatchObject({ code: "capability_denied" });
         }
         expect(supervised.sent).toEqual([]);
+        yield* supervised.call("t3_mail_send", { ...decision, files: [{ path: "today.png" }] });
+        expect(supervised.sent).toHaveLength(1);
 
         const full = yield* harness();
         yield* full.call("t3_mail_send", { ...decision, files: [{ path: "linked.png" }] });
         expect(full.sent[0]?.draft.files).toEqual([{ path: full.outside, name: "linked.png" }]);
         const secret = `${full.secretsDir}/key`;
-        const fs = yield* FileSystem.FileSystem;
         yield* fs.makeDirectory(full.secretsDir, { recursive: true });
         yield* fs.writeFileString(secret, "secret");
         expect(
@@ -321,11 +329,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
             return carry(draft.files);
           },
           reply: ({ said }) => carry(said.files),
-          list: () => Effect.succeed([{ ...sentMail, title: "Rotate hunter2" }]),
         },
-      });
-      expect(yield* call("t3_mail", { action: "list" })).toMatchObject({
-        mails: [{ title: "Rotate ***" }],
       });
       const mail = { ...decision, body: "Publish the post", files: [{ path: "today.png" }] };
       yield* call("t3_mail_send", mail);
@@ -444,6 +448,11 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       expect(yield* call("t3_mail", { action: "withdraw", mailId })).toMatchObject({
         message: "This mail is already closed (done).",
       });
+
+      const deleted = yield* harness({ deleted: true });
+      for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {
+        expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });
+      }
     }),
   );
 });

@@ -64,7 +64,8 @@ const draftFields = MailDraft.fields;
 const actionFields = draftFields.actions.schema.value.fields;
 
 const body = draftFields.body.annotate({
-  description: "Markdown. The questions show below it: don't repeat them.",
+  description:
+    "Markdown. The questions and options show below it. What an option means goes in its `description`, not here.",
 });
 
 const saidParameters = {
@@ -180,7 +181,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. Omitted `questions`, `combined` and `actions` stay, `[]` removes them. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

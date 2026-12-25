@@ -74,6 +74,5 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
           Effect.ensuring(fs.remove(folderOf(threadId), { recursive: true }).pipe(Effect.ignore)),
         ),
       ),
-    withoutSavedValues: compute.hideSavedValues,
   };
 });

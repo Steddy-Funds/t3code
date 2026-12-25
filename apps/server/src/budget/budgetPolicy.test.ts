@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { ThreadBudgetId, type ThreadBudget, type ThreadBudgetSettings } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { withFigures, withStopMoved } from "./budgetChange.ts";
 import {
   type BudgetAbove,
   figuresAfter,
@@ -163,6 +164,50 @@ describe("who hears", () => {
     expect(kinds(budget({ usd, dueAt: due === null ? null : at(due) }), usedUsd, hour)).toEqual(
       heard,
     );
+  });
+
+  it("hears of a step again only after a raise took the thread back under it", () => {
+    const now = at(1);
+    const heardOf = (value: ThreadBudget, usedUsd: number) =>
+      userEventsOf(value, standing(value, { usedUsd, now }), settings);
+    const told = (value: ThreadBudget, usedUsd: number): ThreadBudget => ({
+      ...value,
+      alerts: {
+        ...value.alerts,
+        ...Object.fromEntries(
+          heardOf(value, usedUsd).map(({ kind, key }) => [kind, { key, at: now }]),
+        ),
+      },
+    });
+    const raised = (value: ThreadBudget, usd: number, usedUsd: number, minutes: number) =>
+      withFigures(value, { usd, dueAt: null, hard: false }, null, {
+        now: DateTime.add(now, { minutes }),
+        usedUsd,
+        isTop: true,
+        settings,
+      });
+
+    const over = told(budget({ usd: 100 }), 112);
+    expect(heardOf(over, 113)).toEqual([]);
+    expect(heardOf(raised(over, 101, 113, 1), 113)).toEqual([]);
+
+    const under = raised(over, 200, 113, 1);
+    expect(heardOf(under, 113)).toEqual([]);
+    const again = heardOf(under, 220);
+    expect(again.map(({ kind }) => kind)).toEqual(["over"]);
+    expect(again[0]?.key).not.toBe(over.alerts?.over?.key);
+
+    const stopped = told(over, 125);
+    expect(heardOf(stopped, 126)).toEqual([]);
+    const wentOn = withStopMoved(
+      stopped,
+      { usd: 150 },
+      { now: DateTime.add(now, { minutes: 2 }), usedUsd: 126, isTop: true, settings },
+    );
+    expect(heardOf(wentOn, 149)).toEqual([]);
+    const nextStop = heardOf(wentOn, 150);
+    expect(nextStop.map(({ kind }) => kind)).toEqual(["stopped"]);
+    expect(nextStop[0]?.key).not.toBe(stopped.alerts?.stopped?.key);
   });
 
   it("the manager, at the date and at 25% late, one key each", () => {

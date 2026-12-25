@@ -1,5 +1,6 @@
 import type {
   ThreadBudget,
+  ThreadBudgetAlerts,
   ThreadBudgetErrorReason,
   ThreadBudgetSettings,
   ThreadBudgetStop,
@@ -55,7 +56,8 @@ export const standingOf = (
     readonly settings: ThreadBudgetSettings;
   },
 ): BudgetStanding => {
-  const { usd, dueAt, startedAt } = budget;
+  const { usd, startedAt } = budget;
+  const dueAt = dueOf(budget);
   const stops = stopsOf(budget, at.isTop, at.settings);
   const goneMs = at.now.epochMilliseconds - startedAt.epochMilliseconds;
   return {
@@ -75,6 +77,17 @@ const stepReached = (percent: number, every: number) => {
   return percent >= 100 ? Math.max(100, onGrid) : onGrid;
 };
 
+export const stepsReached = (
+  { usdPercent, duePercent, stopAt }: BudgetStanding,
+  { warnEveryPercent, overPercent }: ThreadBudgetSettings,
+): ThreadBudget["warnedPercent"] => ({
+  usd: stepReached(usdPercent, warnEveryPercent),
+  due: stepReached(
+    stopAt === null ? Math.min(duePercent, 100 + overPercent) : duePercent,
+    warnEveryPercent,
+  ),
+});
+
 export interface BudgetWarning {
   readonly warnedPercent: ThreadBudget["warnedPercent"];
   readonly isMoney: boolean;
@@ -84,14 +97,10 @@ export interface BudgetWarning {
 
 export const warningOf = (
   { warnedPercent }: Pick<ThreadBudget, "warnedPercent">,
-  { usdPercent, duePercent, stopAt }: BudgetStanding,
-  { warnEveryPercent, overPercent }: ThreadBudgetSettings,
+  standing: BudgetStanding,
+  settings: ThreadBudgetSettings,
 ): BudgetWarning | null => {
-  const usd = stepReached(usdPercent, warnEveryPercent);
-  const due = stepReached(
-    stopAt === null ? Math.min(duePercent, 100 + overPercent) : duePercent,
-    warnEveryPercent,
-  );
+  const { usd, due } = stepsReached(standing, settings);
   const isMoney = usd > warnedPercent.usd;
   const isDue = due > warnedPercent.due;
   if (!isMoney && !isDue) return null;
@@ -108,42 +117,59 @@ export const warningOf = (
   };
 };
 
+type AlertKind = keyof ThreadBudgetAlerts;
+
+const kindsReached = (
+  { usd, dueAt }: Pick<ThreadBudget, "usd" | "dueAt">,
+  { usdPercent, duePercent, isOutOfMoney, isOutOfTime }: BudgetStanding,
+  { tellUserOverPercent, tellUserLatePercent }: ThreadBudgetSettings,
+): Readonly<Record<AlertKind, boolean>> => ({
+  over: usd !== null && usdPercent >= 100 + tellUserOverPercent,
+  late: dueAt !== null && duePercent >= 100 + tellUserLatePercent,
+  stopped: isOutOfMoney || isOutOfTime,
+});
+
 export interface BudgetUserEvent {
-  readonly kind: "over" | "late" | "stopped";
+  readonly kind: AlertKind;
   readonly key: string;
 }
 
 export const userEventsOf = (
-  budget: Pick<ThreadBudget, "id" | "usd" | "dueAt">,
+  budget: Pick<ThreadBudget, "id" | "usd" | "dueAt" | "changedAt" | "alerts">,
   standing: BudgetStanding,
   settings: ThreadBudgetSettings,
 ): ReadonlyArray<BudgetUserEvent> => {
-  const { id, usd, dueAt } = budget;
-  const { stopUsd, stopAt, usdPercent, duePercent, isOutOfMoney, isOutOfTime } = standing;
-  if (isOutOfMoney || isOutOfTime)
-    return [
-      {
-        kind: "stopped",
-        key: `${id}:stopped:${isOutOfMoney ? stopUsd : ""}:${isOutOfTime ? stopAt?.epochMilliseconds : ""}`,
-      },
-    ];
-  return [
-    ...(usd !== null && usdPercent >= 100 + settings.tellUserOverPercent
-      ? [{ kind: "over", key: `${id}:over:${usd}` } as const]
-      : []),
-    ...(dueAt !== null && duePercent >= 100 + settings.tellUserLatePercent
-      ? [{ kind: "late", key: `${id}:late:${dueAt.epochMilliseconds}` } as const]
-      : []),
-  ];
+  const reached = kindsReached(budget, standing, settings);
+  const kinds: ReadonlyArray<AlertKind> = reached.stopped ? ["stopped"] : ["over", "late"];
+  return kinds
+    .filter((kind) => reached[kind] && budget.alerts?.[kind] === undefined)
+    .map((kind) => ({ kind, key: `${budget.id}:${kind}:${budget.changedAt.epochMilliseconds}` }));
+};
+
+export const alertsStillOn = (
+  alerts: ThreadBudgetAlerts | undefined,
+  budget: Pick<ThreadBudget, "usd" | "dueAt">,
+  standing: BudgetStanding,
+  settings: ThreadBudgetSettings,
+): ThreadBudgetAlerts | undefined => {
+  if (alerts === undefined) return undefined;
+  const reached = kindsReached(budget, standing, settings);
+  const { over, late, stopped } = alerts;
+  return {
+    ...(over && reached.over && { over }),
+    ...(late && reached.late && { late }),
+    ...(stopped && reached.stopped && { stopped }),
+  };
 };
 
 export const managerWakeOf = (
-  { id, dueAt }: Pick<ThreadBudget, "id" | "dueAt">,
+  budget: Pick<ThreadBudget, "id" | "dueAt" | "wentOnTo">,
   { duePercent }: Pick<BudgetStanding, "duePercent">,
 ) => {
+  const dueAt = dueOf(budget);
   if (dueAt === null || duePercent < 100) return null;
   const isSecond = duePercent >= 125;
-  return { isSecond, key: `${id}:manager:${dueAt.epochMilliseconds}:${isSecond ? 2 : 1}` };
+  return { isSecond, key: `${budget.id}:manager:${dueAt.epochMilliseconds}:${isSecond ? 2 : 1}` };
 };
 
 export const goOnTargetOf = (

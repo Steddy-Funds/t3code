@@ -68,7 +68,7 @@ import {
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
-import { ThreadBudget, ThreadBudgetFields } from "./threadBudget.ts";
+import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";

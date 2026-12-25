@@ -19,6 +19,7 @@ export type ThreadBudgetBy =
       readonly type: "agent";
       readonly threadId: ThreadId;
       readonly environmentId?: EnvironmentId;
+      readonly linkSessionId?: string;
     };
 
 export type ThreadBudgetSet = ThreadBudgetSetInput;

@@ -212,6 +212,7 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
+import { budgetAfterWrite } from "../budget/budgetChange.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
@@ -899,6 +900,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.parentThreadId;
     case "secret_request.record":
     case "link_request.record":
+    case "thread.budget.write":
     case "thread.load-pause.set":
     case "thread.load-pause.clear":
     case "review_note.record":
@@ -19993,6 +19995,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: "Thread deleted.",
           },
         };
+      }
+      case "thread.budget.write": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        const { isRefused, budget } = budgetAfterWrite(thread.budget ?? null, command);
+        if (isRefused || thread.deletedAt !== null)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The thread's budget changed meanwhile.",
+          });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, budget },
+        });
+        break;
       }
       case "thread.load-pause.set":
         cancelUnsettledEffects = yield* dispatchLoadPauseSet(command, events, effects);

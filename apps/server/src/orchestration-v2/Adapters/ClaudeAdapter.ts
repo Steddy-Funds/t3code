@@ -310,7 +310,7 @@ import {
   PROVIDER_RETRY_BUDGET_MS,
   providerProcessExitGuidance,
 } from "@t3tools/provider-core/server/failure";
-import { isGatewayText, providerWords, resetAfterMs } from "@t3tools/provider-core/server/outage";
+import { gatewayOpensInMs, providerWords } from "@t3tools/provider-core/server/outage";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   CAPTURED_WINDOW_HEADING,
@@ -5846,11 +5846,10 @@ function providerFailureFromResult(
   }
   const apiErrorStatus = message.api_error_status ?? null;
   // API-key sessions get no rate_limit_info, so a gateway's 429 carries its reset only as text.
-  const words = providerWords(message.result);
-  const budgetOpensIn = isGatewayText(words) ? resetAfterMs(words.text) : undefined;
+  const gatewayOpensIn = gatewayOpensInMs(providerWords(message.result).text);
   const resetAt =
-    budgetOpensIn !== undefined
-      ? DateTime.formatIso(DateTime.addDuration(receivedAt, budgetOpensIn))
+    gatewayOpensIn !== undefined
+      ? DateTime.formatIso(DateTime.addDuration(receivedAt, gatewayOpensIn))
       : apiErrorStatus === 429 && message.result.startsWith("API Error:")
         ? gatewayCooldownResetAt(
             // CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.

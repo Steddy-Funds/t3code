@@ -4,6 +4,7 @@ import {
   isProviderWorkspaceSnapshotPending,
   ProviderDriverKind,
   type ProviderInstanceId,
+  type ProviderOutage,
   type ProviderRuntimeModeLimit,
   type SecretReference,
   type ServerProvider,
@@ -165,6 +166,10 @@ export class ProviderRegistry extends Context.Service<
       readonly state: ServerProviderUpdateState | null;
       readonly targetVersion?: string | undefined;
     }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+
+    readonly setOutages: (
+      outages: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>,
+    ) => Effect.Effect<void>;
 
     readonly streamChanges: Stream.Stream<ReadonlyArray<ServerProvider>>;
   }
@@ -686,6 +691,7 @@ export const layer = Layer.effect(
       const {
         workspaceSnapshots: _workspaceSnapshots,
         workspaceRescannedAt: _workspaceRescannedAt,
+        outages: _outages,
         ...machineProvider
       } = provider;
       yield* writeProviderStatusCache({ filePath, provider: machineProvider }).pipe(
@@ -710,6 +716,12 @@ export const layer = Layer.effect(
         updateState,
       };
     });
+
+    let currentOutages: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>> = new Map();
+    const withOutages = ({ outages: _outages, ...provider }: ServerProvider): ServerProvider => {
+      const outages = currentOutages.get(provider.instanceId);
+      return outages === undefined ? provider : { ...provider, outages };
+    };
 
     const upsertProviders = Effect.fn("upsertProviders")(function* (
       nextProviders: ReadonlyArray<ServerProvider>,
@@ -748,7 +760,7 @@ export const layer = Layer.effect(
 
           const providers = orderProviderSnapshots(
             [...mergedProviders.values()].map((provider) =>
-              classifyCompatibility(provider, manifest),
+              withOutages(classifyCompatibility(provider, manifest)),
             ),
           );
           const providersToPersist = providers.filter((provider) =>
@@ -1769,6 +1781,10 @@ export const layer = Layer.effect(
         ),
       getProviderMaintenanceCapabilitiesForInstance,
       setProviderMaintenanceActionState,
+      setOutages: Effect.fn("ProviderRegistry.setOutages")(function* (outages) {
+        currentOutages = outages;
+        yield* upsertProviders([], { persist: false });
+      }),
       get streamChanges() {
         return Stream.fromPubSub(changesPubSub);
       },
@@ -1806,6 +1822,7 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
     setProviderMaintenanceActionState: Effect.fn(
       "ProviderRegistry.setProviderMaintenanceActionState",
     )(() => Effect.succeed([])),
+    setOutages: Effect.fn("ProviderRegistry.setOutages")(() => Effect.void),
     streamChanges: Stream.empty,
   }),
 );

@@ -37,10 +37,12 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as EventSink from "./EventSink.ts";
+import { asUsageLimit } from "./ModelOutages.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
+import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
@@ -887,8 +889,13 @@ export const layer: Layer.Layer<
                 ? { ...input.event.failure, message: "Killed: out of memory.", code: "oom_kill" }
                 : input.event.failure;
               // A proxied CLI can drop the reset time; the hub still knows when its pool refills.
+              const isUndatedLimit = reported.class === "usage_limit" && reported.resetAt == null;
+              const gatewayOpensIn = isUndatedLimit
+                ? gatewayOpensInMs(reported.message)
+                : undefined;
               const endpoint =
-                reported.class === "usage_limit" && reported.resetAt == null
+                gatewayOpensIn === undefined &&
+                (isUndatedLimit || reported.outage === "no_usable_login")
                   ? (yield* Effect.flatMap(
                       instances.getInstance(input.providerInstanceId),
                       (instance) => instance?.snapshot.getSnapshot ?? Effect.undefined,
@@ -915,7 +922,11 @@ export const layer: Layer.Layer<
                         usageLimitResets.resetAt(input.event.driver, endpoint, model),
                       ),
                     );
-              const failure = hubResetAt === null ? reported : { ...reported, resetAt: hubResetAt };
+              const resetAt =
+                gatewayOpensIn === undefined
+                  ? hubResetAt
+                  : DateTime.formatIso(DateTime.addDuration(occurredAt, gatewayOpensIn));
+              const failure = resetAt === null ? reported : asUsageLimit(reported, resetAt);
               return [
                 ...ended,
                 yield* makeDomainEvent(input, {

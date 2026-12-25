@@ -1,7 +1,7 @@
 import type { MailComment } from "@t3tools/contracts";
 import { plural, part, T, useGT } from "gt-react";
 import { MapPinIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 
@@ -13,7 +13,7 @@ import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./Ma
 
 const SHOWN_AT_FIRST = 2;
 
-export function MailCommentStrip() {
+export function MailCommentStrip({ children }: { readonly children?: ReactNode }) {
   const gt = useGT();
   const { canComment, comments, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
@@ -51,13 +51,14 @@ export function MailCommentStrip() {
               {gt`${plural({ count }, { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` })}`}
             </span>
           </ComposerBanner.Content>
-          {canComment ? (
-            <ComposerBanner.Actions>
+          <ComposerBanner.Actions>
+            {children}
+            {canComment ? (
               <Button size="xs" variant="ghost-muted" onClick={clear}>
                 <T context="verb, removes every waiting comment">Clear</T>
               </Button>
-            </ComposerBanner.Actions>
-          ) : null}
+            ) : null}
+          </ComposerBanner.Actions>
         </ComposerBanner.Row>
         <ComposerBanner.Scroll>
           <ComposerBanner.Children>

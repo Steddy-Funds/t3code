@@ -285,6 +285,9 @@ catalogs:
     micromark-util-types:
       specifier: 2.0.2
       version: 2.0.2
+    openpgp:
+      specifier: 6.3.3
+      version: 6.3.3
     pele:
       specifier: ^1.8.0
       version: 1.8.0
@@ -2537,6 +2540,9 @@ importers:
       micromark-util-decode-string:
         specifier: 'catalog:'
         version: 2.0.1
+      openpgp:
+        specifier: 'catalog:'
+        version: 6.3.3
       property-information:
         specifier: ^7.2.0
         version: 7.2.0
@@ -10722,6 +10728,9 @@ packages:
       ai:
         optional: true
 
+  eckey-utils@0.7.14:
+    resolution: {integrity: sha512-s/mENS+mMnJjDSydy0muBQQHMTWJ1nPe8EiphANZrf+lv/1u35aP9WvWHTWqCBJ21blNIurGF7UoLjtaOpoCFw==}
+
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
@@ -13173,6 +13182,15 @@ packages:
 
   openid-client@6.9.1:
     resolution: {integrity: sha512-wysSRjtNRRpu1S/HCVaQ7LRPSNc42lhS1szB1SihVTcA2kAarpzKyvAd+sjFX41ky7iDblGerORC8ASwpt3zqA==}
+
+  openpgp@6.3.3:
+    resolution: {integrity: sha512-W0foQI+Zb7/TCy7Z50gqZejYe3oJkiZJ9OSV4ImuRT8MmoKOJhtAMvRm6w9STlyYluLiuezG7+0Qdqbcmmx7ig==}
+    engines: {node: '>= 18.0.0', typescript: '>= 5.0.0'}
+    peerDependencies:
+      '@openpgp/web-stream-tools': ~0.3.0
+    peerDependenciesMeta:
+      '@openpgp/web-stream-tools':
+        optional: true
 
   ora@3.4.0:
     resolution: {integrity: sha512-eNwHudNbO1folBP3JsZ19v9azXWtQZjICdr3Q0TDPIaeBQ3mXLrh54wM+er0+hSp+dWKf+Z8KM58CYzEyIYxYg==}
@@ -22668,6 +22686,8 @@ snapshots:
     optionalDependencies:
       ai: 7.0.187(zod@4.6.7)
 
+  eckey-utils@0.7.14: {}
+
   ee-first@1.1.1: {}
 
   effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca): {}
@@ -26284,6 +26304,10 @@ snapshots:
     dependencies:
       jose: 6.3.1
       oauth4webapi: 3.8.9
+
+  openpgp@6.3.3:
+    dependencies:
+      eckey-utils: 0.7.14
 
   ora@3.4.0:
     dependencies:

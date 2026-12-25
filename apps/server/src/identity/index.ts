@@ -1,5 +1,7 @@
+import type { RosterKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { handlerGroup } from "../wsHandlers/handlerGroup.ts";
 import * as BackSigning from "./BackSigning.ts";
@@ -20,10 +22,37 @@ export * as QuoteResolver from "./QuoteResolver.ts";
 export * as Overrides from "./Overrides.ts";
 export * as BackSigning from "./BackSigning.ts";
 
+export const watchRoster = Effect.gen(function* () {
+  const roster = yield* IdentityRoster.IdentityRoster;
+  const check = yield* SignatureCheck.SignatureCheck;
+  let previous = new Map<string, RosterKey>();
+  yield* roster.changes.pipe(
+    Stream.runForEach(
+      Effect.fn("Identity.onRoster")(function* (snapshot) {
+        const next = new Map(snapshot.keys.map((k) => [k.fingerprint, k]));
+        for (const [fp, key] of next) {
+          const before = previous.get(fp);
+          if (!before || before.removedAt !== key.removedAt) {
+            yield* check.recheckUnknown(fp).pipe(Effect.ignore);
+            if (key.removedAt) yield* check.recheckRemoved(fp).pipe(Effect.ignore);
+          }
+        }
+        for (const fp of previous.keys())
+          if (!next.has(fp)) yield* check.recheckRemoved(fp).pipe(Effect.ignore);
+        previous = next;
+      }),
+    ),
+    Effect.ignore({ log: true }),
+    Effect.forkScoped,
+  );
+});
+
 export const layer = Layer.mergeAll(
-  IdentityRoster.layer,
+  SignatureCheck.layer.pipe(
+    Layer.provideMerge(IdentityRoster.layer),
+    Layer.provideMerge(SignatureCheck.layerAttachBridge),
+  ),
   GitHubKeys.layer,
-  SignatureCheck.layer,
   QuoteResolver.layer,
   Overrides.layer,
   BackSigning.layer,

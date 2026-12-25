@@ -89,6 +89,7 @@ catalog:
   jszip: 3.10.1
   lightningcss: 1.33.0
   objc-js: 1.5.0
+  openpgp: 6.3.3
   pele: ^1.8.0
   # The relay deploy runs Alchemy migrations, whose Postgres executor needs the raw pg driver.
   pg: 8.23.1

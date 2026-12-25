@@ -65,6 +65,7 @@ const NO_COUNT: BudgetCounting.BudgetCount = {
   unnamedAgents: 0,
   apps: [],
   machines: [],
+  there: { roots: [], silent: [] },
   isPartial: true,
   unpricedModels: [],
   uncounted: [],

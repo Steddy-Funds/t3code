@@ -70,6 +70,7 @@ import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetMoves from "./BudgetMoves.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import * as BudgetStore from "./BudgetStore.ts";
+import * as RemoteSenders from "./RemoteSenders.ts";
 import * as ThreadBudgets from "./ThreadBudgets.ts";
 import * as ThreadBudgetsLive from "./ThreadBudgetsLive.ts";
 import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
@@ -191,6 +192,7 @@ interface Machine {
   readonly complaints: Array<unknown>;
   holdsBudgets: boolean;
   isReachable: boolean;
+  isCounting: boolean;
   server: Server | null;
 }
 
@@ -213,6 +215,7 @@ const makeMachine = (name: string) =>
       complaints: [],
       holdsBudgets: true,
       isReachable: true,
+      isCounting: true,
       server: null,
     };
     yield* on(machine, AppKeyRows.make);
@@ -226,6 +229,7 @@ interface CountOn {
     readonly environmentId: EnvironmentId;
     readonly costUsd: number;
   }>;
+  readonly there: BudgetCounting.BudgetCount["there"];
 }
 
 const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
@@ -237,9 +241,10 @@ const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
     .filter(({ threadId, atMs }) => isUnder(threadId) && atMs >= since)
     .reduce((sum, { usd }) => sum + usd, 0);
   const remotes = machine.remotes.filter(({ under }) => isUnder(under));
+  const answers = ({ at }: { readonly at: Machine }) => at.isReachable && at.isCounting;
   const there = remotes
-    .filter(({ at }) => at.isReachable)
-    .map(({ at, id }) => ({ at, ...countOn(at, id, since) }));
+    .filter(answers)
+    .map(({ at, id }) => ({ at, id, ...countOn(at, id, since) }));
   return {
     usd: there.reduce((sum, { usd }) => sum + usd, here),
     isPartial: there.length < remotes.length || there.some(({ isPartial }) => isPartial),
@@ -247,6 +252,10 @@ const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
       environmentId,
       costUsd: counts.reduce((sum, { usd }) => sum + usd, 0),
     })),
+    there: {
+      roots: there.map(({ at, id, usd }) => ({ environmentId: at.id, threadId: id, costUsd: usd })),
+      silent: remotes.filter((remote) => !answers(remote)).map(({ at }) => at.id),
+    },
   };
 };
 
@@ -256,7 +265,7 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
       () =>
         new Map(
           asks.map(({ threadId, since }): [ThreadId, BudgetCounting.BudgetCount] => {
-            const { usd, isPartial, machines } = countOn(
+            const { usd, isPartial, machines, there } = countOn(
               machine,
               threadId,
               since?.epochMilliseconds ?? 0,
@@ -270,6 +279,7 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
                 unnamedAgents: 0,
                 apps: [],
                 machines,
+                there,
                 isPartial,
                 unpricedModels: [],
                 uncounted: [],
@@ -680,6 +690,23 @@ const delegate = (from: Machine, parentId: ThreadId, { machine, sessionId }: Lin
     return threadId;
   });
 
+const launchThere = (
+  from: Machine,
+  launcher: ThreadId,
+  { machine, sessionId }: Link,
+  name: string,
+) =>
+  Effect.gen(function* () {
+    const { record } = yield* on(from, RemoteSenders.make);
+    yield* record(machine.id, launcher);
+    const threadId = yield* newThread(machine, name, {
+      linkOrigin: { sessionId, label: from.id, access: "full-access" },
+      linkedSender: { environmentId: from.id, threadId: launcher, title: launcher },
+    });
+    from.remotes.push({ under: launcher, at: machine, id: threadId });
+    return threadId;
+  });
+
 const spend = (machine: Machine, threadId: ThreadId, usd: number) =>
   DateTime.now.pipe(
     Effect.map((now) => {
@@ -1017,6 +1044,59 @@ describe("a budget over an agent on a linked machine", () => {
       ])
         assert.equal((yield* Effect.flip(refused)).reason, "notAllowed");
       assert.equal((yield* threadOf(box, launched)).budget?.usd, 20);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stops a thread launched there, also while that machine is slow to count", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const launched = yield* launchThere(laptop, top, link, "launched");
+      const answered = yield* newThread(box, "answered", {
+        linkOrigin: { sessionId: link.sessionId, label: laptop.id, access: "full-access" },
+      });
+      yield* give(laptop, top, 100);
+      yield* spend(laptop, top, 50);
+      yield* spend(box, launched, 10);
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, launched))?.stopUsd, 50);
+      assert.isUndefined(yield* lineAbove(box, answered));
+
+      box.isCounting = false;
+      yield* spend(laptop, top, 20);
+      yield* look(laptop, box);
+      assert.equal((yield* lineAbove(box, launched))?.stopUsd, 30);
+      yield* spend(box, launched, 21);
+      yield* look(box);
+      assert.isTrue(yield* isStopped(box, launched));
+
+      box.isCounting = true;
+      yield* letGoOn(laptop, top, 200);
+      yield* look(laptop, box);
+      assert.isFalse(yield* isStopped(box, launched));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("wakes only a launcher that did write to that machine when its thread is late", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const neighbour = yield* newThread(laptop, "neighbour");
+      const launched = yield* launchThere(laptop, top, link, "launched");
+      const claimed = yield* newThread(box, "claimed", {
+        linkOrigin: { sessionId: link.sessionId, label: laptop.id, access: "full-access" },
+        linkedSender: { environmentId: laptop.id, threadId: neighbour, title: "neighbour" },
+      });
+      const dueAt = DateTime.add(yield* DateTime.now, { minutes: 20 });
+      for (const threadId of [launched, claimed])
+        yield* serverOf(box).budgets.set({ type: "user" }, { threadId, dueAt });
+      yield* look(box, laptop);
+      yield* TestClock.adjust("21 minutes");
+      yield* look(box, laptop);
+      yield* look(box, laptop);
+      assert.lengthOf(yield* heardBy(laptop, top), 1);
+      assert.lengthOf(yield* heardBy(laptop, neighbour), 0);
+      assert.isFalse(yield* isStopped(box, launched));
     }).pipe(Effect.scoped),
   );
 

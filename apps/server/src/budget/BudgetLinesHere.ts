@@ -47,7 +47,9 @@ import {
   costsOf,
   costsStoredIn,
   highestCosts,
+  jointCount,
   linkedOf,
+  type LinkedCount,
   type MachineCosts,
   silentUsdOf,
   summedCosts,
@@ -98,9 +100,10 @@ interface LineUse {
 interface LineCount {
   readonly usedUsd: number;
   readonly machines: MachineCosts;
+  readonly there: LinkedCount | null;
 }
 
-const NOT_COUNTED: LineCount = { usedUsd: 0, machines: new Map() };
+const NOT_COUNTED: LineCount = { usedUsd: 0, machines: new Map(), there: null };
 
 interface LinedRow {
   readonly thread_id: string;
@@ -398,6 +401,7 @@ export const make = Effect.gen(function* () {
         counts.set(key, {
           usedUsd: found.reduce((sum, { usedUsd }) => sum + usedUsd, 0),
           machines: summedCosts(found.flatMap(({ machines }) => machines)),
+          there: found.length < counted.length ? null : jointCount(found.map(({ there }) => there)),
         });
       }
     }
@@ -414,7 +418,7 @@ export const make = Effect.gen(function* () {
     const machines = highestCosts(costsOf(before.machines), costsOf(count.machines));
     const silentUsd = silentUsdOf(machines, count.machines);
     const usedUsd = Math.max(before.usedUsd, count.usedUsd + silentUsd);
-    const one = heldLineOf(group, { usedUsd, machines, now });
+    const one = heldLineOf(group, { usedUsd, there: count.there, now });
     const keepEvery = line.stopUsd === null ? KEEP_USD_WITHOUT_AMOUNT : line.stopUsd * KEEP_SHARE;
     const unsavedUsd = usedUsd - before.savedUsd;
     const isSaved = unsavedUsd > 0 && (unsavedUsd >= keepEvery || silentUsd > 0 || isHeldOut(one));

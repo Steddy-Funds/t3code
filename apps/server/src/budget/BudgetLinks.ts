@@ -34,8 +34,10 @@ import {
   lineOf,
   linesByMachine,
   type RemoteThread,
+  type WantedLine,
   type WantedLines,
 } from "./budgetSets.ts";
+import { ensureRemoteSenders } from "./RemoteSenders.ts";
 
 const ASK_EVERY_MS = 5 * 60_000;
 const THREADS_AT_ONCE = 500;
@@ -76,9 +78,11 @@ interface MachineMemory {
   isAtWork: boolean;
   next: WantedLines | null;
   readonly stoppedAtUsd: Map<ThreadId, number>;
+  readonly usedUsd: Map<string, number>;
 }
 
 const ensureTables = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
+  yield* ensureRemoteSenders(sql);
   yield* sql`
     CREATE TABLE IF NOT EXISTS budget_line_sends (
       environment_id TEXT PRIMARY KEY,
@@ -125,9 +129,21 @@ export const make = Effect.gen(function* () {
       isAtWork: false,
       next: null,
       stoppedAtUsd: new Map(),
+      usedUsd: new Map(),
     };
     memories.set(environmentId, memory);
     return memory;
+  };
+
+  const usedThere = ({ usedUsd }: MachineMemory, { id, threadIds, ...counted }: WantedLine) => {
+    const known = threadIds.flatMap((threadId) => {
+      const key = `${id} ${threadId}`;
+      const usd = Math.max(counted.usedUsd.get(threadId) ?? -1, usedUsd.get(key) ?? -1);
+      if (usd < 0) return [];
+      usedUsd.set(key, usd);
+      return [usd];
+    });
+    return known.length === 0 ? null : known.reduce((sum, usd) => sum + usd, 0);
   };
 
   const isDeparted = sql.literal(
@@ -175,6 +191,8 @@ export const make = Effect.gen(function* () {
     SELECT json_extract(t.payload_json, '$.handoff.environmentId')
     FROM orchestration_v2_projection_threads t
     WHERE ${isDeparted}
+    UNION
+    SELECT environment_id FROM budget_remote_senders
   `.pipe(
     Effect.map((rows) =>
       rows.flatMap(({ environment_id }) =>
@@ -239,10 +257,7 @@ export const make = Effect.gen(function* () {
     for (const over of wanted.values())
       if (isOver(over, now))
         for (const threadId of over.threadIds.filter(isAsked))
-          out.set(
-            threadId,
-            Math.max(out.get(threadId) ?? 0, over.machines.get(environmentId) ?? 0),
-          );
+          out.set(threadId, Math.max(out.get(threadId) ?? 0, over.usedUsd.get(threadId) ?? 0));
     for (const threadId of stoppedAtUsd.keys())
       if (!out.has(threadId)) stoppedAtUsd.delete(threadId);
     yield* Effect.forEach(
@@ -316,6 +331,9 @@ export const make = Effect.gen(function* () {
         AND ${threadId} IN (
           json_extract(t.payload_json, '$.lineage.parentThreadId'), ${senderThreadId(sql)}
         )
+      UNION ALL
+      SELECT 1 FROM budget_remote_senders
+      WHERE environment_id = ${environmentId} AND thread_id = ${threadId}
       LIMIT 1
     `;
     return rows.length > 0;
@@ -367,9 +385,9 @@ export const make = Effect.gen(function* () {
     const lines: Array<ThreadBudgetLine> = [];
     for (const over of wanted.values()) {
       const hasLeft = over.leftUsd !== null && over.leftUsd > 0;
-      const usedThereUsd = hasLeft ? over.machines.get(environmentId) : 0;
-      if (usedThereUsd === undefined) return;
-      lines.push(lineOf({ ...over, title: isNamed ? over.title : null }, usedThereUsd));
+      const usedThereUsd = usedThere(memory, over);
+      if (hasLeft && usedThereUsd === null) return;
+      lines.push(lineOf({ ...over, title: isNamed ? over.title : null }, usedThereUsd ?? 0));
     }
     const isSameLink = sent?.incarnation === incarnation;
     const isChanged = sent === undefined || !isSameLink || isAnotherSet(sent.lines, lines, wanted);
@@ -437,16 +455,17 @@ export const make = Effect.gen(function* () {
         listedAtMs = nowMs;
       }
       const threadIds = [...new Set(overs.flatMap((over) => over.threadIds))];
-      const wanted = linesByMachine(overs, yield* remotesUnder(threadIds));
-      const sent = yield* sql<{ readonly environment_id: string }>`
-        SELECT environment_id FROM budget_line_sends
-      `;
-      const machines = new Set([
-        ...wanted.keys(),
-        ...workedWith,
-        ...sent.map(({ environment_id }) => EnvironmentId.make(environment_id)),
-      ]);
-      const none: WantedLines = new Map<ThreadBudgetId, BudgetOver>();
+      const sent = new Map(
+        (yield* sql<{ readonly environment_id: string; readonly lines_json: string }>`
+          SELECT environment_id, lines_json FROM budget_line_sends
+        `).map((row) => [
+          EnvironmentId.make(row.environment_id),
+          Option.getOrElse(decodeLines(row.lines_json), () => []),
+        ]),
+      );
+      const wanted = linesByMachine(overs, yield* remotesUnder(threadIds), sent);
+      const machines = new Set([...wanted.keys(), ...workedWith, ...sent.keys()]);
+      const none: WantedLines = new Map();
       yield* Effect.forEach(
         machines,
         (environmentId) => settleLatest(environmentId, wanted.get(environmentId) ?? none),

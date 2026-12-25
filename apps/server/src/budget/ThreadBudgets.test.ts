@@ -186,6 +186,7 @@ const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => (
                 environmentId: id,
                 costUsd: sumOf(costs.filter((cost) => machineOf(cost.threadId) === id)),
               })),
+              there: { roots: [], silent: [] },
               unpricedModels: [],
               uncounted: [...world.silent].map((id) => ({ environmentId: id, label: id })),
             },

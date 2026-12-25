@@ -8,7 +8,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 
 import { type HeldLine, leftOf } from "./budgetLines.ts";
-import type { MachineCosts } from "./budgetMachines.ts";
+import type { LinkedCount } from "./budgetMachines.ts";
 import { type BudgetStanding, sameTime } from "./budgetPolicy.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
@@ -23,7 +23,7 @@ export interface BudgetOver {
   readonly leftUsd: number | null;
   readonly stopAt: DateTime.Utc | null;
   readonly threadIds: ReadonlyArray<ThreadId>;
-  readonly machines: MachineCosts;
+  readonly there: LinkedCount | null;
 }
 
 export interface RemoteThread {
@@ -32,7 +32,13 @@ export interface RemoteThread {
   readonly threadId: ThreadId;
 }
 
-export type WantedLines = ReadonlyMap<ThreadBudgetId, BudgetOver>;
+export interface WantedLine extends Omit<BudgetOver, "there"> {
+  readonly usedUsd: ReadonlyMap<ThreadId, number>;
+}
+
+export type WantedLines = ReadonlyMap<ThreadBudgetId, WantedLine>;
+
+export type SentLines = ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadBudgetLine>>;
 
 const smaller = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.min(a, b);
@@ -40,22 +46,45 @@ const smaller = (a: number | null, b: number | null) =>
 const earlier = (a: DateTime.Utc | null, b: DateTime.Utc | null) =>
   a === null ? b : b === null ? a : DateTime.min(a, b);
 
+const threadsThere = (
+  { id, threadIds, there }: BudgetOver,
+  remotesOf: ReadonlyMap<ThreadId, ReadonlyArray<RemoteThread>>,
+  sent: SentLines,
+) => {
+  const keptWhileSilent = [...sent].flatMap(([environmentId, lines]) =>
+    there === null || there.silent.includes(environmentId)
+      ? lines
+          .filter((line) => line.id === id)
+          .flatMap((line) => line.threadIds.map((threadId) => ({ environmentId, threadId })))
+      : [],
+  );
+  return Map.groupBy(
+    [
+      ...threadIds.flatMap((threadId) => remotesOf.get(threadId) ?? []),
+      ...(there?.roots ?? []),
+      ...keptWhileSilent,
+    ],
+    ({ environmentId }) => environmentId,
+  );
+};
+
 export const linesByMachine = (
   overs: ReadonlyArray<BudgetOver>,
   remotes: ReadonlyArray<RemoteThread>,
+  sent: SentLines,
 ): ReadonlyMap<EnvironmentId, WantedLines> => {
-  const byParent = Map.groupBy(remotes, ({ parentId }) => parentId);
-  const machines = new Map<EnvironmentId, Map<ThreadBudgetId, BudgetOver>>();
-  for (const over of overs) {
+  const remotesOf = Map.groupBy(remotes, ({ parentId }) => parentId);
+  const machines = new Map<EnvironmentId, Map<ThreadBudgetId, WantedLine>>();
+  for (const { there, ...over } of overs) {
     if (over.leftUsd === null && over.stopAt === null) continue;
-    const there = Map.groupBy(
-      over.threadIds.flatMap((id) => byParent.get(id) ?? []),
-      ({ environmentId }) => environmentId,
-    );
-    for (const [environmentId, threads] of there) {
-      const lines = machines.get(environmentId) ?? new Map<ThreadBudgetId, BudgetOver>();
+    for (const [environmentId, threads] of threadsThere({ ...over, there }, remotesOf, sent)) {
+      const lines = machines.get(environmentId) ?? new Map<ThreadBudgetId, WantedLine>();
       machines.set(environmentId, lines);
       const same = lines.get(over.id);
+      const usedUsd = new Map(same?.usedUsd);
+      for (const root of there?.roots ?? [])
+        if (root.environmentId === environmentId)
+          usedUsd.set(root.threadId, Math.max(root.costUsd, usedUsd.get(root.threadId) ?? 0));
       const threadIds = new Set([
         ...(same?.threadIds ?? []),
         ...threads.map(({ threadId }) => threadId),
@@ -65,18 +94,22 @@ export const linesByMachine = (
         leftUsd: smaller(over.leftUsd, same?.leftUsd ?? null),
         stopAt: earlier(over.stopAt, same?.stopAt ?? null),
         threadIds: [...threadIds].sort(),
+        usedUsd,
       });
     }
   }
   return machines;
 };
 
-export const isOver = ({ leftUsd, stopAt }: BudgetOver, now: DateTime.Utc) =>
+export const isOver = (
+  { leftUsd, stopAt }: Pick<BudgetOver, "leftUsd" | "stopAt">,
+  now: DateTime.Utc,
+) =>
   (leftUsd !== null && leftUsd <= 0) ||
   (stopAt !== null && DateTime.isLessThanOrEqualTo(stopAt, now));
 
 export const lineOf = (
-  { id, from, title, startedAt, leftUsd, stopAt, threadIds }: BudgetOver,
+  { id, from, title, startedAt, leftUsd, stopAt, threadIds }: WantedLine,
   usedThereUsd: number,
 ): ThreadBudgetLine => ({
   id,
@@ -120,7 +153,7 @@ export const oversOf = (
   budgets: ReadonlyArray<{
     readonly thread: BudgetThread;
     readonly budget: ThreadBudget;
-    readonly machines: MachineCosts;
+    readonly there: LinkedCount | null;
     readonly standing: Pick<BudgetStanding, "usedUsd" | "stopUsd" | "stopAt">;
   }>,
   held: ReadonlyArray<HeldLine>,
@@ -131,7 +164,7 @@ export const oversOf = (
     ...threadsUnder(children, threadId).map(({ id }) => id),
   ];
   return [
-    ...budgets.map(({ thread, budget, machines, standing }) => ({
+    ...budgets.map(({ thread, budget, there, standing }) => ({
       id: budget.id,
       from: { environmentId: hereId, threadId: thread.id },
       title: thread.title,
@@ -139,7 +172,7 @@ export const oversOf = (
       leftUsd: standing.stopUsd === null ? null : Math.max(0, standing.stopUsd - standing.usedUsd),
       stopAt: standing.stopAt,
       threadIds: withUnder(thread.id),
-      machines,
+      there,
     })),
     ...held.map((one) => ({
       id: one.line.id,
@@ -151,7 +184,7 @@ export const oversOf = (
       threadIds: [
         ...new Set([...one.threads, ...one.under].map(({ id }) => id).concat(one.counted)),
       ],
-      machines: one.machines,
+      there: one.there,
     })),
   ];
 };

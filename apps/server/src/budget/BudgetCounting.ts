@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
-import type { MachineCost } from "./budgetMachines.ts";
+import type { LinkedCount, MachineCost } from "./budgetMachines.ts";
 
 export interface BudgetCountAsk {
   readonly threadId: ThreadId;
@@ -33,6 +33,7 @@ export interface BudgetCount {
   readonly unnamedAgents: number;
   readonly apps: ReadonlyArray<ThreadBudgetApp>;
   readonly machines: ReadonlyArray<MachineCost>;
+  readonly there: LinkedCount;
   readonly isPartial: boolean;
   readonly unpricedModels: ReadonlyArray<string>;
   readonly uncounted: ReadonlyArray<ThreadBudgetUncounted>;
@@ -54,6 +55,8 @@ export const budgetCountOf = ({
   uncounted,
   counted: [own, ...under],
   machines,
+  roots,
+  missing,
 }: ThreadUsageService.ThreadUsageTree): BudgetCount => {
   const scopes = launched === null ? [tree] : [tree, launched];
   const apps = ThreadUsageService.appsByLabel(scopes.flatMap((scope) => scope.apps ?? []));
@@ -67,6 +70,7 @@ export const budgetCountOf = ({
     unnamedAgents: under.length - agents.length,
     apps: apps.map(({ label, usd, calls }) => ({ label, usedUsd: usd, calls })),
     machines,
+    there: { roots, silent: missing.map(({ environmentId }) => environmentId) },
     isPartial: launchedPartial || uncounted.length > 0,
     unpricedModels: [
       ...new Set([

@@ -1,7 +1,7 @@
 import type { ThreadBudgetAbove, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import type { MachineCosts } from "./budgetMachines.ts";
+import type { LinkedCount } from "./budgetMachines.ts";
 import { sameTime } from "./budgetPolicy.ts";
 import { timeText } from "./budgetText.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
@@ -90,7 +90,7 @@ export const linedThreadsOf = (tree: BudgetTree): ReadonlyArray<LinedThreads> =>
 
 export interface HeldLine extends LinedThreads {
   readonly usedUsd: number;
-  readonly machines: MachineCosts;
+  readonly there: LinkedCount | null;
   readonly isOutOfMoney: boolean;
   readonly isOutOfTime: boolean;
 }
@@ -101,11 +101,11 @@ export const heldLineOf = (
   lined: LinedThreads,
   {
     usedUsd,
-    machines,
+    there,
     now,
   }: {
     readonly usedUsd: number;
-    readonly machines: MachineCosts;
+    readonly there: LinkedCount | null;
     readonly now: DateTime.Utc;
   },
 ): HeldLine => {
@@ -113,7 +113,7 @@ export const heldLineOf = (
   return {
     ...lined,
     usedUsd,
-    machines,
+    there,
     isOutOfMoney: stopUsd !== null && usedUsd >= stopUsd,
     isOutOfTime: dueAt !== null && DateTime.isGreaterThanOrEqualTo(now, dueAt),
   };

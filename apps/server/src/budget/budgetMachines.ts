@@ -1,9 +1,19 @@
-import type { EnvironmentId, ThreadBudgetLinkedMachine } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadBudgetLinkedMachine, ThreadId } from "@t3tools/contracts";
 
 export interface MachineCost {
   readonly environmentId: EnvironmentId;
   readonly costUsd: number;
 }
+
+export interface LinkedCount {
+  readonly roots: ReadonlyArray<MachineCost & { readonly threadId: ThreadId }>;
+  readonly silent: ReadonlyArray<EnvironmentId>;
+}
+
+export const jointCount = (counts: ReadonlyArray<LinkedCount>): LinkedCount => ({
+  roots: counts.flatMap(({ roots }) => roots),
+  silent: counts.flatMap(({ silent }) => silent),
+});
 
 export type MachineCosts = ReadonlyMap<EnvironmentId, number>;
 

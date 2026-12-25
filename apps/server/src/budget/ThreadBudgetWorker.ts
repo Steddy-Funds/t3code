@@ -25,7 +25,7 @@ import * as BudgetFigures from "./BudgetFigures.ts";
 import { isHeldOut } from "./budgetLines.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
-import { costsStoredIn, highestCosts, type MachineCosts } from "./budgetMachines.ts";
+import type { LinkedCount } from "./budgetMachines.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import {
@@ -88,7 +88,7 @@ interface Budgeted {
   readonly isTop: boolean;
   readonly isPartial: boolean;
   readonly isCountShort: boolean;
-  readonly machines: MachineCosts;
+  readonly there: LinkedCount | null;
   readonly standing: BudgetStanding;
   readonly under: ReadonlyArray<BudgetThread>;
   readonly isAtWork: boolean;
@@ -210,7 +210,7 @@ export const make = Effect.gen(function* () {
             isTop,
             isPartial: count?.isPartial ?? true,
             isCountShort,
-            machines: highestCosts(costsStoredIn(linked), count?.machines ?? []),
+            there: count?.there ?? null,
             standing: standingOf(budget, { usedUsd, now, isTop, settings }),
             under,
             isAtWork: thread.isAtWork || under.some((child) => child.isAtWork),

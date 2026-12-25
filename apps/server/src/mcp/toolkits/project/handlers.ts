@@ -941,7 +941,7 @@ const launchesThread = McpToolAccess.startsThreads(
           : replayedFiles(result.projection.turnItems, fromRun);
       const next = [
         heldBy && orchestratorMcpHeldTaskNext(heldBy.resetsAt),
-        yield* wordOnSpareKey(thread, project?.workspaceRoot),
+        yield* wordOnSpareKey(thread, place),
       ].filter((word) => word !== undefined);
       return {
         threadId: thread.id,

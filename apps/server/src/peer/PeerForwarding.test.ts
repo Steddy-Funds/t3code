@@ -913,7 +913,7 @@ it.effect.each([
   [
     "or says it has no usable key for them",
     { spareTokens: true, hasSpareKey: false },
-    "no usable key for spare tokens",
+    "The machine this thread runs on has no usable key for spare tokens",
   ],
 ] as const)(
   "starts on spare tokens there what a thread on spare tokens launches, %s",

@@ -30,6 +30,7 @@ export interface Out {
   message: string | undefined;
   readonly since: number;
   resetsAt: number | undefined;
+  readonly vendors: ReadonlyArray<string> | undefined;
   standing: "suspected" | "restored" | "refused" | "byRuns";
   failures: number;
   refusedAt: number;
@@ -48,6 +49,7 @@ export type LookAnswer =
       readonly kind: ProviderOutageKind;
       readonly message: string | undefined;
       readonly resetsAt: number | undefined;
+      readonly vendors?: ReadonlyArray<string>;
       readonly isNamed: boolean;
     };
 
@@ -122,13 +124,14 @@ export function asUsageLimit(
 const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
 
 export function toProviderOutage(
-  out: Pick<Out, "kind" | "message" | "since" | "resetsAt">,
+  out: Pick<Out, "kind" | "message" | "since" | "resetsAt"> & Partial<Pick<Out, "vendors">>,
   model: string | undefined,
   now: number,
   waitMs: number,
 ): ProviderOutage {
   const { kind, message, since, resetsAt } = out;
-  const vendors = message === undefined ? [] : outageVendors(message);
+  const named = message === undefined ? [] : outageVendors(message);
+  const vendors = named.length > 0 ? named : (out.vendors ?? []);
   const isFixable = kind === "billing" || kind === "sign_in";
   const fixUrl = isFixable && message !== undefined ? outageFixUrl(message) : undefined;
   const ends = resetsAt !== undefined && resetsAt > now ? resetsAt : undefined;

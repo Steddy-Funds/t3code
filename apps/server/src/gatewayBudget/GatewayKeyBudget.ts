@@ -4,27 +4,42 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type { GatewayBudgetStatus } from "./GatewayBudgetApi.ts";
+import type { GatewayBudgetKey, GatewayBudgetStatus } from "./GatewayBudgetApi.ts";
 import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
 
 const WHOLE_SECONDS_SLACK_MS = 3_000;
 
-interface KeyRefusal {
-  readonly opensAt: number | undefined;
+type Refusal =
+  | { readonly by: "keyBudget"; readonly opensAt: number | undefined }
+  | {
+      readonly by: "usedUpLogins";
+      readonly opensAt: number | undefined;
+      readonly vendor: string | undefined;
+    };
+type Refused = GatewayBudgetKey["last_refused"][number];
+
+const KEY_BUDGET_REASONS = ["pace", "hold", "spare"];
+
+function refusalOf({ reason, provider, retry_at }: Refused): Refusal | undefined {
+  const opensAt = retry_at?.epochMilliseconds;
+  if (reason === "empty") return { by: "usedUpLogins", opensAt, vendor: provider ?? undefined };
+  return reason !== null && KEY_BUDGET_REASONS.includes(reason)
+    ? { by: "keyBudget", opensAt }
+    : undefined;
 }
 
 function refusalSince(
   status: GatewayBudgetStatus,
   model: string,
   agoMs: number,
-): KeyRefusal | undefined {
+): Refusal | undefined {
   if (!status.enabled) return undefined;
   const { now, keys, you } = status;
   const since = now.epochMilliseconds - agoMs - WHOLE_SECONDS_SLACK_MS;
   const refusal = keys
     .find(({ key }) => key === you.key)
     ?.last_refused.find((entry) => entry.model === model && entry.at.epochMilliseconds >= since);
-  return refusal && { opensAt: refusal.retry_at?.epochMilliseconds };
+  return refusal && refusalOf(refusal);
 }
 
 export class GatewayKeyBudget extends Context.Reference<{
@@ -32,7 +47,7 @@ export class GatewayKeyBudget extends Context.Reference<{
     gateway: GatewayAccess,
     model: string,
     askedAt: number,
-  ) => Effect.Effect<KeyRefusal | undefined>;
+  ) => Effect.Effect<Refusal | undefined>;
 }>("t3/gatewayBudget/GatewayKeyBudget", {
   defaultValue: () => ({ refusalOf: () => Effect.undefined }),
 }) {}

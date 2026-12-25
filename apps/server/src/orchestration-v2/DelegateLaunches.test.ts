@@ -65,6 +65,7 @@ const keyBudget =
 const usedUpWithoutEnd = "unexpected status 429 Too Many Requests: You've hit your usage limit.";
 const keyBudgetWithoutEnd =
   "API Error: Request rejected (429) · Gateway budget: key one has used its pace.";
+const tooMany = "exceeded retry limit, last status: 429 Too Many Requests";
 const overloaded = "unexpected status 503 Service Unavailable: upstream is busy";
 
 const makeLogin = Effect.fnUntraced(function* (
@@ -561,12 +562,27 @@ it.effect("while one model of an endpoint is out, its others are asked before th
   }),
 );
 
+it.effect("a bare 429 marks nothing while no model of its endpoint is at a limit", () =>
+  Effect.gen(function* () {
+    const { layer, asked, words, outages, fail, check } = yield* makeLogin(uncheckedEndpoint);
+    yield* Effect.gen(function* () {
+      words.set("one", tooMany);
+      yield* fail("one", tooMany);
+      yield* check("one");
+      assert.isEmpty(outages());
+      yield* fail("one", tooMany, { isRetrying: true });
+      yield* TestClock.adjust("1 minute");
+      assert.isEmpty([...outages(), ...asked]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("a model of an endpoint never takes the end of another model's limit", () =>
   Effect.gen(function* () {
     const { layer, words, nextNews, outages, fail, check } = yield* makeLogin(uncheckedEndpoint);
     yield* Effect.gen(function* () {
       words.set("one", usedUp);
-      words.set("two", "exceeded retry limit, last status: 429 Too Many Requests");
+      words.set("two", tooMany);
       yield* fail("one", usedUp);
       yield* nextNews;
       yield* check("two");
@@ -856,6 +872,8 @@ it.effect.each([
   ["the list is empty", []],
   ["only another model was refused", [{ ...refusedNow, model: "two" }]],
   ["the refusal is older than the look", [{ ...refusedNow, at: "2030-01-01T14:59:50Z" }]],
+  ["the gateway gives no reason", [{ ...refusedNow, reason: null }]],
+  ["T3 doesn't know the reason", [{ ...refusedNow, reason: "paused" }]],
   ["the gateway doesn't answer in time", "hangs"],
   ["the gateway is down", "down"],
   ["the key isn't accepted there", "unknown key"],
@@ -878,9 +896,37 @@ it.effect.each([
       yield* nextNews;
       assert.lengthOf(gateway.requests, 1);
       assert.deepInclude(outages()[0], { kind: "usage_limit", model: "one" });
+      assert.doesNotHaveAnyKeys(outages()[0], ["vendors", "resetsAt"]);
       assert.lengthOf(published, 1);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "Codex's usage limit is its login's when the gateway says that every one is used up",
+  () =>
+    Effect.gen(function* () {
+      const login = yield* codexAtGateway(bearerToken);
+      const { layer, words, gateway, nextNews, refusals, outages, fail, check } = login;
+      yield* Effect.gen(function* () {
+        refusals([{ ...refusedNow, reason: "empty" }]);
+        words.set("one", usedUpWithoutEnd);
+        yield* fail("one", usedUpWithoutEnd);
+        yield* nextNews;
+        const said = () => outageSentence(outages()[0]!, { instanceId: "codex", auth: endpoint });
+        const sentence =
+          "one on provider instance codex can't run since 1970-01-01 00:00 UTC: " +
+          "its usage limit at endpoint.test is used up. It said: You've hit your usage limit. " +
+          "It opens again around 2030-01-01 15:39 UTC.";
+        assert.equal(said(), sentence);
+        assert.deepEqual(outages()[0]?.vendors, ["codex"]);
+        assert.propertyVal(yield* check("one"), "kind", "usage_limit");
+        gateway.fault = { _tag: "Down" };
+        yield* TestClock.adjust("1 minute");
+        assert.equal(said(), sentence);
+        assert.deepEqual(outages()[0]?.vendors, ["codex"]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a dead login is out for every instance on it, until another one signs in", () =>
@@ -1107,7 +1153,8 @@ it.effect.each(["usage_limit", "key_budget"] as const)(
         words.set("one", kind === "key_budget" ? keyBudgetWithoutEnd : usedUpWithoutEnd);
         yield* start("one");
         yield* TestClock.adjust(1);
-        assert.deepInclude(outages()[0], { kind, since: limit.since, resetsAt: limit.resetsAt });
+        const { since, resetsAt, vendors } = limit;
+        assert.deepInclude(outages()[0], { kind, since, resetsAt, vendors });
         assert.propertyVal(yield* check("one"), "resetsAt", limit.resetsAt);
         yield* TestClock.adjust("3 hours");
         assert.isEmpty(started);

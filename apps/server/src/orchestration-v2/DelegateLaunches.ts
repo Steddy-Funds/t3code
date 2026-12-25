@@ -1061,6 +1061,7 @@ const make = Effect.gen(function* () {
     account.outs.set(scope, {
       kind: answer.kind,
       message: answer.message,
+      vendors: answer.vendors ?? (isSame ? previous.vendors : undefined),
       since: previous?.since ?? now,
       resetsAt: answer.resetsAt ?? [known, held].find((at) => at !== undefined && at > now),
       standing: "refused",
@@ -1097,6 +1098,13 @@ const make = Effect.gen(function* () {
     const gateway =
       answer.kind === "usage_limit" && gatewayAccess ? yield* gatewayAccess : undefined;
     const refusal = gateway && (yield* keyBudgets.refusalOf(gateway, model, askedAt));
+    if (refusal?.by === "usedUpLogins")
+      return {
+        ...answer,
+        resetsAt: refusal.opensAt ?? answer.resetsAt,
+        ...(refusal.vendor && { vendors: [refusal.vendor] }),
+        isNamed: true,
+      } satisfies LookAnswer;
     if (refusal)
       return {
         ...answer,
@@ -1195,6 +1203,7 @@ const make = Effect.gen(function* () {
     }
     account.outs.set(scope, {
       ...reason,
+      vendors: undefined,
       since: previous?.since ?? now,
       standing: "suspected",
       failures,
@@ -1657,6 +1666,7 @@ const make = Effect.gen(function* () {
       message: failure.message,
       since: previous?.since ?? now,
       resetsAt: undefined,
+      vendors: undefined,
       standing: isStuck ? "byRuns" : "suspected",
       failures: threads.size,
       refusedAt: now,
@@ -1672,7 +1682,7 @@ const make = Effect.gen(function* () {
 
   const restoreOutage = Effect.fnUntraced(function* (
     { instanceId, models }: ServerProvider,
-    { kind, model: scope, message, since: startedAt, resetsAt: endsAt }: ProviderOutage,
+    { kind, model: scope, message, since: startedAt, resetsAt: endsAt, vendors }: ProviderOutage,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const since = Date.parse(startedAt);
@@ -1682,6 +1692,7 @@ const make = Effect.gen(function* () {
       message,
       since,
       resetsAt,
+      vendors,
       failures: 2,
       refusedAt: since,
       lookedAt: -Infinity,

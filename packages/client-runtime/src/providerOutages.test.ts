@@ -187,6 +187,18 @@ describe("what the notice says", () => {
     ]);
   });
 
+  it("names the model, and no vendor, for a usage limit whose endpoint names none", () => {
+    const usedUp = { ...limit, model: "gpt-6.1" };
+    const machines = (vendors?: ReadonlyArray<string>) => [
+      machine("studio", provider([{ ...usedUp, ...(vendors && { vendors }) }], atEndpoint)),
+    ];
+    expect(words(machines())).toEqual([
+      ["Out of usage at gateway.example", "GPT-6.1 on studio", "Since 1:10 PM"],
+    ]);
+    expect(outageCauses(machines())[0]?.driver).toBeNull();
+    expect(words(machines(["codex"]))[0]?.[0]).toBe("Codex is out of usage at gateway.example");
+  });
+
   it("names no reason when an endpoint has no login that works, and joins no sign-in", () => {
     const none = { ...signIn, kind: "no_usable_login", message: "503 auth_unavailable" } as const;
     const machines = [

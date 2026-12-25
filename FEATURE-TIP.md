@@ -185,6 +185,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A deleted agent's cost stays in its thread's total (builds on #287)                                                                                                                              | #293                                                             | e1d1e41 |
 | Work Claude began by itself runs before a prompt of its thread that a usage limit holds (builds on #292)                                                                                         | #294                                                             | 960de87 |
 | A thread's cost stays the same when a deleted agent's content is purged (`purged_thread_usage`; builds on #293)                                                                                  | #295                                                             | 4ee4734 |
+| A provider instance names the one its agents' work runs on: subagents, launched threads, schedules, workflow steps (`childrenInstanceId`)                                                        | #297                                                             | 88d8c7a |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

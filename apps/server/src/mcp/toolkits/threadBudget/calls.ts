@@ -13,6 +13,7 @@ import { dueOf } from "../../../budget/budgetPolicy.ts";
 import type { ThreadBudgetBy, ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import type { UserClock } from "../../../userClock/UserClock.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
+import { budgetOnUsersClock, isSaidElsewhere } from "./answerTimes.ts";
 import { parseOptionalDue } from "./due.ts";
 
 const failureCodes: Partial<Record<ThreadBudgetErrorReason, OrchestratorMcpFailure["code"]>> = {
@@ -114,17 +115,19 @@ const amountsNow = (budgets: ThreadBudgets["Service"], { id }: ThreadBudget) =>
 
 export const threadDetailBudget = Effect.fn("threadBudget.threadDetailBudget")(function* (
   { budgets, clock }: BudgetServices,
+  scope: McpInvocationScope,
   budget: ThreadBudget | null | undefined,
 ) {
   if (budget == null) return undefined;
   const now = yield* amountsNow(budgets, budget);
   const dueAt = dueOf(budget);
-  return {
+  const detail = {
     usd: budget.usd,
     usedUsd: Math.max(budget.usedUsd, now?.usedUsd ?? 0),
     ...(now?.stopUsd == null ? {} : { stopUsd: now.stopUsd }),
-    dueAt: dueAt && (yield* clock.say(dueAt)),
+    dueAt: dueAt && DateTime.formatIso(dueAt),
     hard: budget.hard,
-    startedAt: yield* clock.say(budget.startedAt),
+    startedAt: DateTime.formatIso(budget.startedAt),
   };
+  return isSaidElsewhere(scope) ? detail : yield* budgetOnUsersClock(clock, detail);
 });

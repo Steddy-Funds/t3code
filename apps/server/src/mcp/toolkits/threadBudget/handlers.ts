@@ -13,7 +13,7 @@ import { UserClock } from "../../../userClock/UserClock.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, readCaller } from "../../threadAccess.ts";
-import { onUsersClock } from "./answerTimes.ts";
+import { isSaidElsewhere, onUsersClock } from "./answerTimes.ts";
 import { budgetRefused, requireBudgetCaller } from "./calls.ts";
 import { parseOptionalDue } from "./due.ts";
 import { linkedBudget } from "./linkedBudget.ts";
@@ -47,8 +47,8 @@ const answer = Effect.fn("threadBudget.answer")(function* (
   caller: Caller,
   read: ThreadBudgetRead,
 ) {
-  const isLinked = fencingLinkOrigin(caller) !== undefined;
-  const visible = isLinked ? titledOnlyIn(caller.scope.environmentId) : <T>(thread: T) => thread;
+  const isFenced = fencingLinkOrigin(caller) !== undefined;
+  const visible = isFenced ? titledOnlyIn(caller.scope.environmentId) : <T>(thread: T) => thread;
   const dearest = read.agents.toSorted((left, right) => right.usedUsd - left.usedUsd);
   const others = dearest.slice(DEAREST_AGENTS);
   const inIso: ThreadBudgetAnswer = {
@@ -65,7 +65,7 @@ const answer = Effect.fn("threadBudget.answer")(function* (
     },
     now: DateTime.formatIso(yield* DateTime.now),
   };
-  return isLinked ? inIso : yield* onUsersClock(clock, inIso);
+  return isSaidElsewhere(caller.scope) ? inIso : yield* onUsersClock(clock, inIso);
 });
 
 const targetOf = (caller: Caller, input: Input) => {

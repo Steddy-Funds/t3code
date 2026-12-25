@@ -4793,7 +4793,7 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         firstPage,
         yield* readPinCatalog,
-        yield* threadDetailBudget(budgeting, target.thread.budget),
+        yield* threadDetailBudget(budgeting, scope, target.thread.budget),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =

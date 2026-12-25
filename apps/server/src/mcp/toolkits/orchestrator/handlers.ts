@@ -7,6 +7,7 @@ import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -14,6 +15,7 @@ import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ReviewNotes from "../../ReviewNotes.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { budgetOnUsersClock } from "../threadBudget/answerTimes.ts";
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const groupsHidden = Effect.map(
@@ -225,10 +227,11 @@ const handlers = {
         return yield* service.readThread(scope, input);
       }),
     ),
-    (_input, _environmentId, read) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
-      ),
+    Effect.fnUntraced(function* (_input, _environmentId, read) {
+      const thread = (yield* groupsHidden) ? withoutGroup(read.thread) : read.thread;
+      const budget = thread.budget && (yield* budgetOnUsersClock(yield* UserClock, thread.budget));
+      return { ...read, thread: { ...thread, ...(budget && { budget }) } };
+    }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],

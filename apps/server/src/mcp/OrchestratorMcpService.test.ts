@@ -4416,7 +4416,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         yield* parent({ action: "go_on", threadId: childThreadId!, due: "1970-01-01T05:30:00Z" });
         const { thread } = yield* service.readThread(scope, { threadId: childThreadId! });
-        assert.deepInclude(thread.budget, { usd: 20, dueAt: "12:30 AM America/New_York" });
+        assert.deepInclude(thread.budget, {
+          usd: 20,
+          dueAt: "Thu, Jan 1, 1970, 12:30 AM America/New_York",
+        });
 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         yield* TestClock.adjust("1 minute");

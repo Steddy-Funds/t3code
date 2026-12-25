@@ -251,6 +251,20 @@ it("follows the sign-in in Claude's settings and refuses one a sandbox cannot us
     assert.property(signInEnvironment({}, settings), "detail");
 });
 
+it.each([
+  { name: "ANTHROPIC_AUTH_TOKEN", runs: true },
+  { name: "ANTHROPIC_API_KEY", runs: true },
+  { name: "CLAUDE_CODE_OAUTH_TOKEN", runs: false },
+])("starts on $name beside a key helper only if Claude sends it then", ({ name, runs }) => {
+  const helper = { apiKeyHelper: "cmd" };
+  const key = { [name]: "own" };
+  assert.equal(!isRefused(signInEnvironment(key, helper)), runs);
+  assert.equal(!isRefused(signInEnvironment({}, { ...helper, env: key })), runs);
+  for (const blank of ["", " "])
+    assert(isRefused(signInEnvironment(key, { ...helper, env: { [name]: blank } })));
+  assert(isRefused(signInEnvironment({ ...key, CLAUDE_CODE_USE_BEDROCK: "1" }, helper)));
+});
+
 it.effect("gives a session the user's own instructions, with what Claude imports into them", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

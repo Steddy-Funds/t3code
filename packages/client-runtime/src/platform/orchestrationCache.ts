@@ -24,6 +24,8 @@ export const ShellCacheOrigin = Schema.Struct({
   databaseMigration: Schema.NullOr(Schema.Int),
   omitIdleSubagents: Schema.Boolean,
   omitOlderSettled: Schema.Boolean,
+  /** The server sent `agentCount` and `remoteAgents`; absent for one that did not. */
+  agentCounts: Schema.optionalKey(Schema.Literal(true)),
   /** Epoch milliseconds of that snapshot; replay does not renew it. */
   snapshotAt: Schema.Number,
 });

@@ -199,6 +199,7 @@ import {
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
 import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
+import { makeForegroundWorkTracker } from "./orchestration-v2/foregroundWork.ts";
 import {
   ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
   ProjectionStoreThreadNotFoundError,
@@ -1817,8 +1818,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     let subagentThreadIds = new Set<string>();
+    const isForegroundItem = makeForegroundWorkTracker();
     const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
-      shouldPublishShellApplicationEvent(stored, subagentThreadIds);
+      shouldPublishShellApplicationEvent(stored, subagentThreadIds, isForegroundItem);
 
     const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
     const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMetadataSnapshot")(
@@ -1945,12 +1947,22 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       );
       if (treeChanges.length === 0) return items;
       const counts = yield* threadManagement.getAgentCountsAbove(treeChanges);
-      const first = coalesced.findIndex((stored) => "changesAgentTree" in stored);
-      const { sequence } = coalesced[first]!;
+      const countOf = new Map(counts.map((count) => [count.threadId, count.agentCount] as const));
+      // Subscribers share a row's read, and another one can have made it before this count.
+      const counted = items.map((item) => {
+        const agentCount = item.kind === "thread.updated" ? countOf.get(item.thread.id) : undefined;
+        return item.kind !== "thread.updated" || agentCount === undefined
+          ? item
+          : { ...item, thread: { ...item.thread, agentCount } };
+      });
+      // The counts are as of every change in the batch. Under an earlier one's sequence, a snapshot
+      // sent between the two would drop them.
+      const last = coalesced.findLastIndex((stored) => "changesAgentTree" in stored);
+      const { sequence } = coalesced[last]!;
       return [
-        ...items.slice(0, first),
+        ...counted.slice(0, last),
         ...counts.map((count) => ({ kind: "thread.agents" as const, sequence, ...count })),
-        ...items.slice(first),
+        ...counted.slice(last),
       ];
     });
 
@@ -2444,6 +2456,7 @@ export const layerServerConfigWsRpc = (options: {
           threadLinkMetadata: true,
           threadOpeningPrompt: true,
           shellOlderSettled: true,
+          shellAgentCounts: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
           threadFind: true,

@@ -3206,6 +3206,11 @@ export const OrchestrationV2OlderSettledThreads = Schema.Struct({
   before: IsoDateTime,
   asOfSequence: NonNegativeInt,
   counts: Schema.Array(OrchestrationV2OlderSettledCount),
+  /**
+   * The rows another environment's agents have here (`delegatedFrom`) were all kept, so one that
+   * is missing is gone. Older servers left out the promoted ones that settled long ago.
+   */
+  keepsDelegated: Schema.optionalKey(Schema.Literal(true)),
 });
 export type OrchestrationV2OlderSettledThreads = typeof OrchestrationV2OlderSettledThreads.Type;
 

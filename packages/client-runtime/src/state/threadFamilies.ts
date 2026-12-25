@@ -60,6 +60,7 @@ function threadFamilyRowsMissingFromShell(input: {
   readonly shellThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly families: ReadonlyArray<OrchestrationV2ThreadFamily>;
   readonly removedAt: ReadonlyMap<ThreadId, number>;
+  readonly agentCounts: EnvironmentShellState["agentCounts"];
 }): ReadonlyArray<OrchestrationV2ThreadShell> {
   const present = new Set<ThreadId>(input.shellThreads.map((thread) => thread.id));
   const missing: OrchestrationV2ThreadShell[] = [];
@@ -68,7 +69,13 @@ function threadFamilyRowsMissingFromShell(input: {
       if (present.has(thread.id)) continue;
       if ((input.removedAt.get(thread.id) ?? -1) > family.snapshotSequence) continue;
       present.add(thread.id);
-      missing.push(thread);
+      const count = input.agentCounts.get(thread.id);
+      // Held rows are from before every count received since the snapshot.
+      const newer =
+        count !== undefined &&
+        (family.snapshotSequence === HELD_SEQUENCE || count.sequence > family.snapshotSequence) &&
+        count.agentCount !== (thread.agentCount ?? 0);
+      missing.push(newer ? { ...thread, agentCount: count.agentCount } : thread);
     }
   }
   return missing;
@@ -295,6 +302,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
     interface FamilySnapshot {
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly removedAt: ReadonlyMap<ThreadId, number>;
+      readonly agentCounts: EnvironmentShellState["agentCounts"];
       readonly families: ReadonlyArray<OrchestrationV2ThreadFamily>;
       /** The root thread of each mounted family that was read. */
       readonly familyRoots: ReadonlyMap<string, ThreadId>;
@@ -346,6 +354,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
         previous !== null &&
         previous.snapshot.threads === snapshot.threads &&
         previous.removedAt === state.removedAt &&
+        previous.agentCounts === state.agentCounts &&
         arrayElementsEqual(previous.families, families)
       ) {
         if (previous.snapshot === snapshot) return previous;
@@ -356,11 +365,13 @@ export function createThreadFamilyAtoms<R, ER, E>(
         const extras = threadFamilyRowsMissingFromShell({
           shellThreads: snapshot.threads,
           removedAt: state.removedAt,
+          agentCounts: state.agentCounts,
           families,
         });
         if (extras.length > 0) merged = { ...snapshot, threads: [...snapshot.threads, ...extras] };
       }
-      return { snapshot, removedAt: state.removedAt, families, familyRoots, merged };
+      const { removedAt, agentCounts } = state;
+      return { snapshot, removedAt, agentCounts, families, familyRoots, merged };
     });
     return view.pipe(
       Atom.map((value) => value?.merged ?? null),

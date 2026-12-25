@@ -535,12 +535,6 @@ const GOAL_STATUS: StatusEntry = {
   icon: "circle.dashed",
   color: (theme) => theme.working,
 };
-const AGENTS_OFFLINE_STATUS: StatusEntry = {
-  ...CONNECTION_STATUS,
-  label: msg({
-    context: "thread status, it waits on agents that cannot be reached",
-  })`Agent offline`,
-};
 const DONE_STATUS: StatusEntry = {
   label: msg({ context: "thread status, turn finished" })`Done`,
   icon: "checkmark.circle.fill",
@@ -586,8 +580,10 @@ function threadCardStatus(
   thread: StatusThread,
   wokeAt: string | null,
   { selected, syncing = false, multiSelected }: CardContext,
+  m: MessageResolver,
 ) {
   const status = resolveThreadListRowStatus(thread);
+  const wait = status === "waiting" ? resolveThreadWait(thread, m) : null;
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && wokeAt !== null;
   const busy = status === "preparing" || status === "working" || status === "waiting";
@@ -604,8 +600,8 @@ function threadCardStatus(
     entry:
       status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
-        : status === "waiting" && resolveThreadWait(thread).reason === "agents_offline"
-          ? AGENTS_OFFLINE_STATUS
+        : wait?.reason === "agents_offline"
+          ? { ...CONNECTION_STATUS, label: wait.label }
           : // A completion read from rows that are still checking in can be old news.
             (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
     /** When the timer after the label started, or null for no timer. */
@@ -845,7 +841,7 @@ function threadCardError(
  */
 export function threadCardLines(props: ThreadCardProps, theme: Theme, m: MessageResolver) {
   const { thread, context, live } = props;
-  const card = threadCardStatus(thread, props.wokeAt, context);
+  const card = threadCardStatus(thread, props.wokeAt, context, m);
   const pr = threadPrBadge(thread);
   const outline = props.outline;
   const provider = threadCardProvider(thread, context);
@@ -1041,7 +1037,7 @@ function defaultThreadCard(
   m: MessageResolver,
 ) {
   const { thread, context, live } = props;
-  const card = threadCardStatus(thread, props.wokeAt, context);
+  const card = threadCardStatus(thread, props.wokeAt, context, m);
   const cardTitleParts = searchTitleParts(thread.title, context.titleQuery);
   const pr = threadPrBadge(thread);
   const provider = threadCardProvider(thread, context);
@@ -1696,7 +1692,7 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.sidebarTone;
   preloadRowIcons(theme, tone);
   const inFolder = variant === "folder";
-  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context, m) : null;
   const syncDimmed =
     context.syncing === true &&
     (folderCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");

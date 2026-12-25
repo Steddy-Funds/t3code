@@ -35,6 +35,7 @@ export function resolveThreadWait(
     readonly blockedOnThreadWait?: boolean | undefined;
     readonly runningSubagentCount?: number | undefined;
     readonly unreachableAgentCount?: number | undefined;
+    readonly agentsWorking?: boolean | undefined;
     readonly pendingBackgroundTasks?:
       | ReadonlyArray<{ readonly kind: string; readonly taskId: string }>
       | undefined;
@@ -57,8 +58,9 @@ export function resolveThreadWait(
     };
   }
   const agents = Math.max(0, waitedOn - unreachable);
-  // A blocking delegate or t3_thread_wait holds an active run, which lists no tasks.
-  if (agents > 0 || thread.blockedOnThreadWait === true) {
+  // A blocking delegate or t3_thread_wait holds an active run, which lists no tasks. An agent
+  // can also be at work with no task of its parent on it.
+  if (agents > 0 || thread.blockedOnThreadWait === true || thread.agentsWorking === true) {
     return {
       reason: "agents",
       label:
@@ -137,6 +139,113 @@ export interface AgentTree<Node> {
   readonly children: ReadonlyArray<AgentTree<Node>>;
 }
 
+const agentKey = (environmentId: EnvironmentId | undefined, threadId: string) =>
+  `${environmentId ?? ""}:${threadId}`;
+
+/** What is listed under one thread of a tree. */
+interface AgentPlan<Node> {
+  readonly node: Node;
+  readonly children: ReadonlyArray<Node>;
+  /** Tasks whose agent has no thread yet. */
+  starting: number;
+  /** Tasks of agents in this thread's environment whose row this client does not hold. */
+  unloaded: number;
+  /** Agents in other environments whose row this client does not hold. */
+  readonly remote: { agent: OrchestrationV2RemoteAgent }[];
+  /** Agents this thread waits on that are listed under another thread of the tree. */
+  listedElsewhere: number;
+  /** A thread that is waiting on it says it is at work, even between its runs. */
+  awaited: boolean;
+}
+
+/**
+ * Places every agent once, under the nearest thread that names it: a thread and its subagent can
+ * both have a task at the same agent.
+ */
+function planAgentTree<Node extends AgentTreeNode>(
+  root: Node,
+  childrenOf: (node: Node) => ReadonlyArray<Node>,
+  environmentState: (environmentId: EnvironmentId) => AgentEnvironmentState,
+): ReadonlyMap<string, AgentPlan<Node>> {
+  const plans = new Map<string, AgentPlan<Node>>();
+  const placed = new Set([agentKey(root.environmentId, root.thread.id)]);
+  const nodes = [root];
+  for (const node of nodes) {
+    const children = childrenOf(node).filter((child) => {
+      const key = agentKey(child.environmentId, child.thread.id);
+      return !placed.has(key) && placed.add(key);
+    });
+    plans.set(agentKey(node.environmentId, node.thread.id), {
+      node,
+      children,
+      starting: 0,
+      unloaded: 0,
+      remote: [],
+      listedElsewhere: 0,
+      awaited: false,
+    });
+    nodes.push(...children);
+  }
+  const unloaded = new Set<string>();
+  const remote = new Map<string, { agent: OrchestrationV2RemoteAgent }>();
+  for (const plan of plans.values()) {
+    const { node } = plan;
+    const own = new Set(
+      plan.children.map((child) => agentKey(child.environmentId, child.thread.id)),
+    );
+    const elsewhere = new Set<string>();
+    // A thread out of reach may have stopped waiting on an agent that is not.
+    const holds = (key: string) => {
+      const held = plans.get(key);
+      if (held !== undefined && (node.unreachable !== true || held.node.unreachable === true)) {
+        held.awaited = true;
+      }
+      if (!own.has(key)) elsewhere.add(key);
+      return held !== undefined;
+    };
+    for (const task of node.thread.pendingBackgroundTasks ?? []) {
+      if (task.kind !== "subagent") continue;
+      const { childThreadId, remoteChild } = task;
+      if (remoteChild !== undefined) {
+        // `remoteAgents` below has the row of one this client does not hold.
+        holds(agentKey(remoteChild.environmentId, remoteChild.threadId));
+      } else if (childThreadId === undefined) {
+        plan.starting += 1;
+      } else {
+        const key = agentKey(node.environmentId, childThreadId);
+        if (holds(key) || unloaded.has(key)) continue;
+        unloaded.add(key);
+        own.add(key);
+        elsewhere.delete(key);
+        plan.unloaded += 1;
+      }
+    }
+    for (const agent of node.thread.remoteAgents ?? []) {
+      const key = agentKey(agent.environmentId, agent.threadId);
+      if (agent.working && holds(key)) continue;
+      // A reachable environment lists every agent it still has, so an absent one was removed.
+      if (
+        plans.has(key) ||
+        (!agent.working && environmentState(agent.environmentId) === "reachable")
+      ) {
+        continue;
+      }
+      const known = remote.get(key);
+      if (known === undefined) {
+        const entry = { agent };
+        remote.set(key, entry);
+        plan.remote.push(entry);
+        own.add(key);
+        elsewhere.delete(key);
+      } else if (agent.working && !known.agent.working) {
+        known.agent = agent;
+      }
+    }
+    plan.listedElsewhere = elsewhere.size;
+  }
+  return plans;
+}
+
 /**
  * A thread's agent lineage, grandchildren included. A thread works while its run does,
  * unless it only waits on its children. A child its parent still waits on works even
@@ -147,11 +256,13 @@ export function buildAgentTree<Node extends AgentTreeNode>(
   childrenOf: (node: Node) => ReadonlyArray<Node>,
   environmentState: (environmentId: EnvironmentId) => AgentEnvironmentState = () => "unknown",
 ): AgentTree<Node> {
-  const seen = new Set<string>([root.key]);
-  const leaf = (remote?: OrchestrationV2RemoteAgent): AgentTree<Node> => {
+  const plans = planAgentTree(root, childrenOf, environmentState);
+  // Only the thread that started it speaks for an agent without a row, so its reach counts too.
+  const leaf = (parent: Node, remote?: OrchestrationV2RemoteAgent): AgentTree<Node> => {
     const atWork = remote?.working ?? true;
     const reached =
-      remote === undefined || environmentState(remote.environmentId) !== "unreachable";
+      parent.unreachable !== true &&
+      (remote === undefined || environmentState(remote.environmentId) !== "unreachable");
     return {
       node: null,
       ...(remote === undefined ? {} : { remote }),
@@ -165,40 +276,12 @@ export function buildAgentTree<Node extends AgentTreeNode>(
   };
   // `elsewhere` counts what no `agentCount` includes: agents in other environments, and ones
   // whose thread does not exist yet.
-  const build = (node: Node, awaited: boolean): AgentTree<Node> & { elsewhere: number } => {
+  const build = (node: Node): AgentTree<Node> & { elsewhere: number } => {
     const { thread } = node;
-    const children = childrenOf(node).filter((child) => !seen.has(child.key));
-    for (const child of children) seen.add(child.key);
-    const isRemote = (child: Node, ref: RemoteAgentRef) =>
-      child.environmentId === ref.environmentId && child.thread.id === ref.threadId;
-    const awaitedKeys = new Set<string>();
-    const starting: AgentTree<Node>[] = [];
-    for (const task of thread.pendingBackgroundTasks ?? []) {
-      if (task.kind !== "subagent") continue;
-      const { childThreadId, remoteChild } = task;
-      const child = children.find((candidate) =>
-        remoteChild === undefined
-          ? candidate.thread.id === childThreadId && candidate.environmentId === node.environmentId
-          : isRemote(candidate, remoteChild),
-      );
-      if (child !== undefined) awaitedKeys.add(child.key);
-      // `remoteAgents` below has the row of one this client does not hold.
-      else if (remoteChild === undefined) starting.push(leaf());
-    }
-    const unseen: AgentTree<Node>[] = [];
-    for (const agent of thread.remoteAgents ?? []) {
-      const child = children.find((candidate) => isRemote(candidate, agent));
-      if (child !== undefined) {
-        if (agent.working) awaitedKeys.add(child.key);
-      } else if (agent.working || environmentState(agent.environmentId) !== "reachable") {
-        // A reachable environment lists every agent it still has, so an absent one was removed.
-        unseen.push(leaf(agent));
-      }
-    }
-    const built = children.map((child) => ({
-      child,
-      tree: build(child, awaitedKeys.has(child.key)),
-    }));
+    const plan = plans.get(agentKey(node.environmentId, thread.id))!;
+    const starting = Array.from({ length: plan.starting + plan.unloaded }, () => leaf(node));
+    const unseen = plan.remote.map(({ agent }) => leaf(node, agent));
+    const built = plan.children.map((child) => ({ child, tree: build(child) }));
     const runActive =
       thread.activityRunStatus === "preparing" ||
       thread.activityRunStatus === "starting" ||
@@ -207,11 +290,12 @@ export function buildAgentTree<Node extends AgentTreeNode>(
       const atWork = (tree: AgentTree<Node>) => tree.live + tree.unreachable > 0;
       const known =
         starting.length +
+        plan.listedElsewhere +
         unseen.filter(atWork).length +
         built.filter(({ child, tree }) => child.thread.lineage?.sideChat !== true && atWork(tree))
           .length;
       for (let missing = (thread.runningSubagentCount ?? 0) - known; missing > 0; missing -= 1) {
-        starting.push(leaf());
+        starting.push(leaf(node));
       }
     }
     const subtrees = [...starting, ...unseen, ...built.map(({ tree }) => tree)];
@@ -221,11 +305,11 @@ export function buildAgentTree<Node extends AgentTreeNode>(
     const unreachableBelow = sum((tree) => tree.unreachable);
     const atWork =
       (runActive && thread.blockedOnThreadWait !== true) ||
-      (awaited && liveBelow + unreachableBelow === 0);
+      (plan.awaited && liveBelow + unreachableBelow === 0);
     const working = atWork && node.unreachable !== true;
     const lastSeenWorking = atWork && node.unreachable === true;
-    let loadedHere = 0;
-    let elsewhere = unseen.length + starting.length;
+    let loadedHere = plan.unloaded;
+    let elsewhere = unseen.length + starting.length - plan.unloaded;
     for (const { child, tree } of built) {
       if (child.environmentId === node.environmentId) {
         elsewhere += tree.elsewhere;
@@ -240,13 +324,13 @@ export function buildAgentTree<Node extends AgentTreeNode>(
       lastSeenWorking,
       live: liveBelow + (working ? 1 : 0),
       unreachable: unreachableBelow + (lastSeenWorking ? 1 : 0),
-      // Older servers send no `agentCount`; the loaded rows are then all there is to count.
-      size: 1 + Math.max(thread.agentCount ?? 0, loadedHere) + elsewhere,
+      // Without a count, from an older server or of none, the loaded rows are all there is to count.
+      size: 1 + (thread.agentCount ?? loadedHere) + elsewhere,
       elsewhere,
       children: subtrees,
     };
   };
-  return build(root, false);
+  return build(root);
 }
 
 /** Agents at work below a thread, its side chats left out: they are listed on their own. */

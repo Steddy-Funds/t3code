@@ -204,6 +204,8 @@ export interface EnvironmentThreadShell {
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
+  /** An agent below it is at work, on any machine this client reaches. */
+  readonly agentsWorking?: boolean | undefined;
   /** Agents it started that were at work in a linked environment this client cannot reach now. */
   readonly unreachableAgentCount?: number | undefined;
   readonly id: ThreadId;

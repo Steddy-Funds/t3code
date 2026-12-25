@@ -4,6 +4,7 @@ import type {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellPatch,
+  ThreadId,
 } from "@t3tools/contracts";
 import { sameData } from "./sameData.ts";
 
@@ -456,4 +457,62 @@ export function applyShellStreamEvents(
   events: ReadonlyArray<ShellStreamEvent>,
 ): OrchestrationV2ShellSnapshot {
   return applyShellStreamEventsWithStatus(snapshot, events).snapshot;
+}
+
+export interface ReceivedAgentCount {
+  readonly sequence: number;
+  readonly agentCount: number;
+}
+
+/** What an environment's shell holds, with what the deltas said about threads it has no row of. */
+export interface HeldShellRows {
+  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly removedAt: ReadonlyMap<ThreadId, number>;
+  readonly agentCounts: ReadonlyMap<ThreadId, ReceivedAgentCount>;
+}
+
+/** Apply ordered deltas to the rows and to what is kept beside them; `applied` leaves out stale ones. */
+export function applyShellDeltas(
+  held: HeldShellRows,
+  deltas: ReadonlyArray<ShellStreamEvent>,
+): HeldShellRows & {
+  readonly missingPatchTarget: boolean;
+  readonly applied: ReadonlyArray<ShellStreamEvent>;
+} {
+  const { snapshot, missingPatchTarget } = applyShellStreamEventsWithStatus(held.snapshot, deltas);
+  const applied: ShellStreamEvent[] = [];
+  let removedAt: Map<ThreadId, number> | undefined;
+  let agentCounts: Map<ThreadId, ReceivedAgentCount> | undefined;
+  let rowIds: ReadonlySet<ThreadId> | undefined;
+  let sequence = held.snapshot.snapshotSequence;
+  for (const delta of deltas) {
+    if (delta.sequence <= sequence) continue;
+    // It never moves the cursor, so one that comes alone is past it.
+    if (delta.kind === "thread.agents") {
+      applied.push(delta);
+      rowIds ??= new Set(snapshot.threads.map((thread) => thread.id));
+      if (!rowIds.has(delta.threadId)) {
+        agentCounts ??= new Map(held.agentCounts);
+        agentCounts.set(delta.threadId, {
+          sequence: delta.sequence,
+          agentCount: delta.agentCount,
+        });
+      }
+      continue;
+    }
+    if (delta.sequence > snapshot.snapshotSequence) continue;
+    applied.push(delta);
+    if (delta.kind === "thread.removed") {
+      removedAt ??= new Map(held.removedAt);
+      removedAt.set(delta.threadId, delta.sequence);
+    }
+    sequence = delta.sequence;
+  }
+  return {
+    snapshot,
+    removedAt: removedAt ?? held.removedAt,
+    agentCounts: agentCounts ?? held.agentCounts,
+    missingPatchTarget,
+    applied,
+  };
 }

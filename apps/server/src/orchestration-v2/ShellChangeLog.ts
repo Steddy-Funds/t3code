@@ -1,5 +1,6 @@
 import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
+import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import {
   isSubagentTranscriptEvent,
   subagentTranscriptFilterChange,
@@ -46,6 +47,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
   const changes = new Map<string, ShellChange>();
   let head: number | undefined;
   let coveredAfter = Number.POSITIVE_INFINITY;
+  const isForegroundItem = makeForegroundWorkTracker();
 
   const recordThread = (
     stored: Extract<ApplicationStoredEvent, { readonly event: unknown }>,
@@ -57,7 +59,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
     return {
       threadId: event.threadId,
       sequence,
-      subagentSequence: isSubagentTranscriptEvent(event)
+      subagentSequence: isSubagentTranscriptEvent(event, isForegroundItem(event))
         ? (previous?.subagentSequence ?? 0)
         : sequence,
       acknowledgedSequence:

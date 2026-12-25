@@ -16,6 +16,7 @@ import {
   type DeferredShellSnapshot,
 } from "./shellPullRequests.ts";
 import {
+  applyShellDeltas,
   applyShellStreamEvent,
   applyShellStreamEvents,
   applyShellStreamEventsWithStatus,
@@ -335,6 +336,15 @@ describe("applyShellStreamEvents", () => {
     expect([alone.snapshotSequence, alone.threads[0]?.agentCount]).toEqual([4, 0]);
     // A snapshot already counted what it is as of.
     expect(applyShellStreamEvents(seed, [count(4, a.id, 7)])).toBe(seed);
+
+    // For a thread the shell left out it is kept, also when nothing after it moves the cursor.
+    const held = { snapshot: seed, removedAt: new Map(), agentCounts: new Map() };
+    const beside = applyShellDeltas(held, [
+      count(4, b.id, 9),
+      count(5, a.id, 0),
+      count(5, b.id, 3),
+    ]);
+    expect([...beside.agentCounts]).toEqual([[b.id, { sequence: 5, agentCount: 3 }]]);
   });
 
   it("flags missing active thread.patched targets without advancing snapshotSequence past them", () => {

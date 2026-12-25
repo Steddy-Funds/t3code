@@ -241,6 +241,70 @@ describe("thread relationships", () => {
     ).toMatchObject({ live: 0, size: 3 });
   });
 
+  it("counts an agent once however many tasks name it, and none as working out of reach", () => {
+    const here = EnvironmentId.make("here");
+    const there = EnvironmentId.make("there");
+    const node = (
+      id: string,
+      thread: Omit<AgentTreeNode["thread"], "id"> = {},
+      environmentId = here,
+    ): AgentTreeNode => ({
+      key: `${environmentId}:${id}`,
+      environmentId,
+      thread: { id, ...thread },
+    });
+    const agent = {
+      environmentId: there,
+      threadId: ThreadId.make("remote"),
+      label: "Server",
+      title: "Audit",
+      working: true,
+    };
+    const tasks = {
+      remoteAgents: [agent],
+      pendingBackgroundTasks: [{ kind: "subagent" as const, remoteChild: agent }],
+    };
+    const parent = node("parent", { ...tasks, agentCount: 1 });
+    const child = node("child", tasks);
+    const remote = node("remote", { activityRunStatus: "running" }, there);
+    const shared = buildAgentTree(
+      parent,
+      (item) => (item === parent ? [child, remote] : []),
+      () => "reachable",
+    );
+    expect(shared).toMatchObject({ live: 1, size: 3 });
+    expect(
+      flattenAgentTree(shared, "lineage", new Map())
+        .map((row) => row.key)
+        .toSorted(),
+    ).toEqual(["here:child", "here:parent", "there:remote"]);
+
+    // The server counted the agent whose row this client has not loaded.
+    const unloaded = node("parent", {
+      agentCount: 1,
+      pendingBackgroundTasks: [{ kind: "subagent", childThreadId: "child" }],
+    });
+    for (const loaded of [[], [node("child")]]) {
+      const tree = buildAgentTree(unloaded, (item) => (item === unloaded ? loaded : []));
+      expect(tree.size).toBe(2);
+    }
+
+    // Agents that were starting when the machine of the whole thread went away.
+    for (const thread of [
+      { activityRunStatus: "running", runningSubagentCount: 2 },
+      unloaded.thread,
+    ] as const) {
+      const lost = { ...node("parent", thread), unreachable: true };
+      expect(
+        buildAgentTree(
+          lost,
+          () => [],
+          () => "unreachable",
+        ).live,
+      ).toBe(0);
+    }
+  });
+
   it("flattens agent trees in depth-first order for active and lineage scopes", () => {
     const node = (id: string, thread: Omit<AgentTreeNode["thread"], "id"> = {}): AgentTreeNode => ({
       key: id,

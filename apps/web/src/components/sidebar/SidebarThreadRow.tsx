@@ -859,9 +859,7 @@ export function resolveSidebarThreadStatus(
   liveAgents: number,
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const ownStatus = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
-  // A finished thread whose agents, or their agents, still work is not done yet.
-  const status = ownStatus === "ready" && liveAgents > 0 ? "waiting" : ownStatus;
+  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const isWoke =

@@ -53,7 +53,7 @@ const TARGET = new PrimaryConnectionTarget({
 });
 
 describe("createThreadFamilyAtoms", () => {
-  it("merges mounted rows behind shell rows until released", () => {
+  it("merges mounted rows behind shell rows, with newer agent counts, until released", () => {
     const runtime = Atom.runtime(
       Layer.succeed(
         EnvironmentRegistry.EnvironmentRegistry,
@@ -74,6 +74,10 @@ describe("createThreadFamilyAtoms", () => {
           olderSettled: { before: "2026-10-01T00:00:00.000Z", asOfSequence: 4, counts: [] },
         } as OrchestrationV2ShellSnapshot),
         removedAt: new Map([[ThreadId.make("removed"), 9]]),
+        agentCounts: new Map([
+          [ThreadId.make("old"), { sequence: 7, agentCount: 2 }],
+          [ThreadId.make("counted"), { sequence: 5, agentCount: 1 }],
+        ]),
       }),
     );
     const families = createThreadFamilyAtoms(runtime, () => shellState);
@@ -82,14 +86,23 @@ describe("createThreadFamilyAtoms", () => {
     registry.mount(families.snapshotAtom(TARGET.environmentId));
     // A settled shelf page read at sequence 5: the shell's copy wins, a later removal drops a row.
     const page = Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([
-      { snapshotSequence: 5, threads: [row("kept", "page copy"), row("old"), row("removed")] },
+      {
+        snapshotSequence: 5,
+        threads: [
+          row("kept", "page copy"),
+          row("old"),
+          { ...row("counted"), agentCount: 3 },
+          row("removed"),
+        ],
+      },
       // Read before the latest authoritative snapshot (sequence 4), whose removals it cleared.
       { snapshotSequence: 3, threads: [row("stale-search-row")] },
     ]);
     const release = families.mountRows(registry, TARGET.environmentId, "older-settled:page", page);
-    expect(merged()?.map(({ id, title }) => [id, title])).toEqual([
-      ["kept", "kept"],
-      ["old", "old"],
+    expect(merged()?.map(({ id, title, agentCount }) => [id, title, agentCount])).toEqual([
+      ["kept", "kept", undefined],
+      ["old", "old", 2],
+      ["counted", "counted", 3],
     ]);
     release();
     expect(merged()?.map(({ id }) => id)).toEqual(["kept"]);

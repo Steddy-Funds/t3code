@@ -16,7 +16,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -27,7 +27,7 @@ import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
-import { resolveThreadListStatus } from "./threadStatus.ts";
+import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
@@ -203,13 +203,30 @@ describe("v2 thread shell lists", () => {
     const reached = { live: 1, size: 2, descendantsLive: 1, subagentsLive: 1, unreachable: 0 };
     const outOfReach = { live: 0, size: 2, descendantsLive: 0, subagentsLive: 0, unreachable: 1 };
     expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
-    for (const phase of ["reconnecting", "offline", "error"] as const) {
+    const reach = (phase: EnvironmentConnectionPhase) => {
       registry.set(connectionPhaseAtom(remoteEnvironmentId), phase);
+      return [registry.get(summary), wait()];
+    };
+    vi.useFakeTimers();
+    try {
+      // A socket that is back within seconds changes no count; one that stays away does, and a
+      // new attempt alone does not bring the agent back.
+      expect(reach("reconnecting")).toEqual([reached, "agents"]);
+      vi.advanceTimersByTime(3_000);
+      expect(reach("connected")).toEqual([reached, "agents"]);
+      vi.advanceTimersByTime(10_000);
+      expect(reach("reconnecting")).toEqual([reached, "agents"]);
+      vi.advanceTimersByTime(5_000);
       expect([registry.get(summary), wait()]).toEqual([outOfReach, "agents_offline"]);
+      expect(reach("connecting")).toEqual([outOfReach, "agents_offline"]);
+      expect(reach("connected")).toEqual([reached, "agents"]);
+      for (const phase of ["offline", "reconnecting", "error"] as const) {
+        expect(reach(phase)).toEqual([outOfReach, "agents_offline"]);
+      }
+      expect(reach("connected")).toEqual([reached, "agents"]);
+    } finally {
+      vi.useRealTimers();
     }
-    // Back again, it needs nothing but the connection.
-    registry.set(connectionPhaseAtom(remoteEnvironmentId), "connected");
-    expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
 
     // Without the machine the parent's word is all there is: one agent, by its name.
     const catalog = registry.get(catalogValueAtom);
@@ -221,6 +238,98 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.agentTreeAtom(ref))?.children).toMatchObject([
       { node: null, remote: agent },
     ]);
+    unmount();
+    registry.dispose();
+  });
+  it("shows a finished thread as waiting while an agent below it works, at any depth", () => {
+    const { registry, threads, snapshotAtom, connectionPhaseAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const idle: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      status: "completed",
+      latestRunId: RunId.make("run-done"),
+      activityRunStatus: null,
+    };
+    const below = (
+      parentThreadId: ThreadId,
+      id: string,
+      status: "running" | null,
+    ): OrchestrationV2ThreadShell => ({
+      ...idle,
+      id: ThreadId.make(id),
+      activityRunStatus: status,
+      lineage: { ...idle.lineage, parentThreadId, relationshipToParent: "subagent" },
+    });
+    const remote: OrchestrationV2ThreadShell = {
+      ...idle,
+      id: ThreadId.make("remote"),
+      delegatedFrom: { environmentId, threadId: idle.id, title: idle.title },
+    };
+    const ref = { environmentId, threadId: idle.id };
+    const unmount = registry.mount(threads.threadShellAtom(ref));
+    const show = (
+      here: ReadonlyArray<OrchestrationV2ThreadShell>,
+      there: ReadonlyArray<OrchestrationV2ThreadShell> = [],
+    ) => {
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [idle, ...here] });
+      registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: there });
+      return shown();
+    };
+    const shown = () => {
+      const row = registry.get(threads.threadShellAtom(ref))!;
+      const { live } = registry.get(threads.agentTreeSummaryAtom(ref));
+      return [resolveThreadListRowStatus(row), resolveThreadWait(row).reason, live];
+    };
+    const child = ThreadId.make("child");
+    expect(show([below(idle.id, "child", null)])).toEqual(["ready", "background", 0]);
+    expect(show([below(idle.id, "child", "running")])).toEqual(["waiting", "agents", 1]);
+    expect(show([below(idle.id, "child", null), below(child, "nested", "running")])).toEqual([
+      "waiting",
+      "agents",
+      1,
+    ]);
+    expect(show([], [remote, below(remote.id, "nested", "running")])).toEqual([
+      "waiting",
+      "agents",
+      1,
+    ]);
+    registry.set(connectionPhaseAtom(remoteEnvironmentId), "offline");
+    expect(shown()).toEqual(["ready", "background", 0]);
+    unmount();
+    registry.dispose();
+  });
+  it("keeps counting an agent that an older server's snapshot may have left out", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const parent: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      status: "completed",
+      activityRunStatus: null,
+      remoteAgents: [
+        {
+          environmentId: remoteEnvironmentId,
+          threadId: ThreadId.make("agent"),
+          label: "Server",
+          title: "Audit",
+          working: false,
+        },
+      ],
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+    const summary = threads.agentTreeSummaryAtom({ environmentId, threadId: parent.id });
+    const unmount = registry.mount(summary);
+    const olderSettled = { before: "2026-10-01T00:00:00.000Z", asOfSequence: 1, counts: [] };
+    const sizeWith = (settled: OrchestrationV2ShellSnapshot["olderSettled"]) => {
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: [],
+        ...(settled === undefined ? {} : { olderSettled: settled }),
+      });
+      return registry.get(summary).size;
+    };
+    expect(sizeWith(olderSettled)).toBe(2);
+    expect(sizeWith({ ...olderSettled, keepsDelegated: true })).toBe(1);
     unmount();
     registry.dispose();
   });

@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { derive } from "@t3tools/provider-core/server/IdAllocator";
 import {
   delegatedTaskProgress,
   subagentResultForRun,
@@ -333,6 +334,34 @@ it("waits for nested work and retains the report across monitor acknowledgements
     ],
   });
   assert.equal(afterMonitorEnded.resultRun?.id, ended.id);
+});
+
+it("takes the task's own start as its result, never a discarded message asked at the same time", () => {
+  const { projection, run } = taskFixture();
+  const own = {
+    ...run,
+    id: derive.run({ threadId: run.threadId, ordinal: 1 }),
+    status: "interrupted" as const,
+  };
+  const discarded = {
+    ...run,
+    id: derive.run({ threadId: run.threadId, ordinal: 2 }),
+    ordinal: 2,
+    status: "cancelled" as const,
+    startedAt: null,
+    completedAt: DateTime.add(childCreatedAt, { minutes: 1 }),
+  };
+  const resultOf = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+    delegatedTaskProgress({ ...projection, runs }).resultRun?.id;
+  assert.equal(resultOf([own, discarded]), own.id);
+  const answered = { ...discarded, status: "completed" as const, startedAt: childCreatedAt };
+  const ownStoppedAfterIt = {
+    ...own,
+    ordinal: 3,
+    startedAt: null,
+    completedAt: DateTime.add(childCreatedAt, { minutes: 2 }),
+  };
+  assert.equal(resultOf([answered, ownStoppedAfterIt]), own.id);
 });
 
 it("keeps the report when a run queued behind it ends without assistant text", () => {

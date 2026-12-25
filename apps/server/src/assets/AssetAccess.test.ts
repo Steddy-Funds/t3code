@@ -299,6 +299,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect(page["content-security-policy"]).toContain("sandbox");
       const drawing = yield* served("drawing.svg", "image/svg+xml");
       expect(drawing["content-disposition"]).toMatch(/^attachment/);
+      const thumbFallback = yield* issueAssetUrl({
+        resource: { ...resource, variant: "thumbnail" as const },
+        mailFile: { path: file, fileName: "drawing.svg", mimeType: "image/svg+xml" },
+      });
+      const [, , , thumbToken = "", thumbName = ""] = thumbFallback.relativeUrl.split("/");
+      const thumbAsset = yield* resolveAsset(thumbToken, thumbName);
+      if (thumbAsset?.kind !== "file") return expect.fail("expected a file");
+      expect(thumbAsset.path).toBe(file);
+      expect(thumbAsset.download).toBe(true);
     }).pipe(Effect.provide(layerTest)),
   );
 

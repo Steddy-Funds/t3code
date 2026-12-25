@@ -6,12 +6,14 @@ import {
   EventId,
   MessageId,
   NodeId,
+  ProviderDriverKind,
   RunId,
   RuntimeRequestId,
   TurnItemId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -213,6 +215,59 @@ describe("quietThreadAtom", () => {
     thread.push(withItem({ ...assistant, text: "Hello", updatedAt: later }, later));
     thread.push(withItem({ ...assistant, text: "Hello there", updatedAt: later }, later));
     expect(thread.read()).toBe(first);
+  });
+
+  it("shows the agents of a thread stopped by its budget as stopped until it goes on", () => {
+    const agent = (id: string, runId: string): OrchestrationV2Subagent => ({
+      id: NodeId.make(id),
+      threadId: v2ThreadId,
+      runId: RunId.make(runId),
+      parentNodeId: NodeId.make("node-1"),
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: v2Projection.thread.providerInstanceId,
+      providerThreadId: null,
+      childThreadId: null,
+      nativeTaskRef: null,
+      prompt: "Check the totals",
+      title: "Totals",
+      model: null,
+      status: "running",
+      result: null,
+      startedAt: v2Now,
+      completedAt: null,
+      updatedAt: v2Now,
+    });
+    const working: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runs: [{ id: RunId.make("run-2"), status: "running" } as OrchestrationV2Run],
+      subagents: [agent("cut", "run-1"), agent("of-the-users-turn", "run-2")],
+    };
+    const thread = setup(working);
+    expect(thread.read()?.projection.subagents).toBe(working.subagents);
+
+    const stopped: OrchestrationV2ThreadProjection = {
+      ...working,
+      thread: {
+        ...working.thread,
+        pause: {
+          cutRunId: RunId.make("run-1"),
+          causes: [{ type: "budget", id: "budget-1", at: "2026-06-20T00:00:01.000Z" }],
+        },
+      },
+    };
+    thread.push(stopped);
+    const first = thread.read();
+    expect(first?.projection.subagents).toEqual([
+      { ...working.subagents[0], status: "interrupted", completedAt: later },
+      working.subagents[1],
+    ]);
+    thread.push({ ...stopped, updatedAt: later });
+    expect(thread.read()).toBe(first);
+
+    thread.push(working);
+    expect(thread.read()?.projection.subagents).toBe(working.subagents);
   });
 
   it("passes a structure change on", () => {

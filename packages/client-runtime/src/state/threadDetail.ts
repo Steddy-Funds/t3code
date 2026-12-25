@@ -18,6 +18,7 @@ import {
   runStopRequested,
   type ThreadQueueWorkflowState,
 } from "./threadWorkflows.ts";
+import { makeShownSubagentsSelector } from "./stoppedAgents.ts";
 import { deriveThreadTurnSubagents, type ThreadTurnSubagents } from "./threadSubagents.ts";
 import {
   deriveUsageLimitNoticeRows,
@@ -367,11 +368,20 @@ export function sameThreadStructure(
 export function makeEnvironmentThreadSelector(environmentId: ScopedThreadRef["environmentId"]) {
   let previousProjection: OrchestrationV2ThreadProjection | null = null;
   let previousValue: EnvironmentThread | null = null;
+  const selectSubagents = makeShownSubagentsSelector();
   return (state: EnvironmentThreadState): EnvironmentThread | null => {
     const projection = Option.getOrNull(state.data);
     if (projection === previousProjection) return previousValue;
     previousProjection = projection;
-    previousValue = projection === null ? null : { environmentId, projection };
+    if (projection === null) {
+      previousValue = null;
+      return null;
+    }
+    const subagents = selectSubagents(projection);
+    previousValue = {
+      environmentId,
+      projection: subagents === projection.subagents ? projection : { ...projection, subagents },
+    };
     return previousValue;
   };
 }
@@ -576,12 +586,16 @@ type SubagentsSource = Pick<OrchestrationV2ThreadProjection, "runs" | "subagents
 /** @public */
 export function makeSubagentsSourceSelector() {
   let previous: SubagentsSource | null = null;
+  const selectSubagents = makeShownSubagentsSelector();
   return (state: EnvironmentThreadState): SubagentsSource | null => {
     const projection = Option.getOrNull(state.data);
     if (projection === null) {
       previous = null;
-    } else if (projection.runs !== previous?.runs || projection.subagents !== previous?.subagents) {
-      previous = { runs: projection.runs, subagents: projection.subagents };
+    } else {
+      const subagents = selectSubagents(projection);
+      if (projection.runs !== previous?.runs || subagents !== previous?.subagents) {
+        previous = { runs: projection.runs, subagents };
+      }
     }
     return previous;
   };

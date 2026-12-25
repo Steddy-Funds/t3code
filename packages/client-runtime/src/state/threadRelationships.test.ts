@@ -165,6 +165,37 @@ describe("thread relationships", () => {
     ).toBe(0);
   });
 
+  it("counts under a thread stopped by its budget only the agents whose own run goes on", () => {
+    const node = (id: string, thread: Omit<AgentTreeNode["thread"], "id"> = {}): AgentTreeNode => ({
+      key: id,
+      thread: { id, ...thread },
+    });
+    const stopped = {
+      pause: {
+        cutRunId: null,
+        causes: [{ type: "budget" as const, id: "budget-1", at: "2026-06-20T00:00:30.000Z" }],
+      },
+      pendingBackgroundTasks: [
+        { kind: "subagent", childThreadId: "stopped-agent" },
+        { kind: "subagent" },
+      ],
+      runningSubagentCount: 2,
+    };
+    const childrenOf = (parent: AgentTreeNode) =>
+      parent.key === "parent"
+        ? [node("stopped-agent"), node("still-running", { activityRunStatus: "running" })]
+        : [];
+
+    expect(buildAgentTree(node("parent", stopped), childrenOf)).toMatchObject({ live: 1, size: 3 });
+    expect(
+      buildAgentTree(node("parent", { ...stopped, activityRunStatus: "running" }), childrenOf),
+    ).toMatchObject({ live: 2, size: 3 });
+    expect(buildAgentTree(node("parent", { ...stopped, pause: null }), childrenOf)).toMatchObject({
+      live: 3,
+      size: 4,
+    });
+  });
+
   it("flattens agent trees in depth-first order for active and lineage scopes", () => {
     const node = (id: string, thread: Omit<AgentTreeNode["thread"], "id"> = {}): AgentTreeNode => ({
       key: id,

@@ -23,6 +23,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { presentThreadShell } from "./models.ts";
+import { threadCanMoveNow } from "./peerLinks.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -1651,6 +1652,57 @@ describe("filterVisibleThreadListThreads", () => {
     expect(filterVisibleThreadListThreads([left, archived]).map((entry) => entry.id)).toEqual([
       "thread-left",
     ]);
+  });
+});
+
+describe("presentThreadShell for a thread stopped by its budget", () => {
+  const source: OrchestrationV2ThreadShell = {
+    ...v2ThreadShell,
+    latestRunId: RunId.make("cut-run"),
+    status: "interrupted",
+    pendingBackgroundTasks: [
+      { taskId: "agent-1", kind: "subagent" },
+      { taskId: "server-1", kind: "command" },
+    ],
+    runningSubagentCount: 1,
+  };
+  const at = "2026-06-20T00:00:30.000Z";
+  const budget = { type: "budget" as const, id: "budget-1", at };
+
+  it("waits for no agent until it may go on", () => {
+    const stopped = presentThreadShell(environmentId, {
+      ...source,
+      pause: { cutRunId: source.latestRunId, causes: [budget] },
+    });
+    expect(stopped.runtime?.status).toBe("interrupted");
+    expect(stopped.pendingBackgroundTasks.map((task) => task.taskId)).toEqual(["server-1"]);
+    expect(stopped.runningSubagentCount).toBe(0);
+    expect(threadCanMoveNow(stopped)).toBe(false);
+
+    const goingOn = presentThreadShell(environmentId, { ...source, pause: null });
+    expect(goingOn.runtime?.status).toBe("idle");
+    expect(goingOn.pendingBackgroundTasks).toHaveLength(2);
+    expect(goingOn.runningSubagentCount).toBe(1);
+  });
+
+  it("still waits for its agent through a pause for load", () => {
+    const paused = presentThreadShell(environmentId, {
+      ...source,
+      pause: {
+        cutRunId: source.latestRunId,
+        causes: [
+          {
+            type: "load",
+            id: "episode-1",
+            at,
+            reason: { rule: "load", value: 9, threshold: 8, shareOfLoad: 0.5 },
+            containersPaused: [],
+          },
+        ],
+      },
+    });
+    expect(paused.runtime?.status).toBe("idle");
+    expect(paused.runningSubagentCount).toBe(1);
   });
 });
 

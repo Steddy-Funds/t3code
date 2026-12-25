@@ -669,5 +669,6 @@ export function makeBackgroundActivity<R>(options: {
     observeSubscription,
     retainedScopes,
     onRetainedScopesChange,
+    timeFormatChanged: notify,
   };
 }

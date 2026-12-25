@@ -82,6 +82,24 @@ testServer("counts what was typed before the device said which clock it shows", 
   }),
 );
 
+testServer("stays with the device typed on last when another one reports late", (server) =>
+  Effect.gen(function* () {
+    const laptop = yield* server.connect(user);
+    yield* laptop.shows("laptop", newYork);
+    const phone = yield* server.connect(user);
+    yield* phone.typedOn;
+    yield* laptop.typedOn;
+    yield* phone.shows("phone", tokyo);
+    expect(yield* server.current).toEqual(newYork);
+
+    const tablet = yield* server.connect(user);
+    yield* tablet.typedOn;
+    yield* (yield* server.connect(user)).typedOn;
+    yield* tablet.shows("tablet", london);
+    expect(yield* server.current).toEqual(london);
+  }),
+);
+
 testServer(
   "leaves the clock alone for an older client and for a session that only reads",
   (server) =>

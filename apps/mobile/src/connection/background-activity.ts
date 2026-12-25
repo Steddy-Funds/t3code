@@ -26,3 +26,4 @@ export const layerObserver = activity.layerObserver;
 export const layerReporter = activity.layerReporter;
 
 export const retainMobileBackgroundScope = activity.retainScope;
+export const reportShownTimeFormat = activity.timeFormatChanged;

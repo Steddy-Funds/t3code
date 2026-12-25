@@ -8556,6 +8556,7 @@
     ]
   ],
   "30a8a159c8742c4d": "Parada por um orçamento em outra máquina",
+  "d997fe276e7293c7": ["O prazo de ", ["thread"], " é ", ["time"], ". Este não pode ser depois."],
   "e8295413471c68ed": ["Parada por um orçamento em ", ["machine"]],
   "559611604b2ed4d5": ["Parada junto com ", ["thread"], ", cujo prazo venceu"],
   "5f4dc8c011839e40": ["Parada junto com ", ["thread"], ", que ficou sem orçamento"],

@@ -26,13 +26,19 @@ import {
   threadBudgetStops,
   threadBudgetView,
   timeLeftWords,
+  usedWords,
   whereItStopsWords,
   type BudgetedThread,
 } from "./threadBudget.ts";
 import { stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
-import { threadBudgetNoticeLine, threadBudgetNoticeText } from "./threadBudgetNotice.ts";
+import {
+  dueAfterAboveLine,
+  stoppedWithLine,
+  threadBudgetNoticeLine,
+  threadBudgetNoticeText,
+} from "./threadBudgetNotice.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const NOW = DateTime.toEpochMillis(at("2027-01-05T18:00:00Z"));
@@ -81,6 +87,7 @@ describe("the amount", () => {
     expect(threadBudgetView(budget(), amounts(), NOW).usedUsd).toBe(552);
     const older = threadBudgetView(budget(), amounts({ budgetId: ABOVE }), NOW);
     expect(older.usedUsd).toBe(100);
+    expect(threadBudgetView(budget({ usedUsd: 560 }), amounts(), NOW).usedUsd).toBe(560);
     expect(older.money?.stopUsd).toBeNull();
   });
 
@@ -93,6 +100,15 @@ describe("the amount", () => {
     expect(words(684, true)).toBe("$84+ over");
   });
 
+  it("shows cents spent where it shows cents left, so the two add up", () => {
+    const words = (usedUsd: number) => {
+      const { money } = threadBudgetView(budget({ usd: 40, usedUsd }), null, NOW);
+      return `${usedWords(money!)}, ${moneyLeftWords(money!)}`;
+    };
+    expect(words(39.2)).toBe("$39.20, $0.80 left");
+    expect(words(28.7)).toBe("$28, $12 left");
+  });
+
   it.each([
     ["", { type: "empty" }],
     ["900", { type: "usd", usd: 900 }],
@@ -102,6 +118,8 @@ describe("the amount", () => {
     ["1,5", { type: "usd", usd: 1.5 }],
     ["1.5k", { type: "usd", usd: 1500 }],
     ["0", { type: "unreadable" }],
+    ["0.500", { type: "unreadable" }],
+    ["2,000,000,000", { type: "unreadable" }],
     ["-5", { type: "unreadable" }],
     ["12,34,56", { type: "unreadable" }],
     ["lots", { type: "unreadable" }],
@@ -435,6 +453,25 @@ describe("a line in the chat", () => {
     );
   });
 
+  it("links the thread above in the details, once it is known and can be opened", () => {
+    const thread = { environmentId: ELSEWHERE, threadId: MANAGER };
+    expect(stoppedWithLine("Checkout", thread)).toEqual({
+      before: "Stopped with ",
+      link: { title: "Checkout", thread },
+      after: ".",
+    });
+    expect(stoppedWithLine(null, thread).link).toBeNull();
+    expect(dueAfterAboveLine("Checkout", thread, "18:30").link).toEqual({
+      title: "Checkout",
+      thread,
+    });
+    expect(dueAfterAboveLine("Checkout", null, "18:30")).toEqual({
+      before: "Checkout is due 18:30. This can't be later.",
+      link: null,
+      after: "",
+    });
+  });
+
   it("says whose budget stopped it when the figures are on another machine", () => {
     const thread = { environmentId: ELSEWHERE, threadId: MANAGER };
     const stopped = (title: string, machine: string | null) =>
@@ -499,6 +536,8 @@ describe("a typed due date", () => {
     ["2027-02-01 08:15", "2027-02-01 08:15"],
     ["2027-01-04", "past"],
     ["2027-02-30", "unreadable"],
+    ["Feb 29", "2028-02-29 09:00"],
+    ["Feb 30", "unreadable"],
     ["25:00", "unreadable"],
     ["13pm", "unreadable"],
     ["20", "unreadable"],
@@ -509,16 +548,16 @@ describe("a typed due date", () => {
   });
 
   it.each([
-    ["de", "morgen 18:30", "3 Std.", "28. Dezember"],
-    ["es", "mañana 18:30", "3 horas", "28 diciembre"],
-    ["fr", "demain 18:30", "3 heures", "28 décembre"],
-    ["ja", "明日 18:30", "3時間", "2027-12-28"],
-    ["ko", "내일 18:30", "3시간", "2027-12-28"],
-    ["pl", "jutro 18:30", "3 godziny", "28 grudnia"],
-    ["pt-BR", "amanhã 18:30", "3 horas", "28 dezembro"],
-    ["ru", "завтра 18:30", "3 часа", "28 декабря"],
-    ["sv", "i morgon 18:30", "3 timmar", "28 december"],
-    ["zh", "明天 18:30", "3小时", "2027-12-28"],
+    ["de", "morgen um 18:30", "3 Std.", "28. Dezember"],
+    ["es", "mañana a las 18:30", "3 horas", "28 diciembre"],
+    ["fr", "demain à 18:30", "3 heures", "28 décembre"],
+    ["ja", "明日の18:30", "3時間", "12月28日"],
+    ["ko", "내일 18:30까지", "3시간", "12월 28일"],
+    ["pl", "jutro o 18:30", "3 godziny", "28 grudnia"],
+    ["pt-BR", "amanhã às 18:30", "3 horas", "28 dezembro"],
+    ["ru", "завтра в 18:30", "3 часа", "28 декабря"],
+    ["sv", "i morgon kl. 18:30", "3 timmar", "28 december"],
+    ["zh", "明天的 18:30", "3小时", "2027年12月28日"],
   ])("reads the words of %s", (locale, tomorrow, hours, date) => {
     expect([typed(tomorrow, locale), typed(hours, locale), typed(date, locale)]).toEqual([
       "2027-01-06 18:30",

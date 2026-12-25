@@ -41,7 +41,7 @@ export function ThreadBudgetNoticeRow({
       icon={
         <Icon
           aria-hidden
-          className={cn("size-4", isStopped ? "text-warning" : "text-icon-muted")}
+          className={cn("size-4", isStopped ? "text-warning-foreground" : "text-icon-muted")}
         />
       }
       label={

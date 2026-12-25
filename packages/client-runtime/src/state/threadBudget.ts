@@ -83,10 +83,10 @@ export function createThreadBudgetAtoms<R, E>(
   const amountsAtomFamily = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make(
-      (get) =>
+      (get): ThreadBudgetAmounts | null =>
         get(environmentAmountsAtom(environmentId)).find(
           (amounts) => amounts.threadId === threadId,
-        ) ?? null,
+        ) ?? Option.getOrNull(get.self<ThreadBudgetAmounts | null>()),
     ).pipe(Atom.withEquality(sameData), Atom.withLabel(`thread-budget:amounts:${key}`));
   });
 
@@ -197,7 +197,7 @@ export function threadBudgetView(
   { isSettled = false }: { readonly isSettled?: boolean } = {},
 ): ThreadBudgetView {
   const live = amounts?.budgetId === budget.id ? amounts : null;
-  const usedUsd = live?.usedUsd ?? budget.usedUsd;
+  const usedUsd = Math.max(budget.usedUsd, live?.usedUsd ?? 0);
   const isPartial = live?.usedIsPartial ?? false;
   const moneyPercent = budget.usd === null ? 0 : (usedUsd / budget.usd) * 100;
   const money =
@@ -248,8 +248,14 @@ export function formatBudgetUsd(usd: number, round: "down" | "up" | "exact" = "e
   return `$${shown.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
-export const usedWords = (used: { readonly usedUsd: number; readonly isPartial: boolean }) =>
-  `${formatBudgetUsd(used.usedUsd, "down")}${used.isPartial ? "+" : ""}`;
+export const usedWords = (used: {
+  readonly usedUsd: number;
+  readonly isPartial: boolean;
+  readonly leftUsd?: number;
+}) => {
+  const isLeftInCents = used.leftUsd !== undefined && Math.abs(cents(used.leftUsd)) < 10;
+  return `${formatBudgetUsd(used.usedUsd, isLeftInCents ? "exact" : "down")}${used.isPartial ? "+" : ""}`;
+};
 
 const isOver = (money: ThreadBudgetMoney) => cents(money.leftUsd) < 0;
 
@@ -366,18 +372,19 @@ export type TypedUsd =
   | { readonly type: "unreadable" }
   | { readonly type: "usd"; readonly usd: number };
 
+const HIGHEST_USD = 1_000_000_000;
+
 export function readTypedUsd(text: string): TypedUsd {
   const typed = text.replaceAll(/[\s$]|usd/gi, "").toLowerCase();
   if (typed === "") return { type: "empty" };
-  const match = /^(\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+)(?:[.,](\d{1,2}))?(k?)$/.exec(typed);
+  const match =
+    /^(\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?:\.\d{3})+)(?:[.,](\d{1,2}))?(k?)$/.exec(typed);
   if (match === null) return { type: "unreadable" };
   const [, whole = "", fraction = "0", thousands] = match;
   const usd = cents(
     Number(`${whole.replaceAll(/[.,]/g, "")}.${fraction}`) * (thousands === "k" ? 1000 : 1),
   );
-  return usd > 0 && Number.isSafeInteger(Math.round(usd * 100))
-    ? { type: "usd", usd }
-    : { type: "unreadable" };
+  return usd > 0 && usd <= HIGHEST_USD ? { type: "usd", usd } : { type: "unreadable" };
 }
 
 export type ThreadBudgetEdit =
@@ -473,7 +480,7 @@ export function threadBudgetBreakdown(
   };
 }
 
-const isThreadBudgetError = Schema.is(ThreadBudgetError);
+export const isThreadBudgetError = Schema.is(ThreadBudgetError);
 
 export function threadBudgetErrorWords(error: unknown, resolve: M = mSource): string | null {
   if (!isThreadBudgetError(error)) return null;

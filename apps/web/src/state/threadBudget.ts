@@ -11,11 +11,21 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useNowMinuteMs } from "../hooks/useNowMinute";
 import { useClientSettings } from "../hooks/useSettings";
 import { formatUpcomingTimestamp } from "../timestampFormat";
+import { useEnvironments } from "./environments";
 import { serverEnvironment } from "./server";
 
 export const threadBudgets = createThreadBudgetAtoms(connectionAtomRuntime, {
   configValueAtom: serverEnvironment.configValueAtom,
 });
+
+export function useHasThreadBudgets(): boolean {
+  const { environments } = useEnvironments();
+  return environments.some(
+    ({ connection, serverConfig }) =>
+      connection.phase === "connected" &&
+      serverConfig?.environment.capabilities.threadBudgets === true,
+  );
+}
 
 export function useThreadBudgetView(
   ref: ScopedThreadRef,

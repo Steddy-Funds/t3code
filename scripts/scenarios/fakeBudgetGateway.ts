@@ -98,6 +98,8 @@ const spelled = (seconds: number) =>
 
 export class FakeBudgetGateway {
   readonly calls: Array<GatewayCall> = [];
+  readonly budgetsAskedWith = new Set<string>();
+  ownKey = "";
   readonly heard = new Map<string, Set<string>>();
   readonly tools = new Map<string, ReadonlyArray<string>>();
   readonly #plans = new Map<string, ReadonlyArray<Step>>();
@@ -218,7 +220,7 @@ export class FakeBudgetGateway {
     this.calls.push({ ...call, at: Date.now(), isWhileClosed: this.#isClosed });
   }
 
-  #status() {
+  #status(isOwnKey: boolean) {
     const now = new Date().toISOString();
     return {
       version: 1,
@@ -245,13 +247,15 @@ export class FakeBudgetGateway {
           mode_in_file: "limited",
           today: { calls: this.calls.length, usd: 1 },
           week: { calls: this.calls.length, usd: 1 },
-          last_refused: [...this.#refusals].map(([model, { at, retryAt, reason }]) => ({
-            provider: model.startsWith("claude") ? "claude" : "codex",
-            model,
-            reason,
-            at: new Date(at).toISOString(),
-            retry_at: new Date(retryAt).toISOString(),
-          })),
+          last_refused: (isOwnKey ? [...this.#refusals] : []).map(
+            ([model, { at, retryAt, reason }]) => ({
+              provider: model.startsWith("claude") ? "claude" : "codex",
+              model,
+              reason,
+              at: new Date(at).toISOString(),
+              retry_at: new Date(retryAt).toISOString(),
+            }),
+          ),
         },
       ],
       events: [],
@@ -328,7 +332,11 @@ export class FakeBudgetGateway {
       response.end(JSON.stringify(body));
     };
     if (request.method === "GET" || request.method === "HEAD") {
-      if (path === "/v1/budgets") return json(200, this.#status());
+      if (path === "/v1/budgets") {
+        const key = String(request.headers.authorization).replace("Bearer ", "");
+        this.budgetsAskedWith.add(key);
+        return json(200, this.#status(key === this.ownKey));
+      }
       return json(path.endsWith("/models") ? 200 : 404, { data: [], models: [], object: "list" });
     }
     const chunks: Array<Buffer> = [];

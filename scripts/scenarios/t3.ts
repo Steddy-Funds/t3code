@@ -75,7 +75,7 @@ export interface T3 extends T3State {
 export const runPromise = <A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices>) =>
   Effect.runPromise(effect.pipe(Effect.provide(NodeServices.layer)));
 
-const decodeLaunched = Schema.decodeUnknownEffect(
+export const decodeLaunched = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ threadId: Schema.String })),
 );
 

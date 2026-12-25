@@ -16,8 +16,9 @@ interface McpServer {
 const send = (message: object) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 let bridge: Record<string, string> = {};
+let stopWork = () => {};
 
-async function offer(actions: unknown) {
+async function callTool(name: string, args: object) {
   const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization } = bridge;
   if (endpoint === undefined || authorization === undefined)
     throw new Error("The session came without T3's MCP server.");
@@ -52,7 +53,7 @@ async function offer(actions: unknown) {
   await post({
     id: 2,
     method: "tools/call",
-    params: { name: "t3_quick_actions", arguments: { actions } },
+    params: { name, arguments: args },
   });
 }
 
@@ -65,14 +66,24 @@ async function play(sessionId: string, prompt: string) {
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
       },
     });
+  const delegated = /\[delegate "(.*?)"\]/s.exec(prompt)?.[1];
+  if (delegated !== undefined) {
+    await callTool("delegate_task", { task: delegated });
+    return says("An agent is on it.");
+  }
+  if (prompt.includes("Work until you are stopped."))
+    return new Promise<void>((resolve) => {
+      stopWork = resolve;
+    });
   const offered = /\[offer (\[.*?\])\]/s.exec(prompt)?.[1];
   if (offered === undefined) return says("Merged. The release goes out tonight.");
-  await offer(JSON.parse(offered));
+  await callTool("t3_quick_actions", { actions: JSON.parse(offered) });
   says("The release is ready and its checks passed. Shall I merge it?");
 }
 
 NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line) as Message;
+  if (method === "session/cancel") return stopWork();
   if (id === undefined || method === undefined) return;
   if (method === "initialize")
     return send({

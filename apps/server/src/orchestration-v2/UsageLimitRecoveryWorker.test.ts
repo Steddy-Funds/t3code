@@ -431,8 +431,47 @@ describe("limitRecoveryCommand arming", () => {
               clientRequestId: "cancel-waiting",
             });
             yield* Fiber.join(start);
+            yield* worker.drain();
+            // The limit still holds starts, but the provider already does a wake's turn by itself.
+            const wokenThreadId = siblings.find((item) => item.id !== task.id)!.childThreadId!;
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("wake"),
+              threadId: wokenThreadId,
+              messageId: MessageId.make("message:wake"),
+              text: "Background command completed",
+              notification: {
+                source: { kind: "background_task" },
+                outcome: "completed",
+                summary: "Background command completed",
+              },
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "provider",
+            });
+            const held = yield* Deferred.make<void>();
+            const wakeRunning = yield* turnRunning();
+            assert.equal(
+              yield* worker
+                .runOnce({
+                  lane: "turns",
+                  // The claim of a lane whose last places are kept for other starts.
+                  delegateFilter: "foreground",
+                  launchSlot: { capacity: 1, release: Deferred.succeed(held, undefined) },
+                })
+                .pipe(
+                  Effect.map((claimed) => (claimed ? "started" : "not claimed")),
+                  Effect.raceFirst(Deferred.await(held).pipe(Effect.as("held"))),
+                ),
+              "started",
+            );
+            yield* Fiber.join(wakeRunning);
             yield* TestClock.adjust("1 second");
-            assert.lengthOf(turns, 2);
+            assert.deepEqual(
+              turns.slice(2).map((entry) => entry.turn.threadId),
+              [wokenThreadId],
+            );
           }
           assert.equal(cancelled, cancelStatus);
           if (cancel !== "never") yield* TestClock.adjust("1 minute");

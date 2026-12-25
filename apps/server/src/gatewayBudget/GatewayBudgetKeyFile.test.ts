@@ -68,10 +68,11 @@ const startServer = Effect.gen(function* () {
   );
 });
 
-const saveAddress = Effect.gen(function* () {
+const saveAddressAs = Effect.fnUntraced(function* (url: string) {
   const settings = yield* ServerSettings.ServerSettingsService;
-  yield* settings.updateSettings({ gatewayBudget: { url: FAKE_GATEWAY_URL } });
+  yield* settings.updateSettings({ gatewayBudget: { url } });
 });
+const saveAddress = saveAddressAs(FAKE_GATEWAY_URL);
 
 const keyFilePath = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -205,8 +206,12 @@ describe("GatewayBudgetKeyFile", () => {
     }).pipe(Effect.provide(makeHome().layer)),
   );
 
-  it.effect("waits for the gateway's address, which would drop a key stored before it", () =>
+  it.effect.each([
+    { address: "none", url: "" },
+    { address: "one without a scheme", url: "gateway.example.test:8317" },
+  ])("keeps the file until a usable address is saved, with $address so far", ({ url }) =>
     Effect.gen(function* () {
+      yield* saveAddressAs(url);
       const server = yield* startServer;
       yield* writeKeyFile(FAKE_MANAGER_KEY);
       assert.deepEqual(yield* server.check, { _tag: "KeyFileRefused", reason: "no_address" });
@@ -225,6 +230,39 @@ describe("GatewayBudgetKeyFile", () => {
       assert.isTrue(yield* keyFileExists);
     }).pipe(Effect.provide(layerWithoutStoredSecrets));
   });
+
+  it.effect("keeps a file put there while the key before it was being stored", () =>
+    Effect.gen(function* () {
+      yield* saveAddress;
+      yield* writeKeyFile("first-key");
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* keyFilePath;
+      const server = yield* startServer.pipe(
+        Effect.provideService(
+          ServerSettings.ServerSettingsService,
+          ServerSettings.ServerSettingsService.of({
+            ...settings,
+            updateSettings: (patch) =>
+              settings
+                .updateSettings(patch)
+                .pipe(
+                  Effect.tap(() =>
+                    patch.gatewayBudget?.key === "first-key"
+                      ? fs.writeFileString(path, FAKE_MANAGER_KEY).pipe(Effect.orDie)
+                      : Effect.void,
+                  ),
+                ),
+          }),
+        ),
+      );
+      assert.deepEqual(yield* server.take, Option.none());
+      assert.equal(yield* storedKey, "first-key");
+      assert.isTrue(yield* keyFileExists);
+      assert.deepEqual(yield* server.check, { _tag: "Accepted", role: "manager" });
+      assert.isFalse(yield* keyFileExists);
+    }).pipe(Effect.provide(makeHome().layer)),
+  );
 
   it.effect("finishes after a server that stopped between storing and removing", () =>
     Effect.gen(function* () {

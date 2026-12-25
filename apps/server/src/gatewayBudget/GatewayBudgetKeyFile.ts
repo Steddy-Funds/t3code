@@ -1,5 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the guarded file read needs open
-// flags (O_NOFOLLOW, O_NONBLOCK) the FileSystem service does not expose.
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem has no O_NOFOLLOW or O_NONBLOCK
 import * as NodeFS from "node:fs";
 
 import type { GatewayBudgetCheckResult, GatewayBudgetKeyFileRefusal } from "@t3tools/contracts";
@@ -16,7 +15,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { GATEWAY_KEY } from "./GatewayBudgetClient.ts";
+import { GATEWAY_KEY, gatewayBudgetsUrl } from "./GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 
 /** @public */
@@ -35,7 +34,7 @@ export class GatewayBudgetKeyFile extends Context.Service<
 >()("t3/gatewayBudget/GatewayBudgetKeyFile") {}
 
 const refusalInWords: Record<GatewayBudgetKeyFileRefusal, string> = {
-  no_address: "no gateway address is saved yet",
+  no_address: "no valid gateway address is saved yet",
   settings_unreadable: "the server's settings could not be read",
   symlink: "it is a symbolic link",
   not_a_file: "it is not a regular file",
@@ -104,8 +103,9 @@ const readKey = (path: string, serverUserId: number): KeyFileContent => {
 };
 
 const removeIfStill = (path: string, identity: FileIdentity) => {
-  if (identityAt(path) === identity) NodeFS.unlinkSync(path);
-  return true;
+  if (identityAt(path) !== identity) return "replaced";
+  NodeFS.unlinkSync(path);
+  return "removed";
 };
 
 const attempt = <A>(work: () => A, whenItFails: A) =>
@@ -155,10 +155,14 @@ const make = Effect.gen(function* () {
     );
 
   const remove = Effect.fnUntraced(function* (identity: FileIdentity) {
-    const removed = yield* attempt(() => removeIfStill(path, identity), false);
-    if (!removed) return yield* refuse(identity, "not_removed");
+    const outcome = yield* attempt(() => removeIfStill(path, identity), "failed");
+    if (outcome === "failed") return yield* refuse(identity, "not_removed");
     standing = null;
-    yield* Effect.logInfo(`Gateway budget key taken from ${path}; the file is removed.`);
+    yield* Effect.logInfo(
+      outcome === "removed"
+        ? `Gateway budget key taken from ${path}; the file is removed.`
+        : `Gateway budget key taken from ${path}; the file has changed since and is read again.`,
+    );
     return Option.none();
   });
 
@@ -178,7 +182,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
     if (address === null) return yield* refuse(identity, "settings_unreadable");
-    if (address === "") return yield* refuse(identity, "no_address");
+    if (Option.isNone(gatewayBudgetsUrl(address))) return yield* refuse(identity, "no_address");
 
     const content = yield* attempt(() => readKey(path, serverUserId), refused("unreadable"));
     if (content._tag === "Refused") return yield* refuse(identity, content.reason);

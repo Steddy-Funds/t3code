@@ -142,7 +142,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.machineClaimsRelease]: AuthEnvironmentMaintainScope,
   // The check spends the stored API token.
   [WS_METHODS.serverCheckBrowserRun]: AuthSettingsWriteScope,
-  [WS_METHODS.serverCheckGatewayBudget]: AuthSettingsWriteScope,
+  [WS_METHODS.serverCheckGatewayBudget]: AuthProvidersManageScope,
   // Downloads and installs a language server binary on the host, as a settings change can.
   [WS_METHODS.codeIntelInstallServer]: AuthSettingsWriteScope,
   // A prediction offers edits and sends the caller's unsaved text to a model: write scope.

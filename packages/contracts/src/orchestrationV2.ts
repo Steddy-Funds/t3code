@@ -1059,6 +1059,11 @@ export const OrchestrationV2Run = Schema.Struct({
   queueHeld: Schema.optional(Schema.Boolean),
   /** While it is starting: the provider refuses new work, and T3 tries again at this time. */
   limitedUntil: Schema.optional(Schema.DateTimeUtc),
+  /**
+   * While it is queued: its start was held by a limit and made way for the provider's own turn.
+   * That turn failing, or a restart, does not hold it, since it already left the queue once.
+   */
+  yieldedToWake: Schema.optional(Schema.Literal(true)),
   /** Another agent wrote it for the thread's sandbox. Away from one it ends without a turn. */
   forSandbox: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */

@@ -11,7 +11,9 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
+  type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -38,6 +40,7 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
   makeRun,
@@ -203,6 +206,7 @@ const modelSelection = { instanceId, model: "claude-test" };
 const makeDelegationLayer = Effect.fnUntraced(function* (options: {
   readonly name: string;
   readonly settings: { readonly autoResumeLimitedThreads: boolean };
+  readonly runEffectWorker?: boolean;
   readonly onInterrupt?: (
     input: ProviderAdapter.ProviderAdapterInterruptInput,
   ) => Effect.Effect<void>;
@@ -225,6 +229,7 @@ const makeDelegationLayer = Effect.fnUntraced(function* (options: {
         name: options.name,
         adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
         settings: options.settings,
+        runEffectWorker: options.runEffectWorker ?? false,
         environmentDescriptor: descriptorOf(
           EnvironmentId.make(`environment:${options.name}`),
           options.name,
@@ -577,5 +582,236 @@ describe("limitRecoveryCommand arming", () => {
           );
         }).pipe(Effect.provide(layerTest));
       }),
+  );
+});
+
+describe("a wake behind a prompt that a limit holds", () => {
+  const setup = Effect.fnUntraced(function* ({
+    cwd,
+    turns,
+  }: Effect.Success<ReturnType<typeof makeDelegationLayer>>) {
+    const { orchestrator, startParent } = yield* delegationSteps(cwd);
+    const seen = (predicate: (event: OrchestrationV2DomainEvent) => boolean, times = 1) =>
+      orchestrator
+        .streamDomainEventsFrom(0)
+        .pipe(Stream.filter(predicate), Stream.take(times), Stream.runDrain);
+    const runSeen = (id: string, matches: (run: OrchestrationV2Run) => boolean, times?: number) =>
+      seen(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.userMessageId === `message:${id}` &&
+          matches(event.payload),
+        times,
+      );
+    const started = Effect.fnUntraced(function* (
+      matches: (turn: ProviderAdapter.ProviderAdapterTurnInput) => boolean,
+    ) {
+      const find = () => turns.find((entry) => matches(entry.turn));
+      yield* seen(
+        (event) =>
+          event.type === "provider-turn.updated" &&
+          event.payload.status === "running" &&
+          event.payload.runAttemptId === find()?.turn.attemptId,
+      );
+      return find()!;
+    });
+    const messageStarted = (id: string) =>
+      started((turn) => turn.message.messageId === `message:${id}`);
+    const delegation = yield* startParent;
+    const { parentThreadId } = delegation;
+    yield* started((turn) => turn.threadId === parentThreadId);
+    const delegate = Effect.fnUntraced(function* (id: string) {
+      yield* orchestrator.dispatch({
+        ...delegation,
+        commandId: CommandId.make(id),
+        task: id,
+        completionWake: "settled_only",
+      });
+      const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+      const threadId = subagents.find((task) => task.prompt === id)!.childThreadId!;
+      return yield* started((turn) => turn.threadId === threadId);
+    });
+    const ended = ({ turn }: McpToolkitSupport.ScriptedStartedTurn, status: string) =>
+      seen(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === turn.runId &&
+          event.payload.status === status,
+      );
+    const child = yield* delegate("Review the change");
+    const { threadId } = child.turn;
+    // The parent's task stays open for the background work whose wakes follow.
+    const awaited = (
+      pendingBackgroundTasks: OrchestrationV2ProviderThread["pendingBackgroundTasks"],
+    ) =>
+      Queue.offer(child.events, {
+        type: "provider_thread.updated",
+        driver,
+        providerThread: { ...child.turn.providerThread, pendingBackgroundTasks },
+      });
+    yield* awaited([{ taskId: "build", kind: "background_task", awaited: true }]);
+    yield* endTurn(child, { status: "completed" });
+    yield* ended(child, "completed");
+    const sibling = yield* delegate("Hit the limit");
+    const resetAt = DateTime.add(yield* DateTime.now, { hours: 1 });
+    yield* endTurn(sibling, usageLimit(resetAt));
+    yield* ended(sibling, "failed");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("prompt"),
+      threadId,
+      messageId: MessageId.make("message:prompt"),
+      text: "prompt",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const promptHeld = (times: number) =>
+      runSeen(
+        "prompt",
+        (run) => run.status === "starting" && run.limitedUntil !== undefined,
+        times,
+      );
+    yield* promptHeld(1);
+    yield* TestClock.adjust("1 minute");
+    return {
+      orchestrator,
+      resetAt,
+      threadId,
+      runSeen,
+      seen,
+      messageStarted,
+      promptHeld,
+      backgroundWorkEnded: awaited([]),
+      wake: Effect.fnUntraced(function* (id: string) {
+        yield* orchestrator.dispatch(wakeCommand(threadId, id));
+      }),
+      prompt: orchestrator
+        .getThreadProjection(threadId)
+        .pipe(
+          Effect.map(({ runs }) => runs.find((run) => run.userMessageId === "message:prompt")!),
+        ),
+      taskStatus: orchestrator
+        .getThreadProjection(parentThreadId)
+        .pipe(
+          Effect.map(
+            ({ subagents }) => subagents.find((task) => task.childThreadId === threadId)!.status,
+          ),
+        ),
+      sent: () =>
+        turns.flatMap(({ turn }) =>
+          turn.threadId === threadId ? [turn.message.text.split("\n").at(-1)] : [],
+        ),
+    };
+  });
+
+  it.effect.each(["completed", "failed", "limited"] as const)(
+    "runs at once, and the prompt is sent once after it %s",
+    (end) =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "wake-before-held-prompt",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+        });
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness);
+          yield* steps.wake("first");
+          const first = yield* steps.messageStarted("first");
+          assert.deepInclude(yield* steps.prompt, { status: "queued", yieldedToWake: true });
+          assert.isUndefined((yield* steps.prompt).limitedUntil);
+          // Queued behind the running one, it meets the prompt back in its hold.
+          yield* steps.wake("second");
+          yield* steps.backgroundWorkEnded;
+          yield* endTurn(first, { status: "completed" });
+          const second = yield* steps.messageStarted("second");
+          yield* endTurn(
+            second,
+            end === "completed"
+              ? { status: "completed" }
+              : end === "limited"
+                ? usageLimit(steps.resetAt)
+                : {
+                    status: "failed",
+                    failureItemOrdinal: 1,
+                    failure: {
+                      class: "provider_error",
+                      message: "The provider broke.",
+                      code: null,
+                      retryable: null,
+                    },
+                  },
+          );
+          yield* steps.runSeen("second", (run) => run.completedAt !== null);
+          yield* steps.promptHeld(3);
+          assert.equal(yield* steps.taskStatus, "running");
+          assert.deepEqual(steps.sent(), ["Review the change", "first", "second"]);
+
+          yield* TestClock.adjust("61 minutes");
+          const prompt = yield* steps.messageStarted("prompt");
+          yield* endTurn(prompt, { status: "completed" });
+          yield* steps.seen(
+            (event) =>
+              event.type === "subagent.updated" &&
+              event.payload.childThreadId === steps.threadId &&
+              event.payload.status === "completed",
+          );
+          yield* TestClock.adjust("1 minute");
+          assert.deepEqual(steps.sent(), ["Review the change", "first", "second", "prompt"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("a restart during it sends the prompt next", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "wake-before-held-prompt-restart",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        yield* steps.messageStarted("wake");
+        yield* recovery.reconcile("startup");
+        yield* steps.orchestrator.recoverDelegatedTasks;
+        yield* steps.promptHeld(2);
+        assert.equal(yield* steps.taskStatus, "running");
+        yield* TestClock.adjust("61 minutes");
+        yield* steps.messageStarted("prompt");
+        assert.deepEqual(steps.sent(), ["Review the change", "wake", "prompt"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a stop during it holds the prompt", () =>
+    Effect.gen(function* () {
+      const harness: Effect.Success<ReturnType<typeof makeDelegationLayer>> =
+        yield* makeDelegationLayer({
+          name: "wake-before-held-prompt-stop",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+          onInterrupt: () =>
+            Effect.suspend(() => endTurn(harness.turns.at(-1)!, { status: "interrupted" })),
+        });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        yield* steps.wake("wake");
+        const wake = yield* steps.messageStarted("wake");
+        yield* steps.orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId: steps.threadId,
+          runId: wake.turn.runId,
+          holdQueue: true,
+        });
+        yield* steps.runSeen("wake", (run) => run.status === "interrupted");
+        yield* TestClock.adjust("2 hours");
+        assert.deepInclude(yield* steps.prompt, { status: "queued", queueHeld: true });
+        assert.deepEqual(steps.sent(), ["Review the change", "wake"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 });

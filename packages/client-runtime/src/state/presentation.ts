@@ -21,7 +21,7 @@ import {
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
-import { sameOutageMachines, type OutageMachine } from "../providerOutages.ts";
+import { outageCauses, sameOutageMachines, type OutageMachine } from "../providerOutages.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -256,6 +256,10 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && sameOutageMachines(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-outage-machines"));
 
+  const outageCausesAtom = Atom.make((get) => outageCauses(get(outageMachinesAtom))).pipe(
+    Atom.withLabel("environment-outage-causes"),
+  );
+
   return {
     presentationAtom,
     connectionAtom,
@@ -265,6 +269,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     providersByEnvironmentAtom,
     presentationsWithProvidersAtom,
     outageMachinesAtom,
+    outageCausesAtom,
   };
 }
 

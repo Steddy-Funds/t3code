@@ -1,9 +1,12 @@
 import {
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ResolvedKeybindingsConfig,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { useState } from "react";
+import { RegistryContext } from "@effect/atom-react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -12,6 +15,8 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { PortalContainerContext } from "../ui/portal-container";
+import { AtomRegistry } from "effect/reactivity";
+import { environmentPresentations } from "../../state/presentation";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -141,4 +146,61 @@ it("locks background scroll on the owning pop-out window instead of the main win
   );
   expect(wheel(popout.document.body)).toBe(false);
   expect(popout.document.body.style.overflow).toBe("");
+});
+
+it("says why a model can't run, on the button and in the list, and still picks it", async () => {
+  const environmentId = EnvironmentId.make("studio");
+  const snapshot: ServerProvider = {
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    displayName: "Codex",
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: ["original", "target"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    })),
+    slashCommands: [],
+    skills: [],
+    outages: [{ kind: "sign_in", since: "2026-01-01T00:00:00.000Z", message: "401" }],
+  };
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        environmentPresentations.outageMachinesAtom,
+        [{ environmentId, label: "studio", connected: true, providers: [snapshot] }],
+      ],
+    ],
+  });
+  const onPick = vi.fn();
+  await using _screen = await render(
+    <RegistryContext value={registry}>
+      <ProviderModelPicker
+        environmentId={environmentId}
+        activeInstanceId={instanceId}
+        model="original"
+        lockedProvider={null}
+        instanceEntries={deriveProviderInstanceEntries([snapshot])}
+        modelOptionsByInstance={
+          new Map([[instanceId, snapshot.models.map(({ slug, name }) => ({ slug, name }))]])
+        }
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={onPick}
+      />
+    </RegistryContext>,
+  );
+  const button = page.getByRole("button", { name: "Choose model" });
+  await expect.element(button).toHaveAccessibleDescription(/^Codex is signed out on studio since /);
+  await button.click();
+  const row = page.getByRole("option", { name: /target/ });
+  await expect.element(row.getByText("Signed out")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Codex · Signed out" })).toBeVisible();
+  await row.click();
+  expect(onPick).toHaveBeenCalledWith(instanceId, "target");
 });

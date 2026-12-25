@@ -253,6 +253,15 @@ export const canSignInHere = (provider: ServerProvider): boolean =>
   provider.setup?.canAuthenticate === true ||
   (provider.driver === "acpRegistry" && provider.installed);
 
+export const isSignedOutHere = (provider: ServerProvider) =>
+  endpointHost(provider) === null &&
+  (provider.outages ?? []).some(({ kind, model }) => kind === "sign_in" && model === undefined);
+
+export const withRefusedSignIn = (provider: ServerProvider): ServerProvider =>
+  provider.auth.status !== "unauthenticated" && isSignedOutHere(provider)
+    ? { ...provider, auth: { ...provider.auth, status: "unauthenticated" } }
+    : provider;
+
 export function outageAction(cause: OutageCause): OutageAction | null {
   const details = { type: "details", standing: cause.standing[0] } as const;
   switch (cause.kind) {
@@ -488,6 +497,19 @@ export function modelOutage(
   return outages.find(({ kind }) => TONES[kind] === "act") ?? outages[0] ?? null;
 }
 
+export function singledOutModelTone(
+  provider: ServerProvider | null | undefined,
+  slug: string,
+): OutageTone | null {
+  const model = provider?.models.find((candidate) => candidate.slug === slug);
+  const tones = (provider?.outages ?? [])
+    .filter(
+      (outage) => outage.model === slug || (model !== undefined && matchesModel(outage, model)),
+    )
+    .map(outageTone);
+  return tones.includes("act") ? "act" : (tones[0] ?? null);
+}
+
 export const outageTone = (outage: ProviderOutage): OutageTone => TONES[outage.kind];
 
 export function providerOutageTone(provider: ServerProvider): OutageTone | null {
@@ -658,15 +680,6 @@ export function threadOutageText(
     clock,
   );
 }
-
-export const nextOutageLook = (cause: OutageCause, now: number): string | null =>
-  cause.standing
-    .flatMap(({ outage }) =>
-      outage.nextLookAt !== undefined && Date.parse(outage.nextLookAt) > now
-        ? [outage.nextLookAt]
-        : [],
-    )
-    .sort((left, right) => Date.parse(left) - Date.parse(right))[0] ?? null;
 
 export function sameOutageMachines(
   left: ReadonlyArray<OutageMachine>,

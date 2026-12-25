@@ -14,7 +14,6 @@ import {
   machineNeedsAction,
   modelOutage,
   modelOutageLabel,
-  nextOutageLook,
   outageAction,
   outageCauses,
   outageChecks,
@@ -32,6 +31,7 @@ import {
   providerOutageTone,
   settleOutageDismissals,
   threadOutageText,
+  withRefusedSignIn,
 } from "./providerOutages.ts";
 
 const at = (hour: number, minute = 0, day = 24) =>
@@ -308,13 +308,6 @@ describe("what fixes it", () => {
       { environmentId: "laptop", input: { instanceId: "codex" } },
     ]);
   });
-
-  it("names the next look only while it is ahead", () => {
-    const cause = (nextLookAt: string) =>
-      outageCauses([machine("studio", provider([{ ...signIn, nextLookAt }]))])[0]!;
-    expect(nextOutageLook(cause(at(15, 5)), clock.now)).toBe(at(15, 5));
-    expect(nextOutageLook(cause(at(14, 55)), clock.now)).toBeNull();
-  });
 });
 
 describe("Settings", () => {
@@ -422,4 +415,16 @@ describe("the picker and the thread", () => {
       "GPT-6.1 needs a sign-in at gateway.example, since 2:20 PM",
     );
   });
+});
+
+it("offers a sign-in for a login the provider refused, though the machine still has it", () => {
+  const refused = provider([signIn], { auth: { status: "authenticated" } });
+  expect(withRefusedSignIn(refused).auth.status).toBe("unauthenticated");
+  for (const other of [
+    provider([{ ...signIn, model: "gpt-6.1" }], { auth: { status: "authenticated" } }),
+    provider([limit], { auth: { status: "authenticated" } }),
+    provider([signIn], atEndpoint),
+  ]) {
+    expect(withRefusedSignIn(other)).toBe(other);
+  }
 });

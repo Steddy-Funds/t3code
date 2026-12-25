@@ -1,4 +1,5 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
+import type { OutageTone } from "@t3tools/client-runtime/provider-outages";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
@@ -8,6 +9,7 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import { OutageDot } from "../outages/OutageDot";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -32,6 +34,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
+  outageTone?: OutageTone | null;
+  outageLabel?: string | null;
   jumpLabel?: string | null;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
@@ -105,6 +109,12 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.outageTone && props.outageLabel ? (
+          <span className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs">
+            <OutageDot tone={props.outageTone} />
+            {props.outageLabel}
+          </span>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { outageTitleWithMachines } from "@t3tools/client-runtime/provider-outages";
+import { useGT, useMessages } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
@@ -32,6 +33,7 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
+import { useOutageNotices, useSettledOutageDismissals } from "../state/providerOutages";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
@@ -40,6 +42,7 @@ import {
   usePanelNavigationSuppression,
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+import { OutageDot } from "./outages/OutageDot";
 import { useProjectPaneStore } from "./project/projectPaneStore";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
@@ -327,6 +330,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
+  useSettledOutageDismissals();
+  const { notices } = useOutageNotices();
+  const hiddenNotices = isSidebarVisible ? [] : notices;
+  const m = useMessages();
+  const outageText = hiddenNotices.map((notice) => m(outageTitleWithMachines(notice))).join("\n");
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
@@ -398,24 +406,32 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       data-sidebar-control=""
     >
       {showSidebar ? (
-        <SharedTooltipTrigger
-          render={
-            <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-              )}
-              aria-label={gt`Toggle main sidebar`}
-            />
-          }
-          label={
-            shortcutLabel
-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
-              : gt`Toggle main sidebar`
-          }
-          side="bottom"
-        />
+        <span className="relative inline-flex">
+          <SharedTooltipTrigger
+            render={
+              <SidebarTrigger
+                variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+                className={cn(
+                  "pointer-events-auto",
+                  isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+                )}
+                aria-label={gt`Toggle main sidebar`}
+                aria-description={outageText || undefined}
+              />
+            }
+            label={
+              outageText ||
+              (shortcutLabel
+                ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+                : gt`Toggle main sidebar`)
+            }
+            className="whitespace-pre-line"
+            side="bottom"
+          />
+          {hiddenNotices[0] === undefined ? null : (
+            <OutageDot tone={hiddenNotices[0].tone} corner />
+          )}
+        </span>
       ) : null}
     </div>
   );

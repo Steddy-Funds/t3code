@@ -1,7 +1,13 @@
-import { AgentTaskSandboxMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import {
+  AgentTaskSandboxMode,
+  DEFAULT_SERVER_SETTINGS,
+  MAX_DELEGATE_LIMIT_WAIT_MINUTES,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
 import { runtimeModeOptions } from "../chat/runtimeModeConfig";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { RuntimeModeSelect } from "./RuntimeModeSelect";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -11,11 +17,12 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 
-/** The most that tasks and threads started by agents may do, by where they run. */
 export function AgentTaskSettings() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const { agentTaskMachineMode, agentTaskSandboxMode } = useScopedSettings();
+  const { agentTaskMachineMode, agentTaskSandboxMode, delegateLimitWaitMinutes } =
+    useScopedSettings();
+  const limitWait = searchableSetting("agent-task-limit-wait");
   const updateSettings = useUpdateScopedSettings();
   const mixedMachine = useScopedSettingsMixed(["agentTaskMachineMode"]);
   const mixedSandbox = useScopedSettingsMixed(["agentTaskSandboxMode"]);
@@ -73,6 +80,44 @@ export function AgentTaskSettings() {
             sandboxed
             onChange={(mode) => updateSettings({ agentTaskSandboxMode: mode })}
           />
+        }
+      />
+      <SettingsRow
+        serverScoped
+        settingKeys={["delegateLimitWaitMinutes"]}
+        {...limitWait}
+        description={gt`A task for a model whose usage limit ends within this time waits and then starts. A longer limit turns the task down, and the agent hears when it ends.`}
+        resetAction={
+          delegateLimitWaitMinutes !== defaults.delegateLimitWaitMinutes ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset ${{ title: limitWait.title }} to default`}
+              onClick={() =>
+                updateSettings({ delegateLimitWaitMinutes: defaults.delegateLimitWaitMinutes })
+              }
+            />
+          ) : null
+        }
+        control={
+          <div className="w-24">
+            <NumberField
+              value={delegateLimitWaitMinutes}
+              min={0}
+              max={MAX_DELEGATE_LIMIT_WAIT_MINUTES}
+              size="sm"
+              onValueCommitted={(value) => {
+                if (value === null || !Number.isInteger(value)) return;
+                if (value === delegateLimitWaitMinutes) return;
+                updateSettings({ delegateLimitWaitMinutes: value });
+              }}
+            >
+              <NumberFieldGroup>
+                <NumberFieldInput
+                  aria-label={limitWait.title}
+                  onKeyDown={commitNumberFieldOnEnter}
+                />
+              </NumberFieldGroup>
+            </NumberField>
+          </div>
         }
       />
     </SettingsSection>

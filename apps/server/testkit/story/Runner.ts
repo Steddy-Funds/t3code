@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CommandId,
   MessageId,
@@ -30,6 +31,15 @@ import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as UsageLimitRecoveryWorker from "../../src/orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/GatewayKeyBudget.ts";
+import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
+import * as Redacted from "effect/Redacted";
+import * as Scheduler from "../../src/scheduling/Scheduler.ts";
+import * as ServerSettings from "../../src/serverSettings.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
@@ -57,6 +67,8 @@ export interface StoryOptions extends Pick<
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
+  readonly gatewayCause?: () => RefusalCause;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -80,6 +92,7 @@ const run = Effect.fn("Story.run")(function* (
     defaultModel,
     providers,
     settings,
+    gatewayCause,
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -103,29 +116,89 @@ const run = Effect.fn("Story.run")(function* (
     : undefined;
 
   const layerDatabase = SqlitePersistence.layerMemory;
+  const instanceBehindGateway = (instanceId: ProviderInstanceId) =>
+    ({
+      instanceId,
+      driverKind: adapters.find((adapter) => adapter.instanceId === instanceId)?.driver,
+      snapshot: {
+        getSnapshot: Effect.succeed({ instanceId, auth: { status: "unknown" }, models: [] }),
+      },
+      gatewayAccess: Effect.succeed({
+        url: "https://gateway.example",
+        key: Redacted.make("story-key"),
+      }),
+    }) as unknown as ProviderInstance;
+  const instancesBehindGateway = {
+    getInstance: (instanceId: ProviderInstanceId) =>
+      Effect.succeed(instanceBehindGateway(instanceId)),
+    listInstances: Effect.succeed(
+      adapters.map(({ instanceId }) => instanceBehindGateway(instanceId)),
+    ),
+  };
+  const sweeps: Array<Effect.Effect<void>> = [];
+  const layerSweeps =
+    gatewayCause === undefined
+      ? Layer.empty
+      : Layer.merge(UsageLimitRecoveryWorker.layer, LimitCauseReads.layer).pipe(
+          Layer.provide(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.map(Effect.context<R>(), (context) => {
+                  sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+                }),
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+              ServerSettings.layerTest(),
+              Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  ...instancesBehindGateway,
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+            ),
+          ),
+        );
+  const layerGateway =
+    gatewayCause === undefined
+      ? Layer.empty
+      : Layer.succeed(GatewayKeyBudget, {
+          refusalOf: () => Effect.undefined,
+          causeOf: () => Effect.sync(gatewayCause),
+        });
   const runtime = yield* Layer.build(
     Layer.merge(
       layerDatabase,
-      ProviderReplayHarness.layerWithRegistry(
-        { name: storyName },
-        ProviderAdapterRegistry.layerFromAdapters(
-          adapters,
-          continuationKeys === undefined ? undefined : { continuationKeys },
-        ),
-        // Stories drive the effect worker one claim at a time instead of running its daemon.
-        {
-          ...harnessOptions,
-          databaseLayer: layerDatabase,
-          runEffectWorker: false,
-          settings: {
-            ...settings,
-            providerInstances: Object.fromEntries(
-              adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
-            ),
+      Layer.provideMerge(
+        layerSweeps,
+        ProviderReplayHarness.layerWithRegistry(
+          { name: storyName },
+          ProviderAdapterRegistry.layerFromAdapters(
+            adapters,
+            continuationKeys === undefined ? undefined : { continuationKeys },
+          ),
+          // Stories drive the effect worker one claim at a time instead of running its daemon.
+          {
+            ...harnessOptions,
+            databaseLayer: layerDatabase,
+            runEffectWorker: false,
+            ...(gatewayCause !== undefined && { providerInstances: instancesBehindGateway }),
+            settings: {
+              ...settings,
+              providerInstances: Object.fromEntries(
+                adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+              ),
+            },
           },
-        },
+        ),
       ),
-    ).pipe(Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker))),
+    ).pipe(
+      Layer.provide(layerGateway),
+      Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker)),
+    ),
   ).pipe(Effect.orDie);
   const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
   const eventSink = Context.get(runtime, EventSink.EventSinkV2);
@@ -422,6 +495,8 @@ const run = Effect.fn("Story.run")(function* (
       }
       case "Advance": {
         yield* TestClock.adjust(step.by);
+        yield* settle;
+        for (const sweep of sweeps) yield* sweep;
         return yield* settle;
       }
       case "Reconcile": {

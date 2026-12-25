@@ -2129,6 +2129,7 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
   outage: ForwardCompatibleOptional(OrchestrationV2ProviderFailureOutage),
+  causeUnread: Schema.optionalKey(Schema.Literal(true)),
   /** The sandbox the run was to start in, and why it didn't. `message` says it in English. */
   sandbox: Schema.optionalKey(ComputeSandboxStart),
 });

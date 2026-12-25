@@ -1497,7 +1497,10 @@ describe("what a run tells the launch gate", () => {
           assert.include(limitFile, '"usage_limit"');
           assert.deepEqual(
             gateway.requests.map(({ path, key }) => [path, key]),
-            [["/v1/budgets", FAKE_READER_KEY]],
+            [
+              ["/v1/budgets", FAKE_READER_KEY],
+              ["/v1/budgets", FAKE_READER_KEY],
+            ],
           );
 
           const { childThreadId } = yield* steps.delegate("Second");

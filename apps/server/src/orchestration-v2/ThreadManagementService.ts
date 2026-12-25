@@ -88,6 +88,7 @@ import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimi
 import { projectTurnItemForDetail } from "./WireProjection.ts";
 import {
   cancelledBeforeStart,
+  continuedRunId,
   latestRestartContinuation,
   neverStarted,
 } from "./RestartBackgroundNote.ts";
@@ -1428,9 +1429,9 @@ const make = Effect.gen(function* () {
         const runsById = new Map(all.runs.map((run) => [run.id, run]));
         const continued = new Set<RunId>();
         for (
-          let ancestor = anchorRun.restartContinuationOfRunId;
+          let ancestor = continuedRunId(anchorRun);
           ancestor !== undefined && !continued.has(ancestor);
-          ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
+          ancestor = continuedRunId(runsById.get(ancestor) ?? {})
         ) {
           continued.add(ancestor);
         }
@@ -1439,8 +1440,9 @@ const make = Effect.gen(function* () {
         }
       }
       for (const run of laterRuns) {
-        if (run.restartContinuationOfRunId !== undefined) {
-          if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
+        const continued = continuedRunId(run);
+        if (continued !== undefined) {
+          if (dropped.has(continued)) dropped.add(run.id);
           continue;
         }
         const own = messagesByRun.get(run.id) ?? [];
@@ -1601,7 +1603,7 @@ const make = Effect.gen(function* () {
             stored.event.type !== "run.updated" ||
             stored.event.payload.id === targetRunId ||
             (input.runId === undefined && stored.event.payload.ordinal < selectedRun.ordinal) ||
-            stored.event.payload.restartContinuationOfRunId !== undefined,
+            continuedRunId(stored.event.payload) !== undefined,
         ),
       ),
       initial.pending

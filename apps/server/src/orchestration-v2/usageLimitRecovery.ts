@@ -20,6 +20,8 @@ export function limitRecoveryCommand(
     thread.pendingRuntimeRequest !== null
   )
     return null;
+  if (thread.isOurBudget && thread.hasMovedModel) return null;
+  const resumes = autoResume || thread.isOurBudget === true;
   const resetMs = Date.parse(thread.usageLimitResetAt);
   // An already-expired window reported with a fresh failure cannot start a retry loop.
   if (
@@ -30,8 +32,8 @@ export function limitRecoveryCommand(
   const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
-    if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
-    if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
+    if (!thread.isOurBudget && nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
+    if (!resumes && (!snooze || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",
       commandId: CommandId.make(`limit-arm:${identity}`),
@@ -39,7 +41,7 @@ export function limitRecoveryCommand(
       limitRecovery: {
         runId: thread.latestRunId,
         resetAt: thread.usageLimitResetAt,
-        autoResume,
+        autoResume: resumes,
         snooze: snooze && resetMs > nowMs,
       },
     };

@@ -211,6 +211,7 @@ import {
   latestRestartContinuation,
   runOutcome,
 } from "./RestartBackgroundNote.ts";
+import { budgetStopOf, goesOnByItself } from "../gatewayBudget/budgetStop.ts";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
   isBufferedProviderNotification,
@@ -552,6 +553,7 @@ export interface OrchestratorV2Shape {
     options?: { readonly sourceRunId?: RunId; readonly completedRunId?: RunId },
   ) => Effect.Effect<void, OrchestratorProjectionError>;
   /** Commits cancellation with the child's Stop after descendants accept stopping. */
+  readonly limitCauseRead: (threadId: ThreadId) => Effect.Effect<void>;
   readonly cancelDelegatedTask: <E, R>(input: {
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;
@@ -1230,6 +1232,14 @@ const parentTaskSyncRetry = Schedule.exponential("1 second").pipe(
   ),
   Schedule.upTo({ duration: Duration.hours(1) }),
 );
+
+const BUDGET_PAUSE_ENDS_WITH = [
+  "thread.metadata-updated",
+  "thread.model-selection-updated",
+  "thread.provider-switched",
+  "thread.settled",
+  "thread.archived",
+] as const;
 
 function isTerminalDelegatedTaskStatus(status: OrchestrationV2Subagent["status"]): boolean {
   return (
@@ -9107,11 +9117,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskSourceRunId =
       command.restartContinuationOfRunId ??
       (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined);
-    const continuedTaskId = projection.runs.find((run) =>
-      taskSourceRunId === undefined
-        ? command.senderThreadId === command.threadId && isActiveRun(run)
-        : run.id === taskSourceRunId,
-    )?.delegatedTaskId;
+    const continuedTaskId =
+      command.usageLimitContinuationOfRunId === undefined
+        ? projection.runs.find((run) =>
+            taskSourceRunId === undefined
+              ? command.senderThreadId === command.threadId && isActiveRun(run)
+              : run.id === taskSourceRunId,
+          )?.delegatedTaskId
+        : yield* openTaskOf(command.threadId, command.usageLimitContinuationOfRunId).pipe(
+            mapDispatchError(command),
+          );
 
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
@@ -12124,6 +12139,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  const openTaskOf = Effect.fn("Orchestrator.openTaskOf")(function* (
+    childThreadId: ThreadId,
+    runId: RunId,
+  ) {
+    const child = yield* projectionStore.getThreadRecords(childThreadId, ["runs", "messages"], {
+      messageRoles: ["user"],
+      delegatedTaskMessagesOnly: true,
+    });
+    const { parentThreadId } = child.thread.lineage;
+    if (child.thread.lineage.relationshipToParent !== "subagent" || parentThreadId === null)
+      return undefined;
+    const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentChildThreadIds: [childThreadId],
+    });
+    return subagents.find(
+      (task) =>
+        task.origin === "app_owned" &&
+        task.result === null &&
+        task.cancelledRunId === undefined &&
+        delegatedTaskRuns(child, task.id).some((run) => run.id === runId),
+    )?.id;
+  });
 
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -18210,6 +18248,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
     getRestartContinuation(run).pipe(Effect.map(Option.exists(isPendingRestartContinuation)));
 
+  const goesOnAfterBudget = Effect.fn("Orchestrator.goesOnAfterBudget")(function* (
+    run: OrchestrationV2Run,
+  ) {
+    if (run.status !== "failed") return false;
+    const { thread, runs, turnItems } = yield* projectionStore.getThreadRecords(
+      run.threadId,
+      ["runs", "turnItems"],
+      {
+        runStatuses: ["preparing", "starting", "running", "waiting"],
+        includeLatestExecutedRun: true,
+        turnItemTypes: ["error"],
+        turnItemRunIds: [run.id],
+      },
+    );
+    const failure = latestRootProviderFailure(run, turnItems);
+    if (budgetStopOf(thread, run, failure) === undefined) return false;
+    const latest = latestExecutedRun(runs);
+    if (latest !== null && latest.id !== run.id)
+      return isActiveRun(latest) || latest.usageLimitContinuationOfRunId === run.id;
+    return goesOnByItself(budgetStopOf(thread, run, failure));
+  });
+
   const restartBlocksAutoSettlement = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const continuation = yield* getRestartContinuation(run);
     if (Option.isSome(continuation)) return isPendingRestartContinuation(continuation.value);
@@ -18245,7 +18305,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (run.id === resultRun.id || runRanAfter(run, resultRun)),
       ),
       awaitsRestartContinuation,
-    ).pipe(Effect.map((pending) => pending.includes(true)));
+    ).pipe(
+      Effect.flatMap((pending) =>
+        pending.includes(true) ? Effect.succeed(true) : goesOnAfterBudget(resultRun),
+      ),
+    );
   };
 
   const planDelegatedCompletionDelivery = Effect.fn(
@@ -20869,6 +20933,77 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
   });
+  const autoArmLimitRecovery: OrchestratorV2Shape["autoArmLimitRecovery"] = Effect.fn(
+    "OrchestratorV2.autoArmLimitRecovery",
+  )(function (input) {
+    return threadDispatch.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const thread = yield* projectionStore
+          .getThread(input.threadId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+            ),
+          );
+        // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
+        if (
+          thread.limitRecovery?.runId === input.limitRecovery.runId &&
+          thread.limitRecovery.resetAt === input.limitRecovery.resetAt
+        )
+          return;
+        let command = { type: "thread.metadata.update", ...input } as const;
+        const receipt = yield* commandReceipts
+          .getByCommandId(input.commandId)
+          .pipe(mapDispatchError(command));
+        // A consumed receipt cannot restore an arm rejected or cleared by earlier settlement.
+        if (Option.isSome(receipt)) {
+          command = {
+            ...command,
+            commandId: yield* idAllocator.allocate
+              .command({ fixtureName: "usage-limit-recovery", commandName: "retry-arm" })
+              .pipe(mapDispatchError(command)),
+          };
+        }
+        // A Stop that reached the run before its limit failure landed had nothing to disarm.
+        const stopped = yield* runWasStopped(input.threadId, input.limitRecovery.runId).pipe(
+          mapDispatchError(command),
+        );
+        yield* dispatchWithReceiptEffect(
+          stopped
+            ? {
+                ...command,
+                limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
+              }
+            : command,
+        );
+      }),
+    );
+  });
+
+  const armBudgetPauses = Effect.fn("Orchestrator.armBudgetPauses")(
+    function* (threadId: ThreadId | undefined) {
+      const now = yield* DateTime.now;
+      const stopped = yield* projectionStore.getLimitRecoveryCandidates({
+        now,
+        autoResume: false,
+        snooze: false,
+        ...(threadId !== undefined && { threadId }),
+      });
+      for (const thread of stopped) {
+        const command = limitRecoveryCommand(thread, false, DateTime.toEpochMillis(now));
+        if (command?.type === "thread.metadata.update" && command.limitRecovery != null)
+          yield* autoArmLimitRecovery({ ...command, limitRecovery: command.limitRecovery });
+      }
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Failed to arm a budget pause", { cause })),
+  );
+
+  const limitCauseRead = Effect.fn("Orchestrator.limitCauseRead")(function* (threadId: ThreadId) {
+    yield* armBudgetPauses(threadId);
+    yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
+  });
+
   const handleRunUpdate = Effect.fn("Orchestrator.handleRunUpdate")(
     function* (stored: OrchestrationV2StoredEvent, afterCaptureFailure = false) {
       if (stored.event.type !== "run.updated") return;
@@ -20968,6 +21103,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         );
       }
+      if (run.status === "failed") yield* armBudgetPauses(threadId);
       yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId, run.id));
     },
     (effect, stored, _afterCaptureFailure?: boolean) =>
@@ -21189,7 +21325,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.forkScoped,
   );
 
+  yield* Stream.mergeAll(
+    BUDGET_PAUSE_ENDS_WITH.map((eventType) =>
+      eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType }),
+    ),
+    { concurrency: "unbounded" },
+  ).pipe(
+    Stream.filter(
+      ({ event }) =>
+        "limitRecovery" in event.payload &&
+        event.payload.limitRecovery != null &&
+        event.payload.lineage.relationshipToParent === "subagent",
+    ),
+    Stream.runForEach(({ event: { threadId } }) =>
+      threadReactions.run(
+        threadId,
+        parentUpdates.run(threadId, updateDelegatedParentTask(threadId)),
+      ),
+    ),
+    withoutParentSpan,
+    Effect.forkScoped,
+  );
+
   const recoverDelegatedTasks = Effect.gen(function* () {
+    yield* armBudgetPauses(undefined);
     // Settle unread steers first. Stop can discard one without another run update to notify the parent.
     yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
       Effect.flatMap((threadIds) =>
@@ -21514,58 +21673,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     interruptRunFollowingRestart,
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {
-        return awaitsRestartContinuation(run).pipe(Effect.orElseSucceed(() => false));
+        return awaitsRestartContinuation(run).pipe(
+          Effect.flatMap((awaits) => (awaits ? Effect.succeed(true) : goesOnAfterBudget(run))),
+          Effect.orElseSucceed(() => false),
+        );
       },
     ),
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
-    autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
-      return threadDispatch.withLock(
-        input.threadId,
-        Effect.gen(function* () {
-          const thread = yield* projectionStore
-            .getThread(input.threadId)
-            .pipe(
-              Effect.mapError(
-                (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
-              ),
-            );
-          // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
-          if (
-            thread.limitRecovery?.runId === input.limitRecovery.runId &&
-            thread.limitRecovery.resetAt === input.limitRecovery.resetAt
-          )
-            return;
-          let command = { type: "thread.metadata.update", ...input } as const;
-          const receipt = yield* commandReceipts
-            .getByCommandId(input.commandId)
-            .pipe(mapDispatchError(command));
-          // A consumed receipt cannot restore an arm rejected or cleared by earlier settlement.
-          if (Option.isSome(receipt)) {
-            command = {
-              ...command,
-              commandId: yield* idAllocator.allocate
-                .command({ fixtureName: "usage-limit-recovery", commandName: "retry-arm" })
-                .pipe(mapDispatchError(command)),
-            };
-          }
-          // A Stop that reached the run before its limit failure landed had nothing to disarm.
-          const stopped = yield* runWasStopped(input.threadId, input.limitRecovery.runId).pipe(
-            mapDispatchError(command),
-          );
-          yield* dispatchWithReceiptEffect(
-            stopped
-              ? {
-                  ...command,
-                  limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
-                }
-              : command,
-          );
-        }),
-      );
-    }),
+    autoArmLimitRecovery,
+    limitCauseRead,
     searchThreadStream: (input) =>
       projectionStore
         .searchThreadStream(input)

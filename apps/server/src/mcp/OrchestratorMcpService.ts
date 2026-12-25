@@ -135,6 +135,7 @@ import type {
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  continuedRunId,
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
@@ -920,7 +921,7 @@ function latestTerminalResultRun(
     let id = runId;
     while (id !== undefined && !supersededRunIds.has(id)) {
       supersededRunIds.add(id);
-      id = runsById.get(id)?.restartContinuationOfRunId;
+      id = continuedRunId(runsById.get(id) ?? {});
     }
   };
   supersede(awaitingContinuationRun?.id);
@@ -929,7 +930,7 @@ function latestTerminalResultRun(
       !ThreadManagementService.isTerminalRunStatus(run.status) ||
       (run.status !== "rolled_back" && run.startedAt !== null)
     )
-      supersede(run.restartContinuationOfRunId);
+      supersede(continuedRunId(run));
   }
   return projection.runs
     .filter(

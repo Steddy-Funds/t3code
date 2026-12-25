@@ -686,13 +686,17 @@ export function delegatedDeliveryStartRetry(
   return retryTaskIds.size === 0 ? undefined : { retryTaskIds, delayMs };
 }
 
+export const continuedRunId = (
+  run: Pick<OrchestrationV2Run, "restartContinuationOfRunId" | "usageLimitContinuationOfRunId">,
+) => run.restartContinuationOfRunId ?? run.usageLimitContinuationOfRunId;
+
 export function latestRestartContinuation(
   runs: ReadonlyArray<OrchestrationV2Run>,
   run: OrchestrationV2Run,
 ): OrchestrationV2Run {
   let current = run;
   for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
+    const next = runs.find((candidate) => continuedRunId(candidate) === current.id);
     if (next === undefined) break;
     current = next;
   }

@@ -266,7 +266,15 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "limitRecovery"
   | "loadPause"
   | "snoozedUntil"
->;
+> & {
+  readonly isOurBudget?: boolean;
+  readonly hasMovedModel?: boolean;
+};
+
+export interface UnreadLimitCause {
+  readonly item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
+  readonly run: OrchestrationV2Run;
+}
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
@@ -1012,6 +1020,10 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
+  readonly getUnreadLimitCauses: Effect.Effect<
+    ReadonlyArray<UnreadLimitCause>,
+    ProjectionStoreV2Error
+  >;
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
@@ -5180,14 +5192,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT run_id FROM orchestration_v2_projection_runs
           WHERE +thread_id = ${threadId} AND run_id IN (${knownIds})
           UNION
-          SELECT (
+          SELECT COALESCE((
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
               INDEXED BY orchestration_v2_projection_runs_restart_continuation_idx
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
               AND json_extract(continuation.payload_json, '$.restartContinuationOfRunId') = +run_chain.run_id
             ORDER BY continuation.ordinal ASC LIMIT 1
-          ) FROM run_chain WHERE run_chain.run_id IS NOT NULL
+          ), CASE WHEN (
+            SELECT status FROM orchestration_v2_projection_runs WHERE run_id = +run_chain.run_id
+          ) = 'failed' THEN (
+            SELECT continuation.run_id
+            FROM orchestration_v2_projection_runs AS continuation
+            WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
+              AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
+            ORDER BY continuation.ordinal ASC LIMIT 1
+          ) END) FROM run_chain WHERE run_chain.run_id IS NOT NULL
         )
         SELECT run_id FROM run_chain WHERE run_id IS NOT NULL
       )`;
@@ -6893,10 +6913,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
           readonly run_model: string;
+          readonly is_our_budget: number | null;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
+            json_extract(item.payload_json, '$.failure.outage') = 'key_budget' AS is_our_budget,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -6979,6 +7001,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
                 AND (
                   ${booleanInt(options.autoResume)}
+                  OR json_extract(item.payload_json, '$.failure.outage') = 'key_budget'
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
@@ -7018,6 +7041,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
+            ...(row.is_our_budget === 1 && {
+              isOurBudget: true,
+              hasMovedModel: thread.modelSelection.model !== row.run_model,
+            }),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,
@@ -7031,6 +7058,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
         return candidates;
       },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getUnreadLimitCauses = Effect.gen(function* () {
+      const rows = yield* sql<{ readonly item_json: string; readonly run_json: string }>`
+        SELECT item.payload_json AS item_json, run.payload_json AS run_json
+        FROM orchestration_v2_projection_turn_items item
+        INNER JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
+        WHERE item.type = 'error' AND item.status = 'failed'
+          AND CASE WHEN json_valid(item.payload_json) THEN
+            json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            ELSE 0 END
+          AND json_extract(item.payload_json, '$.failure.causeUnread') = 1
+      `;
+      return yield* Effect.forEach(rows, ({ item_json, run_json }) =>
+        Effect.all({ item: decodeTurnItemPayload(item_json), run: decodeRunPayload(run_json) }),
+      ).pipe(
+        Effect.map((causes) =>
+          causes.flatMap(({ item, run }) => (item.type === "error" ? [{ item, run }] : [])),
+        ),
+      );
+    }).pipe(
+      Effect.withSpan("ProjectionStore.getUnreadLimitCauses"),
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
@@ -14069,6 +14119,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
+      getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),

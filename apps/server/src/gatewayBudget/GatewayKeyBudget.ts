@@ -42,27 +42,52 @@ function refusalSince(
   return latest && refusalOf(latest);
 }
 
+export type RefusalCause = Refusal | { readonly by: "unknown" } | { readonly by: "unread" };
+
+const UNKNOWN: RefusalCause = { by: "unknown" };
+const UNREAD: RefusalCause = { by: "unread" };
+
 export class GatewayKeyBudget extends Context.Reference<{
   readonly refusalOf: (
     gateway: GatewayAccess,
     model: string,
     askedAt: number,
   ) => Effect.Effect<Refusal | undefined>;
+  readonly causeOf: (
+    gateway: GatewayAccess,
+    model: string,
+    askedAt: number,
+  ) => Effect.Effect<RefusalCause>;
 }>("t3/gatewayBudget/GatewayKeyBudget", {
-  defaultValue: () => ({ refusalOf: () => Effect.undefined }),
+  defaultValue: () => ({
+    refusalOf: () => Effect.undefined,
+    causeOf: () => Effect.succeed(UNKNOWN),
+  }),
 }) {}
 
 export const layer = Layer.effect(
   GatewayKeyBudget,
   Effect.gen(function* () {
     const client = yield* GatewayBudgetClient.GatewayBudgetClient;
+    const read = Effect.fnUntraced(function* (
+      gateway: GatewayAccess,
+      model: string,
+      askedAt: number,
+    ) {
+      const status = yield* client.status(gateway);
+      return refusalSince(status, model, (yield* Clock.currentTimeMillis) - askedAt);
+    });
     return {
       refusalOf: Effect.fn("GatewayKeyBudget.refusalOf")(
-        function* (gateway, model, askedAt) {
-          const status = yield* client.status(gateway);
-          return refusalSince(status, model, (yield* Clock.currentTimeMillis) - askedAt);
-        },
+        read,
         Effect.orElseSucceed(() => undefined),
+      ),
+      causeOf: Effect.fn("GatewayKeyBudget.causeOf")(
+        read,
+        Effect.match({
+          onSuccess: (refusal) => refusal ?? UNKNOWN,
+          onFailure: ({ reason }) => (reason === "unreachable" ? UNREAD : UNKNOWN),
+        }),
       ),
     };
   }),

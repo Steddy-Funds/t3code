@@ -145,7 +145,7 @@ const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
 const STOPPED_BY_BUDGET =
-  "A budget stopped this thread. Raise that budget or let the thread go on, then move it.";
+  "A budget stopped this thread. Choose “Let it go on” or raise that budget, then move the thread.";
 
 const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;

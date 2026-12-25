@@ -12,7 +12,7 @@ export const usdText = (usd: number) =>
 export const timeText = (at: DateTime.Utc) =>
   `${DateTime.formatIso(at).slice(0, 16).replace("T", " ")} UTC`;
 
-export const lengthText = (ms: number) => {
+const lengthText = (ms: number) => {
   const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);

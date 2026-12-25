@@ -33,6 +33,7 @@ export interface BudgetCount {
   readonly unnamedAgents: number;
   readonly apps: ReadonlyArray<ThreadBudgetApp>;
   readonly machines: ReadonlyArray<MachineCost>;
+  readonly roots: ReadonlyArray<ThreadUsageService.ThreadUsageRoot>;
   readonly isPartial: boolean;
   readonly unpricedModels: ReadonlyArray<string>;
   readonly uncounted: ReadonlyArray<ThreadBudgetUncounted>;
@@ -48,35 +49,35 @@ export class BudgetCounting extends Context.Service<
 >()("t3/budget/BudgetCounting") {}
 
 export const budgetCountOf = ({
-  tree,
-  launched,
-  launchedPartial,
-  uncounted,
+  all,
+  missing,
   counted: [own, ...under],
   machines,
-}: ThreadUsageService.ThreadUsageTree): BudgetCount => {
-  const scopes = launched === null ? [tree] : [tree, launched];
-  const apps = ThreadUsageService.appsByLabel(scopes.flatMap((scope) => scope.apps ?? []));
+  roots,
+}: Pick<
+  ThreadUsageService.ThreadUsageTree,
+  "all" | "missing" | "counted" | "machines" | "roots"
+>): BudgetCount => {
+  const apps = all.apps ?? [];
   const agents = under.flatMap(({ title, ...agent }) =>
     title === undefined ? [] : [{ ...agent, title }],
   );
   return {
-    usedUsd: scopes.reduce((sum, { costUsd }) => sum + costUsd, 0),
+    usedUsd: all.costUsd,
     ownUsd: own?.usedUsd ?? 0,
     agents,
     unnamedAgents: under.length - agents.length,
     apps: apps.map(({ label, usd, calls }) => ({ label, usedUsd: usd, calls })),
     machines,
-    isPartial: launchedPartial || uncounted.length > 0,
+    roots,
+    isPartial: missing.length > 0,
     unpricedModels: [
       ...new Set([
-        ...scopes.flatMap(({ models }) =>
-          models.flatMap(({ model, costUsd }) => (costUsd === null ? [model] : [])),
-        ),
+        ...all.models.flatMap(({ model, costUsd }) => (costUsd === null ? [model] : [])),
         ...apps.flatMap(({ unpricedModels }) => unpricedModels),
       ]),
     ],
-    uncounted: uncounted.map(({ environmentId, label }) => ({ environmentId, label })),
+    uncounted: missing,
   };
 };
 

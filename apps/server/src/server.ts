@@ -310,6 +310,7 @@ import * as BudgetLinesHttp from "./budget/budgetLinesHttp.ts";
 import * as BudgetLinks from "./budget/BudgetLinks.ts";
 import * as BudgetMessages from "./budget/BudgetMessages.ts";
 import * as BudgetMoves from "./budget/BudgetMoves.ts";
+import * as RemoteSenders from "./budget/RemoteSenders.ts";
 import * as BudgetPauses from "./budget/BudgetPauses.ts";
 import * as BudgetQuickAction from "./budget/BudgetQuickAction.ts";
 import * as BudgetStore from "./budget/BudgetStore.ts";
@@ -1344,7 +1345,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(
-      PeerForwarding.layer,
+      PeerForwarding.layer.pipe(Layer.provide(RemoteSenders.layer)),
       PeerThreadRelay.layer,
       PeerMachineRelay.layer,
       PeerClientPairing.layer,

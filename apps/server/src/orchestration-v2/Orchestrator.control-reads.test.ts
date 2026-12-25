@@ -1961,7 +1961,10 @@ it.effect("a started thread has its budget from its first event, once per start"
       });
     const first = yield* start("budget:child");
     const created = first.storedEvents[0]!.event;
-    assert.equal(created.type === "thread.created" && created.payload.budget?.id, "budget:child");
+    assert.equal(
+      created.type === "thread.created" ? created.payload.budget?.id : undefined,
+      "budget:child",
+    );
     yield* start("budget:retried");
     const { subagents } = yield* projections.getThreadProjection(parentThreadId);
     assert.lengthOf(subagents, 1);

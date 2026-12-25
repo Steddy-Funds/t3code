@@ -1,0 +1,96 @@
+import {
+  type MailAlreadyClosedError,
+  type MailboxError,
+  MailboxNotAvailableError,
+  type MailboxSnapshot,
+  type MailClosedInput,
+  type MailClosedPage,
+  type MailDetail,
+  type MailDoneInput,
+  type MailFileHash,
+  type MailGuidelines,
+  type MailHasQuestionsError,
+  type MailHeldResult,
+  type MailId,
+  type MailInput,
+  type MailMessageId,
+  type MailMovedOnError,
+  type MailNotFoundError,
+  type MailReply,
+  type MailSeenInput,
+  type MailSurface,
+  type MailUndoInput,
+  type MailUndoTooLateError,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+export interface StoredMailFile {
+  readonly path: string;
+  readonly fileName: string;
+  readonly mimeType: string;
+}
+
+export interface UncheckedMailReply {
+  readonly mailId: MailId;
+  readonly messageId: MailMessageId;
+  readonly lastSeen: number;
+  readonly reply: MailReply;
+}
+
+export interface UncheckedMailReplies {
+  readonly mails: readonly [UncheckedMailReply, ...ReadonlyArray<UncheckedMailReply>];
+  readonly surface: MailSurface;
+}
+
+export class Mailbox extends Context.Service<
+  Mailbox,
+  {
+    readonly changes: Stream.Stream<MailboxSnapshot, MailboxError>;
+    readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
+    readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
+    readonly reply: (
+      input: UncheckedMailReplies,
+    ) => Effect.Effect<MailHeldResult, MailNotFoundError | MailMovedOnError | MailboxError>;
+    readonly done: (
+      input: MailDoneInput,
+    ) => Effect.Effect<
+      MailHeldResult,
+      | MailNotFoundError
+      | MailAlreadyClosedError
+      | MailMovedOnError
+      | MailHasQuestionsError
+      | MailboxError
+    >;
+    readonly undo: (
+      input: MailUndoInput,
+    ) => Effect.Effect<void, MailNotFoundError | MailUndoTooLateError | MailboxError>;
+    readonly opened: (
+      input: MailSeenInput,
+    ) => Effect.Effect<void, MailNotFoundError | MailboxError>;
+    readonly left: (input: MailSeenInput) => Effect.Effect<void, MailNotFoundError | MailboxError>;
+    readonly guidelines: Effect.Effect<MailGuidelines, MailboxError>;
+    readonly file: (input: {
+      readonly mailId: MailId;
+      readonly sha256: MailFileHash;
+    }) => Effect.Effect<StoredMailFile, MailNotFoundError | MailboxError>;
+  }
+>()("t3/mailbox/Mailbox") {}
+
+const notAvailable = (operation: string) => () =>
+  Effect.fail(new MailboxNotAvailableError({ operation }));
+
+export const layer = Layer.succeed(Mailbox, {
+  changes: Stream.fromEffect(notAvailable("mailbox.changes")()),
+  get: notAvailable("mailbox.get"),
+  closed: notAvailable("mailbox.closed"),
+  reply: notAvailable("mailbox.reply"),
+  done: notAvailable("mailbox.done"),
+  undo: notAvailable("mailbox.undo"),
+  opened: notAvailable("mailbox.opened"),
+  left: notAvailable("mailbox.left"),
+  guidelines: notAvailable("mailbox.guidelines")(),
+  file: notAvailable("mailbox.file"),
+});

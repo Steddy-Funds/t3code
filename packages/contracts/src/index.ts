@@ -88,6 +88,7 @@ export * from "./computeRpc.ts";
 export * from "./computeWorker.ts";
 export * from "./computeWorkspace.ts";
 export * from "./servedSites.ts";
+export * from "./mailbox.ts";
 export * from "./rpc.ts";
 export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";

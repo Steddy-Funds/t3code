@@ -132,6 +132,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
+  [WS_METHODS.mailboxDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxUndo]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxOpened]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxLeft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxPushSubscribe]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxPushUnsubscribe]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,

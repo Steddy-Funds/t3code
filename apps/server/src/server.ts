@@ -142,6 +142,8 @@ import * as PortScanner from "./preview/PortScanner.ts";
 import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
 import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
+import * as MailboxServices from "./mailbox/MailboxServices.ts";
+import * as MailLinkHttp from "./mailbox/mailLinkHttp.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
@@ -995,6 +997,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     HostedSiteComments.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
+  MailboxServices.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;
@@ -1177,6 +1180,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    MailLinkHttp.layer,
     ComputeHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

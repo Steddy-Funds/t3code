@@ -196,6 +196,12 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon";
+import {
+  STOPPED_BY_BUDGET_ABOVE,
+  ThreadBudgetChip,
+  ThreadBudgetPauseIcon,
+} from "./ThreadBudgetMark";
+import { useThreadBudgetMark } from "../../state/threadBudgets";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
@@ -1680,25 +1686,44 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const statusEntry = threadRowStatusLabel(status, {
+  const liveBudgetMark = useThreadBudgetMark(thread, status);
+  const budgetMark = props.preview ? null : liveBudgetMark;
+  const budgetStopLabel: StatusLabel | null =
+    budgetMark?.kind === "stopped" && budgetMark.takesStatus && !showsWoke
+      ? {
+          label: budgetMark.words,
+          icon: "pause.fill",
+          className: "text-warning-foreground",
+          iconTintClassName: "accent-warning-foreground",
+        }
+      : null;
+  const runStatusEntry = threadRowStatusLabel(status, {
     goalActive: thread.goal?.status === "active",
     // A completion read from rows that are still checking in can be old news.
     unread: isUnread && !syncing,
   });
+  const statusEntry = budgetStopLabel ?? runStatusEntry;
   const statusLabel =
-    (status === "waiting" ? waitingStatusLabel(thread, m) : undefined) ??
+    (status === "waiting" && budgetStopLabel === null
+      ? waitingStatusLabel(thread, m)
+      : undefined) ??
     (statusEntry && {
       ...statusEntry,
       label: statusEntry.label === null ? null : m(statusEntry.label),
     });
-  const recede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke: showsWoke,
-    isActive: false,
-    isSelected: selected,
-  });
-  const fadeCard = shouldFadeThreadRow({ status, selected });
+  const recede =
+    budgetStopLabel === null &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke: showsWoke,
+      isActive: false,
+      isSelected: selected,
+    });
+  const fadeCard =
+    budgetStopLabel === null &&
+    budgetMark?.kind !== "near" &&
+    shouldFadeThreadRow({ status, selected });
   const livePendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1740,10 +1765,27 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const budgetNote =
+    budgetMark === null || budgetStopLabel !== null
+      ? null
+      : budgetMark.kind === "stoppedAbove"
+        ? m(STOPPED_BY_BUDGET_ABOVE)
+        : budgetMark.words;
+  const rowAccessibilityLabel = [baseAccessibilityLabel, budgetNote, hostPressure?.title]
+    .filter(Boolean)
+    .join(", ");
+  const budgetTrailing =
+    budgetMark === null || budgetStopLabel !== null ? null : budgetMark.kind === "near" ? (
+      <ThreadBudgetChip words={budgetMark.words} selected={selected} />
+    ) : (
+      <ThreadBudgetPauseIcon
+        tintColorClassName={
+          selected
+            ? selectedThreadRowColors.mutedIconTintClassName
+            : rowAppearance.mutedIconTintClassName
+        }
+      />
+    );
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -2691,13 +2733,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       selected={selected}
       value={{
         kind: "run",
-        label: status === "waiting" ? waitingStatusLabel(thread, m) : statusEntry,
+        label:
+          status === "waiting" && budgetStopLabel === null
+            ? waitingStatusLabel(thread, m)
+            : statusEntry,
         timerStartedAt:
-          status === "preparing" || status === "working"
-            ? resolveThreadWorkingStartedAt(thread)
-            : status === "waiting"
-              ? (thread.latestRun?.completedAt ?? null)
-              : null,
+          budgetStopLabel !== null
+            ? null
+            : status === "preparing" || status === "working"
+              ? resolveThreadWorkingStartedAt(thread)
+              : status === "waiting"
+                ? (thread.latestRun?.completedAt ?? null)
+                : null,
       }}
     />
   ) : undefined;
@@ -2765,8 +2812,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           : null
       }
       topTrailing={
-        props.hasQueuedMessages || pinnedRow || hostPressure || parentLink ? (
+        props.hasQueuedMessages || pinnedRow || hostPressure || parentLink || budgetTrailing ? (
           <>
+            {budgetTrailing}
             {parentLink}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
@@ -3051,6 +3099,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               />
             ) : null}
           </View>
+          {budgetTrailing}
           {parentLink}
           {pinnedRow ? (
             <SymbolView

@@ -8305,6 +8305,8 @@
   "503fa95dd2751f9f": "Past due",
   "ed3604c14baa5c2c": "Out of budget",
   "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "48e23fa68262519e": "Stopped with the thread above.",
+  "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
   "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
   "e885333e4a220d54": [
     "Stopped with ",

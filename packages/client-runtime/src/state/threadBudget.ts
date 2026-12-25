@@ -1,6 +1,5 @@
 import {
   type EnvironmentId,
-  type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ServerConfig,
   type ThreadBudget,
@@ -32,6 +31,14 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { sameData } from "./sameData.ts";
+import {
+  type BudgetedThread,
+  budgetStopCause,
+  type ThreadBudgetStopReason,
+} from "./threadBudgetStop.ts";
+
+export { stopReason } from "./threadBudgetStop.ts";
+export type { BudgetedThread, ThreadBudgetStopReason };
 
 const NEAR_PERCENT = 90;
 const AGENTS_SHOWN = 4;
@@ -136,15 +143,6 @@ function sameOwners(left: ReadonlyMap<string, ThreadId>, right: ReadonlyMap<stri
   return true;
 }
 
-export type BudgetedThread = Pick<OrchestrationV2ThreadShell, "budget" | "budgetsAbove"> & {
-  readonly pause?:
-    | {
-        readonly causes: ReadonlyArray<{ readonly type: string; readonly id: string }>;
-      }
-    | null
-    | undefined;
-};
-
 export type ThreadBudgetStopped =
   | { readonly by: "own" }
   | { readonly by: "above"; readonly thread: ScopedThreadRef | null };
@@ -154,12 +152,11 @@ export function threadBudgetStopped(
   thread: BudgetedThread,
   owners: ReadonlyMap<string, ThreadId>,
 ): ThreadBudgetStopped | null {
-  const stoppedBy = (thread.pause?.causes ?? []).filter((cause) => cause.type === "budget");
-  if (stoppedBy.length === 0) return null;
-  const above = stoppedBy.find((cause) => cause.id !== thread.budget?.id);
-  if (above === undefined) return { by: "own" };
-  const from = thread.budgetsAbove?.find((budget) => budget.id === above.id)?.from;
-  const owner = owners.get(above.id);
+  const cause = budgetStopCause(thread);
+  if (cause === null) return null;
+  if (cause.by === "own") return { by: "own" };
+  const from = thread.budgetsAbove?.find((budget) => budget.id === cause.id)?.from;
+  const owner = owners.get(cause.id);
   return {
     by: "above",
     thread: from ?? (owner === undefined ? null : { environmentId, threadId: owner }),
@@ -196,6 +193,7 @@ export function threadBudgetView(
   budget: ThreadBudget,
   amounts: ThreadBudgetAmounts | null,
   nowMs: number,
+  { isSettled = false }: { readonly isSettled?: boolean } = {},
 ): ThreadBudgetView {
   const live = amounts?.budgetId === budget.id ? amounts : null;
   const usedUsd = live?.usedUsd ?? budget.usedUsd;
@@ -210,7 +208,7 @@ export function threadBudgetView(
           limitUsd: budget.usd,
           leftUsd: budget.usd - usedUsd,
           stopUsd: live?.stopUsd ?? null,
-          isNear: moneyPercent >= NEAR_PERCENT,
+          isNear: !isSettled && moneyPercent >= NEAR_PERCENT,
         };
   const startMs = DateTime.toEpochMillis(budget.startedAt);
   const dueMs = budget.dueAt === null ? null : DateTime.toEpochMillis(budget.dueAt);
@@ -227,11 +225,14 @@ export function threadBudgetView(
           at: budget.dueAt,
           leftMs: dueMs - nowMs,
           stopsThen: live?.stopAt != null,
-          isNear: duePercent >= NEAR_PERCENT,
+          isNear: !isSettled && duePercent >= NEAR_PERCENT,
         };
-  const isLate = due !== null && due.leftMs <= 0;
   const near =
-    isLate || (due?.isNear && duePercent > moneyPercent) ? "due" : money?.isNear ? "money" : null;
+    due?.isNear && (due.leftMs <= 0 || duePercent > moneyPercent)
+      ? "due"
+      : money?.isNear
+        ? "money"
+        : null;
   return { id: budget.id, usedUsd, isPartial, money, due, isHard: budget.hard, near };
 }
 
@@ -278,16 +279,6 @@ export function timeLeftWords(leftMs: number, resolve: M = mSource): string {
       );
 }
 
-export type ThreadBudgetStopReason = "outOfBudget" | "pastDue";
-
-export function stopReason(view: ThreadBudgetView): ThreadBudgetStopReason {
-  const { money, due } = view;
-  if (money === null) return "pastDue";
-  const isDueStop = due !== null && due.stopsThen && due.leftMs <= 0;
-  const isMoneyStop = money.stopUsd !== null && money.usedUsd >= money.stopUsd;
-  return isDueStop && !isMoneyStop ? "pastDue" : "outOfBudget";
-}
-
 export function stopReasonWords(reason: ThreadBudgetStopReason, resolve: M = mSource): string {
   return reason === "pastDue"
     ? resolve(msg({ context: "a thread stopped at its due date" })`Past due`)
@@ -314,17 +305,10 @@ export function stoppedAtMoneyWords(
 export const stoppedAtDueWords = (time: string, resolve: M = mSource) =>
   resolve(msg`Stopped at its due date, ${{ time }}`);
 
-export function whyStoppedWords(
-  view: ThreadBudgetView,
-  format: FormatMoment,
-  resolve: M = mSource,
-): string {
-  const { money, due } = view;
-  if (due !== null && (money === null || stopReason(view) === "pastDue")) {
-    return stoppedAtDueWords(momentOf(due.at, format), resolve);
-  }
-  return money === null ? "" : stoppedAtMoneyWords(money, resolve);
-}
+export const stoppedWithWords = (title: string | null, resolve: M = mSource) =>
+  title === null
+    ? resolve(msg("Stopped with the thread above."))
+    : resolve(msg`Stopped with ${{ thread: title }}.`);
 
 export function nearWords(view: ThreadBudgetView, resolve: M = mSource): string | null {
   if (view.near === "due" && view.due !== null) return timeLeftWords(view.due.leftMs, resolve);

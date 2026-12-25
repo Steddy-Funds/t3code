@@ -8475,6 +8475,8 @@
   "503fa95dd2751f9f": "Fuera de plazo",
   "ed3604c14baa5c2c": "Sin presupuesto",
   "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
   "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
   "e885333e4a220d54": [
     "Detenido con ",

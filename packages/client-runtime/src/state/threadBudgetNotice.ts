@@ -12,6 +12,17 @@ import {
 
 const TITLE_PLACE = "\uFFFC";
 
+export function threadBudgetNoticeOf(
+  item:
+    | { readonly type: string; readonly budget?: ThreadBudgetNotice | undefined }
+    | null
+    | undefined,
+): ThreadBudgetNotice | null {
+  return item?.type === "system_notice" || item?.type === "notification"
+    ? (item.budget ?? null)
+    : null;
+}
+
 export interface ThreadBudgetNoticeLine {
   readonly before: string;
   readonly link: { readonly title: string; readonly thread: ScopedThreadRef } | null;

@@ -8503,6 +8503,8 @@
   "503fa95dd2751f9f": "Frist vorbei",
   "ed3604c14baa5c2c": "Budget aufgebraucht",
   "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
+  "48e23fa68262519e": "Mit dem Thread darüber gestoppt.",
+  "477f02c1490be56c": ["Gestoppt mit ", ["thread"], "."],
   "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
   "e885333e4a220d54": [
     "Gestoppt: ",

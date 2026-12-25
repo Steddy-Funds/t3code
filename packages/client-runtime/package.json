@@ -1028,6 +1028,10 @@
       "types": "./src/state/threadBudget.ts",
       "default": "./src/state/threadBudget.ts"
     },
+    "./state/threadBudgetStop": {
+      "types": "./src/state/threadBudgetStop.ts",
+      "default": "./src/state/threadBudgetStop.ts"
+    },
     "./state/threadBudgetNotice": {
       "types": "./src/state/threadBudgetNotice.ts",
       "default": "./src/state/threadBudgetNotice.ts"

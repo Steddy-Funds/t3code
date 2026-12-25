@@ -25,8 +25,9 @@ import {
   threadBudgetView,
   timeLeftWords,
   whereItStopsWords,
-  whyStoppedWords,
+  type BudgetedThread,
 } from "./threadBudget.ts";
+import { resolveThreadListStatus } from "./threadStatus.ts";
 import { dueAsTyped, readTypedDue } from "./threadBudgetDue.ts";
 import { threadBudgetNoticeLine, threadBudgetNoticeText } from "./threadBudgetNotice.ts";
 
@@ -128,6 +129,11 @@ describe("the row's mark", () => {
     expect(due("2027-01-05T17:40:00Z", 700)).toBe("20m late");
   });
 
+  it("ends when the thread is settled", () => {
+    const late = budget({ dueAt: at("2027-01-05T17:40:00Z") });
+    expect(threadBudgetView(late, amounts(), NOW, { isSettled: true }).near).toBeNull();
+  });
+
   it("is never zero minutes late", () => {
     expect(timeLeftWords(0)).toBe("1m late");
   });
@@ -185,24 +191,30 @@ describe("a stopped thread", () => {
 
   it("says which of the two stopped it", () => {
     const dueAt = at("2027-01-05T17:30:00Z");
-    const byDue = threadBudgetView(
-      budget({ usd: null, dueAt }),
-      amounts({ stopUsd: null, stopAt: dueAt }),
-      NOW,
-    );
-    expect(stopReason(byDue)).toBe("pastDue");
-    expect(whyStoppedWords(byDue, clock)).toBe("Stopped at its due date, 17:30");
-    const byMoney = threadBudgetView(budget({ dueAt }), amounts({ usedUsd: 752 }), NOW);
-    expect(stopReason(byMoney)).toBe("outOfBudget");
-    expect(whyStoppedWords(byMoney, clock)).toBe(
-      "Stopped with $752 spent, 25% over its $600 budget",
-    );
-    expect(
-      whyStoppedWords(
-        threadBudgetView(budget({ hard: true }), amounts({ usedUsd: 600 }), NOW),
-        clock,
-      ),
-    ).toBe("Stopped with $600 spent of its $600 budget");
+    expect(stopReason(budget({ usd: null, dueAt }))).toBe("pastDue");
+    expect(stopReason(budget({ dueAt, usedUsd: 752 }))).toBe("outOfBudget");
+    const hard = { dueAt, hard: true };
+    expect(stopReason(budget({ ...hard, usedUsd: 200 }))).toBe("pastDue");
+    expect(stopReason(budget({ ...hard, usedUsd: 600 }))).toBe("outOfBudget");
+    expect(stopReason(budget({ ...hard, usedUsd: 600, wentOnTo: { usd: 750 } }))).toBe("pastDue");
+  });
+
+  it("has a status of its own, unless one above stopped it", () => {
+    const status = (source: BudgetedThread) =>
+      resolveThreadListStatus({
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        pendingSubagentRequest: null,
+        pendingGuestMessageCount: 0,
+        runtime: null,
+        blockedOnThreadWait: false,
+        connectionPhase: "connected",
+        remoteWorking: false,
+        source: { pendingRuntimeRequest: null, ...source },
+      });
+    expect(status({ budget: budget(), pause: cause(OWN) })).toBe("stopped");
+    expect(status({ budget: budget(), pause: cause(ABOVE) })).toBe("ready");
+    expect(status({ budget: budget() })).toBe("ready");
   });
 });
 

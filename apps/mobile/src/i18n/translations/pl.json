@@ -9237,6 +9237,8 @@
   "503fa95dd2751f9f": "Po terminie",
   "ed3604c14baa5c2c": "Budżet wyczerpany",
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
+  "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
+  "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
     "Zatrzymano: wydano ",

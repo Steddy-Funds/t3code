@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -56,9 +57,13 @@ import {
   customClaudeApiEndpointHost,
   discoverClaudeSkills,
   readClaudeSettingsEnv,
+  readClaudeSignInEnv,
 } from "./Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
-import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
+import type {
+  GatewayAccess,
+  ProviderWorkspaceSnapshot,
+} from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
   type ClaudeScopedLimitNames,
@@ -533,6 +538,22 @@ const readClaudeLaunchArgAuthEnv = Effect.fn("readClaudeLaunchArgAuthEnv")(funct
       return typeof entry === "string" ? [[name, entry]] : [];
     }),
   );
+});
+
+export const claudeGatewayAccess = Effect.fn("claudeGatewayAccess")(function* (
+  claudeSettings: ClaudeSettings,
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<GatewayAccess | undefined, never, FileSystem.FileSystem | Path.Path> {
+  const env = yield* readClaudeSignInEnv(
+    claudeSettings,
+    environment,
+    yield* readClaudeLaunchArgAuthEnv(claudeSettings),
+  );
+  const url = env.ANTHROPIC_BASE_URL?.trim();
+  const key = env.ANTHROPIC_AUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim();
+  return url && key && customClaudeApiEndpointHost(url)
+    ? { url, key: Redacted.make(key) }
+    : undefined;
 });
 
 const encodeClaudeProbeSettingsFile = Schema.encodeEffect(

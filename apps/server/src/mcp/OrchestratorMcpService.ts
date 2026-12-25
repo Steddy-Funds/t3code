@@ -3657,11 +3657,20 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
-      const runnable = providers.filter(
-        (provider) =>
-          enabledForCaller(provider) && orchestrationCapableInstanceIds.has(provider.instanceId),
+      // Snapshots list instances any project enables; delegate_task checks the caller's project.
+      const constraintsOf = ({ provider, refusals }: (typeof entries)[number]) => [
+        ...providerConstraints(
+          enabledForCaller(provider) ? provider : { ...provider, enabled: false },
+          orchestrationCapableInstanceIds.has(provider.instanceId),
+        ),
+        ...refusals,
+      ];
+      const usable = new Set(
+        entries
+          .filter((entry) => constraintsOf(entry).length === 0)
+          .map(({ provider }) => provider),
       );
-      const left = yield* usageLeft.ofInstances(runnable);
+      const left = yield* usageLeft.ofInstances([...usable]);
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3678,15 +3687,9 @@ const make = Effect.gen(function* () {
         interactionMode: limits.interactionMode,
         ...(left.length > 0 && { usageLeft: left }),
         modelsNote: MODELS_NOTE,
-        providers: entries.map(({ listed: entry, provider, refusals }) => {
-          // Snapshots list instances any project enables; delegate_task checks the caller's project.
-          const constraints = [
-            ...providerConstraints(
-              enabledForCaller(provider) ? provider : { ...provider, enabled: false },
-              orchestrationCapableInstanceIds.has(provider.instanceId),
-            ),
-            ...refusals,
-          ];
+        providers: entries.map((capability) => {
+          const { listed: entry, provider } = capability;
+          const constraints = constraintsOf(capability);
           const instanceOutage = provider.outages?.find(({ model }) => model === undefined);
           const canRun =
             constraints.length === 0 &&
@@ -3973,6 +3976,10 @@ const make = Effect.gen(function* () {
       if (input.newSandbox && workspaceStrategy?.type === "worktree")
         workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
+      const left = yield* usageLeft.ofModel(
+        providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
+        child.modelSelection,
+      );
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -4042,12 +4049,6 @@ const make = Effect.gen(function* () {
           const task = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          const left = yield* restore(
-            usageLeft.ofModel(
-              providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
-              child.modelSelection,
-            ),
-          );
           return {
             ...task,
             ...started,

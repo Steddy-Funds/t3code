@@ -863,6 +863,9 @@ const launchesThread = McpToolAccess.startsThreads(
                 }),
             ),
           );
+      const usageLeft =
+        initialMessage &&
+        (yield* (yield* UsageLeft.UsageLeft).ofModel(provider, start.modelSelection));
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -931,9 +934,6 @@ const launchesThread = McpToolAccess.startsThreads(
         !replaying && !result.resumed
           ? yield* newThreadFiles(projectId, strategy ?? { type: "root" }, place)
           : replayedFiles(result.projection.turnItems, fromRun);
-      const usageLeft =
-        initialMessage &&
-        (yield* (yield* UsageLeft.UsageLeft).ofModel(provider, thread.modelSelection));
       return {
         threadId: thread.id,
         link,

@@ -3908,11 +3908,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       readonly checkStart: DelegateLaunches.DelegateLaunches["Service"]["check"];
       readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
       readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
+      readonly signedOut?: ProviderInstanceId;
     }) => {
       const instanceIds = [
         codexInstanceId,
         ...Object.entries(options.runsChildrenOn ?? {}).flat(),
         spareInstanceId,
+        ...(options.signedOut ? [options.signedOut] : []),
       ].map((id) => ProviderInstanceId.make(id));
       return layerIsolatedMcpEnvironment({
         name: options.name,
@@ -3937,7 +3939,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const snapshot = providerSnapshot({ instanceId, driver, model: "gpt-5.4" });
           return {
             ...snapshot,
-            auth: { ...snapshot.auth, endpoint },
+            auth: {
+              ...snapshot.auth,
+              endpoint,
+              ...(instanceId === options.signedOut && { status: "unauthenticated" as const }),
+            },
             models: ["gpt-5.4", "gpt-5.5"].map((slug) => ({ ...snapshot.models[0]!, slug })),
             ...(options.shown?.[instanceId] && { outages: options.shown[instanceId] }),
           };
@@ -4258,7 +4264,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(started.usageLeft, `${spareInstanceId} gpt-5.5: 40% of the week left.`);
       }).pipe(
         Effect.provide(
-          layerOut({ name: "mcp-usage-left", ...outAt({}) }).pipe(
+          layerOut({
+            name: "mcp-usage-left",
+            signedOut: ProviderInstanceId.make("codex_signed_out"),
+            ...outAt({}),
+          }).pipe(
             Layer.provide(
               Layer.succeed(UsageLeft.UsageLeft, {
                 ofInstances: (providers) =>
@@ -4273,6 +4283,31 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ),
       ),
     );
+
+    it.effect("a start cut off while it asks what is left has started nothing", () => {
+      const asked = Deferred.makeUnsafe<void>();
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const start = yield* service.delegateTask(scope, task).pipe(Effect.forkChild);
+        yield* Deferred.await(asked);
+        yield* Fiber.interrupt(start);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.deepEqual(parent.subagents, []);
+      }).pipe(
+        Effect.provide(
+          layerOut({ name: "mcp-usage-left-cut-off", ...outAt({}) }).pipe(
+            Layer.provide(
+              Layer.succeed(UsageLeft.UsageLeft, {
+                ofInstances: () => Effect.succeed([]),
+                ofModel: () =>
+                  Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+            ),
+          ),
+        ),
+      );
+    });
 
     it.effect("capabilities say what is out, since when and why", () =>
       Effect.gen(function* () {

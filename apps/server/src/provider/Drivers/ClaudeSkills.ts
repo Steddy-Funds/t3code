@@ -4,14 +4,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 
-import type { GatewayAccess } from "@t3tools/provider-core/server/driver";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 
 import { claudeAccountConfigPath, readClaudeOauthAccount } from "../claudeResetCredits.ts";
@@ -806,41 +804,30 @@ const decodeSettingsEnv = Schema.decodeUnknownEffect(
   fromLenientJson(Schema.Struct({ env: Schema.optional(SettingsEnv) })),
 );
 
-const GatewaySignIn = Schema.Struct({
+const SignInEnv = Schema.Struct({
   ANTHROPIC_BASE_URL: Schema.optional(Schema.String),
   ANTHROPIC_AUTH_TOKEN: Schema.optional(Schema.String),
   ANTHROPIC_API_KEY: Schema.optional(Schema.String),
 });
-const decodeGatewaySignIn = Schema.decodeUnknownEffect(
-  fromLenientJson(Schema.Struct({ env: Schema.optional(GatewaySignIn) })),
+const decodeSignInEnv = Schema.decodeUnknownEffect(
+  fromLenientJson(Schema.Struct({ env: Schema.optional(SignInEnv) })),
 );
 
-const readSettingsEnv = Effect.fnUntraced(function* <A extends object, E>(
+const readEnvAt = Effect.fnUntraced(function* <A extends object, E>(
   decode: (contents: string) => Effect.Effect<{ readonly env?: A | undefined }, E>,
-  config: Pick<ClaudeSettings, "homePath">,
-  cwd: string | undefined,
-  environment: NodeJS.ProcessEnv,
+  settingsPaths: ReadonlyArray<string>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const platform = yield* HostProcess.Platform;
-  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
-  const settingsEnv: Partial<A> = {};
-  for (const settingsPath of claudeSettingsPaths(
-    path,
-    configDirPath,
-    undefined,
-    platform,
-    environment,
-  )) {
+  const env: Partial<A> = {};
+  for (const settingsPath of settingsPaths) {
     const contents = yield* fileSystem
       .readFileString(settingsPath)
       .pipe(Effect.orElseSucceed(() => undefined));
     if (contents === undefined) continue;
     const parsed = yield* decode(contents).pipe(Effect.orElseSucceed(() => undefined));
-    Object.assign(settingsEnv, parsed?.env);
+    Object.assign(env, parsed?.env);
   }
-  return settingsEnv;
+  return env;
 });
 
 /** The `env` values T3 Code reads from Claude's user and managed settings; later files win. */
@@ -849,20 +836,29 @@ export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
-  return yield* readSettingsEnv(decodeSettingsEnv, config, cwd, environment);
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
+  return yield* readEnvAt(
+    decodeSettingsEnv,
+    claudeSettingsPaths(path, configDirPath, undefined, platform, environment),
+  );
 });
 
-export const claudeGatewayAccess = Effect.fn("claudeGatewayAccess")(function* (
+export const readClaudeSignInEnv = Effect.fn("readClaudeSignInEnv")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   environment: NodeJS.ProcessEnv,
-): Effect.fn.Return<GatewayAccess | undefined, never, FileSystem.FileSystem | Path.Path> {
-  const settings = yield* readSettingsEnv(decodeGatewaySignIn, config, undefined, environment);
-  const env = { ...environment, ...settings };
-  const url = env.ANTHROPIC_BASE_URL?.trim();
-  const key = env.ANTHROPIC_AUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim();
-  return url && key && customClaudeApiEndpointHost(url)
-    ? { url, key: Redacted.make(key) }
-    : undefined;
+  launchArgEnv: typeof SignInEnv.Type,
+): Effect.fn.Return<typeof SignInEnv.Type, never, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment);
+  const user = yield* readEnvAt(decodeSignInEnv, [path.join(configDirPath, "settings.json")]);
+  const managed = yield* readEnvAt(
+    decodeSignInEnv,
+    claudeManagedSettingsPaths(path, platform, environment),
+  );
+  return { ...environment, ...user, ...launchArgEnv, ...managed };
 });
 
 const decodeSettingsRecord = Schema.decodeUnknownEffect(

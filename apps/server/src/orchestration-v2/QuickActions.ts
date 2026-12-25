@@ -11,10 +11,11 @@ import type {
 import { isSameOffer, isSameQuickAction, storedQuickActions } from "@t3tools/shared/quickActions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 
 export type QuickActionFrom =
   | { readonly type: "socket"; readonly offer: ThreadQuickActions }
-  | { readonly type: "mail"; readonly mailId: string; readonly key: string };
+  | { readonly type: "mail"; readonly mailId: string; readonly key: Redacted.Redacted };
 
 export interface QuickActionClick {
   readonly actionId: string;
@@ -53,7 +54,7 @@ export const QuickActionSourcesBeforeStored = Context.Reference<ReadonlyArray<Qu
 export interface MailSentFromHere {
   readonly origin: "t3" | "agent";
   readonly threadId: ThreadId;
-  readonly key: string;
+  readonly key: Redacted.Redacted;
   readonly actions: ReadonlyArray<ComposerAction>;
 }
 
@@ -96,7 +97,7 @@ export type QuickActionOutcome =
       readonly thread: OrchestrationV2AppThread;
       readonly action: QuickActionTaken;
     }
-  | { readonly type: "not-offered"; readonly offered: ThreadQuickActions | null };
+  | { readonly type: "not-offered" };
 
 export const takeQuickAction = Effect.fn("QuickActions.takeQuickAction")(function* <E, R>(input: {
   readonly command: MessageDispatchCommand;
@@ -119,7 +120,7 @@ export const takeQuickAction = Effect.fn("QuickActions.takeQuickAction")(functio
       break;
     }
   }
-  const notOffered = { type: "not-offered", offered } as const;
+  const notOffered = { type: "not-offered" } as const;
   const action = offered?.actions.find((candidate) => candidate.id === actionId);
   if (offered === null || action === undefined) return notOffered;
   if (!isSentByUser(command) || isSentForAnotherThread(command)) return notOffered;
@@ -132,7 +133,7 @@ export const takeQuickAction = Effect.fn("QuickActions.takeQuickAction")(functio
       mail === null ||
       mail.origin !== "t3" ||
       mail.threadId !== thread.id ||
-      mail.key !== from.key ||
+      Redacted.value(mail.key) !== Redacted.value(from.key) ||
       sentAction === undefined ||
       !isSameQuickAction(sentAction, action) ||
       (yield* input.mailWasUsed(from.mailId))

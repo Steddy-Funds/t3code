@@ -4,11 +4,11 @@ import type {
   ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
+import { utcMinuteText as timeText } from "@t3tools/shared/threadBudgetGoOn";
 import * as DateTime from "effect/DateTime";
 
 import type { LinkedCount } from "./budgetMachines.ts";
 import { sameTime } from "./budgetPolicy.ts";
-import { timeText } from "./budgetText.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
 export const viaOf = ({

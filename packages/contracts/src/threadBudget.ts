@@ -56,6 +56,7 @@ export const ThreadBudget = Schema.Struct({
   dueAt: Schema.NullOr(Time),
   hard: Schema.Boolean,
   wentOnTo: ThreadBudgetStop,
+  goOnTo: ForwardCompatibleOptional(ThreadBudgetStop),
   usedUsd: Usd,
   warnedPercent: ThreadBudgetWarnedPercent,
   linked: ForwardCompatibleArray(ThreadBudgetLinkedMachine),

@@ -33,7 +33,8 @@ export const t3CodeOrchestrationSections = (
 
 Ordinary coding tasks need no T3 tools.
 
-- Except one, in coding work too: before your final reply, if you changed something the user must weigh before it ships and could miss in review (a shared default, data model, public contract, behavior across callers, auth check), call \`flag_for_review\` on those lines, even when your reply says it too. Never for style, renames, tests or routine fixes.
+- Except two, in coding work too. Before your final reply, if you changed something the user must weigh before it ships and could miss in review (a shared default, data model, public contract, behavior across callers, auth check), call \`flag_for_review\` on those lines, even when your reply says it too. Never for style, renames, tests or routine fixes.
+- And before a final reply that asks the user to decide or approve something: offer the likely replies with \`t3_quick_actions\`, and still ask in the reply. Not for a question that needs their own words.
 - ${
     nativeSubagents
       ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.`

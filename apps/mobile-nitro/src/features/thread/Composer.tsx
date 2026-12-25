@@ -9,6 +9,8 @@ import {
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { isQuickActionStale } from "@t3tools/client-runtime/operations";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
@@ -30,11 +32,13 @@ import {
   type AssistantCitation,
   AuthOrchestrationOperateScope,
   type ChatAttachment,
+  type ComposerAction,
   type ComposerContextRecord,
   type OrchestrationMessageContext,
   type OrchestrationV2PromptSuggestion,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ScopedThreadRef,
+  type ThreadQuickActions,
 } from "@t3tools/contracts";
 import {
   collectAssistantCitations,
@@ -147,7 +151,7 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { sendMessage } from "../../state/threads.ts";
+import { type OfferedQuickAction, sendMessage } from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -180,7 +184,7 @@ import {
   startSideChat,
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
-import { ComposerActionRow, type ComposerActionRowProps } from "./ComposerActionRow.tsx";
+import { ComposerActionRow } from "./ComposerActionRow.tsx";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
@@ -593,7 +597,6 @@ export const Composer = memo(function Composer(props: {
   readonly workspaceMissing?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
-  readonly actionRow?: ComposerActionRowProps | undefined;
   readonly onFocusChange?: (focused: boolean) => void;
   /** An existing thread's run: Stop, Resume, the send-mode menu and approvals a send declines. */
   readonly run?: {
@@ -605,6 +608,8 @@ export const Composer = memo(function Composer(props: {
     readonly onResume: () => Promise<void>;
     /** The provider's predicted next prompt; a space typed into the empty composer inserts it. */
     readonly promptSuggestion: OrchestrationV2PromptSuggestion | null;
+    readonly quickActions: ThreadQuickActions | null;
+    readonly requestOpen: boolean;
   };
 }) {
   const theme = useTheme();
@@ -657,6 +662,8 @@ export const Composer = memo(function Composer(props: {
   // The handed-off text stays visible; this keeps it from being sent again or edited into the
   // stored draft, which the opened thread's composer reads.
   const [handingOff, setHandingOff] = useState(false);
+  const [clickingAction, setClickingAction] = useState(false);
+  const actionClick = useRef(false);
   const { followUpBehavior, composerEnterBehavior, rawAudioEnabled, dictationEnabled } =
     useAtomValue(preferencesAtom);
   // The draft's fitted text height, whether it has its own row above the controls (apps/mobile's
@@ -1061,11 +1068,34 @@ export const Composer = memo(function Composer(props: {
     config: picks.config,
     idle: controls?.busy !== true && (controls?.queuedCount ?? 0) === 0,
   });
-  const failureText = (cause: Cause.Cause<unknown>) => Cause.pretty(cause).split("\n")[0] ?? null;
+  const failureText = (cause: Cause.Cause<unknown>) => {
+    const error = Cause.squash(cause);
+    if (isQuickActionStale(error)) return errorDisplayMessage(error, m) ?? error.message;
+    return Cause.pretty(cause).split("\n")[0] ?? null;
+  };
+  const quickActions = canOperate || !connected ? (props.run?.quickActions ?? null) : null;
+  const canSendQuickAction =
+    sendOpen &&
+    connected &&
+    !dictating &&
+    !clickingAction &&
+    queuedEdit === null &&
+    props.run?.requestOpen === false;
+  const clickQuickAction = async (offer: ThreadQuickActions, action: ComposerAction) => {
+    if (actionClick.current) return;
+    actionClick.current = true;
+    setClickingAction(true);
+    try {
+      await send(undefined, { offer, action });
+    } finally {
+      actionClick.current = false;
+      setClickingAction(false);
+    }
+  };
 
   // Attachments upload with their progress in the strip, then leave the draft with the text.
-  const send = async (followUp?: ActiveTurnComposerAction) => {
-    if (!canSend || !attachmentsCurrent()) return;
+  const send = async (followUp?: ActiveTurnComposerAction, quickAction?: OfferedQuickAction) => {
+    if (!(quickAction ? canSendQuickAction : canSend) || !attachmentsCurrent()) return;
     setError(null);
     const sending = attachments;
     const typed = draftRef.current;
@@ -1082,6 +1112,7 @@ export const Composer = memo(function Composer(props: {
       props.run !== undefined &&
       props.onSend === undefined &&
       queuedEdit === null &&
+      quickAction === undefined &&
       approvals.length === 0;
     if (queuedEdit !== null && parseSideChatCommand(text)) {
       void showAlert(
@@ -1090,12 +1121,18 @@ export const Composer = memo(function Composer(props: {
       );
       return;
     }
-    if (local.offersUsageLimits && sending.length === 0 && isUsageLimitsCommand(text)) {
+    if (
+      quickAction === undefined &&
+      local.offersUsageLimits &&
+      sending.length === 0 &&
+      isUsageLimitsCommand(text)
+    ) {
       clearDraft();
       setUsageOpenedAt(Date.now());
       return;
     }
     if (
+      quickAction === undefined &&
       local.handlesFork &&
       sending.length === 0 &&
       records.length === 0 &&
@@ -1274,6 +1311,7 @@ export const Composer = memo(function Composer(props: {
     // A fresh session drops what a compaction would summarize; a picked follow-up mode sends as is.
     const compactFirst =
       !freshContext &&
+      quickAction === undefined &&
       approvals.length === 0 &&
       followUp === undefined &&
       compaction.compactsOnSend(reviewComments.text);
@@ -1288,6 +1326,7 @@ export const Composer = memo(function Composer(props: {
       ...(freshContext ? { freshContext: true } : {}),
       ...(compactFirst ? { compactFirst: true } : {}),
       modelSelection: picks.selection,
+      ...(quickAction ? { quickAction } : {}),
     });
     const failure =
       result === null
@@ -1750,9 +1789,13 @@ export const Composer = memo(function Composer(props: {
           {message}
         </Text>
       )}
-      {props.actionRow && props.actionRow.actions.length > 0 ? (
+      {quickActions ? (
         <View layout={{ gap: 8, paddingBottom: 2 }}>
-          <ComposerActionRow {...props.actionRow} />
+          <ComposerActionRow
+            actions={quickActions.actions}
+            onAction={(action) => void clickQuickAction(quickActions, action)}
+            disabled={!canSendQuickAction}
+          />
         </View>
       ) : null}
       <ComposerSurface radius={pillRadius}>

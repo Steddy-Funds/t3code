@@ -199,6 +199,12 @@ describe("RPC authorization scopes", () => {
     expect(mcpClientScopes("full-access")).not.toContain(AuthTerminalOperateScope);
   });
 
+  it("keeps a click on a quick action, which sends as the user, behind operate scope", () => {
+    expect(requiredScopeForRpcMethod(ORCHESTRATION_V2_WS_METHODS.sendQuickAction)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+  });
+
   it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
     for (const method of [

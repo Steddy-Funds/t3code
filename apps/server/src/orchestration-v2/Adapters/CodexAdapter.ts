@@ -9305,6 +9305,48 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ).pipe(Effect.raceFirst(Deferred.await(continuation.stop)));
         };
 
+        const loadOnKey = Effect.fn("CodexAdapter.loadOnKey")(function* (
+          nativeThreadId: string,
+          turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+        ) {
+          const loaded = loadedConfig.get(nativeThreadId);
+          if (loaded === undefined) return;
+          const keyConfig = yield* keyConfigOf(turnInput.runtimePolicy);
+          if (isSameKeyConfig(loaded.keyConfig, keyConfig)) return;
+          const { threadId } = turnInput;
+          if (yield* isProviderThreadBusy(turnInput.providerThread))
+            return yield* Effect.logWarning("A busy Codex thread keeps its key", { threadId });
+          const mcpServerNames = yield* readMcpServerNames(turnInput.runtimePolicy.cwd);
+          if (mcpServerNames === NO_CODEX_MCP_SERVER_NAMES)
+            return yield* Effect.logWarning(
+              "Codex's settings can't be read, so a thread keeps its key",
+              { threadId },
+            );
+          const closing = yield* unsubscribeNativeThread(nativeThreadId);
+          const closed = yield* Deferred.await(closing).pipe(Effect.timeoutOption("10 seconds"));
+          if (Option.isSome(closed)) loadedConfig.delete(nativeThreadId);
+          else
+            yield* Effect.logWarning("Codex kept a thread loaded, so it keeps its key", {
+              threadId,
+            });
+          yield* resumeNativeThread(nativeThreadId, mcpServerNames, {
+            excludeTurns: true,
+            ...codexThreadRuntimeParams({
+              guardEnv: guardEnvironment.env(),
+              backgroundCompaction: yield* backgroundCompactionEnabled,
+              lateBackgroundCompaction: supportsCompactionThreshold,
+              threadId,
+              mcpSession: yield* readMcpSession(threadId),
+              mcpServerNames,
+              keyConfig,
+              reasoningEffort: codexReasoningEffort(
+                adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
+                turnInput.modelSelection,
+              ),
+            }),
+          }).pipe(withAppServerDeadline("thread/resume"));
+        });
+
         const prepareNativeTurn = Effect.fn("CodexAdapter.prepareNativeTurn")(
           function* (
             threadId: string,
@@ -9344,35 +9386,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
             const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
+            yield* loadOnKey(threadId, turnInput);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
             // Reloading without the server list would lose the user's disabled MCP overrides.
-            const keyConfig = yield* keyConfigOf(turnInput.runtimePolicy);
-            const changesKey =
-              pinned !== undefined &&
-              mcpServerNames !== undefined &&
-              !isSameKeyConfig(pinned.keyConfig, keyConfig) &&
-              !(yield* isProviderThreadBusy(turnInput.providerThread));
             if (
               pinned !== undefined &&
               mcpServerNames !== undefined &&
-              (changesKey ||
-                pinned.backgroundCompaction !== asyncCompaction ||
+              (pinned.backgroundCompaction !== asyncCompaction ||
                 [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
             ) {
               // Only a fresh load drops the removed server's override or changes async compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
-              const closing = yield* unsubscribeNativeThread(threadId);
-              const isStillLoaded =
-                changesKey &&
-                Option.isNone(
-                  yield* Deferred.await(closing).pipe(Effect.timeoutOption("10 seconds")),
-                );
-              if (isStillLoaded)
-                yield* Effect.logWarning("Codex kept a thread loaded, so it keeps its key", {
-                  threadId: turnInput.threadId,
-                });
-              else loadedConfig.delete(threadId);
+              yield* unsubscribeNativeThread(threadId);
+              loadedConfig.delete(threadId);
               yield* resumeNativeThread(threadId, mcpServerNames, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
@@ -9382,7 +9409,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId: turnInput.threadId,
                   mcpSession,
                   mcpServerNames,
-                  keyConfig,
+                  keyConfig: pinned.keyConfig,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
@@ -10235,6 +10262,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           compactThread: Effect.fn("CodexAdapter.compactThread")(
             function* (turnInput) {
               const threadId = yield* getNativeThreadId(turnInput.providerThread);
+              yield* loadOnKey(threadId, turnInput);
               yield* Ref.update(pendingRootTurns, (current) =>
                 new Map(current).set(threadId, { turnInput }),
               );

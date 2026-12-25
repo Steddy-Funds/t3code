@@ -130,7 +130,7 @@ it.effect("each group of logins behind a gateway is a line, once for all who use
   );
 });
 
-it.effect("what nobody could read is never a number", () => {
+it.effect("what nobody could read is no number, and no logins are no line", () => {
   const { asked } = usageLeftAt({
     antigravity: undefined,
     claude: { ...claudeWeek, left_percent: 40, read: 2, next_reset_at: null },
@@ -144,7 +144,6 @@ it.effect("what nobody could read is never a number", () => {
         "Gemini: how much is left isn't known.",
         "Claude: 40% of the week left over the 2 of 3 logins that could be read.",
         "GPT: how much is left isn't known.",
-        "other: no login can be used now.",
       ]);
     }),
   );

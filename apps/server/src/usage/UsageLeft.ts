@@ -43,16 +43,18 @@ const gatewayPools = new Map([
 const instanceName = ({ displayName, driver }: ServerProvider) => displayName ?? driver;
 
 function poolsAt(gateway: string, { providers }: GatewayBudgetsOn): ReadonlyArray<Pool> {
-  return providers.map(({ provider, week }) => ({
-    id: `${gateway}\0${provider}`,
-    period: "week",
-    ...(gatewayPools.get(provider) ?? { name: provider, models: /(?!)/u }),
-    leftPercent: week?.left_percent ?? null,
-    logins: week?.logins ?? 1,
-    read: week?.read ?? 0,
-    resetsAt: week?.next_reset_at?.epochMilliseconds ?? null,
-    usedUpUntil: week?.used_up_until?.epochMilliseconds ?? null,
-  }));
+  return providers
+    .filter(({ week }) => week?.logins !== 0)
+    .map(({ provider, week }) => ({
+      id: `${gateway}\0${provider}`,
+      period: "week",
+      ...(gatewayPools.get(provider) ?? { name: provider, models: /(?!)/u }),
+      leftPercent: week?.left_percent ?? null,
+      logins: week?.logins ?? 1,
+      read: week?.read ?? 0,
+      resetsAt: week?.next_reset_at?.epochMilliseconds ?? null,
+      usedUpUntil: week?.used_up_until?.epochMilliseconds ?? null,
+    }));
 }
 
 function ownPool(provider: ServerProvider, now: number): Pool {
@@ -93,7 +95,6 @@ function lineOf(pool: Pool, now: number) {
   const { name, period, leftPercent, logins, read, resetsAt, usedUpUntil } = pool;
   if (usedUpUntil !== null && usedUpUntil > now)
     return `${name}: used up until ${utc(usedUpUntil)}.`;
-  if (logins === 0) return `${name}: no login can be used now.`;
   if (leftPercent === null) return `${name}: how much is left isn't known.`;
   const left = leftPercent > 0 && leftPercent < 1 ? "less than 1%" : `${Math.round(leftPercent)}%`;
   const over =

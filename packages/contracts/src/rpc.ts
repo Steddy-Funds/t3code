@@ -2758,6 +2758,12 @@ const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2SendQuickActionRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.sendQuickAction, {
+  payload: OrchestrationV2RpcSchemas.sendQuickAction.input,
+  success: OrchestrationV2RpcSchemas.sendQuickAction.output,
+  error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetTurnDiffRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnDiff, {
   payload: OrchestrationV2RpcSchemas.getTurnDiff.input,
   success: OrchestrationV2RpcSchemas.getTurnDiff.output,
@@ -3562,6 +3568,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeThreadBudgetsRpc,
   WsSubscribeMachineProcessesRpc,
   WsOrchestrationV2DispatchCommandRpc,
+  WsOrchestrationV2SendQuickActionRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,

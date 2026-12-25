@@ -46,6 +46,9 @@ function sourceSurfaceLabel(item: UnsignedMessageSummary, gt: ReturnType<typeof 
 export function IdentityUnsignedMessagesView({
   items,
   isLoading,
+  hasError,
+  onLoadMore,
+  writable,
   canSignOnThisDevice,
   defaultKey,
   onBack,
@@ -53,6 +56,9 @@ export function IdentityUnsignedMessagesView({
 }: {
   readonly items: ReadonlyArray<UnsignedMessageSummary>;
   readonly isLoading: boolean;
+  readonly hasError: boolean;
+  readonly onLoadMore: (() => void) | undefined;
+  readonly writable: ReadonlySet<EnvironmentId>;
   readonly canSignOnThisDevice: boolean;
   readonly defaultKey: DesktopSigningKeyInfo | null;
   readonly onBack: () => void;
@@ -99,13 +105,18 @@ export function IdentityUnsignedMessagesView({
         {headerStatus}
       </div>
 
+      {hasError ? (
+        <div role="alert" className="px-4 text-sm text-destructive">
+          <T>Could not load unsigned messages</T>
+        </div>
+      ) : null}
       {isLoading && grouped.length === 0 ? (
         <SettingsSection title={gt`Unsigned messages`}>
           <div className={`${ITEM_ROW_CLASSNAME} text-sm text-muted-foreground`}>
             <T>Loading</T>
           </div>
         </SettingsSection>
-      ) : grouped.length === 0 ? (
+      ) : grouped.length === 0 && !hasError ? (
         <SettingsSection title={gt`Unsigned messages`}>
           <div className={`${ITEM_ROW_CLASSNAME} text-sm text-muted-foreground`}>
             <T>No unsigned messages</T>
@@ -123,7 +134,9 @@ export function IdentityUnsignedMessagesView({
                   className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between`}
                 >
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="truncate text-sm text-foreground">{item.text}</p>
+                    <p className="whitespace-pre-wrap wrap-anywhere text-sm text-foreground">
+                      {item.text}
+                    </p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <button
                         type="button"
@@ -137,7 +150,9 @@ export function IdentityUnsignedMessagesView({
                       <span>{formatShortTimestamp(item.sentAt, timestampFormat)}</span>
                     </div>
                   </div>
-                  {canSignOnThisDevice && defaultKey !== null ? (
+                  {canSignOnThisDevice &&
+                  defaultKey !== null &&
+                  writable.has(item.environmentId) ? (
                     <div className="flex shrink-0 items-center">
                       <Button
                         size="xs"
@@ -156,6 +171,14 @@ export function IdentityUnsignedMessagesView({
           </SettingsSection>
         ))
       )}
+      {onLoadMore ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isLoading}
+          onClick={onLoadMore}
+        >{gt`Load more`}</Button>
+      ) : null}
     </SettingsPageContainer>
   );
 }

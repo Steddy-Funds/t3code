@@ -1909,9 +1909,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Your keys"),
     to: "/settings/identity",
     searchTerms: [
-      msg(
-        "identity signing key pgp gpg github fingerprint create replace remove default project key",
-      ),
+      msg("identity signing key pgp gpg github fingerprint create remove default project key"),
     ],
   },
   {

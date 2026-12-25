@@ -82,7 +82,9 @@ export function PinKeysDialog({
   recovery,
   submitting,
   onConfirm,
+  retryLocalPin,
 }: {
+  readonly retryLocalPin?: (() => void) | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly keys: ReadonlyArray<DesktopSigningKeyInfo>;
@@ -104,7 +106,6 @@ export function PinKeysDialog({
     if (machine.pinState.kind === "not_pinned") return true;
     if (machine.pinState.kind === "error" && machine.pinState.retryable) return true;
     if (recovery && machine.pinState.kind === "different_key") return true;
-    if (recovery && machine.pinState.kind === "pinned") return true;
     return false;
   };
 
@@ -125,6 +126,8 @@ export function PinKeysDialog({
 
   const machineReason = (state: MachinePinState): string | null => {
     switch (state.kind) {
+      case "unavailable":
+        return gt`Roster unavailable`;
       case "offline":
         return gt`Offline`;
       case "too_old":
@@ -134,7 +137,7 @@ export function PinKeysDialog({
       case "different_key":
         return recovery ? null : gt`Pinned to another key`;
       case "pinned":
-        return recovery ? null : gt`Pinned`;
+        return gt`Pinned`;
       case "behind":
         return gt`Pinned`;
       case "loading":
@@ -155,14 +158,24 @@ export function PinKeysDialog({
   )}`;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{recovery ? <T>Pin a new key</T> : <T>Pin your keys</T>}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            {recovery ? (
+            {retryLocalPin ? (
+              <p role="alert" className="text-sm text-destructive">
+                <T>This Mac doesn’t have the key yet.</T>
+              </p>
+            ) : null}
+            {recovery && !retryLocalPin ? (
               <p className="text-sm text-muted-foreground">
                 <T>Re-pinning by hand records a recovery break in each machine’s key log.</T>
               </p>
@@ -200,7 +213,7 @@ export function PinKeysDialog({
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Checkbox
                         checked={checked}
-                        disabled={!eligible || submitting}
+                        disabled={!eligible || submitting || retryLocalPin !== undefined}
                         onCheckedChange={(next) =>
                           toggleMachine(machine.environmentId, next === true)
                         }
@@ -238,11 +251,11 @@ export function PinKeysDialog({
             <T>Cancel</T>
           </DialogClose>
           <Button
-            disabled={chosenIds.length === 0 || submitting}
-            onClick={() => onConfirm(chosenIds, recovery)}
+            disabled={(!retryLocalPin && chosenIds.length === 0) || submitting}
+            onClick={() => (retryLocalPin ? retryLocalPin() : onConfirm(chosenIds, recovery))}
           >
             {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
-            {confirmLabel}
+            {retryLocalPin ? <T>Try again</T> : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -254,27 +267,22 @@ export function AddKeyDialog({
   open,
   onOpenChange,
   existingGitHubs,
-  replacingGitHub,
   submitting,
   onSubmit,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly existingGitHubs: ReadonlySet<string>;
-  readonly replacingGitHub: string | null;
   readonly submitting: boolean;
   readonly onSubmit: (input: { readonly person: string; readonly github: string }) => void;
 }) {
   const gt = useGT();
-  const [github, setGitHub] = useState(replacingGitHub ?? "");
+  const [github, setGitHub] = useState("");
   const [person, setPerson] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const normalized = normalizeGitHubUsername(github);
-  const duplicate =
-    replacingGitHub === null &&
-    normalized.length > 0 &&
-    existingGitHubs.has(normalized.toLowerCase());
+  const duplicate = normalized.length > 0 && existingGitHubs.has(normalized.toLowerCase());
 
   const handleSubmit = () => {
     if (!isValidGitHubUsername(normalized)) {
@@ -299,7 +307,7 @@ export function AddKeyDialog({
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
-            {replacingGitHub !== null ? <T>Replace signing key</T> : <T>Add signing key</T>}
+            <T>Add signing key</T>
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
@@ -312,7 +320,7 @@ export function AddKeyDialog({
                 <Input
                   id="identity-add-key-github"
                   value={github}
-                  disabled={replacingGitHub !== null || submitting}
+                  disabled={submitting}
                   aria-invalid={fieldError !== null}
                   placeholder={gt`GitHub username`}
                   onChange={(event) => {
@@ -375,7 +383,7 @@ export function AddKeyDialog({
             onClick={handleSubmit}
           >
             {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
-            {replacingGitHub !== null ? <T>Replace key</T> : <T>Create signing key</T>}
+            <T>Create signing key</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -387,6 +395,8 @@ export function RemoveKeyDialog({
   keyInfo,
   projectNames,
   fallbackKeyGitHub,
+  lastPinned,
+  error,
   submitting,
   onOpenChange,
   onConfirm,
@@ -394,12 +404,19 @@ export function RemoveKeyDialog({
   readonly keyInfo: DesktopSigningKeyInfo | null;
   readonly projectNames: ReadonlyArray<string>;
   readonly fallbackKeyGitHub: string | null;
+  readonly lastPinned: boolean;
+  readonly error: string | null;
   readonly submitting: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onConfirm: (key: DesktopSigningKeyInfo) => void;
 }) {
   return (
-    <AlertDialog open={keyInfo !== null} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={keyInfo !== null}
+      onOpenChange={(open) => {
+        if (!submitting) onOpenChange(open);
+      }}
+    >
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -407,7 +424,13 @@ export function RemoveKeyDialog({
           </AlertDialogTitle>
           {keyInfo !== null ? (
             <AlertDialogDescription>
-              <T>Messages it signed stay signed.</T>
+              <T>Earlier signatures stay valid. Messages show that the key was removed later.</T>
+              {lastPinned ? (
+                <>
+                  {" "}
+                  <T>You’ll need to pin a new key by hand on each machine.</T>
+                </>
+              ) : null}
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
@@ -444,6 +467,11 @@ export function RemoveKeyDialog({
             </dl>
           </div>
         ) : null}
+        {error ? (
+          <p role="alert" className="px-6 text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" disabled={submitting} />}>
             <T>Cancel</T>
@@ -456,7 +484,7 @@ export function RemoveKeyDialog({
             }}
           >
             {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
-            <T>Remove key</T>
+            {error ? <T>Try again</T> : <T>Remove key</T>}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -625,7 +653,7 @@ export function AddPersonDialog({
       return;
     }
     const signingCandidates = result.keys.filter((candidate) => candidate.canSign);
-    const usable = signingCandidates.length > 0 ? signingCandidates : result.keys;
+    const usable = signingCandidates;
     if (usable.length === 0) {
       setFoundKeys([]);
       setSelectedFingerprint(null);
@@ -766,6 +794,9 @@ export function AddPersonDialog({
                       placeholder={gt`GitHub username`}
                       onChange={(event) => {
                         setUsername(event.currentTarget.value);
+                        setFoundKeys([]);
+                        setSelectedFingerprint(null);
+                        setPersonName("");
                         setLookupError(null);
                       }}
                       onKeyDown={(event) => {
@@ -863,6 +894,10 @@ export function AddPersonDialog({
                           <T>Signed with</T>
                         </span>
                         <Select
+                          items={localKeys.map((key) => ({
+                            value: key.fingerprint,
+                            label: key.github,
+                          }))}
                           value={signingFingerprint}
                           onValueChange={(value) => {
                             if (typeof value === "string") setSigningFingerprint(value);

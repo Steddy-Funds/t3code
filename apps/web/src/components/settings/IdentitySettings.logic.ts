@@ -1,5 +1,6 @@
 import {
   isManagedSettingPath,
+  type DesktopIdentityBridge,
   type DesktopSigningKeyInfo,
   type EnvironmentId,
   type IdentityRosterSnapshot,
@@ -53,9 +54,9 @@ export function isValidGitHubUsername(value: string): boolean {
 
 export function rosterEntryKey(entry: RosterEntry): string {
   if (entry.armored !== null) {
-    return `${entry.kind}:${entry.createdAt}:${entry.signedBy}:${entry.armored.slice(0, 48)}`;
+    return `${entry.kind}:${entry.createdAt}:${entry.signedBy}:${entry.armored}`;
   }
-  return `pin:${entry.createdAt}:${entry.publicKey.slice(0, 48)}`;
+  return `pin:${entry.createdAt}:${entry.publicKey}`;
 }
 
 export function isSignedRosterEntry(entry: RosterEntry): entry is SignedRosterEntry {
@@ -67,6 +68,72 @@ export function activeRosterKeys(
 ): ReadonlyArray<RosterKey> {
   if (snapshot === null) return [];
   return snapshot.keys.filter((key) => key.removedAt === undefined);
+}
+
+export function trustsKey(roster: IdentityRosterSnapshot | null, fingerprint: string) {
+  return activeRosterKeys(roster).some(
+    (key) => normalizeFingerprint(key.fingerprint) === normalizeFingerprint(fingerprint),
+  );
+}
+
+export function signerForRoster(
+  roster: IdentityRosterSnapshot | null,
+  keys: readonly DesktopSigningKeyInfo[],
+) {
+  return keys.find((key) => trustsKey(roster, key.fingerprint));
+}
+
+export function savedRemovals(roster: IdentityRosterSnapshot) {
+  return roster.log.filter(
+    (entry): entry is SignedRosterEntry =>
+      isSignedRosterEntry(entry) &&
+      entry.kind === "key-remove" &&
+      roster.keys.some(
+        (key) =>
+          key.removedAt === entry.createdAt &&
+          normalizeFingerprint(key.fingerprint) === normalizeFingerprint(entry.signedBy) &&
+          key.publicKey.trim() === entry.publicKey.trim(),
+      ),
+  );
+}
+
+export async function removeSigningKey(
+  bridge: Pick<
+    DesktopIdentityBridge,
+    "getLocalRoster" | "signRosterEntry" | "syncLocalRoster" | "deleteKey"
+  >,
+  key: DesktopSigningKeyInfo,
+  rosters: readonly (IdentityRosterSnapshot | null)[],
+  deliver: (entry: SignedRosterEntry) => Promise<void>,
+  failure: string,
+) {
+  const local = await bridge.getLocalRoster();
+  if ([local, ...rosters].some((roster) => roster === null || trustsKey(roster, key.fingerprint))) {
+    let removal = savedRemovals(local).find(
+      (entry) => normalizeFingerprint(entry.signedBy) === normalizeFingerprint(key.fingerprint),
+    );
+    if (!removal) {
+      const signed = await bridge.signRosterEntry({
+        kind: "key-remove",
+        person: key.person,
+        github: [key.github],
+        role: "person",
+        publicKey: key.publicKey,
+        signingFingerprint: key.fingerprint,
+      });
+      if (signed.is !== "signed")
+        throw new Error(signed.is === "failed" ? signed.message : failure);
+      const saved = await bridge.syncLocalRoster([signed.entry]);
+      removal = savedRemovals(saved).find(
+        (entry) =>
+          entry.armored === signed.entry.armored &&
+          normalizeFingerprint(entry.signedBy) === normalizeFingerprint(key.fingerprint),
+      );
+      if (!removal) throw new Error(failure);
+    }
+    await deliver(removal);
+  }
+  return bridge.deleteKey(key.fingerprint);
 }
 
 export function removedRosterKeys(
@@ -105,6 +172,7 @@ export function missingSignedEntriesForRoster(
 }
 
 export type MachinePinState =
+  | { readonly kind: "unavailable" }
   | { readonly kind: "loading" }
   | { readonly kind: "offline" }
   | { readonly kind: "too_old" }
@@ -116,6 +184,8 @@ export type MachinePinState =
   | { readonly kind: "error"; readonly message: string; readonly retryable: boolean };
 
 export type SignedOnlyLockReason =
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "loading" }
   | { readonly kind: "managed"; readonly organization: string }
   | { readonly kind: "offline" }
   | { readonly kind: "too_old" }
@@ -145,7 +215,12 @@ export function classifySignedOnlyLock(input: {
   readonly canWriteSettings: boolean;
   readonly managedPolicy: ManagedPolicySummary | undefined;
   readonly roster: IdentityRosterSnapshot | null;
+  readonly rosterLoading?: boolean;
 }): SignedOnlyLockReason {
+  if (input.connected && input.supportsSignedMessages) {
+    if (input.roster === null) return { kind: input.rosterLoading ? "loading" : "unavailable" };
+    if (activeRosterKeys(input.roster).length === 0) return { kind: "roster_empty" };
+  }
   if (
     input.managedPolicy !== undefined &&
     isManagedSettingPath(input.managedPolicy, "signedMessagesOnly")
@@ -155,21 +230,22 @@ export function classifySignedOnlyLock(input: {
   if (!input.connected) return { kind: "offline" };
   if (!input.supportsSignedMessages) return { kind: "too_old" };
   if (!input.canWriteSettings) return { kind: "no_permission" };
-  if (activeRosterKeys(input.roster).length === 0) return { kind: "roster_empty" };
+
   return null;
 }
 
 export function classifyMachinePinState(input: MachineIdentityInput): MachinePinState {
   if (!input.connected) return { kind: "offline" };
   if (!input.supportsSignedMessages) return { kind: "too_old" };
-  if (input.pinError !== null) {
-    return { kind: "error", message: input.pinError, retryable: true };
-  }
-  if (input.rosterLoading && input.roster === null) return { kind: "loading" };
+
+  if (input.roster === null) return { kind: input.rosterLoading ? "loading" : "unavailable" };
 
   const activeKeys = activeRosterKeys(input.roster);
   if (activeKeys.length === 0) {
-    return input.canPin ? { kind: "not_pinned" } : { kind: "no_permission" };
+    if (!input.canPin) return { kind: "no_permission" };
+    if (input.roster.log.length > 0) return { kind: "different_key", pinnedFingerprints: [] };
+    if (input.pinError !== null) return { kind: "error", message: input.pinError, retryable: true };
+    return { kind: "not_pinned" };
   }
 
   if (input.localKeyFingerprints.size > 0) {
@@ -177,6 +253,7 @@ export function classifyMachinePinState(input: MachineIdentityInput): MachinePin
       input.localKeyFingerprints.has(normalizeFingerprint(key.fingerprint)),
     );
     if (!matchesLocalKey) {
+      if (!input.canPin) return { kind: "no_permission" };
       return {
         kind: "different_key",
         pinnedFingerprints: activeKeys.map((key) => normalizeFingerprint(key.fingerprint)),
@@ -221,6 +298,11 @@ export interface AggregatedRosterPerson {
   readonly publicKey: string;
   readonly pinnedAt: string;
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly missing: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly signingFingerprint: string | undefined;
+  }>;
 }
 
 export interface AggregatedRemovedKey {
@@ -347,10 +429,23 @@ export function aggregateRosterPeople(input: {
     }
   }
 
+  const pinned = input.machineRosters.flatMap(({ environmentId, label, snapshot }) => {
+    const active = activeRosterKeys(snapshot);
+    if (active.length === 0) return [];
+    const signingFingerprint = active.find((key) =>
+      input.ownFingerprints.has(normalizeFingerprint(key.fingerprint)),
+    )?.fingerprint;
+    return [{ environmentId, label, signingFingerprint }];
+  });
   return {
-    people: [...peopleByFp.values()].toSorted((left, right) =>
-      left.person.localeCompare(right.person),
-    ),
+    people: [...peopleByFp.values()]
+      .map((person) => ({
+        ...person,
+        missing: pinned.filter(
+          ({ environmentId }) => !person.environmentIds.includes(environmentId),
+        ),
+      }))
+      .toSorted((left, right) => left.person.localeCompare(right.person)),
     ownRosterKeys: [...ownByFp.values()],
     removed: [...removedByFp.values()].toSorted((left, right) =>
       right.removedAt.localeCompare(left.removedAt),

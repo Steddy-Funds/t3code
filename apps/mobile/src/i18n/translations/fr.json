@@ -2874,6 +2874,10 @@
     " suivi de l’ID de l’issue et d’une courte description."
   ],
   "4852645639b5285a": "Save instructions",
+  "5db66669281bb645": "Liste des clés indisponible",
+  "3fa8f2db539948b2": "Chargement",
+  "050c2bdff0e2df26": "Épinglez d’abord une clé ici",
+  "4d31937626456359": "Autorisation manquante pour modifier les paramètres",
   "2766377be360c044": "Impossible d’enregistrer les paramètres",
   "1a4a8e845b1c3a17": "Sélectionnez un projet qui a un checkout dans un environnement connecté.",
   "fcfd9931dae568c4": "Connectez un environnement pour modifier ses paramètres.",
@@ -2895,6 +2899,7 @@
   "5930c9e40418961b": "Tâches des agents sur la machine",
   "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
   "6e01051c277edcf0": "Affichage progressif des réponses",
+  "a2882a3d64b43fcd": "Signés uniquement",
   "080216bcb7953282": "Navigateur d’aperçu",
   "cc274ca68179cb42": "Accès des agents au navigateur",
   "f10b70ce3d236ea6": "Autorise les agents à utiliser le navigateur d’aperçu intégré.",

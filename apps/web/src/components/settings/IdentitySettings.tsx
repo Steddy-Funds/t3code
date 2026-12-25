@@ -17,9 +17,11 @@ import {
   type GitHubGpgKey,
   type IdentityRosterSnapshot,
   type ProjectId,
+  type PinnedRosterEntry,
   type SignedRosterEntry,
   type SignedStatement,
   type UnsignedMessageSummary,
+  type UnsignedMessagesPage,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import {
@@ -37,7 +39,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { useCopyToClipboard, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
@@ -46,6 +48,7 @@ import { environmentIdsKey } from "../../state/environmentAtomList";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import {
   identityEnvironment,
+  loadUnsignedPage,
   identityRostersAtom,
   identityUnsignedMessagesAtom,
   readRosterSnapshotResult,
@@ -79,6 +82,10 @@ import {
   GITHUB_KEYS_URL,
   GITHUB_NEW_GPG_KEY_URL,
   activeRosterKeys,
+  removeSigningKey,
+  savedRemovals,
+  signerForRoster,
+  trustsKey,
   aggregateRosterPeople,
   classifyMachinePinState,
   classifyPinErrorCode,
@@ -176,6 +183,10 @@ function signedOnlyReasonLabel(
 ): string | undefined {
   if (reason === null) return undefined;
   switch (reason.kind) {
+    case "unavailable":
+      return gt`Roster unavailable`;
+    case "loading":
+      return gt`Loading`;
     case "managed":
       return gt`Managed by ${{ organization: reason.organization }}.`;
     case "offline":
@@ -189,11 +200,72 @@ function signedOnlyReasonLabel(
   }
 }
 
-export function IdentitySettings() {
+export function SignedOnlySwitch({
+  machine,
+  checked,
+  lock,
+  onChange,
+}: {
+  readonly machine: string;
+  readonly checked: boolean;
+  readonly lock: SignedOnlyLockReason;
+  readonly onChange: (checked: boolean) => void;
+}) {
   const gt = useGT();
-  const messages = useMessages();
-  const setting = useSearchableSetting();
-  const searchTargetId = useSettingsSearchTargetId();
+  const reason = signedOnlyReasonLabel(lock, gt);
+  return (
+    <>
+      {reason !== undefined && lock?.kind !== "offline" && lock?.kind !== "too_old" ? (
+        <span className="text-xs text-muted-foreground">{reason}</span>
+      ) : null}
+      <Switch
+        size="sm"
+        checked={lock?.kind !== "roster_empty" && checked}
+        disabled={lock !== null}
+        aria-label={gt`Signed only on ${{ machine }}`}
+        onCheckedChange={(next) => onChange(next)}
+      />
+    </>
+  );
+}
+
+export function MissingPersonMachines({
+  person,
+  writable,
+  pending,
+  onAdd,
+}: {
+  readonly person: AggregatedRosterPerson;
+  readonly writable: ReadonlySet<EnvironmentId>;
+  readonly pending: boolean;
+  readonly onAdd: (environmentId: EnvironmentId, signingFingerprint: string) => void;
+}) {
+  const gt = useGT();
+  return person.missing.map(({ environmentId, label, signingFingerprint }) => (
+    <div key={environmentId} className="flex min-w-0 items-center gap-2">
+      <span className="break-words text-xs text-muted-foreground">{gt`Not on ${{ machine: label }}`}</span>
+      {signingFingerprint !== undefined && writable.has(environmentId) ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={pending}
+          aria-label={gt`Add ${{ person: person.person }} to ${{ machine: label }}`}
+          onClick={() => onAdd(environmentId, signingFingerprint)}
+        >
+          <PlusIcon aria-hidden />
+          <T>Add</T>
+        </Button>
+      ) : null}
+    </div>
+  ));
+}
+
+export function IdentitySettings() {
+  const sources = useIdentitySources();
+  return <IdentitySettingsView {...sources} />;
+}
+
+function useIdentitySources() {
   const { environments } = useEnvironments();
   const projects = useProjects();
 
@@ -211,8 +283,65 @@ export function IdentitySettings() {
   );
 
   const rosterResults = useAtomValue(identityRostersAtom(capableIdsKey));
-  const unsignedResults = useAtomValue(identityUnsignedMessagesAtom(capableIdsKey));
 
+  return {
+    environments,
+    projects,
+    accessWritableIds,
+    settingsWritableIds,
+    operateWritableIds,
+    capableConnectedEnvironments,
+    rosterResults,
+  };
+}
+
+export function RemovalStatus({
+  entry,
+  removed,
+  unknown,
+  error,
+  retry,
+}: {
+  readonly entry: SignedRosterEntry;
+  readonly removed: boolean;
+  readonly unknown: boolean;
+  readonly error: string | null;
+  readonly retry: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const key = formatFingerprintShort(entry.signedBy);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span>
+        {removed
+          ? gt`Removed ${{ key }}`
+          : unknown
+            ? gt`Removal not confirmed for ${{ key }}`
+            : gt`Still trusts ${{ key }}`}
+      </span>
+      {!removed && error ? <span>{error}</span> : null}
+      {!removed && retry ? (
+        <Button size="xs" variant="outline" onClick={retry}>
+          <T>Try again</T>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export function IdentitySettingsView({
+  environments,
+  projects,
+  accessWritableIds,
+  settingsWritableIds,
+  operateWritableIds,
+  capableConnectedEnvironments,
+  rosterResults,
+}: ReturnType<typeof useIdentitySources>) {
+  const gt = useGT();
+  const messages = useMessages();
+  const setting = useSearchableSetting();
+  const searchTargetId = useSettingsSearchTargetId();
   const pinFirstCmd = useAtomCommand(identityEnvironment.pinFirst, { reportFailure: false });
   const appendRosterEntryCmd = useAtomCommand(identityEnvironment.appendRosterEntry, {
     reportFailure: false,
@@ -251,6 +380,7 @@ export function IdentitySettings() {
     readonly initialIds: ReadonlyArray<EnvironmentId>;
     readonly recovery: boolean;
   }>({ open: false, initialIds: [], recovery: false });
+  const [localPinRetry, setLocalPinRetry] = useState<PinnedRosterEntry | null>(null);
   const [pinSubmitting, setPinSubmitting] = useState(false);
   const [pinErrorByEnv, setPinErrorByEnv] = useState<Readonly<Record<string, string>>>({});
   const [recentlyPinnedEnvIds, setRecentlyPinnedEnvIds] = useState<ReadonlySet<EnvironmentId>>(
@@ -259,7 +389,9 @@ export function IdentitySettings() {
   const [syncingEnvId, setSyncingEnvId] = useState<EnvironmentId | null>(null);
 
   const [addKeyDialogOpen, setAddKeyDialogOpen] = useState(false);
-  const [replacingGitHub, setReplacingGitHub] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removals, setRemovals] = useState<readonly SignedRosterEntry[]>([]);
+  const [deliveryErrors, setDeliveryErrors] = useState<Record<string, string>>({});
   const [keyActionPending, setKeyActionPending] = useState(false);
   const [removingKey, setRemovingKey] = useState<DesktopSigningKeyInfo | null>(null);
 
@@ -288,6 +420,9 @@ export function IdentitySettings() {
     if (bridge === null) {
       return;
     }
+    void safeBridgeCall(() => bridge.getLocalRoster()).then((result) => {
+      if (active && result.ok) setRemovals(savedRemovals(result.value));
+    });
     void safeBridgeCall(() => bridge.getKeysState()).then((result) => {
       if (!active) return;
       if (result.ok) {
@@ -311,6 +446,8 @@ export function IdentitySettings() {
     .map((key) => `${key.github}:${normalizeFingerprint(key.fingerprint)}`)
     .join(",");
 
+  const pollGitHubKey = useEffectEvent(checkGitHubKeyCmd);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls GitHub publication while waiting for a newly pasted signing key
   useEffect(() => {
     if (primaryGitHubCheckEnvId === null || waitingFingerprintList === "") return;
@@ -322,13 +459,15 @@ export function IdentitySettings() {
         if (separator <= 0) continue;
         const username = pair.slice(0, separator);
         const fp = pair.slice(separator + 1);
-        const result = await checkGitHubKeyCmd({
+        const result = await pollGitHubKey({
           environmentId: primaryGitHubCheckEnvId,
           input: { username, fingerprint: fp },
         });
         if (!active) return;
         if (result._tag === "Success" && result.value.published) {
           setGitHubStatusByFp((current) => ({ ...current, [fp]: { kind: "published" } }));
+        } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          setGitHubStatusByFp((current) => ({ ...current, [fp]: { kind: "unreachable" } }));
         }
       }
     };
@@ -340,7 +479,7 @@ export function IdentitySettings() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [checkGitHubKeyCmd, primaryGitHubCheckEnvId, waitingFingerprintList]);
+  }, [primaryGitHubCheckEnvId, waitingFingerprintList]);
 
   const canManageKeysLocally = keysState.supported;
   const localKeys = keysState.keys;
@@ -415,6 +554,7 @@ export function IdentitySettings() {
       canWriteSettings,
       managedPolicy,
       roster,
+      rosterLoading,
     });
 
     return {
@@ -427,11 +567,14 @@ export function IdentitySettings() {
     };
   });
 
-  const lostKey = isLostKeyState({
-    canManageKeysLocally,
-    localKeys,
-    rosters: allRosters,
-  });
+  const unknownRoster = allRosters.some((roster) => roster === null);
+  const lostKey =
+    !unknownRoster &&
+    isLostKeyState({
+      canManageKeysLocally,
+      localKeys,
+      rosters: allRosters,
+    });
 
   const aggregated = aggregateRosterPeople({
     machineRosters: machineRows.map((row) => ({
@@ -439,7 +582,14 @@ export function IdentitySettings() {
       label: row.environment.label,
       snapshot: row.roster,
     })),
-    ownFingerprints: localKeyFingerprints,
+    ownFingerprints: canManageKeysLocally
+      ? localKeyFingerprints
+      : new Set(
+          allRosters
+            .flatMap(activeRosterKeys)
+            .filter((key) => key.manuallyPinned)
+            .map((key) => normalizeFingerprint(key.fingerprint)),
+        ),
   });
 
   const eligibleUnpinnedMachineIds = machineRows
@@ -455,17 +605,49 @@ export function IdentitySettings() {
       (row) =>
         row.environment.connection.phase === "connected" &&
         row.environment.serverConfig?.environment.capabilities.signedMessages === true &&
-        activeRosterKeys(row.roster).length > 0 &&
+        signerForRoster(row.roster, localKeys) !== undefined &&
         row.canOperate,
     )
     .map((row) => row.environment.environmentId);
 
-  const allUnsignedItems = sortUnsignedMessagesNewestFirst(
-    unsignedResults.map((result) => readUnsignedMessagesResult(result).page?.items ?? []),
+  const unsignedResults = useAtomValue(
+    identityUnsignedMessagesAtom(
+      subview === "unsigned"
+        ? environmentIdsKey(capableConnectedEnvironments.map((env) => env.environmentId))
+        : "",
+    ),
   );
-  const unsignedLoading = unsignedResults.some(
-    (result) => readUnsignedMessagesResult(result).isPending,
+  const [olderPages, setOlderPages] = useState<ReadonlyMap<EnvironmentId, UnsignedMessagesPage>>(
+    new Map(),
   );
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadPage = useAtomCommand(loadUnsignedPage);
+  const pages = unsignedResults.map((result, index) => {
+    const current = readUnsignedMessagesResult(result);
+    const id = capableConnectedEnvironments[index]!.environmentId;
+    const older = olderPages.get(id);
+    return {
+      id,
+      ...current,
+      items: [...(current.page?.items ?? []), ...(older?.items ?? [])],
+      cursor: older ? older.nextCursor : current.page?.nextCursor,
+    };
+  });
+  const loadMore = async () => {
+    setLoadingMore(true);
+    for (const { id, cursor } of pages) {
+      if (!cursor) continue;
+      const result = await loadPage({ environmentId: id, input: { cursor } });
+      if (result._tag === "Success")
+        setOlderPages((current) =>
+          new Map(current).set(id, {
+            items: [...(current.get(id)?.items ?? []), ...result.value.items],
+            nextCursor: result.value.nextCursor,
+          }),
+        );
+    }
+    setLoadingMore(false);
+  };
 
   const refreshDesktopKeys = async () => {
     const bridge = readDesktopIdentityBridge();
@@ -547,126 +729,133 @@ export function IdentitySettings() {
     await handleCopyAndOpenGitHub(created.value);
   };
 
-  const handleCreateAdditionalOrReplacementKey = async (input: {
+  const recordDelivery = (id: EnvironmentId, fingerprint: string, message: string) => {
+    setDeliveryErrors((current) => ({ ...current, [`${id}:${fingerprint}`]: message }));
+  };
+
+  const deliverEntry = async (
+    environmentId: EnvironmentId,
+    entry: SignedRosterEntry,
+    fingerprint: string,
+  ) => {
+    const result = await appendRosterEntryCmd({ environmentId, input: { entry } });
+    const failure = gt`Could not update machine roster`;
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      recordDelivery(
+        environmentId,
+        fingerprint,
+        error instanceof Error && error.message ? error.message : failure,
+      );
+    } else {
+      const accepted = trustsKey(result.value, fingerprint) === (entry.kind === "key-add");
+      recordDelivery(environmentId, fingerprint, accepted ? "" : failure);
+    }
+  };
+
+  const addKeyToMachines = async (key: DesktopSigningKeyInfo, targets: typeof machineRows) => {
+    const bridge = readDesktopIdentityBridge();
+    if (!bridge) return;
+    const signedAdds = new Map<string, SignedRosterEntry>();
+    for (const row of targets) {
+      const id = row.environment.environmentId;
+      const signer = signerForRoster(row.roster, localKeys);
+      if (!signer || !row.canOperate || trustsKey(row.roster, key.fingerprint)) continue;
+      let entry = signedAdds.get(signer.fingerprint);
+      if (!entry) {
+        const signed = await safeBridgeCall(() =>
+          bridge.signRosterEntry({
+            kind: "key-add",
+            person: key.person,
+            github: [key.github],
+            role: "person",
+            publicKey: key.publicKey,
+            signingFingerprint: signer.fingerprint,
+          }),
+        );
+        if (!signed.ok || signed.value.is !== "signed") {
+          recordDelivery(
+            id,
+            key.fingerprint,
+            !signed.ok
+              ? signed.message
+              : signed.value.is === "failed"
+                ? signed.value.message
+                : gt`Could not update machine roster`,
+          );
+          continue;
+        }
+        entry = signed.value.entry;
+        signedAdds.set(signer.fingerprint, entry);
+      }
+      await deliverEntry(id, entry, key.fingerprint);
+    }
+  };
+
+  const handleCreateAdditionalKey = async (input: {
     readonly person: string;
     readonly github: string;
   }) => {
     const bridge = readDesktopIdentityBridge();
-    if (bridge === null) return;
-    const oldKey =
-      replacingGitHub !== null
-        ? (localKeys.find((key) => key.github.toLowerCase() === replacingGitHub.toLowerCase()) ??
-          null)
-        : null;
+    if (!bridge) return;
     setKeyActionPending(true);
     const created = await safeBridgeCall(() =>
-      bridge.createKey({
-        person: input.person,
-        github: input.github,
-        setAsDefault: localKeys.length === 0 || oldKey?.isDefault === true,
-      }),
+      bridge.createKey({ ...input, setAsDefault: localKeys.length === 0 }),
     );
-    if (!created.ok) {
-      setKeyActionPending(false);
+    if (created.ok) {
+      setAddKeyDialogOpen(false);
+      await refreshDesktopKeys();
+      await handleCopyAndOpenGitHub(created.value);
+      await addKeyToMachines(created.value, machineRows);
+    } else {
       toastManager.add({
         type: "error",
         title: gt`Could not create signing key`,
         description: created.message,
       });
-      return;
     }
-
-    if (pinnedCapableMachineIds.length > 0 && defaultKey !== null) {
-      const signedAdd = await safeBridgeCall(() =>
-        bridge.signRosterEntry({
-          kind: "key-add",
-          person: created.value.person,
-          github: [created.value.github],
-          role: "person",
-          publicKey: created.value.publicKey,
-          signingFingerprint: defaultKey.fingerprint,
-        }),
-      );
-      if (signedAdd.ok && signedAdd.value.is === "signed") {
-        for (const environmentId of pinnedCapableMachineIds) {
-          await appendRosterEntryCmd({
-            environmentId,
-            input: { entry: signedAdd.value.entry },
-          });
-        }
-      }
-      if (oldKey !== null) {
-        const signedRemove = await safeBridgeCall(() =>
-          bridge.signRosterEntry({
-            kind: "key-remove",
-            person: oldKey.person,
-            github: [oldKey.github],
-            role: "person",
-            publicKey: oldKey.publicKey,
-            signingFingerprint: created.value.fingerprint,
-          }),
-        );
-        if (signedRemove.ok && signedRemove.value.is === "signed") {
-          for (const environmentId of pinnedCapableMachineIds) {
-            await appendRosterEntryCmd({
-              environmentId,
-              input: { entry: signedRemove.value.entry },
-            });
-          }
-        }
-        await safeBridgeCall(() => bridge.deleteKey(oldKey.fingerprint));
-      }
-    } else if (oldKey !== null) {
-      await safeBridgeCall(() => bridge.deleteKey(oldKey.fingerprint));
-    }
-
     setKeyActionPending(false);
-    setAddKeyDialogOpen(false);
-    setReplacingGitHub(null);
-    await refreshDesktopKeys();
-    await handleCopyAndOpenGitHub(created.value);
   };
 
   const handleRemoveKey = async (key: DesktopSigningKeyInfo) => {
     const bridge = readDesktopIdentityBridge();
-    if (bridge === null) return;
+    if (!bridge) return;
     setKeyActionPending(true);
-    const signer =
-      localKeys.find(
-        (candidate) =>
-          normalizeFingerprint(candidate.fingerprint) !== normalizeFingerprint(key.fingerprint),
-      ) ?? key;
-    if (pinnedCapableMachineIds.length > 0) {
-      const signedRemove = await safeBridgeCall(() =>
-        bridge.signRosterEntry({
-          kind: "key-remove",
-          person: key.person,
-          github: [key.github],
-          role: "person",
-          publicKey: key.publicKey,
-          signingFingerprint: signer.fingerprint,
-        }),
-      );
-      if (signedRemove.ok && signedRemove.value.is === "signed") {
-        for (const environmentId of pinnedCapableMachineIds) {
-          await appendRosterEntryCmd({
-            environmentId,
-            input: { entry: signedRemove.value.entry },
-          });
-        }
-      }
-    }
-    const deleted = await safeBridgeCall(() => bridge.deleteKey(key.fingerprint));
+    setRemoveError(null);
+    const targets = machineRows.filter(
+      (row) =>
+        row.pinState.kind !== "too_old" &&
+        (row.roster === null || trustsKey(row.roster, key.fingerprint)),
+    );
+    const deleted = await safeBridgeCall(() =>
+      removeSigningKey(
+        bridge,
+        key,
+        targets.map((row) => row.roster),
+        async (entry) => {
+          setRemovals((current) => [
+            ...current.filter((item) => item.signedBy !== entry.signedBy),
+            entry,
+          ]);
+          for (const row of targets) {
+            if (
+              row.canOperate &&
+              row.environment.connection.phase === "connected" &&
+              row.environment.serverConfig?.environment.capabilities.signedMessages
+            ) {
+              await deliverEntry(row.environment.environmentId, entry, entry.signedBy);
+            }
+          }
+        },
+        gt`Could not save the signed removal on this Mac`,
+      ),
+    );
     setKeyActionPending(false);
-    setRemovingKey(null);
     if (!deleted.ok) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not remove key`,
-        description: deleted.message,
-      });
+      setRemoveError(deleted.message || gt`Could not remove key`);
       return;
     }
+    setRemovingKey(null);
     setKeysState(deleted.value);
   };
 
@@ -688,41 +877,39 @@ export function IdentitySettings() {
     }
   };
 
+  const syncManualPin = async (pin: PinnedRosterEntry) => {
+    const bridge = readDesktopIdentityBridge();
+    if (!bridge) return false;
+    const synced = await safeBridgeCall(() => bridge.syncLocalRoster([pin]));
+    return (
+      synced.ok && activeRosterKeys(synced.value).some((key) => key.publicKey === pin.publicKey)
+    );
+  };
+
+  const retryLocalPin = async (pin: PinnedRosterEntry) => {
+    if (pinSubmitting) return;
+    setPinSubmitting(true);
+    if (await syncManualPin(pin)) {
+      setLocalPinRetry(null);
+      setPinDialogState((current) => ({ ...current, open: false }));
+    }
+    setPinSubmitting(false);
+  };
+
   const pinKeysOnEnvironments = async (
     environmentIds: ReadonlyArray<EnvironmentId>,
     allowRecovery: boolean,
   ) => {
-    if (defaultKey === null || environmentIds.length === 0) return;
-    const bridge = readDesktopIdentityBridge();
+    if (pinSubmitting || defaultKey === null || environmentIds.length === 0) return;
     setPinSubmitting(true);
-
-    const extraKeys = localKeys.filter(
-      (key) =>
-        normalizeFingerprint(key.fingerprint) !== normalizeFingerprint(defaultKey.fingerprint),
-    );
-    const extraSignedEntries: SignedRosterEntry[] = [];
-    if (bridge !== null) {
-      for (const extraKey of extraKeys) {
-        const signed = await safeBridgeCall(() =>
-          bridge.signRosterEntry({
-            kind: "key-add",
-            person: extraKey.person,
-            github: [extraKey.github],
-            role: "person",
-            publicKey: extraKey.publicKey,
-            signingFingerprint: defaultKey.fingerprint,
-          }),
-        );
-        if (signed.ok && signed.value.is === "signed") {
-          extraSignedEntries.push(signed.value.entry);
-        }
-      }
-    }
-
+    const pinnedRows: Array<(typeof machineRows)[number]> = [];
     const nextErrors: Record<string, string> = { ...pinErrorByEnv };
     const newlyPinned = new Set(recentlyPinnedEnvIds);
+    let manualPin: PinnedRosterEntry | undefined;
 
     for (const environmentId of environmentIds) {
+      const row = machineRows.find((item) => item.environment.environmentId === environmentId);
+      if (!row || !accessWritableIds.has(environmentId) || !row.roster) continue;
       delete nextErrors[environmentId];
       const result = await pinFirstCmd({
         environmentId,
@@ -731,14 +918,29 @@ export function IdentitySettings() {
           github: [defaultKey.github],
           role: "person",
           publicKey: defaultKey.publicKey,
-          ...(allowRecovery ? { allowRecovery: true } : {}),
+          ...(allowRecovery && row.pinState.kind === "different_key"
+            ? { allowRecovery: true }
+            : {}),
         },
       });
       if (result._tag === "Success") {
-        newlyPinned.add(environmentId);
-        for (const entry of extraSignedEntries) {
-          await appendRosterEntryCmd({ environmentId, input: { entry } });
+        const pin = result.value.log.findLast((entry) => entry.pinned === true);
+        const pinnedKey = activeRosterKeys(result.value).find(
+          (key) =>
+            normalizeFingerprint(key.fingerprint) === normalizeFingerprint(defaultKey.fingerprint),
+        );
+        if (
+          !pin ||
+          pin.publicKey !== pinnedKey?.publicKey ||
+          pin.publicKey.trim().replaceAll("\r", "") !==
+            defaultKey.publicKey.trim().replaceAll("\r", "")
+        ) {
+          nextErrors[environmentId] = gt`Could not pin key`;
+          continue;
         }
+        manualPin ??= pin;
+        newlyPinned.add(environmentId);
+        pinnedRows.push({ ...row, roster: result.value });
       } else if (!isAtomCommandInterrupted(result)) {
         const err = squashAtomCommandFailure(result);
         const code = classifyPinErrorCode(err);
@@ -755,8 +957,13 @@ export function IdentitySettings() {
 
     setPinErrorByEnv(nextErrors);
     setRecentlyPinnedEnvIds(newlyPinned);
+    const retry = manualPin && !(await syncManualPin(manualPin)) ? manualPin : null;
+    setLocalPinRetry(retry);
+    for (const key of localKeys) {
+      if (key !== defaultKey) await addKeyToMachines(key, pinnedRows);
+    }
     setPinSubmitting(false);
-    setPinDialogState((current) => ({ ...current, open: false }));
+    setPinDialogState((current) => ({ ...current, open: retry !== null }));
   };
 
   const handleSyncMachine = async (
@@ -836,7 +1043,11 @@ export function IdentitySettings() {
     if (bridge === null) {
       return { ok: false, message: gt`Add people in the Mac app` };
     }
-    const primaryTarget = pinnedCapableMachineIds[0];
+    const primaryTarget = pinnedCapableMachineIds.find(
+      (id) =>
+        input.signingFingerprint === undefined ||
+        trustsKey(rosterByEnvironmentId.get(id)?.snapshot ?? null, input.signingFingerprint),
+    );
     if (primaryTarget === undefined) {
       return { ok: false, message: gt`Pin a key on a machine first` };
     }
@@ -908,9 +1119,41 @@ export function IdentitySettings() {
       const result = await appendRosterEntryCmd({ environmentId, input: { entry } });
       if (result._tag === "Failure") {
         allSucceeded = false;
+        toastManager.add({
+          type: "error",
+          title: gt`Could not add person`,
+          description: machineRows.find((row) => row.environment.environmentId === environmentId)
+            ?.environment.label,
+        });
       }
     }
     return allSucceeded;
+  };
+
+  const handleAddMissingPerson = async (
+    person: AggregatedRosterPerson,
+    environmentId: EnvironmentId,
+    signingFingerprint: string,
+  ) => {
+    const bridge = readDesktopIdentityBridge();
+    if (bridge === null || personActionPending || !operateWritableIds.has(environmentId)) return;
+    setPersonActionPending(true);
+    const signed = await safeBridgeCall(() =>
+      bridge.signRosterEntry({
+        kind: "key-add",
+        person: person.person,
+        github: [...person.github],
+        role: "person",
+        publicKey: person.publicKey,
+        signingFingerprint,
+      }),
+    );
+    if (signed.ok && signed.value.is === "signed") {
+      await handleApplyPersonToOtherMachines(signed.value.entry, [environmentId]);
+    } else {
+      toastManager.add({ type: "error", title: gt`Could not add person` });
+    }
+    setPersonActionPending(false);
   };
 
   const handleRemovePerson = async (person: AggregatedRosterPerson) => {
@@ -937,10 +1180,18 @@ export function IdentitySettings() {
       return;
     }
     for (const environmentId of person.environmentIds) {
-      await appendRosterEntryCmd({
+      const result = await appendRosterEntryCmd({
         environmentId,
         input: { entry: signed.value.entry },
       });
+      if (result._tag === "Failure" || trustsKey(result.value, person.fingerprint)) {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not remove key`,
+          description: machineRows.find((row) => row.environment.environmentId === environmentId)
+            ?.environment.label,
+        });
+      }
     }
     setPersonActionPending(false);
     setRemovingPerson(null);
@@ -948,7 +1199,8 @@ export function IdentitySettings() {
 
   const handleSignUnsignedMessage = async (item: UnsignedMessageSummary) => {
     const bridge = readDesktopIdentityBridge();
-    if (bridge === null || defaultKey === null) return;
+    if (bridge === null || defaultKey === null || !operateWritableIds.has(item.environmentId))
+      return;
     const payloadResult = await getConfirmPayloadCmd({
       environmentId: item.environmentId,
       input: { threadId: item.threadId, messageId: item.messageId },
@@ -961,6 +1213,17 @@ export function IdentitySettings() {
       return;
     }
     const payload = payloadResult.value;
+    if (
+      payload.environmentId !== item.environmentId ||
+      payload.threadId !== item.threadId ||
+      payload.messageId !== item.messageId ||
+      payload.sentAt !== item.sentAt ||
+      payload.files.length !== item.attachmentCount ||
+      payload.text !== item.text
+    ) {
+      toastManager.add({ type: "error", title: gt`Could not load message for signing` });
+      return;
+    }
     const statement: SignedStatement = {
       version: 1,
       signers: [Signer.make(`github:${defaultKey.github}`)],
@@ -997,7 +1260,18 @@ export function IdentitySettings() {
         text: payload.text,
       },
     });
-    if (confirmed._tag === "Failure" && !isAtomCommandInterrupted(confirmed)) {
+    if (confirmed._tag === "Success") {
+      setOlderPages((current) => {
+        const page = current.get(item.environmentId);
+        if (!page) return current;
+        return new Map(current).set(item.environmentId, {
+          ...page,
+          items: page.items.filter(
+            (other) => other.threadId !== item.threadId || other.messageId !== item.messageId,
+          ),
+        });
+      });
+    } else if (!isAtomCommandInterrupted(confirmed)) {
       toastManager.add({
         type: "error",
         title: gt`Could not save signature`,
@@ -1008,8 +1282,11 @@ export function IdentitySettings() {
   if (subview === "unsigned") {
     return (
       <IdentityUnsignedMessagesView
-        items={allUnsignedItems}
-        isLoading={unsignedLoading}
+        items={sortUnsignedMessagesNewestFirst(pages.map((page) => page.items))}
+        isLoading={loadingMore || pages.some((page) => page.isPending)}
+        hasError={pages.some((page) => page.hasError)}
+        onLoadMore={pages.some((page) => page.cursor) ? () => void loadMore() : undefined}
+        writable={operateWritableIds}
         canSignOnThisDevice={canManageKeysLocally && !lostKey}
         defaultKey={defaultKey}
         onBack={() => setSubview("main")}
@@ -1050,6 +1327,7 @@ export function IdentitySettings() {
             const fp = normalizeFingerprint(key.fingerprint);
             return (
               key.role === "person" &&
+              key.manuallyPinned &&
               list.findIndex((candidate) => normalizeFingerprint(candidate.fingerprint) === fp) ===
                 index
             );
@@ -1058,7 +1336,12 @@ export function IdentitySettings() {
   const pinCandidates: ReadonlyArray<PinMachineCandidate> = machineRows.map((row) => ({
     environmentId: row.environment.environmentId,
     label: row.environment.label,
-    pinState: row.pinState,
+    pinState:
+      pinDialogState.recovery &&
+      !accessWritableIds.has(row.environment.environmentId) &&
+      row.roster !== null
+        ? { kind: "no_permission" }
+        : row.pinState,
   }));
 
   const removingKeyProjectNames =
@@ -1081,17 +1364,11 @@ export function IdentitySettings() {
 
   const openRecoveryPin = () => {
     if (localKeys.length === 0) {
-      setReplacingGitHub(null);
       setAddKeyDialogOpen(true);
       return;
     }
     const recoveryTargets = machineRows
-      .filter(
-        (row) =>
-          row.pinState.kind === "different_key" ||
-          row.pinState.kind === "not_pinned" ||
-          row.pinState.kind === "pinned",
-      )
+      .filter((row) => row.pinState.kind === "different_key" || row.pinState.kind === "not_pinned")
       .map((row) => row.environment.environmentId);
     setPinDialogState({ open: true, initialIds: recoveryTargets, recovery: true });
   };
@@ -1101,6 +1378,23 @@ export function IdentitySettings() {
 
   return (
     <SettingsPageContainer>
+      {localPinRetry && !pinDialogState.open ? (
+        <Alert variant="error">
+          <AlertTitle>
+            <T>This Mac doesn’t have the key yet.</T>
+          </AlertTitle>
+          <AlertAction>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={pinSubmitting}
+              onClick={() => void retryLocalPin(localPinRetry)}
+            >
+              <T>Try again</T>
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {lostKey ? (
         <Alert variant="error">
           <KeyRoundIcon aria-hidden />
@@ -1124,7 +1418,6 @@ export function IdentitySettings() {
                 size="xs"
                 variant="outline"
                 onClick={() => {
-                  setReplacingGitHub(null);
                   setAddKeyDialogOpen(true);
                 }}
               >
@@ -1291,20 +1584,13 @@ export function IdentitySettings() {
                       )}
 
                       <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => {
-                          setReplacingGitHub(key.github);
-                          setAddKeyDialogOpen(true);
-                        }}
-                      >
-                        <T>Replace</T>
-                      </Button>
-                      <Button
                         size="icon-xs"
                         variant="ghost-destructive"
                         aria-label={gt`Remove key for ${{ github: key.github }}`}
-                        onClick={() => setRemovingKey(key)}
+                        onClick={() => {
+                          setRemoveError(null);
+                          setRemovingKey(key);
+                        }}
                       >
                         <Trash2Icon />
                       </Button>
@@ -1313,7 +1599,7 @@ export function IdentitySettings() {
                 );
               })}
 
-              {localKeys.length > 0 ? (
+              {localKeys.length > 1 ? (
                 <div
                   className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between`}
                 >
@@ -1354,6 +1640,10 @@ export function IdentitySettings() {
                       )
                     ) : null}
                     <Select
+                      items={localKeys.map((key) => ({
+                        value: key.fingerprint,
+                        label: key.github,
+                      }))}
                       value={defaultKey?.fingerprint ?? ""}
                       onValueChange={(value) => {
                         if (typeof value === "string") void handleSetDefaultKey(value);
@@ -1388,6 +1678,10 @@ export function IdentitySettings() {
                     </span>
                     <div className="flex items-center gap-1.5">
                       <Select
+                        items={localKeys.map((key) => ({
+                          value: key.fingerprint,
+                          label: key.github,
+                        }))}
                         value={fingerprint}
                         onValueChange={(value) => {
                           if (typeof value === "string") {
@@ -1459,7 +1753,7 @@ export function IdentitySettings() {
           })
         ) : (
           <div className={`${ITEM_ROW_CLASSNAME} text-sm text-muted-foreground`}>
-            <T>No keys pinned yet</T>
+            {unknownRoster ? <T>Roster unavailable</T> : <T>No keys pinned yet</T>}
           </div>
         )}
       </SettingsSection>
@@ -1532,19 +1826,6 @@ export function IdentitySettings() {
           machineRows.map((row) => {
             const { environment, pinState, signedOnlyLock, signedMessagesOnly, roster } = row;
             const envId = environment.environmentId;
-            const lockMessage = signedOnlyReasonLabel(signedOnlyLock, gt);
-            const switchChecked =
-              signedOnlyLock?.kind === "roster_empty" ? false : signedMessagesOnly;
-            const switchElement = (
-              <Switch
-                size="sm"
-                checked={switchChecked}
-                disabled={lockMessage !== undefined}
-                aria-label={gt`Signed only on ${{ machine: environment.label }}`}
-                onCheckedChange={(checked) => void handleToggleSignedOnly(envId, checked)}
-              />
-            );
-
             return (
               <div
                 key={envId}
@@ -1557,9 +1838,64 @@ export function IdentitySettings() {
                     className="size-4 shrink-0 text-muted-foreground"
                     aria-hidden
                   />
-                  <span className="truncate text-sm font-medium text-foreground">
-                    {environment.label}
-                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="truncate text-sm font-medium text-foreground">
+                      {environment.label}
+                    </div>
+                    {removals.map((entry) => {
+                      if (pinState.kind === "too_old") return null;
+                      const stillTrusted = trustsKey(roster, entry.signedBy);
+                      const removed = roster?.keys.some(
+                        (key) =>
+                          key.removedAt !== undefined &&
+                          normalizeFingerprint(key.fingerprint) ===
+                            normalizeFingerprint(entry.signedBy),
+                      );
+                      if (roster && !stillTrusted && !removed) return null;
+                      return (
+                        <RemovalStatus
+                          key={entry.armored}
+                          entry={entry}
+                          removed={!!removed}
+                          unknown={!roster}
+                          error={
+                            deliveryErrors[`${envId}:${entry.signedBy}`] ||
+                            (!row.canOperate && roster ? gt`No permission to update roster` : null)
+                          }
+                          retry={
+                            row.canOperate &&
+                            environment.connection.phase === "connected" &&
+                            environment.serverConfig?.environment.capabilities.signedMessages
+                              ? () => void deliverEntry(envId, entry, entry.signedBy)
+                              : undefined
+                          }
+                        />
+                      );
+                    })}
+                    {signerForRoster(roster, localKeys)
+                      ? localKeys.map((key) =>
+                          trustsKey(roster, key.fingerprint) ? null : (
+                            <div
+                              key={key.fingerprint}
+                              className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                            >
+                              <span>{gt`Missing key for ${{ github: key.github }}`}</span>
+                              {deliveryErrors[`${envId}:${key.fingerprint}`]}
+                              {row.canOperate ? (
+                                <Button
+                                  variant="outline"
+                                  size="xs"
+                                  disabled={keyActionPending}
+                                  onClick={() => void addKeyToMachines(key, [row])}
+                                >
+                                  <T>Add key</T>
+                                </Button>
+                              ) : null}
+                            </div>
+                          ),
+                        )
+                      : null}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {pinState.kind === "pinned" && pinState.hasRecoveryBreak ? (
@@ -1571,7 +1907,7 @@ export function IdentitySettings() {
                       <CheckIcon aria-hidden />
                       <T>Pinned</T>
                     </Badge>
-                  ) : pinState.kind === "not_pinned" ? (
+                  ) : pinState.kind === "not_pinned" && localKeys.length === 0 ? (
                     <Badge size="sm" variant="warning">
                       <T>Key not pinned</T>
                     </Badge>
@@ -1599,7 +1935,11 @@ export function IdentitySettings() {
                     </Badge>
                   ) : pinState.kind === "different_key" ? (
                     <Badge size="sm" variant="warning">
-                      <T>Pinned to another key</T>
+                      {pinState.pinnedFingerprints.length > 0 ? (
+                        <T>Pinned to another key</T>
+                      ) : (
+                        <T>Key not pinned</T>
+                      )}
                     </Badge>
                   ) : pinState.kind === "error" ? (
                     <Badge size="sm" variant="warning">
@@ -1625,7 +1965,9 @@ export function IdentitySettings() {
                     <Button
                       size="xs"
                       variant="outline"
-                      onClick={() => void pinKeysOnEnvironments([envId], false)}
+                      onClick={() =>
+                        setPinDialogState({ open: true, initialIds: [envId], recovery: false })
+                      }
                     >
                       <T>Try again</T>
                     </Button>
@@ -1633,6 +1975,7 @@ export function IdentitySettings() {
 
                   {canManageKeysLocally &&
                   localKeys.length > 0 &&
+                  accessWritableIds.has(envId) &&
                   pinState.kind === "different_key" ? (
                     <Button
                       size="xs"
@@ -1659,13 +2002,12 @@ export function IdentitySettings() {
                     </Button>
                   ) : null}
 
-                  {lockMessage !== undefined ? (
-                    <SettingsInertControl reason={lockMessage}>
-                      {switchElement}
-                    </SettingsInertControl>
-                  ) : (
-                    switchElement
-                  )}
+                  <SignedOnlySwitch
+                    machine={environment.label}
+                    checked={signedMessagesOnly}
+                    lock={signedOnlyLock}
+                    onChange={(checked) => void handleToggleSignedOnly(envId, checked)}
+                  />
                 </div>
               </div>
             );
@@ -1716,7 +2058,13 @@ export function IdentitySettings() {
       >
         {filteredPeople.length === 0 ? (
           <div className={`${ITEM_ROW_CLASSNAME} text-sm text-muted-foreground`}>
-            {peopleSearch.trim().length > 0 ? <T>No matching people</T> : <T>Nobody else yet</T>}
+            {peopleSearch.trim().length > 0 ? (
+              <T>No matching people</T>
+            ) : unknownRoster ? (
+              <T>Roster unavailable</T>
+            ) : (
+              <T>Nobody else yet</T>
+            )}
           </div>
         ) : (
           filteredPeople.map((person) => (
@@ -1735,7 +2083,13 @@ export function IdentitySettings() {
                   </span>
                 ) : null}
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <MissingPersonMachines
+                  person={person}
+                  writable={canManageKeysLocally ? operateWritableIds : new Set()}
+                  pending={personActionPending}
+                  onAdd={(id, signer) => void handleAddMissingPerson(person, id, signer)}
+                />
                 <FingerprintWithHover fingerprint={person.fingerprint} />
                 {canManageKeysLocally && !lostKey ? (
                   <Button
@@ -1843,6 +2197,7 @@ export function IdentitySettings() {
           initialSelectedIds={pinDialogState.initialIds}
           recovery={pinDialogState.recovery}
           submitting={pinSubmitting}
+          retryLocalPin={localPinRetry ? () => void retryLocalPin(localPinRetry) : undefined}
           onConfirm={(ids, recovery) => void pinKeysOnEnvironments(ids, recovery)}
         />
       ) : null}
@@ -1850,19 +2205,27 @@ export function IdentitySettings() {
       {addKeyDialogOpen ? (
         <AddKeyDialog
           open={addKeyDialogOpen}
-          onOpenChange={(open) => {
-            setAddKeyDialogOpen(open);
-            if (!open) setReplacingGitHub(null);
-          }}
+          onOpenChange={setAddKeyDialogOpen}
           existingGitHubs={existingGitHubSet}
-          replacingGitHub={replacingGitHub}
           submitting={keyActionPending}
-          onSubmit={(input) => void handleCreateAdditionalOrReplacementKey(input)}
+          onSubmit={(input) => void handleCreateAdditionalKey(input)}
         />
       ) : null}
 
       <RemoveKeyDialog
         keyInfo={removingKey}
+        error={removeError}
+        lastPinned={
+          removingKey !== null &&
+          machineRows.some(
+            (row) =>
+              trustsKey(row.roster, removingKey.fingerprint) &&
+              !signerForRoster(
+                row.roster,
+                localKeys.filter((key) => key !== removingKey),
+              ),
+          )
+        }
         projectNames={removingKeyProjectNames}
         fallbackKeyGitHub={fallbackKeyAfterRemoval}
         submitting={keyActionPending}

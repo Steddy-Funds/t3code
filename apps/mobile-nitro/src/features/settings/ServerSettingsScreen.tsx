@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   DELEGATE_LIMIT_WAIT_NOTE,
   DELEGATE_LIMIT_WAIT_TITLE,
@@ -48,7 +49,12 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { readEnvironmentScope, serverEnvironment } from "../../state/server.ts";
+import {
+  identityEnvironment,
+  readEnvironmentScope,
+  serverEnvironment,
+  useEnvironmentScope,
+} from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -464,6 +470,48 @@ function BranchNamingSettings(props: {
   );
 }
 
+function SignedOnlyRow({
+  target,
+  pending,
+  onWrite,
+}: {
+  readonly target: ScopedMobileSettingsTarget;
+  readonly pending: boolean;
+  readonly onWrite: (value: boolean) => void;
+}) {
+  const m = useMessages();
+  const { environmentId, label } = target.environment;
+  const roster = useAtomValue(identityEnvironment.roster(environmentId));
+  const writable = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const managed = managedSettingReason([target], ["signedMessagesOnly"], m);
+  const empty =
+    roster._tag === "Success" && !roster.value.keys.some((key) => key.removedAt === undefined);
+  const reason =
+    roster._tag === "Failure"
+      ? m(msg("Roster unavailable"))
+      : roster._tag === "Initial"
+        ? m(msg("Loading"))
+        : empty
+          ? m(msg("Pin a key here first"))
+          : (managed ?? (!writable ? m(msg("No permission to change settings")) : undefined));
+  return (
+    <ToggleRow
+      title={label}
+      {...(reason === undefined ? {} : { description: reason })}
+      value={!empty && target.settings.signedMessagesOnly}
+      disabled={pending || reason !== undefined}
+      onChange={(value) => {
+        if (
+          !pending &&
+          reason === undefined &&
+          readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+        )
+          onWrite(value);
+      }}
+    />
+  );
+}
+
 export function ServerSettingsScreen() {
   const { page } = useRoute().params as SettingsRoutes["ServerSettings"];
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
@@ -619,6 +667,12 @@ export function ServerSettingsScreen() {
     ),
   ];
 
+  const signedTargets = projectSelected
+    ? []
+    : targets.filter(
+        ({ environment }) =>
+          environment.serverConfig.environment.capabilities.signedMessages === true,
+      );
   const hasSandboxes = targets.some(
     (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
   );
@@ -798,6 +852,26 @@ export function ServerSettingsScreen() {
               </>
             ) : null}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
+            {signedTargets.length > 0 ? (
+              <GroupedSection title={m(msg("Signed only"))}>
+                {signedTargets.map((target) => (
+                  <SignedOnlyRow
+                    key={target.environment.environmentId}
+                    target={target}
+                    pending={pendingWrites > 0}
+                    onWrite={(value) => {
+                      const writes = [
+                        {
+                          environmentId: target.environment.environmentId,
+                          patch: { signedMessagesOnly: value },
+                        },
+                      ];
+                      executeWrites(writes);
+                    }}
+                  />
+                ))}
+              </GroupedSection>
+            ) : null}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(
                 "enableAgentBrowserAccess",

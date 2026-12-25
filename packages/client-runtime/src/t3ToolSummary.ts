@@ -690,6 +690,17 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "app-key": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Made ${{ count }} app key`, other: gtPart`Made ${{ count }} app keys` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to make ${{ count }} app key`, other: gtPart`Tried to make ${{ count }} app keys` })}`,
+          );
+      break;
+    }
     case "resource-claims": {
       const count = selected.length;
       label = done
@@ -1300,6 +1311,11 @@ export function summarizeT3ToolCalls(
       break;
     case "talkto-leave":
       label = done ? resolve(msg`Left TalkTo`) : resolve(msg`Tried to leave TalkTo`);
+      break;
+    case "quick-actions":
+      label = done
+        ? resolve(msg`Offered quick actions`)
+        : resolve(msg`Tried to offer quick actions`);
       break;
     case "send-to-user": {
       const count = selected.length;

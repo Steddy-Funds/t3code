@@ -41,6 +41,7 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import * as ReportedClock from "../userClock/ReportedClock.ts";
 import * as Ws from "../ws.ts";
 import {
   makeMessage,
@@ -638,6 +639,7 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
     Effect.gen(function* () {
       const threadId = yield* writeThread("websocket");
       const captured: Array<OrchestrationV2ServerCommand> = [];
+      let typed = 0;
       const layerHandlers = Ws.layerOrchestrationDispatchWsRpc({
         currentSession: {
           sessionId: AuthSessionId.make("session"),
@@ -645,6 +647,7 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
           method: "bearer-access-token",
           scopes: [AuthOrchestrationOperateScope],
         },
+        device: { ...ReportedClock.otherDevice, typedOn: Effect.sync(() => void (typed += 1)) },
         clientAnalyticsProps: {},
       }).pipe(
         Layer.provide(
@@ -690,6 +693,7 @@ it.layer(layerIntake)("the instance a user's own message runs on", (it) => {
         message(threadId, pick(shared)),
       ).pipe(Effect.flip);
       expect(captured).toMatchObject([{ type: "message.dispatch", modelSelection: pick(mine) }]);
+      expect(typed).toBe(1);
     }),
   );
 });

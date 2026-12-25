@@ -6049,6 +6049,8 @@
   "6783923ca6581fcb": "Försökte läsa TalkTo",
   "75d7bfffbbe16453": "Lämnade TalkTo",
   "519f58bd17a2e607": "Försökte lämna TalkTo",
+  "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
+  "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7676,6 +7678,7 @@
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
+  "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -8269,6 +8272,14 @@
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
   "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
   "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "6ab220a47fc9da98": "Skal och andra program använder själva det här namnet. Välj ett annat.",
+  "7ca8872969111be0": "T3 Code eller en agent använder själv det här namnet. Välj ett annat.",
+  "abbcb5a546445722": "Ange en sökväg som börjar med / och bara har bokstäver, siffror och . _ ~ / -",
+  "d9cd1defd2829680": "Trådens egen nyckel",
+  "05f2a29daf51d07e": "Gatewayens adress",
+  "d8ba83559e598953": "Ett tomt värde",
+  "2ba71d4b421cd138": "T3 Code anger inte det här värdet. Använd nyckeln, adressen eller inget.",
+  "ce0698ebfef7e6fb": ["Gatewayens adress, sedan ", ["path"]],
   "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
   "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "919ef6f81dd41eb6": "Vilar",
@@ -8386,6 +8397,83 @@
   "f5655e9e3559a718": "Arbetar",
   "8f87dd57633cf866": "Behöver godkännande",
   "775c4a4f12684201": "Behöver din input",
+  "8cd4abe646d0d310": [["amount"], " över"],
+  "9d077fd976b240fa": [["amount"], " kvar"],
+  "330774e4bcfd5576": [["duration"], " kvar"],
+  "0e6f65452b924e78": [["duration"], " sen"],
+  "503fa95dd2751f9f": "Förfallen",
+  "ed3604c14baa5c2c": "Budgeten slut",
+  "d9484c96fea5e647": "Över sin budget",
+  "e953303d60bd8ffe": "Förfallotiden har passerat",
+  "1f952b11dc5bab25": "Stoppad av sin budget",
+  "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
+  "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
+  "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
+  "e885333e4a220d54": [
+    "Stoppad: ",
+    ["used"],
+    " använt, ",
+    ["percent"],
+    " % över budgeten på ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Förfaller: ", ["time"], ". Stoppar då."],
+  "3db58b59e46d5db8": ["Förfaller: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Förföll: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Förföll: ", ["time"], ". Fortsätter till ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " över budgeten på ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " över budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": [["amount"], " kvar av budgeten på ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    ["amount"],
+    " kvar av budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " är använt, så det här stoppar tråden."],
+  "cb85ab90322ce999": [["used"], " är använt. Med det här stoppar tråden vid ", ["stop"], "."],
+  "a5950b9316b9269b": "Tråden ovanför förfaller före det.",
+  "fde783b88a186a93": "Budgeten ovanför har inte plats för det.",
+  "6d45bb0f3a3c1a51": "Du kan inte ändra den här budgeten.",
+  "ddd28774da5fe2bd": "Dess dator behöver ett nyare T3 Code för budgetar.",
+  "f335eeb33cd25318": [["machine"], " svarar inte. Dess trådar stoppar av sig själva."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " saknar pris och räknas inte."],
+        "other": [["models"], " saknar pris och räknas inte."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stoppad av en budget på en annan maskin",
+  "d997fe276e7293c7": [["thread"], " ska vara klar ", ["time"], ". Det här kan inte vara senare."],
+  "e8295413471c68ed": ["Stoppad av en budget på ", ["machine"]],
+  "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
+  "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "f7a09b6f55f03b01": ["Stoppad av budgeten för ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stoppad efter förfallotiden (",
+    ["time"],
+    "): ",
+    ["used"],
+    " använt av budgeten på ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agenten varnad: ", ["timeLeft"], ", förfaller: ", ["time"]],
+  "99d1120c54a1331f": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt"],
+  "27371e681109dcba": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt, ", ["timeLeft"]],
   "7648cd8201317d85": "Misslyckades",
   "cfc3f175863ddf0f": "Stoppad",
   "914c456caa0095e0": ["Läser in plugins för ", ["provider"]],
@@ -12510,6 +12598,14 @@
   ],
   "97dc8d17b7903d75": "Uppdatera",
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
+  "7ac188b474401a46": "Kunde inte spara variablerna",
+  "373a431aa984e70d": "Lägg till en variabel",
+  "b80aee6a7a3b1f15": "Sökväg efter adressen (valfritt)",
+  "fdeff5b932246f75": "Nästa",
+  "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "a62038f663ebc6b7": "Ta bort",
+  "4f98a58a8f112e36": "Lägg till variabel",
+  "f274820b4705cd3e": ["Använd ", ["file"]],
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
   "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
@@ -12628,6 +12724,8 @@
   "ece74a6a5db59887": ["Kunde inte ta bort ”", ["project"], "”"],
   "631cdfb02e12bd33": "Avarkivera projekt",
   "ae211d5b43d0bd29": "Döljer projektet i projektväljare. Trådar och filer behålls.",
+  "1adf67467381f999": "Variabler för appar",
+  "88e3b5061772e02d": ["Variabler för appar · ", ["environment"]],
   "fbc4eeaff3065c7c": "Fara",
   "728196a992e71c49": "Ta bort projektet överallt",
   "d58cd2a76b084587": "Tar bort den valda datorns utcheckningsposter och deras trådar. Andra datorer och filer på disken berörs inte.",
@@ -15226,6 +15324,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skapade ", ["count"], " appnyckel"],
+        "other": ["Skapade ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skapa ", ["count"], " appnyckel"],
+        "other": ["Försökte skapa ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15310,6 +15428,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "För en app som själv anropar modeller, till exempel en eval eller ett skript. En agents skal får de här variablerna med en egen gateway-nyckel för tråden, så appens anrop räknas på den tråden.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

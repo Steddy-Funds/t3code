@@ -6095,6 +6095,8 @@
   "6783923ca6581fcb": "Tentou ler o TalkTo",
   "75d7bfffbbe16453": "Saiu do TalkTo",
   "519f58bd17a2e607": "Tentou sair do TalkTo",
+  "e4a7f1518d581cbb": "Ofereceu ações rápidas",
+  "bc2470c18eff3d91": "Tentou oferecer ações rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7714,6 +7716,7 @@
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
+  "8926458a96d123cb": "Essa ação rápida não está mais disponível. Nada foi enviado.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
   "6e7f53f8debf9323": "URL",
@@ -8354,6 +8357,14 @@
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
   "706d2488c425d873": "Logins e chaves para comandos nos sandboxes deste projeto. Um agente indica o nome do valor de que um comando precisa, e o comando o recebe como variável de ambiente.",
   "2839fda8f264bc95": "Use letras, dígitos e sublinhados, e não comece com um dígito.",
+  "6ab220a47fc9da98": "Shells e outros programas usam este nome. Escolha outro.",
+  "7ca8872969111be0": "O T3 Code ou um agente usa este nome. Escolha outro.",
+  "abbcb5a546445722": "Digite um caminho que comece com / e tenha apenas letras, dígitos e . _ ~ / -",
+  "d9cd1defd2829680": "A chave da própria thread",
+  "05f2a29daf51d07e": "O endereço do gateway",
+  "d8ba83559e598953": "Um valor vazio",
+  "2ba71d4b421cd138": "O T3 Code não define este valor. Use a chave, o endereço ou nada.",
+  "ce0698ebfef7e6fb": ["O endereço do gateway, seguido de ", ["path"]],
   "a25bd35d23a77e9a": "Um comando já usa este nome. Escolha outro.",
   "9be7fe1b4a4908ea": ["Digite de ", ["min"], " a ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "Em repouso",
@@ -8471,6 +8482,85 @@
   "f5655e9e3559a718": "Trabalhando",
   "8f87dd57633cf866": "Precisa de aprovação",
   "775c4a4f12684201": "Precisa da sua resposta",
+  "8cd4abe646d0d310": [["amount"], " acima"],
+  "9d077fd976b240fa": ["restam ", ["amount"]],
+  "330774e4bcfd5576": ["restam ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de atraso"],
+  "503fa95dd2751f9f": "Prazo vencido",
+  "ed3604c14baa5c2c": "Sem orçamento",
+  "d9484c96fea5e647": "Acima do orçamento",
+  "e953303d60bd8ffe": "Prazo vencido",
+  "1f952b11dc5bab25": "Parada pelo orçamento",
+  "b1214a64d0cb4cde": ["Parada no fim do prazo: ", ["time"]],
+  "48e23fa68262519e": "Parada junto com a thread acima.",
+  "477f02c1490be56c": ["Parada junto com ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Parada com ", ["used"], " gastos do orçamento de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Parada com ",
+    ["used"],
+    " gastos, ",
+    ["percent"],
+    "% acima do orçamento de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Prazo: ", ["time"], ". Para nesse momento."],
+  "3db58b59e46d5db8": ["Prazo: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["O prazo era: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["O prazo era: ", ["time"], ". Continua até ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " acima do orçamento de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " acima do orçamento de ",
+    ["limit"],
+    ". Para em ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Restam ", ["amount"], " do orçamento de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Restam ",
+    ["amount"],
+    " do orçamento de ",
+    ["limit"],
+    ". Para em ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " já foram gastos, então isso para a thread."],
+  "cb85ab90322ce999": [["used"], " já foram gastos. Com isso, a thread para em ", ["stop"], "."],
+  "a5950b9316b9269b": "O prazo da thread acima vence antes disso.",
+  "fde783b88a186a93": "O orçamento acima não tem margem para isso.",
+  "6d45bb0f3a3c1a51": "Você não pode alterar este orçamento.",
+  "ddd28774da5fe2bd": "A máquina dela precisa de uma versão mais nova do T3 Code para orçamentos.",
+  "f335eeb33cd25318": [["machine"], " não responde. As threads dela param sozinhas."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " não têm preço e não são contados."],
+        "one": [["models"], " não tem preço e não é contado."],
+        "other": [["models"], " não têm preço e não são contados."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Parada por um orçamento em outra máquina",
+  "d997fe276e7293c7": ["O prazo de ", ["thread"], " é ", ["time"], ". Este não pode ser depois."],
+  "e8295413471c68ed": ["Parada por um orçamento em ", ["machine"]],
+  "559611604b2ed4d5": ["Parada junto com ", ["thread"], ", cujo prazo venceu"],
+  "5f4dc8c011839e40": ["Parada junto com ", ["thread"], ", que ficou sem orçamento"],
+  "f7a09b6f55f03b01": ["Parada pelo orçamento de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Parada após o prazo (",
+    ["time"],
+    "), com ",
+    ["used"],
+    " gastos do orçamento de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", prazo: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastos"],
+  "27371e681109dcba": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastos, ", ["timeLeft"]],
   "7648cd8201317d85": "Falhou",
   "cfc3f175863ddf0f": "Parado",
   "914c456caa0095e0": ["Carregando plugins do ", ["provider"]],
@@ -12625,6 +12715,14 @@
   ],
   "97dc8d17b7903d75": "Atualizar",
   "29ae57a173db626e": "Ainda não há uma versão mais nova disponível.",
+  "7ac188b474401a46": "Não foi possível salvar as variáveis",
+  "373a431aa984e70d": "Adicionar uma variável",
+  "b80aee6a7a3b1f15": "Caminho depois do endereço (opcional)",
+  "fdeff5b932246f75": "Avançar",
+  "9ae3279ec45de26c": ["Este projeto já tem ", ["name"], "."],
+  "a62038f663ebc6b7": "Remover",
+  "4f98a58a8f112e36": "Adicionar variável",
+  "f274820b4705cd3e": ["Usar ", ["file"]],
   "4e75e24839ff0af8": ["Remover ", ["name"], " do projeto"],
   "37e80263a4e725ab": "Remover",
   "81ab183754e08ba1": ["Permitir que agentes usem ", ["name"]],
@@ -12743,6 +12841,8 @@
   "ece74a6a5db59887": ["Falha ao remover \"", ["project"], "\""],
   "631cdfb02e12bd33": "Desarquivar projeto",
   "ae211d5b43d0bd29": "Oculta o projeto nos seletores de projeto. As threads e os arquivos são mantidos.",
+  "1adf67467381f999": "Variáveis para apps",
+  "88e3b5061772e02d": ["Variáveis para apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Zona de perigo",
   "728196a992e71c49": "Remover este projeto de todos os lugares",
   "d58cd2a76b084587": "Exclui as entradas de checkout da máquina selecionada e as threads delas. Outras máquinas e os arquivos no disco não são afetados.",
@@ -15375,6 +15475,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Criou ", ["count"], " chave de app"],
+        "other": ["Criou ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou criar ", ["count"], " chave de app"],
+        "other": ["Tentou criar ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15459,6 +15579,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para um app que chama modelos por conta própria, como uma eval ou um script. O shell de um agente recebe estas variáveis com uma chave do gateway da própria thread, então as chamadas do app contam nessa thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

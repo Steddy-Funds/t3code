@@ -4,11 +4,12 @@ import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
 import { ThreadBudgetId } from "./threadBudget.ts";
 
 const Usd = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const Amount = Schema.Finite.check(Schema.isGreaterThan(0));
 const Time = Schema.DateTimeUtcFromString;
 
 const ThreadBudgetNoticeMoney = Schema.Struct({
   usedUsd: Usd,
-  usd: Usd,
+  usd: Amount,
   stopUsd: Usd,
 });
 

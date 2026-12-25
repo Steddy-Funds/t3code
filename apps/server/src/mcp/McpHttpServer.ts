@@ -109,6 +109,8 @@ import * as ThreadBudgetHandlers from "./toolkits/threadBudget/handlers.ts";
 import { ThreadBudgetToolkit } from "./toolkits/threadBudget/tools.ts";
 import * as ThreadUsageHandlers from "./toolkits/threadUsage/handlers.ts";
 import { ThreadUsageToolkit } from "./toolkits/threadUsage/tools.ts";
+import * as AppKeyHandlers from "./toolkits/appKey/handlers.ts";
+import { AppKeyToolkit } from "./toolkits/appKey/tools.ts";
 import * as GatewayBudgetHandlers from "./toolkits/gatewayBudget/handlers.ts";
 import { GatewayBudgetToolkit } from "./toolkits/gatewayBudget/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
@@ -146,6 +148,8 @@ import * as TalkToHandlers from "./toolkits/talkto/handlers.ts";
 import { hasTalkToServer } from "./resolveAgentTools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { QuickActionsToolkit } from "./toolkits/quickActions/tools.ts";
+import * as QuickActionsHandlers from "./toolkits/quickActions/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1711,9 +1715,14 @@ const layerGatewayBudgetToolkit = servedToolkitRegistration(
   GatewayBudgetToolkit,
   GatewayBudgetHandlers.layer,
 );
+const layerAppKeyToolkit = servedToolkitRegistration(AppKeyToolkit, AppKeyHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerQuickActionsToolkit = servedToolkitRegistration(
+  QuickActionsToolkit,
+  QuickActionsHandlers.layer,
+);
 const layerTalkToToolkit = servedToolkitRegistration(TalkToToolkit, TalkToHandlers.layer);
 
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
@@ -1837,6 +1846,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadUsageToolkit,
   layerThreadBudgetToolkit,
   layerGatewayBudgetToolkit,
+  layerAppKeyToolkit,
   layerThreadRecordToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
@@ -1853,6 +1863,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerQuickActionsToolkit,
   layerTalkToToolkit,
 );
 

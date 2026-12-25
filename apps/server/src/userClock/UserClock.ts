@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as ReportedClock from "./ReportedClock.ts";
+
 export class TimeNotReadError extends Schema.TaggedError<TimeNotReadError>()(
   "TimeNotReadError",
   {},
@@ -147,4 +149,7 @@ export const make = (reported: Effect.Effect<Clock | null>): UserClock["Service"
 export const layerOf = (clock: Clock | null) =>
   Layer.succeed(UserClock, make(Effect.succeed(clock)));
 
-export const layer = layerOf(null);
+export const layer = Layer.effect(
+  UserClock,
+  Effect.map(ReportedClock.ReportedClock, ({ current }) => make(current)),
+);

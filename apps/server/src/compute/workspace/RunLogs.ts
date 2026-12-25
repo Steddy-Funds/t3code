@@ -2,6 +2,7 @@ import type { RunAttemptId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 
+import { maskAppKeysIn } from "@t3tools/shared/maskAppKeys";
 import { digest } from "../Core.ts";
 
 /** The harness' own transcripts of sandbox runs. They stay on this machine. */
@@ -22,7 +23,7 @@ export function makeRunLog(fileSystem: FileSystem.FileSystem, stateDir: string):
   const append: RunLog["append"] = (entries) =>
     Effect.suspend(() => {
       if (file === undefined) return Effect.void;
-      const lines = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
+      const lines = entries.map((entry) => `${maskAppKeysIn(JSON.stringify(entry))}\n`).join("");
       return fileSystem.writeFileString(file, lines, { flag: "a", mode: 0o600 });
     }).pipe(
       Effect.catch((error) => Effect.logWarning("A sandbox run's log is incomplete", { error })),

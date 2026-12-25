@@ -929,12 +929,15 @@ describe("model selection patches at project scope", () => {
   });
 });
 
-describe("pin tags across servers that cannot store them", () => {
-  const withCapability = (id: string, threadPinTags: boolean) => ({
+describe("settings a server may be too old to store", () => {
+  const withCapability = (id: string, isSupported: boolean) => ({
     ...environment(id),
     serverConfig: {
       settings: DEFAULT_SERVER_SETTINGS,
-      environment: { serverVersion: "1.0.0", capabilities: { threadPinTags } },
+      environment: {
+        serverVersion: "1.0.0",
+        capabilities: { threadPinTags: isSupported, threadBudgets: isSupported },
+      },
     },
   });
   const current = withCapability("Current", true);
@@ -947,6 +950,11 @@ describe("pin tags across servers that cannot store them", () => {
     const plan = planScopedSettingsPatch(scope, fleet, { pinTags });
     expect(plan.serverWrites.map((write) => write.environmentId)).toEqual([current.environmentId]);
     expect(plan.serverWrites[0]?.patch).toEqual({ pinTags });
+  });
+
+  it("writes budgets only to the nodes that support them", () => {
+    const plan = planScopedSettingsPatch(scope, fleet, { budgets: { overPercent: 50 } });
+    expect(plan.serverWrites.map((write) => write.environmentId)).toEqual([current.environmentId]);
   });
 
   it("still sends the other keys of a mixed patch to the old node, without pinTags", () => {

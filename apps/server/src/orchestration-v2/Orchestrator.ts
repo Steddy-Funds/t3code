@@ -106,7 +106,6 @@ import {
   RuntimeRequestId,
   ThreadLinkedPullRequest,
   ThreadId,
-  ThreadQuickActions,
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
@@ -218,7 +217,7 @@ import { budgetAfterWrite } from "../budget/budgetChange.ts";
 import { isLaunchedByAgent, startRefusedText } from "../budget/budgetStarts.ts";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
-import { quickActionsProblem } from "@t3tools/shared/quickActions";
+import { quickActionsProblem, storedQuickActions } from "@t3tools/shared/quickActions";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
@@ -247,6 +246,7 @@ import {
   QuickActionSourcesBeforeStored,
   takeQuickAction,
   withoutQuickAction,
+  withQuickAction,
 } from "./QuickActions.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
@@ -541,7 +541,7 @@ const withoutSenderMarks = <
 
 export class OrchestratorQuickActionNotOfferedError extends Schema.TaggedError<OrchestratorQuickActionNotOfferedError>()(
   "OrchestratorQuickActionNotOfferedError",
-  { commandId: CommandId, threadId: ThreadId, offered: Schema.NullOr(ThreadQuickActions) },
+  { commandId: CommandId, threadId: ThreadId },
 ) {
   override get message(): string {
     return "The quick actions changed, so nothing was sent.";
@@ -3113,16 +3113,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .getThreadRecords(threadId, ["providerSessions", "providerThreads"])
       .pipe(Effect.flatMap((records) => threadIsBusy(providerSessions, records, run)));
 
+  const KEPT_KEY_PAUSE_MS = 60_000;
   const queuesBehindWork = new Set<ThreadId>();
   const serverScope = yield* Effect.scope;
-  const startQueueAfterWork = (threadId: ThreadId, limited: OrchestrationV2Run) =>
+  const startQueueAfterWork = (
+    threadId: ThreadId,
+    limited: OrchestrationV2Run,
+    every: Duration.Input = "5 seconds",
+  ) =>
     Effect.suspend(() => {
       if (queuesBehindWork.has(threadId)) return Effect.void;
       queuesBehindWork.add(threadId);
       return projectionStore.canStartQueuedRun(threadId).pipe(
         Effect.flatMap((waits) => (waits ? keepsItsKey(threadId, limited) : Effect.succeed(false))),
         Effect.orElseSucceed(() => false),
-        Effect.delay("5 seconds"),
+        Effect.delay(every),
         Effect.repeat({ while: (isBusy) => isBusy }),
         Effect.ensuring(Effect.sync(() => queuesBehindWork.delete(threadId))),
         Effect.andThen(startQueue(threadId)),
@@ -3161,6 +3166,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
     if (name === (limited.gatewayKey ?? "own")) return false;
     const isBusy = yield* keepsItsKey(thread.id, limited).pipe(Effect.orElseSucceed(() => true));
+    if (limited.keptGatewayKey) {
+      const allRuns = yield* projectionStore.getThreadRecords(thread.id, ["runs"]).pipe(
+        Effect.map((records) => records.runs),
+        Effect.orElseSucceed(() => runs),
+      );
+      const before = latestExecutedRun(
+        allRuns.filter((run) => run.providerInstanceId === instanceId && run.id !== limited.id),
+      );
+      if (before?.keptGatewayKey && before.status === "failed") return false;
+      const endedAt = limited.completedAt ?? limited.requestedAt;
+      const since = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(endedAt);
+      if (isBusy || since < KEPT_KEY_PAUSE_MS) {
+        yield* startQueueAfterWork(thread.id, limited, KEPT_KEY_PAUSE_MS);
+        return false;
+      }
+    }
     if (!isBusy) return true;
     yield* startQueueAfterWork(thread.id, limited);
     return false;
@@ -5714,7 +5735,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const { quickActionClick: click, ...sent } = withoutQuickAction(command);
-    if (click === undefined) return sent;
+    if (click === undefined) {
+      if (command.steerFollowUpOfRunId === undefined) return sent;
+      const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
+        messageIds: [command.messageId],
+      });
+      const quickAction = messages[0]?.context?.quickAction;
+      return quickAction === undefined ? sent : withQuickAction(sent, quickAction);
+    }
     const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
     const outcome = yield* takeQuickAction({
       command,
@@ -5735,7 +5763,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorQuickActionNotOfferedError({
         commandId: command.commandId,
         threadId: command.threadId,
-        offered: outcome.offered,
       });
     }
     if (outcome.thread !== thread) {
@@ -5750,13 +5777,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: outcome.thread,
       });
     }
-    return {
-      ...sent,
-      context: {
-        ...(sent.context ?? { version: 1 as const, records: [] }),
-        quickAction: outcome.action,
-      },
-    };
+    return withQuickAction(sent, outcome.action);
   });
 
   const budgetPauseToEnd = Effect.fn("Orchestrator.budgetPauseToEnd")(function* (
@@ -9531,6 +9552,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? `Thread ${command.threadId} is deleted.`
             : `Thread ${command.threadId} is archived.`,
       });
+    }
+
+    const offerBeforeCompaction =
+      command.idleCompaction === "beforeCacheExpires"
+        ? storedQuickActions(projection.thread, projection.runs)
+        : null;
+    if (offerBeforeCompaction !== null) {
+      const runId = idAllocator.derive.run({
+        threadId: command.threadId,
+        ordinal: nextRunOrdinal(projection),
+      });
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, quickActions: { ...offerBeforeCompaction, runId } },
+      });
+      projection = applyToProjection(projection, event);
     }
 
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
@@ -20217,7 +20260,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
-            withoutGuestAttribution(initialMessage),
+            withoutSenderMarks(initialMessage),
             events,
             effects,
           );

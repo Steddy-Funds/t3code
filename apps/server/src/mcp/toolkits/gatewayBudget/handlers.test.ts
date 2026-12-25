@@ -31,6 +31,7 @@ import {
   fakeClaudeBudget,
   makeFakeBudgetGateway,
 } from "../../../../testkit/FakeBudgetGateway.ts";
+import * as AppKeys from "../../../appKeys/AppKeys.ts";
 import * as GatewayBudgetClient from "../../../gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "../../../gatewayBudget/GatewayBudgetConnection.ts";
 import { OrchestratorProjectionError } from "../../../orchestration-v2/Orchestrator.ts";
@@ -91,8 +92,15 @@ const connected = (settings: Partial<ServerSettings["gatewayBudget"]> = {}) => {
     activeRunId: RunId | null;
     linkOrigin?: OrchestrationV2LinkOrigin;
   } = { activeRunId: RunId.make("run-1") };
+  const counted: { unclaimed: AppKeys.UnclaimedAppCalls | null } = { unclaimed: null };
   const dependencies = Layer.mergeAll(
     NodeCrypto.layer,
+    Layer.effect(
+      AppKeys.AppKeys,
+      Effect.map(AppKeys.AppKeys, (none) =>
+        AppKeys.AppKeys.of({ ...none, unclaimedToday: Effect.sync(() => counted.unclaimed) }),
+      ),
+    ).pipe(Layer.provide(AppKeys.layerNone)),
     GatewayBudgetConnection.layer.pipe(
       Layer.provideMerge(GatewayBudgetClient.layer.pipe(Layer.provide(gateway.layer))),
       Layer.provide(
@@ -171,7 +179,17 @@ const connected = (settings: Partial<ServerSettings["gatewayBudget"]> = {}) => {
         ),
       }),
     });
-  return { gateway, threads, layerHandlers, call, answer, failure, changes, keepsChanges };
+  return {
+    gateway,
+    threads,
+    counted,
+    layerHandlers,
+    call,
+    answer,
+    failure,
+    changes,
+    keepsChanges,
+  };
 };
 
 const nitro: GatewayBudgetInput = {
@@ -585,6 +603,31 @@ describe("reading the gateway budget", () => {
         yield* answer({ action: "status" }, byClient({ access: "read-only" })),
         wrongThreadText,
       );
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("says what this key spent today that no thread holds, and which app keys did", () => {
+    const { answer, counted, gateway, layerHandlers } = connected();
+    const status = () => answer({ action: "status" }, byThread(worker));
+    return Effect.gen(function* () {
+      assert.notInclude(yield* status(), "on no thread");
+      counted.unclaimed = { usd: 84, partial: false, strangers: [] };
+      assert.include(yield* status(), "On this key, but on no thread: about $84 today.\n\nOnly");
+      counted.unclaimed = {
+        usd: 84.5,
+        partial: true,
+        strangers: [
+          { label: "nightly\neval", usd: 2 },
+          { label: FAKE_MANAGER_KEY, usd: 9 },
+          ...Array.from({ length: 10 }, (_, at) => ({ label: `old ${at}`, usd: 0.5 })),
+        ],
+      };
+      const said = yield* status();
+      assert.include(said, "about $84.50 today. A linked machine did not answer");
+      assert.include(said, "not only today:\n- [key]: $9\n- nightly eval: $2\n- old 0: $0.50");
+      assert.include(said, "- and 2 more");
+      gateway.budgets = { ...fakeBudgets, enabled: false };
+      assert.include(yield* status(), "about $84.50 today.");
     }).pipe(Effect.provide(layerHandlers));
   });
 

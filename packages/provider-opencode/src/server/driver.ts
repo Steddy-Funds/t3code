@@ -180,6 +180,7 @@ function selectOpenCodeRuntimeAdapter(input: {
   readonly resolve: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>;
   readonly v1: ProviderAdapter.ProviderAdapter["Service"];
   readonly v2: ProviderAdapter.ProviderAdapter["Service"];
+  readonly usesAServerT3DidNotStart: boolean;
 }): ProviderAdapter.ProviderAdapter["Service"] {
   const pick = <PE>(probed: Effect.Effect<ProbedOpenCode | undefined, PE>) =>
     byOpenCodeRuntime(probed, { v1: Effect.succeed(input.v1), v2: Effect.succeed(input.v2) });
@@ -187,6 +188,10 @@ function selectOpenCodeRuntimeAdapter(input: {
   return {
     instanceId: input.v1.instanceId,
     driver: DRIVER_KIND,
+    ignoresThreadEnvironment: Effect.map(
+      hot,
+      (adapter) => input.usesAServerT3DidNotStart || adapter === input.v2,
+    ),
     preload: Effect.flatMap(input.probe.lastSuccess, (probed) =>
       Option.isSome(probed)
         ? ((probed.value.generation === "v2" ? input.v2 : input.v1).preload ?? Effect.void)
@@ -439,6 +444,7 @@ export const OpenCodeDriver: ProviderDriver<
       resolve: resolveRuntime,
       v1: openCodeV1Adapter,
       v2: openCodeV2Adapter,
+      usesAServerT3DidNotStart: effectiveConfig.serverUrl.trim().length > 0,
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
     // An external server may not have the host's cwd; without a location it uses its own default.

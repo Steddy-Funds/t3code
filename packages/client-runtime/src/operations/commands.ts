@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { translatableMessage } from "../errors/translatable.ts";
+import { type MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
   type ThreadAutonomy,
@@ -25,6 +25,7 @@ import {
   type OrchestrationV2CreationSource,
   type PinTagSlug,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2SendQuickActionInput,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
@@ -37,7 +38,9 @@ import {
   type RuntimeMode,
   type RuntimeRequestId,
   type ThreadGroup,
-  type ThreadId,
+  ThreadId,
+  type ReaderClock,
+  type ThreadQuickActions,
   type ThreadToolOverrides,
   type ThreadEnvMode,
   type UploadChatAttachment,
@@ -50,6 +53,7 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -60,9 +64,11 @@ import {
   getInitialServerConfig,
   isLostTransportCause,
   request,
+  requestGuarded,
   requestInSession,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import type { QuickActionReading } from "../state/quickActions.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
 
 interface CommandMetadata {
@@ -240,6 +246,28 @@ interface StartThreadBootstrap {
   readonly runSetupScript?: boolean;
 }
 
+export interface QuickActionClickInput extends QuickActionReading {
+  readonly offer: ThreadQuickActions;
+  readonly actionId: string;
+  readonly typed: string;
+  readonly clock?: ReaderClock;
+}
+
+export class QuickActionStaleError extends Schema.TaggedError<QuickActionStaleError>()(
+  "QuickActionStaleError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("That quick action is no longer offered. Nothing was sent.")];
+  }
+}
+
+export const isQuickActionStale = Schema.is(QuickActionStaleError);
+
 export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
@@ -259,6 +287,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
+  readonly quickAction?: QuickActionClickInput | undefined;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
   /**
@@ -436,13 +465,13 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
 });
 export { resendAfterSocketLoss };
 
-const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
-  command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+const sendMessage = Effect.fn("EnvironmentCommands.sendMessage")(function* <A, E, R>(
+  send: Effect.Effect<A, E, R>,
   resend: boolean,
   maxResends?: number,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const attempt = dispatch(command).pipe(
+  const attempt = send.pipe(
     Effect.timeoutOrElse({
       duration: MESSAGE_DISPATCH_TIMEOUT,
       orElse: () =>
@@ -457,6 +486,27 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
     }),
   );
   return yield* resend ? resendAfterSocketLoss(attempt, maxResends) : attempt;
+});
+
+const dispatchMessage = (
+  command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+  resend: boolean,
+  maxResends?: number,
+) => sendMessage(dispatch(command), resend, maxResends);
+
+const sendQuickAction = Effect.fn("EnvironmentCommands.sendQuickAction")(function* (
+  click: OrchestrationV2SendQuickActionInput,
+  resend: boolean,
+  maxResends?: number,
+) {
+  const result = yield* sendMessage(
+    requestGuarded(ORCHESTRATION_V2_WS_METHODS.sendQuickAction, click),
+    resend,
+    maxResends,
+  );
+  if (result.type === "stale")
+    return yield* new QuickActionStaleError({ threadId: click.threadId });
+  return { sequence: result.sequence };
 });
 
 const getProjection = (
@@ -1070,6 +1120,29 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
+  if (input.quickAction !== undefined) {
+    return yield* sendQuickAction(
+      {
+        ...input.quickAction,
+        commandId,
+        creationSource: input.creationSource ?? "web",
+        threadId: input.threadId,
+        messageId: input.message.messageId,
+        ...(context ? { context } : {}),
+        attachments,
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+        ...(input.freshContext ? { freshContext: true } : {}),
+        ...(requestedMode === "queue" || requestedMode === "start"
+          ? {}
+          : { deliveryIntent: requestedMode }),
+        dispatchMode: {
+          type: requestedMode === "queue" ? "queue_after_active" : "start_immediately",
+        },
+      },
+      resend,
+      maxResends,
+    );
+  }
   if (requestedMode === "start") {
     return yield* dispatchMessage(
       {

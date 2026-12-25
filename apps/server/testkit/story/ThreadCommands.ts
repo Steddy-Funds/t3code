@@ -298,6 +298,7 @@ export const Thread = {
       readonly offer: ReadonlyArray<ComposerAction>;
       readonly offeredInTurn?: number;
       readonly commandId?: CommandId;
+      readonly steers?: boolean;
     },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -312,7 +313,16 @@ export const Thread = {
       const typed = options.typed ?? "";
       const { text, context } = quickActionMessage(action, typed, undefined);
       return {
-        ...dispatchMessage(ctx, tid, "click", text, { type: "start_immediately" }, {}),
+        ...dispatchMessage(
+          ctx,
+          tid,
+          "click",
+          text,
+          options.steers === true
+            ? { type: "steer_active", targetRunId: run.id }
+            : { type: "start_immediately" },
+          {},
+        ),
         ...(options.commandId === undefined ? {} : { commandId: options.commandId }),
         context,
         quickActionClick: {

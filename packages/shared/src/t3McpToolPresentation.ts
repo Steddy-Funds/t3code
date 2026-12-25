@@ -63,6 +63,7 @@ export type T3McpToolSummaryAction =
   | "thread-budget-change"
   | "gateway-budget"
   | "gateway-budget-change"
+  | "app-key"
   | "resource-claims"
   | "site-publish"
   | "site-list"
@@ -108,6 +109,7 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "send-to-user"
+  | "quick-actions"
   | "talkto-register"
   | "talkto-send"
   | "talkto-read"
@@ -478,6 +480,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "thread-budget-change",
   ),
   t3_gateway_budget: tool(["Check", "Checking", "Checked", "the gateway budget"], "gateway-budget"),
+  t3_app_key: tool(["Make", "Making", "Made", "a key for an app's run"], "app-key"),
   t3_gateway_budget_change: tool(
     ["Change", "Changing", "Changed", "the gateway budget"],
     "gateway-budget-change",
@@ -528,6 +531,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  t3_quick_actions: tool(["Offer", "Offering", "Offered", "quick actions"], "quick-actions"),
   t3_talkto_register: tool(
     ["Register", "Registering", "Registered", "on TalkTo"],
     "talkto-register",

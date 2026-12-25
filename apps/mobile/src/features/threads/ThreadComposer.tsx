@@ -3,6 +3,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { quickActionReading } from "@t3tools/client-runtime/state/quick-actions";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -20,6 +21,7 @@ import {
   type MessageId,
   type ModelSelection,
   type ServerConfig as T3ServerConfig,
+  type ThreadQuickActions,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
 import {
@@ -86,6 +88,7 @@ import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
+import type { QueuedQuickAction } from "../../state/thread-outbox-model";
 import {
   messageRoute,
   modelOutage,
@@ -161,7 +164,8 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
-import { ComposerActionRow, type ComposerActionRowProps } from "./ComposerActionRow";
+import { ComposerActionRow } from "./ComposerActionRow";
+import { useReaderClock } from "./useMessageTimeFormatter";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -182,7 +186,7 @@ export interface ThreadComposerProps {
   readonly promptSuggestion?: string | null;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
-  readonly actionRow?: ComposerActionRowProps | undefined;
+  readonly quickActions?: ThreadQuickActions | null;
   readonly commandMenuStyle?: ComponentProps<typeof Animated.View>["style"];
   readonly bottomInset?: number;
   /** The editor row, and its height on the UI thread, which leads the row's layout while it animates. */
@@ -236,6 +240,7 @@ export interface ThreadComposerProps {
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
+    quickAction?: QueuedQuickAction,
   ) => Promise<MessageId | null>;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly canSwitchProvider: boolean;
@@ -703,6 +708,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const clock = useReaderClock();
+  const quickActions =
+    !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
+      ? (props.quickActions ?? null)
+      : null;
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
     : canSend;
@@ -751,11 +761,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+  const handleSend = async (
+    followUp?: ActiveTurnComposerAction,
+    quickAction?: QueuedQuickAction,
+  ) => {
     if (isSubmissionLocked || sendBlockedReason !== null) return;
+    const waitsForPaste = () =>
+      quickAction ? nativePasteSubmit.isPending() : nativePasteSubmit.deferSend(followUp);
     // Native can accept a paste before the render that disables Send.
-    if (nativePasteSubmit.deferSend(followUp)) return;
-    if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
+    if (waitsForPaste()) return;
+    if (
+      !quickAction &&
+      usageLimitsOffered &&
+      isUsageLimitsCommand(draftMessage) &&
+      draftAttachments.length === 0
+    ) {
       if (openUsageLimits()) onChangeDraftMessage("");
       return;
     }
@@ -767,7 +787,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (
       !flushed ||
       !ownsActiveDraft() ||
-      nativePasteSubmit.deferSend(followUp) ||
+      waitsForPaste() ||
       appAtomRegistry.get(composerContextImportsAtom)[composerDraftKey]
     ) {
       inFlightThreadIdsRef.current.delete(threadKey);
@@ -776,6 +796,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     if (
       handlesFork &&
+      !quickAction &&
       draftAtSend.attachments.length === 0 &&
       draftAtSend.context === undefined &&
       isForkComposerCommand(draftAtSend.text)
@@ -813,7 +834,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         )
       );
     };
-    const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
+    const sent = await settlePromise(() => onSendMessage(followUp, stillSendable, quickAction));
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
@@ -1079,9 +1100,28 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
-        {props.actionRow && props.actionRow.actions.length > 0 ? (
+        {quickActions ? (
           <View className="gap-2 pb-2">
-            <ComposerActionRow {...props.actionRow} />
+            <ComposerActionRow
+              actions={quickActions.actions}
+              clock={clock}
+              onAction={(action) =>
+                void handleSend(undefined, {
+                  offer: quickActions,
+                  action,
+                  clock,
+                  reading: quickActionReading(),
+                })
+              }
+              disabled={
+                props.connectionState !== "connected" ||
+                !canSendAfterDictation ||
+                isSubmissionLocked ||
+                queuedEdit !== null ||
+                pendingNativeImageCount > 0 ||
+                props.redirectsApproval === true
+              }
+            />
           </View>
         ) : null}
 

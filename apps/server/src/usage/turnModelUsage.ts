@@ -1,6 +1,8 @@
 import type { TurnTokenUsage } from "@t3tools/contracts";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 
+import type { RateTable } from "./usagePricing.ts";
+
 export type ModelUsageRow = NonNullable<TurnTokenUsage["modelUsage"]>[number];
 
 export interface TokenCounts {
@@ -49,6 +51,15 @@ export const hasTokens = (counts: TokenCounts) => inputOf(counts) + counts.outpu
  * Requests between two steps share a tier at any model, so their average prompt is in it too.
  */
 const PROMPT_PRICE_STEPS = [32_000, 100_000, 128_000, 200_000, 256_000, 272_000, 512_000] as const;
+
+/** Steps of a rate table that requests are not told apart by, so theirs may be priced a tier off. */
+export const uncoveredPriceSteps = (table: RateTable): ReadonlyArray<number> => {
+  const steps = new Set(
+    [...table.values()].flatMap((rate) => rate.contextTiers.map((tier) => tier.thresholdTokens)),
+  );
+  for (const step of PROMPT_PRICE_STEPS) steps.delete(step);
+  return [...steps].sort((a, b) => a - b);
+};
 
 const promptBand = (prompt: number) => PROMPT_PRICE_STEPS.filter((step) => prompt > step).length;
 

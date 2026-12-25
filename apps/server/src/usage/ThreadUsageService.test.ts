@@ -11,14 +11,17 @@ import {
   OrchestratorMcpFailure,
   ThreadId,
   type TurnTokenUsage,
+  type UsageReadError,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -37,6 +40,7 @@ import {
   linkTo,
   servePeer,
 } from "../peer/PeerLinks.testkit.ts";
+import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { claudeUsageFormat } from "../provider/Drivers/claudeUsage.ts";
 import * as ThreadUsageService from "./ThreadUsageService.ts";
@@ -100,9 +104,38 @@ const usageThread = (
   ...fields,
 });
 
-const unrun = { id: "turn", startedAt: null, completedAt: null, workedUncounted: false };
+const unrun = {
+  id: "turn",
+  startedAt: null,
+  completedAt: null,
+  workedUncounted: false,
+  promptCacheTtlMs: null,
+};
 
 describe("thread usage", () => {
+  it("takes an old record's cache writes at the lifetime the main agent wrote them with", () => {
+    const hour = 3_600_000;
+    const lasting = (record: TurnTokenUsage, ttl: number | null) =>
+      turnUsageByModel(record, ttl)?.map((row) => row.detail?.cacheCreation1hTokens ?? 0);
+    const old = usage({ inputTokens: 100, cacheCreationTokens: 60, models: ["main"] });
+    expect(lasting(old, hour)).toEqual([60]);
+    expect(lasting(old, 300_000)).toEqual([0]);
+    expect(lasting(old, null)).toEqual([0]);
+
+    const row = (model: string, cacheCreationTokens: number) => ({
+      model,
+      uncachedInputTokens: 0,
+      cachedInputTokens: 0,
+      cacheCreationTokens,
+      outputTokens: 1,
+    });
+    const split = { ...old, modelUsage: [row("helper", 50), row("main", 80)] };
+    expect(lasting(split, hour)).toEqual([0, 60]);
+    // Requests counted one by one already say how much of theirs lasts an hour.
+    const counted = { ...old, modelUsage: [{ ...row("main", 60), modelCalls: 1 }] };
+    expect(lasting(counted, hour)).toEqual([0]);
+  });
+
   it("prices side requests as cache reads, and subagents at the main agent's cache mix", () => {
     const measured = {
       inputTokens: 100,
@@ -630,7 +663,34 @@ describe("usage corrected from a session's logs", () => {
     expect(correctSessionTurns([turn("turn", 100, 200, recorded)], []).get("turn")).toBeNull();
   });
 
-  it.effect("corrects a stopped turn once, from logs the user allowed", () =>
+  /** One Claude session: its turns, its logs in a real folder, and the job that corrects them. */
+  const withSession = <A, E>(
+    body: (session: {
+      readonly log: (
+        file: "main" | "helper",
+        id: string,
+        minute: number,
+        usage: { readonly [field: string]: unknown },
+      ) => Effect.Effect<void>;
+      readonly turn: (
+        id: string,
+        started: number,
+        ended: number,
+        recorded: TurnTokenUsage | null,
+      ) => Effect.Effect<void, SqlError>;
+      readonly allow: (allowed: boolean) => Effect.Effect<void>;
+      readonly sweepAt: (
+        minute: number,
+      ) => Effect.Effect<number, PersistenceSqlError | UsageReadError>;
+      readonly corrected: Effect.Effect<
+        ReadonlyMap<string, TurnUsageCorrection>,
+        PersistenceSqlError
+      >;
+      /** Cache reads by turn, as recorded where nothing was corrected. */
+      readonly reads: Effect.Effect<Record<string, number>, PersistenceSqlError>;
+      readonly storedTurns: Effect.Effect<number, SqlError>;
+    }) => Effect.Effect<A, E>,
+  ) =>
     Effect.gen(function* () {
       const root = yield* Effect.promise(() =>
         NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "turn-usage-corrections-")),
@@ -638,38 +698,16 @@ describe("usage corrected from a session's logs", () => {
       yield* Effect.addFinalizer(() =>
         Effect.promise(() => NodeFSP.rm(root, { recursive: true, force: true })),
       );
-      const request = (messageId: string, timestamp: string, output_tokens: number) =>
-        `${JSON.stringify({
-          type: "assistant",
-          timestamp,
-          sessionId: "session",
-          requestId: messageId,
-          message: {
-            id: messageId,
-            model: "claude-opus-5-6",
-            usage: {
-              input_tokens: 1,
-              cache_creation_input_tokens: 8,
-              cache_creation: { ephemeral_1h_input_tokens: 8 },
-              output_tokens,
-            },
-          },
-        })}\n`;
-      const project = NodePath.join(root, "project");
-      const subagents = NodePath.join(project, "session", "subagents");
-      yield* Effect.promise(async () => {
-        await NodeFSP.mkdir(subagents, { recursive: true });
-        await NodeFSP.writeFile(
-          NodePath.join(project, "session.jsonl"),
-          request("main", "2026-12-01T10:00:10.000Z", 5),
+      const project = NodePath.join(root, "projects", "project");
+      const files = {
+        main: NodePath.join(project, "session.jsonl"),
+        helper: NodePath.join(project, "session", "subagents", "agent-1.jsonl"),
+      };
+      const at = (minute: number) =>
+        DateTime.formatIso(
+          DateTime.makeUnsafe(Date.parse("2026-12-01T12:00:00.000Z") + minute * 60_000),
         );
-        await NodeFSP.writeFile(
-          NodePath.join(subagents, "agent-1.jsonl"),
-          request("helper", "2026-12-01T10:00:20.000Z", 7),
-        );
-      });
-
-      const allowed = yield* Ref.make(false);
+      const allowed = yield* Ref.make(true);
       const layerCorrections = Layer.effect(
         TurnUsageCorrections,
         makeCorrections(
@@ -678,48 +716,130 @@ describe("usage corrected from a session's logs", () => {
               driver: "claudeAgent",
               provider: "claude" as const,
               instanceIds: new Set(granted ? ["claudeAgent"] : []),
-              dirs: granted ? [root] : [],
+              dirs: granted ? [NodePath.join(root, "projects")] : [],
               format: claudeUsageFormat,
               resolveSpeeds: () => Effect.succeed(new Map()),
             },
           ]),
         ),
       );
-      yield* Effect.gen(function* () {
+      return yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        const corrections = yield* TurnUsageCorrections;
+        const recorded = new Map<string, TurnTokenUsage | null>();
         yield* sql`
           INSERT INTO orchestration_v2_projection_provider_threads (
             provider_thread_id, thread_id, provider, driver, provider_instance_id, status,
             updated_at, payload_json
           ) VALUES ('provider-thread', 'thread', 'claudeAgent', 'claudeAgent', 'claudeAgent',
-            'active', '2026-12-01T10:00:00.000Z',
-            ${JSON.stringify({ nativeThreadRef: { nativeId: "session" } })})`;
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_provider_turns (
-            provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at,
-            completed_at, payload_json
-          ) VALUES ('stopped', 'thread', 'provider-thread', 'node', 1, 'interrupted',
-            '2026-12-01T10:00:00.000Z', '2026-12-01T10:01:00.000Z', '{}')`;
-        const corrections = yield* TurnUsageCorrections;
-        const sweep = Effect.gen(function* () {
-          const running = yield* Effect.forkChild(corrections.sweep);
-          yield* TestClock.adjust("1 minute");
-          return yield* Fiber.join(running);
+            'active', ${at(0)}, ${JSON.stringify({ nativeThreadRef: { nativeId: "session" } })})`;
+        const corrected = corrections.forThreads([ThreadId.make("thread")]);
+        return yield* body({
+          log: (file, id, minute, fields) =>
+            Effect.promise(async () => {
+              await NodeFSP.mkdir(NodePath.dirname(files[file]), { recursive: true });
+              await NodeFSP.appendFile(
+                files[file],
+                `${JSON.stringify({
+                  type: "assistant",
+                  timestamp: at(minute),
+                  sessionId: "session",
+                  requestId: id,
+                  message: {
+                    id,
+                    model: "claude-opus-5-6",
+                    usage: { input_tokens: 0, output_tokens: 1, ...fields },
+                  },
+                })}\n`,
+              );
+            }),
+          turn: (id, started, ended, usageRecord) =>
+            Effect.suspend(() => {
+              recorded.set(id, usageRecord);
+              return sql`
+                INSERT INTO orchestration_v2_projection_provider_turns (
+                  provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status,
+                  started_at, completed_at, payload_json
+                ) VALUES (${id}, 'thread', 'provider-thread', ${`node:${id}`}, ${recorded.size},
+                  'completed', ${at(started)}, ${at(ended)},
+                  ${JSON.stringify(usageRecord === null ? {} : { turnTokenUsage: usageRecord })})`;
+            }).pipe(Effect.asVoid),
+          allow: (granted) => Ref.set(allowed, granted),
+          sweepAt: Effect.fnUntraced(function* (minute) {
+            yield* TestClock.setTime(Date.parse(at(minute)));
+            const running = yield* Effect.forkChild(corrections.sweep);
+            yield* TestClock.adjust("1 minute");
+            return yield* Fiber.join(running);
+          }),
+          corrected,
+          reads: Effect.map(corrected, (found) =>
+            Object.fromEntries(
+              [...recorded].map(([id, record]) => [
+                id,
+                ((found.get(id)?.usage ?? record)?.modelUsage ?? []).reduce(
+                  (total, row) => total + row.cachedInputTokens,
+                  0,
+                ),
+              ]),
+            ),
+          ),
+          storedTurns: sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM turn_usage_corrections
+          `.pipe(Effect.map(([row]) => row?.count ?? 0)),
         });
+      }).pipe(
+        Effect.provide(
+          layerCorrections.pipe(
+            Layer.provideMerge(SqlitePersistence.layerMemory),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped);
+  const read = (tokens: number) => ({ cache_read_input_tokens: tokens });
+  /** A finished turn's record: cache reads of its own requests, then of the rest. */
+  const measured = (own: number, calls: number, rest = 0, hasSubagents = false): TurnTokenUsage => {
+    const row = {
+      model: "claude-opus-5-6",
+      uncachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 1,
+    };
+    return {
+      usageStatus: "complete",
+      usageScope: "main_agent",
+      inputTokens: own,
+      cachedInputTokens: own,
+      outputTokens: 1,
+      hasSubagents,
+      models: ["claude-opus-5-6"],
+      modelUsage: [
+        { ...row, cachedInputTokens: own, modelCalls: calls },
+        ...(rest > 0 ? [{ ...row, cachedInputTokens: rest }] : []),
+      ],
+    };
+  };
 
-        yield* TestClock.setTime(Date.parse("2026-12-01T10:05:00.000Z"));
-        yield* Ref.set(allowed, true);
-        expect(yield* corrections.sweep).toBe(0);
-        yield* TestClock.setTime(Date.parse("2026-12-02T10:00:00.000Z"));
-        yield* Ref.set(allowed, false);
-        expect(yield* corrections.sweep).toBe(0);
-        yield* Ref.set(allowed, true);
-        expect(yield* sweep).toBe(1);
-        expect(yield* sweep).toBe(0);
+  it.effect("corrects a stopped turn once, from logs the user allowed", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        const write = {
+          input_tokens: 1,
+          cache_creation_input_tokens: 8,
+          cache_creation: { ephemeral_1h_input_tokens: 8 },
+        };
+        yield* session.log("main", "main", 1, { ...write, output_tokens: 5 });
+        yield* session.log("helper", "helper", 2, { ...write, output_tokens: 7 });
+        yield* session.turn("stopped", 0, 5, null);
 
-        const corrected = (yield* corrections.forThreads([ThreadId.make("thread")])).get("stopped");
-        expect(corrected).toMatchObject({
-          completedAt: "2026-12-01T10:01:00.000Z",
+        expect(yield* session.sweepAt(10)).toBe(0);
+        yield* session.allow(false);
+        expect(yield* session.sweepAt(60)).toBe(0);
+        yield* session.allow(true);
+        expect(yield* session.sweepAt(90)).toBe(1);
+        expect(yield* session.sweepAt(120)).toBe(0);
+        expect((yield* session.corrected).get("stopped")).toMatchObject({
+          completedAt: "2026-12-01T12:05:00.000Z",
           usage: {
             usageStatus: "partial",
             inputTokens: 9,
@@ -737,14 +857,67 @@ describe("usage corrected from a session's logs", () => {
             ],
           },
         });
-      }).pipe(
-        Effect.provide(
-          layerCorrections.pipe(
-            Layer.provideMerge(SqlitePersistence.layerMemory),
-            Layer.provideMerge(NodeServices.layer),
-          ),
-        ),
-      );
-    }).pipe(Effect.scoped),
+      }),
+    ),
+  );
+
+  it.effect("counts a helper's requests once when a later turn's record holds them too", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* session.log("main", "a1", 5, read(1_000));
+        yield* session.log("helper", "s1", 8, read(100));
+        yield* session.log("helper", "s2", 20, read(200));
+        yield* session.log("helper", "s3", 35, read(300));
+        yield* session.turn("first", 0, 10, measured(1_100, 2, 0, true));
+        yield* session.sweepAt(45);
+        yield* session.log("main", "b1", 61, read(2_000));
+        yield* session.turn("second", 60, 65, measured(2_000, 1, 500));
+        yield* session.sweepAt(100);
+        expect(yield* session.reads).toEqual({ first: 1_600, second: 2_000 });
+      }),
+    ),
+  );
+
+  it.effect("counts a helper that goes on after its turn was corrected", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* session.log("main", "a1", 5, read(1_000));
+        yield* session.log("helper", "s1", 8, read(100));
+        yield* session.turn("turn", 0, 10, measured(1_100, 2, 0, true));
+        yield* session.sweepAt(45);
+        yield* session.log("helper", "s2", 300, read(4_000));
+        yield* session.sweepAt(301);
+        expect(yield* session.reads).toEqual({ turn: 5_100 });
+        expect(yield* session.sweepAt(600)).toBe(0);
+      }),
+    ),
+  );
+
+  it.effect("gives a request back to the turn that was stored after the logs were read", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* session.log("main", "a1", 5, read(1_000));
+        yield* session.log("helper", "s1", 8, read(100));
+        yield* session.turn("first", 0, 10, measured(1_100, 2, 0, true));
+        yield* session.log("main", "b1", 45, read(2_000));
+        yield* session.sweepAt(45);
+        yield* session.turn("second", 44.9, 46, measured(2_000, 1));
+        yield* session.sweepAt(100);
+        expect(yield* session.reads).toEqual({ first: 1_100, second: 2_000 });
+      }),
+    ),
+  );
+
+  it.effect("stores that a provider without a folder logged nothing, until it does", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* session.turn("turn", 0, 10, null);
+        yield* session.sweepAt(45);
+        expect(yield* session.storedTurns).toBe(1);
+        yield* session.log("main", "a1", 5, read(1_000));
+        yield* session.sweepAt(90);
+        expect(yield* session.reads).toEqual({ turn: 1_000 });
+      }),
+    ),
   );
 });

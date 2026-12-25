@@ -33,6 +33,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
@@ -3148,11 +3149,22 @@ describe("UsageService", () => {
       );
       const fable = { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 };
       const other = { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 };
-      // Same prices in a different key order, then a real price change.
+      const newStep = {
+        "claude-fable-5": {
+          ...fable,
+          input_cost_per_token_above_200k_tokens: 2e-5,
+          output_cost_per_token_above_200k_tokens: 1e-4,
+          input_cost_per_token_above_640k_tokens: 4e-5,
+          output_cost_per_token_above_640k_tokens: 2e-4,
+        },
+      };
+      // Same prices in a different key order, then a real price change, then a new prompt size.
       const documents = [
         { "claude-fable-5": fable, "other-model": other },
         { "other-model": other, "claude-fable-5": fable },
         { "claude-fable-5": { ...fable, output_cost_per_token: 1e-4 }, "other-model": other },
+        newStep,
+        newStep,
       ];
       let fetchCount = 0;
       const scans: Tracer.NativeSpan[] = [];
@@ -3215,6 +3227,17 @@ describe("UsageService", () => {
       assert.closeTo(totalCost(warm), 20 * 1e-5 + 12 * 5e-5, 1e-12);
       assert.closeTo(totalCost(changed), 20 * 1e-5 + 12 * 1e-4, 1e-12);
       assert.notStrictEqual(changed.revision, warm.revision);
+
+      const warnings: unknown[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(message);
+      });
+      yield* Effect.andThen(refresh, refresh).pipe(
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+      );
+      assert.strictEqual(fetchCount, 5);
+      assert.strictEqual(warnings.length, 1);
+      assert.deepInclude((warnings[0] as unknown[])[1], { steps: [640_000] });
     }),
   );
 

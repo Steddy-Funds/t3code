@@ -29,7 +29,10 @@ export interface LoggedRequest extends ModelRequest {
   readonly log: string;
 }
 
-/** A session's requests in time order, each once with the highest count any copy of it shows. */
+/**
+ * A session's requests in time order, each once with the highest count any copy of it shows. Those a
+ * fork's log copied from the session it was forked off count there.
+ */
 export function loggedRequests(
   logs: ReadonlyArray<SessionLog>,
   speeds: ReadonlyMap<UsageRecord, UsageSpeed> = new Map(),
@@ -37,6 +40,7 @@ export function loggedRequests(
   const requests = new Map<string, LoggedRequest>();
   for (const { path, main, records } of logs) {
     for (const record of records) {
+      if (record.copied === true) continue;
       const { reasoningTokens, ...totals } = record.totals;
       const counts = { ...totals, cacheCreation1hTokens: record.cacheCreation1hTokens ?? 0 };
       const key = record.dedupeKey ?? JSON.stringify([record.timestampMs, record.model, counts]);
@@ -86,10 +90,10 @@ const UNLOGGED_PROMPT_MARGIN = 1.1;
 function unloggedUse(
   usage: TurnTokenUsage | null,
   logged: ReadonlyArray<LoggedRequest>,
-  before: ReadonlyArray<LoggedRequest>,
+  compactions: number,
+  lastPrompt: LoggedRequest | undefined,
 ): ReadonlyMap<string, TokenCounts> {
   const main = logged.filter((request) => request.main);
-  const lastPrompt = before.findLast((request) => request.main);
   const prompts = [...main, ...(lastPrompt === undefined ? [] : [lastPrompt])];
   const largest = prompts.toSorted((a, b) => inputOf(b.counts) - inputOf(a.counts))[0];
   if (usage === null || largest === undefined) return new Map();
@@ -117,13 +121,6 @@ function unloggedUse(
     });
   }
 
-  const latest = new Map<string, number>();
-  for (const { log, counts } of before) latest.set(log, inputOf(counts));
-  let compactions = 0;
-  for (const { log, counts } of logged) {
-    if (inputOf(counts) < (latest.get(log) ?? 0) / 2) compactions += 1;
-    latest.set(log, inputOf(counts));
-  }
   const subagents = new Set(logged.filter(({ main }) => !main).map(({ log }) => log)).size;
   const limit = (1 + compactions + subagents) * inputOf(largest.counts) * UNLOGGED_PROMPT_MARGIN;
   const input = [...rest.values()].reduce((total, counts) => total + inputOf(counts), 0);
@@ -139,8 +136,7 @@ function unloggedUse(
 /**
  * What each ended turn of one session used by its logs, or null where they show nothing of a turn.
  * A request inside a turn's time is that turn's. One after it goes to the turn that started the
- * subagent, or to the last turn before it. A fork's log opens with the requests copied from the
- * session it was forked off, all older than its first turn, and those count there.
+ * subagent, or to the last turn before it. Requests older than the first turn are of no turn here.
  */
 export function correctSessionTurns(
   sessionTurns: ReadonlyArray<SessionTurn>,
@@ -149,26 +145,37 @@ export function correctSessionTurns(
   const turns = sessionTurns.toSorted((a, b) => a.startedMs - b.startedMs);
   const firstMs = turns[0]?.startedMs ?? Number.POSITIVE_INFINITY;
   const requests = sessionRequests.filter((request) => request.timestampMs >= firstMs);
-  const turnAt = (timestampMs: number) => turns.findLastIndex((t) => t.startedMs <= timestampMs);
 
   const starters = new Map<string, number>();
   const own = turns.map((): LoggedRequest[] => []);
+  let at = 0;
   for (const request of requests) {
-    const at = turnAt(request.timestampMs);
+    while (at + 1 < turns.length && turns[at + 1]!.startedMs <= request.timestampMs) at += 1;
     if (!request.main && !starters.has(request.log)) starters.set(request.log, at);
     const inside = request.timestampMs <= (turns[at]!.endedMs ?? Number.POSITIVE_INFINITY);
     own[inside || request.main ? at : starters.get(request.log)!]!.push(request);
   }
 
   const corrected = new Map<string, TurnTokenUsage | null>();
+  // Each log's prompt size and the session's last main request, as of the turn being counted.
+  const promptSizes = new Map<string, number>();
+  let lastPrompt: LoggedRequest | undefined;
   let windowStart = 0;
   for (const [index, { id, endedMs, usage }] of turns.entries()) {
     if (endedMs === null) continue;
-    const next = requests.findIndex((request) => request.timestampMs > endedMs);
-    const windowEnd = Math.max(windowStart, next === -1 ? requests.length : next);
+    let windowEnd = windowStart;
+    while (windowEnd < requests.length && requests[windowEnd]!.timestampMs <= endedMs) {
+      windowEnd += 1;
+    }
     const logged = requests.slice(windowStart, windowEnd);
-    const before = requests.slice(0, windowStart);
     windowStart = windowEnd;
+    let compactions = 0;
+    for (const { log, counts } of logged) {
+      if (inputOf(counts) < (promptSizes.get(log) ?? 0) / 2) compactions += 1;
+      promptSizes.set(log, inputOf(counts));
+    }
+    const unlogged = unloggedUse(usage, logged, compactions, lastPrompt);
+    lastPrompt = logged.findLast((request) => request.main) ?? lastPrompt;
 
     const mine = own[index]!;
     const main = mine.filter((request) => request.main);
@@ -179,7 +186,7 @@ export function correctSessionTurns(
     }
     const groups: RequestGroups = new Map();
     for (const request of mine) addRequest(groups, request);
-    const modelUsage = modelUsageRows(groups, unloggedUse(usage, logged, before));
+    const modelUsage = modelUsageRows(groups, unlogged);
     if (modelUsage.length === 0) {
       corrected.set(id, null);
       continue;

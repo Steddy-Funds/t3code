@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -22,7 +23,7 @@ import {
   type TranscriptFile,
 } from "./usageTranscriptReader.ts";
 
-/** Subagents run on after their turn, so a turn is only corrected for good this long after it. */
+/** Subagents run on after their turn. Waiting for most of them saves reading a session again. */
 const SETTLE = Duration.minutes(30);
 const SWEEP_INTERVAL = Duration.minutes(30);
 /** Time left idle after a session, as a multiple of the time it took. */
@@ -55,18 +56,26 @@ export class TurnUsageCorrections extends Context.Service<
   }
 >()("t3/usage/TurnUsageCorrections") {}
 
-interface PendingTurn {
+/** A session's ended turns under one provider thread. */
+interface RecordedSession {
   readonly driver: string;
   readonly instance_id: string;
   readonly session_id: string;
   readonly provider_thread_id: string;
+  /** Size of the logs its corrections were counted from, null without any. */
+  readonly log_bytes: number | null;
+  readonly has_uncorrected: number;
+  readonly has_gap: number;
 }
+
+type LogFile = TranscriptFile & { readonly main: boolean };
 
 export const make = Effect.fn("TurnUsageCorrections.make")(function* (
   allowedTranscripts: UsageService["Service"]["allowedTranscripts"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
 
   const sqlError = (operation: string) =>
     Effect.mapError(
@@ -76,13 +85,14 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
 
   // Fork-only table: a numbered migration would collide with main's next migration id, and a build
   // without it would refuse the database. `usage_json` is null where the logs show nothing.
+  // `log_bytes` is the size of the session's logs then: once they grew, it is counted again.
   yield* sql`
     CREATE TABLE IF NOT EXISTS turn_usage_corrections (
       provider_turn_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
       completed_at TEXT NOT NULL,
       usage_json TEXT,
-      settled INTEGER NOT NULL,
+      log_bytes INTEGER NOT NULL,
       corrected_at TEXT NOT NULL
     ) WITHOUT ROWID
   `;
@@ -119,10 +129,21 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
     json_extract(provider.payload_json, '$.nativeThreadRef.nativeId')
   )`);
 
-  const pendingTurns = (settledBefore: string) =>
-    sql<PendingTurn>`
+  // A turn without a correction is due when its record has gaps, and also when its session has one:
+  // the correction may hold requests this turn's record counts too.
+  const recordedSessions = (settledBefore: string) =>
+    sql<RecordedSession>`
       SELECT provider.driver AS driver, provider.provider_instance_id AS instance_id,
-        ${sessionId} AS session_id, turn.provider_thread_id
+        ${sessionId} AS session_id, turn.provider_thread_id,
+        MAX(correction.log_bytes) AS log_bytes,
+        MAX(correction.provider_turn_id IS NULL) AS has_uncorrected,
+        MAX(correction.provider_turn_id IS NULL AND COALESCE(
+          json_extract(turn.payload_json, '$.turnTokenUsage.usageStatus') = 'complete'
+          AND json_extract(turn.payload_json, '$.turnTokenUsage.hasSubagents') = 0
+          AND EXISTS (
+            SELECT 1 FROM json_each(turn.payload_json, '$.turnTokenUsage.modelUsage')
+            WHERE json_extract(value, '$.modelCalls') IS NOT NULL
+          ), 0) = 0) AS has_gap
       FROM orchestration_v2_projection_provider_turns turn
       JOIN orchestration_v2_projection_provider_threads provider
         ON provider.provider_thread_id = turn.provider_thread_id
@@ -132,22 +153,15 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
         ON correction.provider_turn_id = turn.provider_turn_id
         AND correction.completed_at = turn.completed_at
       WHERE provider.driver IN ('claudeAgent', 'codex')
+        AND turn.started_at IS NOT NULL
         AND turn.completed_at < ${settledBefore}
         AND ${sessionId} IS NOT NULL
-        AND CASE
-          WHEN correction.settled IS NOT NULL THEN correction.settled = 0
-          ELSE COALESCE(
-            json_extract(turn.payload_json, '$.turnTokenUsage.usageStatus') = 'complete'
-            AND json_extract(turn.payload_json, '$.turnTokenUsage.hasSubagents') = 0
-            AND EXISTS (
-              SELECT 1 FROM json_each(turn.payload_json, '$.turnTokenUsage.modelUsage')
-              WHERE json_extract(value, '$.modelCalls') IS NOT NULL
-            ), 0) = 0
-        END
-      ORDER BY turn.completed_at DESC
-    `.pipe(NodeSqliteClient.readOnly, sqlError("pendingTurns"));
+      GROUP BY provider.driver, provider.provider_instance_id, ${sessionId},
+        turn.provider_thread_id
+      ORDER BY MAX(turn.completed_at) DESC
+    `.pipe(NodeSqliteClient.readOnly, sqlError("recordedSessions"));
 
-  const sessionTurns = (pending: PendingTurn, providerThreadIds: ReadonlyArray<string>) =>
+  const sessionTurns = (session: RecordedSession, providerThreadIds: ReadonlyArray<string>) =>
     sql<{
       readonly id: string;
       readonly thread_id: string;
@@ -167,13 +181,13 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
           WHERE provider_thread_id IN ${sql.in(providerThreadIds)}
           UNION
           SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
-          WHERE driver = ${pending.driver} AND provider_instance_id = ${pending.instance_id}
+          WHERE driver = ${session.driver} AND provider_instance_id = ${session.instance_id}
             AND CASE
               WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
-            END = ${pending.session_id}
+            END = ${session.session_id}
         )
         AND turn.started_at IS NOT NULL
-        AND ${sessionId} = ${pending.session_id}
+        AND ${sessionId} = ${session.session_id}
     `.pipe(NodeSqliteClient.readOnly, sqlError("sessionTurns"));
 
   /** The logs of the wanted sessions by session id, subagents' beside the session's own. */
@@ -181,8 +195,12 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
     { provider, dirs }: AllowedTranscripts,
     wanted: ReadonlySet<string>,
   ) {
-    const { files, failedPaths } = yield* Effect.promise(() => listTranscriptFiles(dirs, 0));
-    const logs = new Map<string, Array<TranscriptFile & { readonly main: boolean }>>();
+    // A provider that never ran here has no folder, which is no failure to read one.
+    const present = yield* Effect.filter(dirs, (dir) =>
+      fileSystem.exists(dir).pipe(Effect.orElseSucceed(() => true)),
+    );
+    const { files, failedPaths } = yield* Effect.promise(() => listTranscriptFiles(present, 0));
+    const logs = new Map<string, Array<LogFile>>();
     for (const file of files) {
       const dir = dirs.find((root) => file.path.startsWith(root + path.sep));
       if (dir === undefined) continue;
@@ -202,14 +220,13 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
 
   const correctSession = Effect.fn("TurnUsageCorrections.correctSession")(function* (
     transcripts: AllowedTranscripts,
-    pending: ReadonlyArray<PendingTurn>,
-    files: ReadonlyArray<TranscriptFile & { readonly main: boolean }>,
+    recorded: ReadonlyArray<RecordedSession>,
+    files: ReadonlyArray<LogFile>,
+    logBytes: number,
+    /** The logs were larger when this session was last corrected. */
+    shrunk: boolean,
   ) {
-    const now = yield* DateTime.now;
-    const settledBeforeMs = DateTime.toEpochMillis(now) - Duration.toMillis(SETTLE);
-    const turns = yield* sessionTurns(pending[0]!, [
-      ...new Set(pending.map((turn) => turn.provider_thread_id)),
-    ]);
+    const correctedAt = DateTime.formatIso(yield* DateTime.now);
     const logs: SessionLog[] = [];
     // The session's own log first: its copy of a request says which agent made it.
     for (const file of files.toSorted((a, b) => Number(b.main) - Number(a.main))) {
@@ -224,6 +241,11 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
         records: read.records.concat(read.tailRecords),
       });
     }
+    // Read after the logs, so every request in them finds the turn that made it.
+    const turns = yield* sessionTurns(
+      recorded[0]!,
+      recorded.map((session) => session.provider_thread_id),
+    );
     const speeds = yield* transcripts.resolveSpeeds(logs.flatMap((log) => log.records));
     const corrected = correctSessionTurns(
       turns.map((turn) => ({
@@ -243,8 +265,8 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
           thread_id: turn.thread_id,
           completed_at: turn.completed_at,
           usage_json: usage === null ? null : encodeUsage(usage),
-          settled: Date.parse(turn.completed_at) < settledBeforeMs ? 1 : 0,
-          corrected_at: DateTime.formatIso(now),
+          log_bytes: logBytes,
+          corrected_at: correctedAt,
         },
       ];
     });
@@ -254,9 +276,13 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
         INSERT INTO turn_usage_corrections ${sql.insert(chunk)}
         ON CONFLICT (provider_turn_id) DO UPDATE SET
           thread_id = excluded.thread_id,
+          usage_json = CASE
+            WHEN ${shrunk ? 1 : 0} = 1 AND completed_at = excluded.completed_at
+              THEN COALESCE(excluded.usage_json, usage_json)
+            ELSE excluded.usage_json
+          END,
           completed_at = excluded.completed_at,
-          usage_json = excluded.usage_json,
-          settled = excluded.settled,
+          log_bytes = excluded.log_bytes,
           corrected_at = excluded.corrected_at
       `,
       { discard: true },
@@ -266,29 +292,36 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
 
   const sweep = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
-    const pending = yield* pendingTurns(
+    const recorded = yield* recordedSessions(
       DateTime.formatIso(DateTime.makeUnsafe(nowMs - Duration.toMillis(SETTLE))),
     );
-    if (pending.length === 0) return 0;
+    if (recorded.length === 0) return 0;
     let written = 0;
     let sessionsRead = 0;
     for (const transcripts of yield* allowedTranscripts) {
-      // Newest first, as the pending turns are.
+      // Newest first, as the rows are.
       const sessions = Map.groupBy(
-        pending.filter(
-          (turn) =>
-            turn.driver === transcripts.driver && transcripts.instanceIds.has(turn.instance_id),
+        recorded.filter(
+          (session) =>
+            session.driver === transcripts.driver &&
+            transcripts.instanceIds.has(session.instance_id),
         ),
-        (turn) => turn.session_id,
+        (session) => session.session_id,
       );
+      for (const [id, rows] of sessions) {
+        if (rows.every((row) => row.log_bytes === null && row.has_gap === 0)) sessions.delete(id);
+      }
       if (sessions.size === 0) continue;
       const { logs, complete } = yield* findLogs(transcripts, new Set(sessions.keys()));
-      for (const [session, turns] of sessions) {
+      for (const [session, rows] of sessions) {
         const files = logs.get(session) ?? [];
+        const bytes = files.reduce((total, file) => total + file.size, 0);
+        const corrected = Math.max(...rows.map((row) => row.log_bytes ?? -1));
+        if (bytes <= corrected && rows.every((row) => row.has_uncorrected === 0)) continue;
         // An unreadable folder may hold the log, so its absence is not stored.
         if (!files.some((file) => file.main) && !complete) continue;
         const startedMs = yield* Clock.currentTimeMillis;
-        written += yield* correctSession(transcripts, turns, files).pipe(
+        written += yield* correctSession(transcripts, rows, files, bytes, bytes < corrected).pipe(
           Effect.catchTags({
             PersistenceSqlError: (cause) =>
               Effect.logWarning("A session's turn usage could not be corrected.", { cause }).pipe(

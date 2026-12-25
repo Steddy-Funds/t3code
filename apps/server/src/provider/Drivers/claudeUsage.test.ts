@@ -59,6 +59,16 @@ describe("parseClaudeLine", () => {
   });
 });
 
+it("marks the requests a fork's log repeats from the session it was forked off", () => {
+  const line = claudeLine({ messageId: "msg_3", contentType: "text" });
+  const repeated = JSON.stringify({
+    ...JSON.parse(line),
+    forkedFrom: { sessionId: "d8a3038c-d94c-438d-ae98-d220315603ed", messageUuid: "message" },
+  });
+  expect(parseClaudeLine(line)[0]?.copied).toBeUndefined();
+  expect(parseClaudeLine(repeated)[0]?.copied).toBe(true);
+});
+
 describe("Claude advisor iterations", () => {
   const advisorTurn = {
     type: "assistant",

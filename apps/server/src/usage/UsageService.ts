@@ -67,6 +67,7 @@ import {
   type RateTable,
   sameRateTable,
 } from "./usagePricing.ts";
+import { uncoveredPriceSteps } from "./turnModelUsage.ts";
 import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
@@ -612,6 +613,16 @@ export const make = Effect.gen(function* () {
     knownModels: rates.size,
   });
 
+  const warnOfUncoveredSteps = (table: RateTable) => {
+    const steps = uncoveredPriceSteps(table);
+    return steps.length === 0
+      ? Effect.void
+      : Effect.logWarning(
+          "The price table has long-prompt steps that recorded turns are not split at. Add them to PROMPT_PRICE_STEPS.",
+          { steps },
+        );
+  };
+
   const fetchRates = (url: string, accept = "application/json") =>
     httpClient.get(url, { headers: { accept } }).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -628,16 +639,21 @@ export const make = Effect.gen(function* () {
   const loadSavedRates = yield* Effect.cached(
     fileSystem.readFileString(ratesCachePath).pipe(
       Effect.flatMap((raw) => decodeRatesCache(raw)),
-      Effect.map((saved) => {
-        const parsed = parseRateTable(saved.document);
-        if (parsed.size === 0) return;
-        if (!sameRateTable(rates, parsed)) rollupRatesVersion += 1;
-        rates = parsed;
-        ratesVersion += 1;
-        persistedRatesVersion = ratesVersion;
-        ratesFetchedAtMs = saved.fetchedAtMs;
-        ratesStatus = "cached";
-      }),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (saved) {
+          const parsed = parseRateTable(saved.document);
+          if (parsed.size === 0) return;
+          if (!sameRateTable(rates, parsed)) {
+            rollupRatesVersion += 1;
+            yield* warnOfUncoveredSteps(parsed);
+          }
+          rates = parsed;
+          ratesVersion += 1;
+          persistedRatesVersion = ratesVersion;
+          ratesFetchedAtMs = saved.fetchedAtMs;
+          ratesStatus = "cached";
+        }),
+      ),
       Effect.ignoreCause,
     ),
   );
@@ -654,7 +670,10 @@ export const make = Effect.gen(function* () {
       return;
     }
 
-    if (!sameRateTable(rates, fetched.parsed)) rollupRatesVersion += 1;
+    if (!sameRateTable(rates, fetched.parsed)) {
+      rollupRatesVersion += 1;
+      yield* warnOfUncoveredSteps(fetched.parsed);
+    }
     rates = fetched.parsed;
     ratesVersion += 1;
     ratesFileUpdatedSinceBoot = true;

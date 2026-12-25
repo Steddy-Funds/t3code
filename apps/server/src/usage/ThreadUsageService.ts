@@ -35,6 +35,7 @@ import { TurnUsageCorrections } from "./TurnUsageCorrections.ts";
 import { type UsagePriceDetail, type UsagePricer, UsageService } from "./UsageService.ts";
 
 const UNKNOWN_MODEL = "unknown";
+const ONE_HOUR_MS = 3_600_000;
 
 const LinkedReadKey = Schema.fromJsonString(
   Schema.Struct({
@@ -81,14 +82,28 @@ interface ModelTotals {
  * suggestions and compaction re-read the main agent's cached prefix, so their input counts as cache
  * reads, while native subagents build prefixes of their own and take the main agent's cache mix.
  */
-export function turnUsageByModel(usage: TurnTokenUsage): ReadonlyArray<ModelTotals> | null {
+export function turnUsageByModel(
+  usage: TurnTokenUsage,
+  promptCacheTtlMs: number | null = null,
+): ReadonlyArray<ModelTotals> | null {
+  // An older record does not split its cache writes by lifetime. The main agent's have the one of its
+  // last request.
+  const mainWrites1h = promptCacheTtlMs === ONE_HOUR_MS ? (usage.cacheCreationTokens ?? 0) : 0;
   if (usage.modelUsage !== undefined && usage.modelUsage.length > 0) {
+    const split = usage.modelUsage.some((row) => row.modelCalls !== undefined);
+    let unassigned = split ? 0 : mainWrites1h;
     return usage.modelUsage.map(
-      ({ model, cacheCreation1hTokens, modelCalls, speed, ...counts }, index) => ({
-        model,
-        totals: { ...counts, reasoningTokens: index === 0 ? (usage.reasoningTokens ?? 0) : 0 },
-        detail: { cacheCreation1hTokens, modelCalls, speed },
-      }),
+      ({ model, cacheCreation1hTokens, modelCalls, speed, ...counts }, index) => {
+        const older = usage.models?.includes(model)
+          ? Math.min(unassigned, counts.cacheCreationTokens)
+          : 0;
+        unassigned -= older;
+        return {
+          model,
+          totals: { ...counts, reasoningTokens: index === 0 ? (usage.reasoningTokens ?? 0) : 0 },
+          detail: { cacheCreation1hTokens: cacheCreation1hTokens ?? older, modelCalls, speed },
+        };
+      },
     );
   }
   if (usage.inputTokens === undefined && usage.outputTokens === undefined) return null;
@@ -109,6 +124,9 @@ export function turnUsageByModel(usage: TurnTokenUsage): ReadonlyArray<ModelTota
         outputTokens: (usage.outputTokens ?? 0) + (usage.otherUsage?.outputTokens ?? 0),
         reasoningTokens: usage.reasoningTokens ?? 0,
       },
+      ...(mainWrites1h > 0
+        ? { detail: { cacheCreation1hTokens: Math.min(mainWrites1h, creation) } }
+        : {}),
     },
   ];
 }
@@ -146,9 +164,9 @@ export function summarizeThreadUsage(
       if (last === null || completedMs > last.ms) last = { ms: completedMs, at: turn.completedAt };
     }
 
-    const used = (turn.usage === null ? null : turnUsageByModel(turn.usage))?.filter(
-      ({ totals }) => sumOf(totals) > 0,
-    );
+    const used = (
+      turn.usage === null ? null : turnUsageByModel(turn.usage, turn.promptCacheTtlMs)
+    )?.filter(({ totals }) => sumOf(totals) > 0);
     if (used === undefined || used.length === 0) {
       // One that did nothing, such as a turn stopped before it reached a model, cost nothing.
       if (turn.workedUncounted) unmeasuredTurns += 1;

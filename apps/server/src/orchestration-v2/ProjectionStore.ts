@@ -695,6 +695,8 @@ export interface ProjectionLineageUsageTurn {
   readonly completedAt: string | null;
   /** It ended with no token counts though its agent did something, so it cost an unknown amount. */
   readonly workedUncounted: boolean;
+  /** How long the main agent's last request kept its prompt cached. */
+  readonly promptCacheTtlMs: number | null;
   readonly usage: TurnTokenUsage | null;
 }
 
@@ -13851,10 +13853,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly started_at: string | null;
           readonly completed_at: string | null;
           readonly usage_json: string | null;
+          readonly prompt_cache_ttl_ms: number | null;
           readonly worked_uncounted: number;
         }>`
           SELECT turn.provider_turn_id, turn.thread_id, turn.started_at, turn.completed_at,
             json_extract(turn.payload_json, '$.turnTokenUsage') AS usage_json,
+            json_extract(turn.payload_json, '$.tokenUsage.promptCacheTtlMs') AS prompt_cache_ttl_ms,
             CASE WHEN turn.completed_at IS NOT NULL
               AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0) = 0
               AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0) = 0
@@ -13906,6 +13910,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           startedAt: row.started_at,
           completedAt: row.completed_at,
           workedUncounted: row.worked_uncounted === 1,
+          promptCacheTtlMs: row.prompt_cache_ttl_ms,
           usage:
             row.usage_json === null
               ? null

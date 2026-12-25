@@ -26,6 +26,8 @@ export interface UsageRecord {
   readonly modelCalls?: number;
   readonly unresolvedServiceTierTurnId?: string;
   readonly dedupeKey: string | null;
+  /** A fork's copy of a request another session made and logged. */
+  readonly copied?: true;
 }
 
 export const EMPTY_TOTALS: UsageTokenTotals = {

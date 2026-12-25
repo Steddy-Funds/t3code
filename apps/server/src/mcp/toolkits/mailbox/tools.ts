@@ -43,7 +43,7 @@ const AskedQuestion = Schema.Struct({
     Schema.Struct({ label: optionFields.label, description: optionFields.description }),
   ),
   multiSelect: questionFields.multiSelect.annotate({
-    description: "The user may pick several, or none.",
+    description: "The user may pick several or none.",
   }),
   allowCustomAnswer: questionFields.allowCustomAnswer.annotate({
     description: "Adds a text field. Without `options` it must be true.",
@@ -65,17 +65,16 @@ const actionFields = draftFields.actions.schema.value.fields;
 const saidParameters = {
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
-    description:
-      "One click that answers several questions, such as `Yes to all`: option labels by question id.",
+    description: "One click for several questions, such as `Yes to all`: labels by question id.",
   }),
   actions: Schema.optional(
     Schema.Array(
       Schema.Struct({
         ...actionFields,
-        says: actionFields.says.annotate({ description: "What you then read. Omit: the label." }),
+        says: actionFields.says.annotate({ description: "What it tells you. Omit: the label." }),
       }),
     ),
-  ).annotate({ description: "One-click replies, such as `Ship it`, for what no question asks." }),
+  ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
   files: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -83,11 +82,11 @@ const saidParameters = {
         name: Schema.optional(MailFile.fields.name),
         caption: MailFile.fields.caption,
         group: Schema.optional(MailFile.fields.group.schema).annotate({
-          description: "Heading it stands under.",
+          description: "Its heading.",
         }),
       }),
     ),
-  ).annotate({ description: "Pictures and other files of any size." }),
+  ).annotate({ description: "Pictures too, of any size." }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -105,11 +104,10 @@ const MailSendParameters = Schema.Struct({
   }),
   amount: Schema.optional(draftFields.amount.schema).annotate({ description: "Money asked for." }),
   userAskedIn: Schema.optional(MailThread).annotate({
-    description: "The thread where the user asked for this. An `update` is refused without it.",
+    description: "Where the user asked for this. An `update` needs it.",
   }),
   deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
-    description:
-      "ISO time with offset. For a time this machine may sleep through, send it now with this.",
+    description: "ISO time with offset. Send now with this, as this machine may sleep then.",
   }),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
@@ -162,7 +160,7 @@ const SentMailMessage = Schema.Union([
 const MailSendTool = Tool.make("t3_mail_send", {
   ...shared,
   description:
-    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They read the mail, not this thread, so it must stand on its own. Ask for much at once: every open question, a whole gallery. Never mail one small ask, bundle several. Something broke: first do the safe part, find the cause and propose the lasting fix. Prefer options, one click each, to typing. Retry with the same `clientRequestId`.",
+    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They don't see this thread, so the mail must stand on its own. Ask for much at once: every open question, a whole gallery, small asks bundled. Something broke: first do the safe part, find the cause, propose the lasting fix. Prefer options to typing. Retry with the same `clientRequestId`.",
   parameters: MailSendParameters,
   success: Schema.Struct({ mail: SentMail, next: Schema.String }),
 })
@@ -176,7 +174,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: write back in it. Answer the user there and not only in this thread: they read the mail. `questions`, `combined` and `actions` stay as they were when omitted, `[]` takes them away. list: newest first. read: one with the user's answers: `picked: []` means none of the options, no entry means left blank. withdraw: one that no longer needs the user.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. Omitted `questions`, `combined` and `actions` stay, `[]` removes them. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

@@ -164,12 +164,7 @@ const make = Effect.gen(function* () {
           ignoresWaits = true;
           break;
         }
-        yield* store
-          .waitsReported(
-            some.map(({ messageId }) => messageId),
-            yield* nowIso,
-          )
-          .pipe(store.keep("courier.waitsReported"));
+        yield* store.waitsReported(some, yield* nowIso).pipe(store.keep("courier.waitsReported"));
       }
       yield* store.reached(mailbox, isTooOld ? "mailbox_too_old" : null);
       return isTooOld || ignoresWaits ? REFUSED_MAIL_PAUSE : ("until_change" as const);

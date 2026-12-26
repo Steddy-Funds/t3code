@@ -1250,7 +1250,11 @@ export const MailAnswersRequest = Schema.Struct({
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   waits: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, wait: MailWait }),
+      Schema.Struct({
+        ...MailAndKey.fields,
+        messageId: MailMessageId,
+        wait: Schema.NullOr(MailWait),
+      }),
     ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   ),
   waitSeconds: Schema.Int.check(

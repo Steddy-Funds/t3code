@@ -94,7 +94,7 @@ const WaitRow = Schema.Struct({
   mailId: MailId,
   key: MailKey,
   messageId: MailMessageId,
-  wait: Schema.fromJsonString(MailWait),
+  wait: Schema.fromJsonString(Schema.NullOr(MailWait)),
 });
 const FileRow = Schema.Struct({
   mailId: MailId,
@@ -135,7 +135,7 @@ const jsonOf = {
   received: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
   closing: Schema.encodeEffect(Schema.fromJsonString(MailClosing)),
   arrival: Schema.encodeEffect(Schema.fromJsonString(MailArrival)),
-  wait: Schema.encodeEffect(Schema.fromJsonString(MailWait)),
+  wait: Schema.encodeEffect(Schema.fromJsonString(Schema.NullOr(MailWait))),
   unknown: Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
 };
 const encodeKey = Schema.encodeEffect(MailKey);
@@ -226,7 +226,7 @@ export class OutboxStore extends Context.Service<
     ) => Rows<void>;
     readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
     readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
-    readonly recordWait: (messageId: MailMessageId, wait: MailWait) => Rows<void>;
+    readonly recordWait: (mailId: MailId, wait: MailWait | null) => Rows<void>;
     readonly claimClick: (
       mailId: MailId,
       messageId: MailMessageId,
@@ -258,7 +258,7 @@ export class OutboxStore extends Context.Service<
 
     readonly waits: (mailbox: EnvironmentId) => Rows<NonNullable<MailAnswersRequest["waits"]>>;
     readonly waitsReported: (
-      messageIds: ReadonlyArray<MailMessageId>,
+      reported: NonNullable<MailAnswersRequest["waits"]>,
       now: IsoDateTime,
     ) => Rows<void>;
 
@@ -517,7 +517,7 @@ const make = Effect.gen(function* () {
     said: Effect.fn("OutboxStore.said")(function* (mailId) {
       return yield* sql`
         SELECT ${agentColumns}, said.arrival_json AS "arrival", said.refusals AS "refusals",
-          held.wait_json AS "wait"
+          NULLIF(held.wait_json, 'null') AS "wait"
         FROM mailbox_outbox_message said
         LEFT JOIN mailbox_outbox_wait held ON held.message_id = said.message_id
         WHERE said.mail_id = ${mailId}
@@ -667,6 +667,15 @@ const make = Effect.gen(function* () {
             ON CONFLICT (message_id) DO NOTHING
           `;
         }
+        yield* sql`
+          INSERT INTO mailbox_outbox_wait (message_id, wait_json)
+          SELECT later.message_id, held.wait_json
+          FROM mailbox_outbox_message earlier
+          JOIN mailbox_outbox_wait held ON held.message_id = earlier.message_id
+          JOIN mailbox_outbox_message later ON later.mail_id = earlier.mail_id
+          WHERE earlier.mail_id = ${mailId} AND later.author = 'user' AND later.arrival_json IS NULL
+          ON CONFLICT (message_id) DO NOTHING
+        `;
       }
     }),
     mailsForThreads: sql<{ readonly mailId: string }>`
@@ -685,10 +694,11 @@ const make = Effect.gen(function* () {
       `;
       yield* sql`DELETE FROM mailbox_outbox_wait WHERE message_id = ${messageId}`;
     }),
-    recordWait: Effect.fn("OutboxStore.recordWait")(function* (messageId, wait) {
+    recordWait: Effect.fn("OutboxStore.recordWait")(function* (mailId, wait) {
       yield* sql`
         INSERT INTO mailbox_outbox_wait (message_id, wait_json)
-        VALUES (${messageId}, ${yield* jsonOf.wait(wait)})
+        SELECT message_id, ${yield* jsonOf.wait(wait)} FROM mailbox_outbox_message
+        WHERE mail_id = ${mailId} AND author = 'user' AND arrival_json IS NULL
         ON CONFLICT (message_id) DO UPDATE
         SET wait_json = excluded.wait_json, reported_at = NULL
       `;
@@ -841,11 +851,13 @@ const make = Effect.gen(function* () {
         ORDER BY said.position
       `.pipe(Effect.flatMap(decodeWaits));
     }),
-    waitsReported: Effect.fn("OutboxStore.waitsReported")(function* (messageIds, now) {
-      yield* sql`
-        UPDATE mailbox_outbox_wait SET reported_at = ${now}
-        WHERE message_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(messageIds)}))
-      `;
+    waitsReported: Effect.fn("OutboxStore.waitsReported")(function* (reported, now) {
+      for (const { messageId, wait } of reported) {
+        yield* sql`
+          UPDATE mailbox_outbox_wait SET reported_at = ${now}
+          WHERE message_id = ${messageId} AND wait_json = ${yield* jsonOf.wait(wait)}
+        `;
+      }
     }),
 
     stuck: Effect.gen(function* () {

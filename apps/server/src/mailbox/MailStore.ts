@@ -220,7 +220,7 @@ export class MailStore extends Context.Service<
         messageId: MailMessageId,
         arrival: MailArrival,
       ) => Rows<MailRecord>;
-      readonly recordWait: (messageId: MailMessageId, wait: MailWait) => Rows<void>;
+      readonly recordWait: (messageId: MailMessageId, wait: MailWait | null) => Rows<void>;
 
       readonly draft: (mailId: MailId) => Rows<MailReplyDraft | null>;
       readonly putDraft: (mailId: MailId, draft: MailReplyDraft | null) => Rows<void>;
@@ -606,6 +606,10 @@ const make = Effect.gen(function* () {
       };
     }),
     recordWait: Effect.fn("MailStore.recordWait")(function* (messageId, wait) {
+      if (wait === null) {
+        yield* sql`DELETE FROM mailbox_message_wait WHERE message_id = ${messageId}`;
+        return;
+      }
       yield* sql`
         INSERT INTO mailbox_message_wait (message_id, wait_json)
         VALUES (${messageId}, ${yield* jsonOf.wait(wait)})

@@ -30,7 +30,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
-import type * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { MAIL_REPLY_ID, type MailReplyMessage } from "./mailReplyMessage.ts";
 
 export type NoteWait = (wait: MailWait) => Effect.Effect<void, MailboxStorageError>;
@@ -73,6 +73,7 @@ export const makeThreadReception = Effect.gen(function* () {
   const peers = yield* PeerMcpClient.PeerMcpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const { environmentId: here, label: machine } = yield* environment.getDescriptor;
   const intake = yield* Effect.context<
     | ThreadManagementService.ThreadManagementService
@@ -91,6 +92,25 @@ export const makeThreadReception = Effect.gen(function* () {
     threadId: OrchestrationV2ThreadShell["id"],
   ) {
     return receptionOf(yield* threads.getThreadShell(threadId));
+  });
+
+  const isOver = Effect.fn("threadReception.isOver")(function* (
+    { reason, thread }: MailWait,
+    sentTo: Iterable<OrchestrationV2ThreadShell["id"]>,
+  ) {
+    if (reason === "link_access") {
+      const received = yield* Effect.forEach(sentTo, receive);
+      return !received.some(
+        (each) =>
+          typeof each !== "string" &&
+          "moved" in each &&
+          each.moved.environmentId === thread.environmentId &&
+          each.moved.threadId === thread.threadId,
+      );
+    }
+    if (!(yield* settings.getSettings).signedMessagesOnly) return true;
+    const received = yield* receive(thread.threadId);
+    return received === "nobody" || (received !== "hold" && "moved" in received);
   });
 
   const unarchived = Effect.fn("threadReception.unarchived")(function* (
@@ -215,5 +235,5 @@ export const makeThreadReception = Effect.gen(function* () {
     );
   });
 
-  return { machine, receive, unarchived, acceptedAt, sayAsUser, passToMovedThread };
+  return { machine, receive, isOver, unarchived, acceptedAt, sayAsUser, passToMovedThread };
 });

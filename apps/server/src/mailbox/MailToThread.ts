@@ -136,7 +136,7 @@ const make = Effect.gen(function* () {
     const noteWait = (wait: MailWait) =>
       Equal.equals(wait, next.wait)
         ? Effect.void
-        : store.recordWait(message.id, wait).pipe(store.change("toThread.recordWait"));
+        : store.recordWait(mail.id, wait).pipe(store.change("toThread.recordWait"));
 
     if ("moved" in received) {
       const { environmentId, threadId } = received.moved;
@@ -246,6 +246,11 @@ const make = Effect.gen(function* () {
       }
       const next = said.find((each) => each.by === "user" && each.arrival === null);
       if (next?.by !== "user") return "all_arrived" as const;
+      const sentTo = mail.threadId === null ? [] : [mail.threadId];
+      if (next.wait !== null && (yield* reception.isOver(next.wait, sentTo))) {
+        yield* store.recordWait(mailId, null).pipe(store.change("toThread.waitIsOver"));
+        continue;
+      }
       const arrival = yield* deliver(mail, said, next);
       if (arrival === null) return "held" as const;
       yield* store

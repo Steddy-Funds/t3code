@@ -38,7 +38,7 @@ export interface PolicyQuestionRows {
     now: IsoDateTime,
   ) => Rows<AnswerForPolicyAgent | null>;
   readonly policyAgentRefused: (messageId: MailMessageId) => Rows<void>;
-  readonly policyAgentWaits: (messageId: MailMessageId, wait: MailWait) => Rows<void>;
+  readonly policyAgentWaits: (messageId: MailMessageId, wait: MailWait | null) => Rows<void>;
   readonly policyAgentHasIt: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
 }
 
@@ -169,6 +169,10 @@ export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(funct
       `;
     }),
     policyAgentWaits: Effect.fn("MailStore.policyAgentWaits")(function* (messageId, wait) {
+      if (wait === null) {
+        yield* sql`DELETE FROM mailbox_policy_reply_wait WHERE message_id = ${messageId}`;
+        return;
+      }
       yield* sql`
         INSERT INTO mailbox_policy_reply_wait (message_id, wait_json)
         VALUES (${messageId}, ${yield* encodeWait(wait)})

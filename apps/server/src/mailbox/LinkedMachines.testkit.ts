@@ -58,6 +58,7 @@ export const serveMailbox = (
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
     const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
     const disk = { free: Number.POSITIVE_INFINITY };
+    const whileTold: { run: Effect.Effect<void> } = { run: Effect.void };
     const older = { knowsNoWaits: false, asked: yield* Queue.unbounded<void>() };
     const onDisk = <A, E>(arriving: Effect.Effect<A, E>) =>
       Effect.provideService(arriving, FreeDiskBytes, () => Effect.sync(() => disk.free));
@@ -70,7 +71,9 @@ export const serveMailbox = (
         ...arrivals,
         answers: ({ waits, ...input }) => {
           if (waits === undefined || !older.knowsNoWaits) {
-            return arrivals.answers(waits === undefined ? input : { ...input, waits });
+            return waits === undefined
+              ? arrivals.answers(input)
+              : Effect.tap(arrivals.answers({ ...input, waits }), () => whileTold.run);
           }
           return Effect.ensuring(arrivals.answers(input), Queue.offer(older.asked, undefined));
         },
@@ -79,7 +82,7 @@ export const serveMailbox = (
       }),
       Effect.provideService(UserWords.UserWords, { find }),
     );
-    return { mailbox, arrivals, disk, older, peer, machine };
+    return { mailbox, arrivals, disk, older, whileTold, peer, machine };
   });
 
 export interface Wire {

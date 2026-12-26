@@ -269,6 +269,7 @@ const refusalWhereItMoved = {
   archived: "thread_not_sendable",
   gone: "thread_not_found",
   "out of reach": "capability_denied",
+  silent: "orchestration_error",
 } as const;
 
 const makeWorld = Effect.fn("makeWorld")(function* (
@@ -975,6 +976,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       sendToScreen,
       bringToScreen,
       answeredPolicyAgent,
+      deliveries,
       heldBack,
       policyAnswer,
       isTold,
@@ -1272,6 +1274,32 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("no longer names the link once its thread is back, and waits for its question", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, deliveries, heldBack } = yield* world.start;
+        const id = yield* send();
+        yield* world.moveAway;
+        world.next.movedIs = "out of reach";
+        yield* reply(id, "answer", blue("Not too dark."));
+        assert.deepStrictEqual(yield* heldBack(id), [
+          { reached: "not_yet", waits: linkRefuses(there) },
+        ]);
+
+        yield* world.move("departed", null);
+        const resolve = yield* world.openRequest("user_input");
+        yield* TestClock.adjust("5 minutes");
+        const plainly = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits === undefined;
+        assert.deepStrictEqual(yield* deliveries(id, plainly), [{ reached: "not_yet" }]);
+
+        yield* resolve;
+        yield* TestClock.adjust("5 seconds");
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "thread");
+      }),
+    ),
+  );
+
   it.effect("reaches nobody when the thread is deleted where it moved to", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -1564,10 +1592,39 @@ describe("a mail the policy agent returned", () => {
           context: { ...context, typedLength: "Every door is blue.".length },
         }),
     ],
+    [
+      "the user typed, with a length past its end",
+      () =>
+        Effect.succeed({ context: { ...context, typedLength: "Every door is blue.".length + 8 } }),
+    ],
   ])("is returned on a message that %s", ([, marks]) =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
         assert.isTrue(Result.isSuccess(yield* sentBy(world, marks)));
+      }),
+    ),
+  );
+
+  it.effect.each<[string, string, ReadonlyArray<string>, boolean]>([
+    ["the option the user picked in a mail", "Blue", ["Blue"], true],
+    ["T3's words for picking none in a mail", "none of these", [], false],
+  ])("takes for the user's words %s: %s", ([, userWords, picked, isTheirs]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { screening, send, reply, arrived, sendToScreen } = yield* world.start;
+        const questions = inADraft.questions.map((each) => ({ ...each, multiSelect: true }));
+        const answered = yield* send(agent, { ...inADraft, questions });
+        yield* reply(answered, "answer", words("", { answers: { colour: { picked } } }));
+        yield* arrived(answered);
+        const { id, by } = yield* sendToScreen;
+        const saidIn = {
+          environmentId: EnvironmentId.make("environment-laptop"),
+          threadId,
+          messageId: MessageId.make(`mail-reply:${messageIdOf("answer")}`),
+        };
+        const verdict = { action: "return", userWords, saidIn } as const;
+        const decided = yield* screening.decide({ by, mailId: id, verdict }).pipe(Effect.result);
+        assert.strictEqual(Result.isSuccess(decided), isTheirs);
       }),
     ),
   );
@@ -2147,6 +2204,31 @@ describe("an answer while the environment takes only signed messages", () => {
         yield* TestClock.adjust("5 minutes");
         assert.deepStrictEqual(yield* heldBack(id), [waiting]);
         assert.deepStrictEqual(world.sent, []);
+      }),
+    ),
+  );
+
+  it.effect("no longer says so once its thread moved to a machine that doesn't answer", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendToScreen, reply, heldBack, policyAnswer, answeredPolicyAgent } =
+          yield* world.start;
+        const { id, letInWithQuestion } = yield* sendToScreen;
+        const some = yield* letInWithQuestion;
+        yield* onlySigned(world, true);
+        yield* reply(id, "own", words("", { answers: some }));
+        assert.deepStrictEqual(yield* heldBack(id), [waitsForSignedOnly(policyThreadId)]);
+
+        yield* world.moveAwayOf(policyThreadId);
+        world.next.movedIs = "silent";
+        yield* TestClock.adjust("5 minutes");
+        const plainly = (delivery: MailDelivery) => !isIn(delivery) && !waits(delivery);
+        assert.deepStrictEqual(yield* policyAnswer(id, plainly), [{ reached: "not_yet" }]);
+        yield* noWaitsLeft(world);
+
+        world.next.movedIs = "open";
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "moved_thread");
       }),
     ),
   );

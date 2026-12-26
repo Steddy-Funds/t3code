@@ -83,7 +83,10 @@ export interface MailSenderDeps {
     ref: MailRef,
     undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
   ) => void;
-  readonly onSendLockChange?: (ref: MailRef, locked: boolean) => void;
+  readonly onSendStateChange?: (
+    ref: MailRef,
+    state: { readonly sending: boolean; readonly deferDiskLoad: boolean },
+  ) => void;
   readonly now?: () => number;
   readonly schedule?: (fn: () => void, ms: number) => void;
 }
@@ -223,7 +226,7 @@ export function createMailSender(deps: MailSenderDeps) {
   ): Promise<MailSendResult> =>
     oneAtATime<MailSendResult>(ref, async () => {
       const key = mailKey(ref);
-      deps.onSendLockChange?.(ref, true);
+      deps.onSendStateChange?.(ref, { sending: true, deferDiskLoad: true });
       try {
         await deps.unclearSends.ready();
         const settle = (message: OneMail, result: PostResult): MailSendResult => {
@@ -274,9 +277,10 @@ export function createMailSender(deps: MailSenderDeps) {
         if (result.state === "undecided") deps.unclearSends.write(key, null);
         return settle(message, result);
       } finally {
-        if (deps.unclearSends.read()[key] === undefined) {
-          deps.onSendLockChange?.(ref, false);
-        }
+        deps.onSendStateChange?.(ref, {
+          sending: false,
+          deferDiskLoad: deps.unclearSends.read()[key] !== undefined,
+        });
       }
     });
 

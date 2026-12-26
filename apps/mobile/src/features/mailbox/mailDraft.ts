@@ -8,10 +8,14 @@ import { AppState } from "react-native";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
-import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
+import {
+  createMailDraftStore,
+  type MailDraftSendState,
+  StoredMailDraftSchema,
+} from "./mailDraftCore";
 import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStorage";
 
-export type { MailRef };
+export type { MailDraftSendState, MailRef };
 
 const store = createMailDraftStore({
   kept: createKeptPerMail(documentMailBacking("mailbox-drafts-v1.json"), StoredMailDraftSchema),
@@ -65,8 +69,8 @@ export const readMailDraft = (ref: MailRef, mail?: MailDetail | null): MailReply
 export const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void =>
   store.clearSentMailDraft(ref, mail, sentReply);
 
-export const setMailDraftSendLocked = (ref: MailRef, locked: boolean): void =>
-  store.setSendLocked(ref, locked);
+export const setMailDraftSendState = (ref: MailRef, state: MailDraftSendState): void =>
+  store.setSendState(ref, state);
 
 export const putBackUndoneMail = (
   ref: MailRef,

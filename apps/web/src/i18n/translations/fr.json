@@ -28700,8 +28700,10 @@
     ["row"],
     ", puis renvoyez."
   ],
+  "458f8639851350ea": ["« ", ["mail"], " » n’a rien à envoyer"],
   "9048022a56d6109e": "Rien n’a été envoyé",
   "6fb41fba6be79b8f": ["Rien n’a été envoyé : « ", ["mail"], " »"],
+  "d28bd29bddc7af15": "Vérifiez votre réponse et réessayez.",
   "e8e21136517f34fe": ["Rien n’a été envoyé : « ", ["mail"], " » a rejoint ce lot"],
   "0e829824968cbade": "Vérifiez la nouvelle ligne avant d’envoyer.",
   "f224eda84598f4eb": "Rien n’a été envoyé : ce lot a changé",
@@ -28711,5 +28713,12 @@
   "f4d0727fc3f4e9ae": ["La ligne ", ["row"], " (« ", ["mail"], " ») n’a rien à envoyer"],
   "a380f41a89c32b6a": "Répondez à cette ligne ou ajoutez une note dans le champ de réponse, puis renvoyez.",
   "1d09e159cbfe5117": ["Vérifiez votre réponse à la ligne ", ["row"], " et réessayez."],
+  "b58e8320e37edeb6": ["Impossible de restaurer « ", ["action"], " » sur « ", ["mail"], " »"],
+  "79dacc4455f93659": "Cette action n’est plus proposée. Choisissez une autre option ou modifiez votre réponse avant d’envoyer.",
+  "ac9c770edeba50fa": [
+    "La ligne ",
+    ["row"],
+    " ne propose plus cette action. Choisissez une autre option ou modifiez votre réponse avant d’envoyer."
+  ],
   "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"]
 }

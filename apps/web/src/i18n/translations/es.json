@@ -28554,8 +28554,10 @@
     ["row"],
     " y vuelve a enviar."
   ],
+  "458f8639851350ea": ["«", ["mail"], "» no tiene nada que enviar"],
   "9048022a56d6109e": "No se envió nada",
   "6fb41fba6be79b8f": ["No se envió nada: «", ["mail"], "»"],
+  "d28bd29bddc7af15": "Revisa tu respuesta e inténtalo de nuevo.",
   "e8e21136517f34fe": ["No se envió nada: «", ["mail"], "» se unió a este lote"],
   "0e829824968cbade": "Revisa la nueva fila antes de enviar.",
   "f224eda84598f4eb": "No se envió nada: este lote cambió",
@@ -28565,5 +28567,12 @@
   "f4d0727fc3f4e9ae": ["La fila ", ["row"], " («", ["mail"], "») no tiene nada que enviar"],
   "a380f41a89c32b6a": "Responde esta fila o agrega una nota en el editor y vuelve a enviar.",
   "1d09e159cbfe5117": ["Revisa tu respuesta en la fila ", ["row"], " e inténtalo de nuevo."],
+  "b58e8320e37edeb6": ["No se pudo restaurar «", ["action"], "» en «", ["mail"], "»"],
+  "79dacc4455f93659": "Esta acción ya no está disponible. Elige otra opción o edita tu respuesta antes de enviar.",
+  "ac9c770edeba50fa": [
+    "La fila ",
+    ["row"],
+    " ya no ofrece esta acción. Elige otra opción o edita tu respuesta antes de enviar."
+  ],
   "e64d0e82ac82a7db": ["Listo (", ["count"], ")"]
 }

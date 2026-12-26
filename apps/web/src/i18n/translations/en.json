@@ -28056,8 +28056,10 @@
     ["row"],
     ", then send again."
   ],
+  "458f8639851350ea": ["\"", ["mail"], "\" has nothing to send"],
   "9048022a56d6109e": "Nothing was sent",
   "6fb41fba6be79b8f": ["Nothing was sent: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Check your answer and try again.",
   "e8e21136517f34fe": ["Nothing was sent: \"", ["mail"], "\" joined this bundle"],
   "0e829824968cbade": "Review the new row before sending.",
   "f224eda84598f4eb": "Nothing was sent: this bundle changed",
@@ -28067,5 +28069,12 @@
   "f4d0727fc3f4e9ae": ["Row ", ["row"], " (\"", ["mail"], "\") has nothing to send"],
   "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
   "1d09e159cbfe5117": ["Check your answer on row ", ["row"], " and try again."],
+  "b58e8320e37edeb6": ["Couldn't restore \"", ["action"], "\" on \"", ["mail"], "\""],
+  "79dacc4455f93659": "This action is no longer offered. Pick another option or edit your reply before sending.",
+  "ac9c770edeba50fa": [
+    "Row ",
+    ["row"],
+    " no longer offers this action. Pick another option or edit your reply before sending."
+  ],
   "e64d0e82ac82a7db": ["Done (", ["count"], ")"]
 }

@@ -30534,8 +30534,10 @@
     ["row"],
     " i wyślij ponownie."
   ],
+  "458f8639851350ea": ["„", ["mail"], "” nie ma nic do wysłania"],
   "9048022a56d6109e": "Nic nie wysłano",
   "6fb41fba6be79b8f": ["Nic nie wysłano: „", ["mail"], "”"],
+  "d28bd29bddc7af15": "Sprawdź odpowiedź i spróbuj ponownie.",
   "e8e21136517f34fe": ["Nic nie wysłano: „", ["mail"], "” dołączyła do tego pakietu"],
   "0e829824968cbade": "Sprawdź nowy wiersz przed wysłaniem.",
   "f224eda84598f4eb": "Nic nie wysłano: ten pakiet się zmienił",
@@ -30545,5 +30547,12 @@
   "f4d0727fc3f4e9ae": ["Wiersz ", ["row"], " („", ["mail"], "”) nie ma nic do wysłania"],
   "a380f41a89c32b6a": "Odpowiedz w tym wierszu lub dodaj notatkę w polu odpowiedzi, a potem wyślij ponownie.",
   "1d09e159cbfe5117": ["Sprawdź odpowiedź w wierszu ", ["row"], " i spróbuj ponownie."],
+  "b58e8320e37edeb6": ["Nie udało się przywrócić „", ["action"], "” w „", ["mail"], "”"],
+  "79dacc4455f93659": "Ta akcja nie jest już dostępna. Wybierz inną opcję lub edytuj odpowiedź przed wysłaniem.",
+  "ac9c770edeba50fa": [
+    "Wiersz ",
+    ["row"],
+    " nie oferuje już tej akcji. Wybierz inną opcję lub edytuj odpowiedź przed wysłaniem."
+  ],
   "e64d0e82ac82a7db": ["Gotowe (", ["count"], ")"]
 }

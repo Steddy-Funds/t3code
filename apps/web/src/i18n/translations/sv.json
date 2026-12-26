@@ -28286,8 +28286,10 @@
     ["row"],
     " och skicka igen."
   ],
+  "458f8639851350ea": ["”", ["mail"], "” har inget att skicka"],
   "9048022a56d6109e": "Inget skickades",
   "6fb41fba6be79b8f": ["Inget skickades: ”", ["mail"], "”"],
+  "d28bd29bddc7af15": "Kontrollera ditt svar och försök igen.",
   "e8e21136517f34fe": ["Inget skickades: \"", ["mail"], "\" lades till i den här bunten"],
   "0e829824968cbade": "Granska den nya raden innan du skickar.",
   "f224eda84598f4eb": "Inget skickades: den här bunten ändrades",
@@ -28297,5 +28299,12 @@
   "f4d0727fc3f4e9ae": ["Rad ", ["row"], " (”", ["mail"], "”) har inget att skicka"],
   "a380f41a89c32b6a": "Svara på den här raden eller lägg till en anteckning i svarsfältet och skicka igen.",
   "1d09e159cbfe5117": ["Kontrollera ditt svar på rad ", ["row"], " och försök igen."],
+  "b58e8320e37edeb6": ["Kunde inte återställa ”", ["action"], "” på ”", ["mail"], "”"],
+  "79dacc4455f93659": "Den här åtgärden erbjuds inte längre. Välj ett annat alternativ eller redigera ditt svar innan du skickar.",
+  "ac9c770edeba50fa": [
+    "Rad ",
+    ["row"],
+    " erbjuder inte längre den här åtgärden. Välj ett annat alternativ eller redigera ditt svar innan du skickar."
+  ],
   "e64d0e82ac82a7db": ["Klar (", ["count"], ")"]
 }

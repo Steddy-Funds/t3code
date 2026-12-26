@@ -28651,8 +28651,10 @@
     ["row"],
     " und sende dann erneut."
   ],
+  "458f8639851350ea": ["„", ["mail"], "“ hat nichts zu senden"],
   "9048022a56d6109e": "Es wurde nichts gesendet",
   "6fb41fba6be79b8f": ["Es wurde nichts gesendet: „", ["mail"], "“"],
+  "d28bd29bddc7af15": "Prüfe deine Antwort und versuche es erneut.",
   "e8e21136517f34fe": ["Es wurde nichts gesendet: „", ["mail"], "“ wurde diesem Paket hinzugefügt"],
   "0e829824968cbade": "Prüfe die neue Zeile vor dem Senden.",
   "f224eda84598f4eb": "Es wurde nichts gesendet: Dieses Paket hat sich geändert",
@@ -28662,5 +28664,18 @@
   "f4d0727fc3f4e9ae": ["Zeile ", ["row"], " („", ["mail"], "“) hat nichts zu senden"],
   "a380f41a89c32b6a": "Beantworte diese Zeile oder füge eine Notiz im Eingabefeld hinzu und sende dann erneut.",
   "1d09e159cbfe5117": ["Prüfe deine Antwort in Zeile ", ["row"], " und versuche es erneut."],
+  "b58e8320e37edeb6": [
+    "„",
+    ["action"],
+    "“ konnte bei „",
+    ["mail"],
+    "“ nicht wiederhergestellt werden"
+  ],
+  "79dacc4455f93659": "Diese Aktion wird nicht mehr angeboten. Wähle eine andere Option oder bearbeite deine Antwort vor dem Senden.",
+  "ac9c770edeba50fa": [
+    "Zeile ",
+    ["row"],
+    " bietet diese Aktion nicht mehr an. Wähle eine andere Option oder bearbeite deine Antwort vor dem Senden."
+  ],
   "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"]
 }

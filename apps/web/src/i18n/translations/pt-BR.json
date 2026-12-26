@@ -28534,8 +28534,10 @@
     ["row"],
     " e envie de novo."
   ],
+  "458f8639851350ea": ["\"", ["mail"], "\" não tem nada para enviar"],
   "9048022a56d6109e": "Nada foi enviado",
   "6fb41fba6be79b8f": ["Nada foi enviado: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Verifique sua resposta e tente de novo.",
   "e8e21136517f34fe": ["Nada foi enviado: \"", ["mail"], "\" entrou neste pacote"],
   "0e829824968cbade": "Revise a nova linha antes de enviar.",
   "f224eda84598f4eb": "Nada foi enviado: este pacote mudou",
@@ -28545,5 +28547,12 @@
   "f4d0727fc3f4e9ae": ["A linha ", ["row"], " (\"", ["mail"], "\") não tem nada para enviar"],
   "a380f41a89c32b6a": "Responda a esta linha ou adicione uma nota no campo de resposta e envie de novo.",
   "1d09e159cbfe5117": ["Verifique sua resposta na linha ", ["row"], " e tente de novo."],
+  "b58e8320e37edeb6": ["Não foi possível restaurar \"", ["action"], "\" em \"", ["mail"], "\""],
+  "79dacc4455f93659": "Esta ação não está mais disponível. Escolha outra opção ou edite sua resposta antes de enviar.",
+  "ac9c770edeba50fa": [
+    "A linha ",
+    ["row"],
+    " não oferece mais esta ação. Escolha outra opção ou edite sua resposta antes de enviar."
+  ],
   "e64d0e82ac82a7db": ["Concluído (", ["count"], ")"]
 }

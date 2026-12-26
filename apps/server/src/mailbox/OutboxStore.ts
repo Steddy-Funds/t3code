@@ -637,6 +637,7 @@ const make = Effect.gen(function* () {
         UPDATE mailbox_outbox_message SET arrival_json = ${yield* jsonOf.arrival(arrival)}
         WHERE message_id = ${messageId} AND arrival_json IS NULL
       `;
+      yield* sql`DELETE FROM mailbox_outbox_wait WHERE message_id = ${messageId}`;
     }),
     recordWait: Effect.fn("OutboxStore.recordWait")(function* (messageId, wait) {
       yield* sql`

@@ -43,7 +43,7 @@ const receptionOf = (thread: OrchestrationV2ThreadShell | null): Reception => {
   return { here: thread };
 };
 
-const LINK_ACCESS_CODES: ReadonlySet<OrchestratorMcpFailure["code"]> = new Set([
+export const LINK_ACCESS_CODES: ReadonlySet<OrchestratorMcpFailure["code"]> = new Set([
   "capability_denied",
   "runtime_mode_escalation_denied",
   "interaction_mode_escalation_denied",

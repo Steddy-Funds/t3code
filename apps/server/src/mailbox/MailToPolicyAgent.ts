@@ -5,6 +5,7 @@ import {
   type MailId,
   type MailUserMessage,
   type MailWait,
+  type OrchestratorMcpFailure,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -25,7 +26,7 @@ import {
 import { MAIL_REPLY_ID, type MailReplyMessage, mailReplyMessage } from "./mailReplyMessage.ts";
 import * as MailStore from "./MailStore.ts";
 import { replyForPolicyAgent, replyForSender, talkWithPolicyAgent } from "./policyAnswer.ts";
-import { makeThreadReception, passedOn } from "./threadReception.ts";
+import { LINK_ACCESS_CODES, makeThreadReception, passedOn } from "./threadReception.ts";
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const POLICY_REPLY_ID = `${MAIL_REPLY_ID}policy-agent:`;
@@ -66,6 +67,7 @@ const make = Effect.gen(function* () {
     const inThread = (at: string): MailArrival => ({ reached: "thread", at });
     const acceptedBefore = yield* reception.acceptedAt(commandId);
     if (acceptedBefore !== null) return inThread(acceptedBefore);
+    const refusedByLink: Array<OrchestratorMcpFailure> = [];
     for (const threadId of threadIds) {
       const received = yield* reception.receive(threadId);
       if (received === "hold") return null;
@@ -85,7 +87,18 @@ const make = Effect.gen(function* () {
         message,
         reception.machine,
       );
-      if (yield* reception.passToMovedThread(received, messageId, words, noteWait)) {
+      const isPassedOn = yield* reception
+        .passToMovedThread(received, messageId, words, noteWait)
+        .pipe(
+          Effect.catchTags({
+            OrchestratorMcpFailure: (failure) => {
+              if (!LINK_ACCESS_CODES.has(failure.code)) return Effect.fail(failure);
+              refusedByLink.push(failure);
+              return Effect.succeed(false);
+            },
+          }),
+        );
+      if (isPassedOn) {
         const { environmentId, threadId: movedTo } = received.moved;
         const arrival: MailArrival = {
           reached: "moved_thread",
@@ -95,6 +108,7 @@ const make = Effect.gen(function* () {
         return arrival;
       }
     }
+    if (refusedByLink[0] !== undefined) return yield* refusedByLink[0];
     const nobody: MailArrival = { reached: "nobody", at: yield* nowIso, reason: "thread_deleted" };
     return nobody;
   });

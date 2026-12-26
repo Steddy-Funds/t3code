@@ -515,6 +515,23 @@ describe("what an agent sends", () => {
     ),
   );
 
+  it.effect.each([
+    ["is empty", " \n "],
+    ["is longer than a mail can hold", "x".repeat(10_000)],
+  ] as const)("stays with the user when the reason to take it back %s", ([, reason]) =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const refused = yield* Effect.flip(outbox.withdraw({ caller: agent, mailId: id, reason }));
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.isNull((yield* desk.mailbox.get({ mailId: id })).closing);
+      }),
+    ),
+  );
+
   it.effect("goes once for one request id, stays with its caller and can be taken back", () =>
     onTwoMachines(
       Effect.gen(function* () {

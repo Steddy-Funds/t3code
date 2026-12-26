@@ -17884,5 +17884,14 @@
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
-  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
+  "8e3e28d6ce0e1d95": ["Nota del agente: «", ["reason"], "»"],
+  "4d8d489c65a0bca6": [
+    "Tu respuesta al agente de políticas espera: el enlace con ",
+    ["machine"],
+    " la rechazó"
+  ],
+  "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
+  "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta"
 }

@@ -1,6 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionCatalogEntry,
+} from "@t3tools/client-runtime/connection";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
@@ -25,8 +30,10 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
+import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailConversation } from "./MailConversation";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
@@ -156,15 +163,38 @@ function makeControl(
 function makeRegistry(options?: {
   readonly mail?: MailDetail;
   readonly guidelinesText?: string | null;
+  readonly knownEnvironments?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  readonly threadTitles?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly title: string;
+  }>;
 }) {
   const registry = AtomRegistry.make();
   const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
     registry.ensureNode(atom).setInitialValue(value);
     registry.mount(atom);
   };
+  const entries = new Map<EnvironmentId, ConnectionCatalogEntry>();
+  for (const env of options?.knownEnvironments ?? []) {
+    entries.set(env.environmentId, {
+      target: {
+        environmentId: env.environmentId,
+        label: env.label,
+      },
+    } as unknown as ConnectionCatalogEntry);
+    hold(
+      environmentCatalog.stateAtom(env.environmentId),
+      AsyncResult.success(AVAILABLE_CONNECTION_STATE),
+    );
+    hold(serverEnvironment.configValueAtom(env.environmentId), null);
+  }
   hold(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
   hold(mobilePreferencesAtom, AsyncResult.success({}));
-  hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() });
+  hold(environmentCatalog.catalogValueAtom, { isReady: true, entries });
   hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
   hold(serverEnvironment.configValueAtom(ENV), {
     environment: {
@@ -213,6 +243,14 @@ function makeRegistry(options?: {
     hold(
       mailboxEnvironment.guidelines({ environmentId: ENV, input: {} }),
       AsyncResult.success({ text: options.guidelinesText }),
+    );
+  }
+  for (const thread of options?.threadTitles ?? []) {
+    hold(
+      environmentThreadShells.threadShellAtom(
+        scopeThreadRef(thread.environmentId, thread.threadId),
+      ),
+      { title: thread.title } as unknown as EnvironmentThreadShell,
     );
   }
   return registry;
@@ -479,5 +517,166 @@ describe("MailBody spend guidelines for mailIsMoney", () => {
       "Approve recurring vendor renewals under $100.",
     );
     expect(domPlain.textContent).not.toContain("Spend guidelines");
+  });
+});
+
+function ClosedNoticeHarness(props: { readonly mail: MailDetail; readonly onDismiss: () => void }) {
+  const closed = useMailClosedMeanwhile(props.mail);
+  if (closed === null) return null;
+  return <MailClosedNotice mail={props.mail} closed={closed} onDismiss={props.onDismiss} />;
+}
+
+describe("MailClosedNotice withdrawal reason", () => {
+  it("shows the agent's withdrawal reason attributed as the agent's note and omits it when absent", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-25T20:05:00.000Z"));
+
+    const withdrawnWithReason = makeMailDetail({
+      status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: AT,
+        reason: "CI check failed after merge",
+      },
+    });
+    const domWithReason = await renderNode(
+      <ClosedNoticeHarness mail={withdrawnWithReason} onDismiss={vi.fn()} />,
+    );
+    expect(domWithReason.textContent).toContain("Withdrawn by Underwriting");
+    expect(domWithReason.textContent).toContain('Agent\'s note: "CI check failed after merge"');
+
+    const withdrawnWithoutReason = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000303"),
+      status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: AT,
+      },
+    });
+    const domWithoutReason = await renderNode(
+      <ClosedNoticeHarness mail={withdrawnWithoutReason} onDismiss={vi.fn()} />,
+    );
+    expect(domWithoutReason.textContent).toContain("Withdrawn by Underwriting");
+    expect(domWithoutReason.textContent).not.toContain("Agent's note:");
+  });
+});
+
+describe("MailConversation link-access waits", () => {
+  it("shows refused-link wait copy immediately with thread name when known, fallback when unknown, and policy-only waits", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(AT));
+
+    const remoteEnv = EnvironmentId.make("env-office");
+    const unknownEnv = EnvironmentId.make("env-unlinked");
+    const agentThreadId = ThreadId.make("thread-staging-rollout");
+    const policyThreadId = ThreadId.make("thread-policy-home");
+    const policyQ = policyQuestion();
+
+    const messages: MailDetail["messages"] = [
+      {
+        id: msgId(1),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Approve rollout?",
+        files: [],
+        questions: [agentQuestion, policyQ],
+      },
+      {
+        id: msgId(2),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Ship it" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: remoteEnv, threadId: agentThreadId },
+          },
+        },
+      },
+      {
+        id: msgId(3),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Follow-up" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: unknownEnv, threadId: ThreadId.make("thread-far") },
+          },
+        },
+      },
+      {
+        id: msgId(4),
+        seq: 4,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [policyQ.id]: { picked: ["Always"] } },
+        },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: remoteEnv, threadId: policyThreadId },
+          },
+        },
+        policyAnswer: { reached: "not_yet" },
+      },
+      {
+        id: msgId(5),
+        seq: 5,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Plain pending reply" },
+        delivery: { reached: "not_yet" },
+      },
+    ];
+
+    const mail = makeMailDetail({ messages });
+    const registry = makeRegistry({
+      knownEnvironments: [{ environmentId: remoteEnv, label: "Office" }],
+      threadTitles: [
+        { environmentId: remoteEnv, threadId: agentThreadId, title: "Staging rollout" },
+        { environmentId: remoteEnv, threadId: policyThreadId, title: "Policy home" },
+      ],
+    });
+    const dom = await renderNode(
+      <MailConversation control={makeControl(mail)} machine="desk" />,
+      registry,
+    );
+
+    // Known linked machine: immediate wait notice with machine name, thread title, and Environments link.
+    expect(dom.textContent).toContain("Waiting: the link to Office refused this answer");
+    expect(dom.querySelector('[role="button"][aria-label="Staging rollout"]')).not.toBeNull();
+
+    // Unknown machine: immediate fallback notice without thread link, still with Environments link.
+    expect(dom.textContent).toContain("Waiting: another machine's link refused this answer");
+
+    // Policy-only reply whose wait was recorded on delivery: immediate policy wait notice with policy thread title.
+    expect(dom.textContent).toContain(
+      "Your answer to the policy agent waits: the link to Office refused it",
+    );
+    expect(dom.querySelector('[role="button"][aria-label="Policy home"]')).not.toBeNull();
+
+    // Environments settings buttons appear for all 3 link-access wait lines.
+    expect(dom.querySelectorAll('[role="button"][aria-label="Open environments"]')).toHaveLength(3);
+
+    // Plain pending reply stays quiet within the initial 60s window.
+    expect(dom.textContent).toContain("Plain pending reply");
+    expect(dom.textContent).not.toContain("Goes to desk when it's back");
   });
 });

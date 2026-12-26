@@ -17844,5 +17844,14 @@
   "98136af50f89d07a": "Nada mudou: os limites de gastos daquela máquina terminaram.",
   "6c7acfe260732be7": "Atualize primeiro o T3 Code naquela máquina.",
   "91af52bddebae9ef": "Nada mudou: aquela máquina não respondeu. Tente novamente.",
-  "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]],
+  "8e3e28d6ce0e1d95": ["Nota do agente: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Sua resposta ao agente de regras aguarda: o vínculo com ",
+    ["machine"],
+    " a recusou"
+  ],
+  "240310f26ae3b334": "Sua resposta ao agente de regras aguarda: o vínculo de outra máquina a recusou",
+  "13ff0625bd8c7b27": ["Aguardando: o vínculo com ", ["machine"], " recusou esta resposta"],
+  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta"
 }

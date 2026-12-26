@@ -11,8 +11,15 @@ import type {
   MailMessages,
   UserMailMessage,
 } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailDelivery, MailFile, OpenMailQuestion } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  MailDelivery,
+  MailFile,
+  MailWait,
+  OpenMailQuestion,
+} from "@t3tools/contracts";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
+import { useNavigation } from "@react-navigation/native";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { useState, useSyncExternalStore } from "react";
@@ -24,6 +31,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { useImageAssetUrlState } from "../../state/assets";
+import { useThreadShell } from "../../state/entities";
+import { useEnvironmentPresentation } from "../../state/presentation";
+import { openSettings } from "../settings/settings-navigation";
 import { useOpenThreadLink } from "../threads/useOpenThreadLink";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
@@ -269,12 +279,17 @@ function WhereItWent(props: {
 }) {
   const { environmentId, message, messages, machine, agent } = props;
   if (isPolicyOnlyReply(messages, message.reply)) {
+    const policyDelivery =
+      message.policyAnswer === undefined
+        ? message.delivery
+        : message.policyAnswer.reached === "not_yet" &&
+            message.policyAnswer.waits === undefined &&
+            message.delivery.reached === "not_yet" &&
+            message.delivery.waits !== undefined
+          ? message.delivery
+          : message.policyAnswer;
     return (
-      <PolicyDeliveryLine
-        environmentId={environmentId}
-        at={message.at}
-        delivery={message.policyAnswer ?? message.delivery}
-      />
+      <PolicyDeliveryLine environmentId={environmentId} at={message.at} delivery={policyDelivery} />
     );
   }
   return (
@@ -298,6 +313,74 @@ function WhereItWent(props: {
   );
 }
 
+function LinkAccessWaitLine(props: {
+  readonly environmentId: EnvironmentId;
+  readonly wait: MailWait;
+  readonly forPolicyAgent?: boolean;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const openThreadLink = useOpenThreadLink(props.environmentId);
+  const { wait, forPolicyAgent = false } = props;
+  const { presentation } = useEnvironmentPresentation(wait.thread.environmentId);
+  const targetMachine =
+    presentation?.entry.target.label.trim() ||
+    presentation?.serverConfig?.environment.label.trim() ||
+    null;
+  const ref = scopeThreadRef(wait.thread.environmentId, wait.thread.threadId);
+  const shell = useThreadShell(ref);
+  const isInThisApp = presentation !== null;
+  const threadTitle = shell?.title ?? gt`Thread`;
+  const message = forPolicyAgent
+    ? targetMachine !== null
+      ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
+      : gt`Your answer to the policy agent waits: another machine's link refused it`
+    : targetMachine !== null
+      ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
+      : gt`Waiting: another machine's link refused this answer`;
+
+  return (
+    <View className="max-w-full flex-row flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 px-1">
+      <Text textRole="caption" className="text-right text-foreground-muted">
+        {message}
+      </Text>
+      {isInThisApp ? (
+        <>
+          <Text textRole="caption" className="text-foreground-muted">
+            ·
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={threadTitle}
+            onPress={() => openThreadLink(ref, threadTitle)}
+            hitSlop={6}
+            className="flex-row items-center gap-0.5 active:opacity-70"
+          >
+            <Text textRole="caption" className="text-foreground-muted underline">
+              {threadTitle}
+            </Text>
+            <SymbolView name="arrow.up.right" size={11} tintColorClassName="accent-icon-muted" />
+          </Pressable>
+        </>
+      ) : null}
+      <Text textRole="caption" className="text-foreground-muted">
+        ·
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Open environments`}
+        onPress={() => openSettings(navigation, "SettingsEnvironments")}
+        hitSlop={6}
+        className="active:opacity-70"
+      >
+        <Text textRole="caption" className="text-foreground-muted underline">
+          {gt`Environments`}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function AgentDeliveryLine(props: {
   readonly environmentId: EnvironmentId;
   readonly at: string;
@@ -314,6 +397,9 @@ function AgentDeliveryLine(props: {
     case "thread":
       return null;
     case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return <LinkAccessWaitLine environmentId={props.environmentId} wait={delivery.waits} />;
+      }
       if (!pastInitialWait) return null;
       return (
         <Text textRole="caption" className="px-1 text-right text-foreground-muted">
@@ -363,6 +449,15 @@ function PolicyDeliveryLine(props: {
     case "thread":
       return null;
     case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return (
+          <LinkAccessWaitLine
+            environmentId={props.environmentId}
+            wait={delivery.waits}
+            forPolicyAgent
+          />
+        );
+      }
       if (quietWhileWaiting || !pastInitialWait) return null;
       return (
         <Text textRole="caption" className="px-1 text-right text-foreground-muted">

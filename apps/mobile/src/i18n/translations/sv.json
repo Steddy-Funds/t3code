@@ -17642,5 +17642,14 @@
   "b673dea00adb5b7d": [
     "Stoppa de här först, här eller på maskinen som skapade dem: ",
     ["sandboxes"]
-  ]
+  ],
+  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Ditt svar till policyagenten väntar: länken till ",
+    ["machine"],
+    " nekade det"
+  ],
+  "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
+  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret"
 }

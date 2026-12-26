@@ -17459,5 +17459,14 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "8e3e28d6ce0e1d95": ["Agent's note: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Your answer to the policy agent waits: the link to ",
+    ["machine"],
+    " refused it"
+  ],
+  "240310f26ae3b334": "Your answer to the policy agent waits: another machine's link refused it",
+  "13ff0625bd8c7b27": ["Waiting: the link to ", ["machine"], " refused this answer"],
+  "431f1273698d7f82": "Waiting: another machine's link refused this answer"
 }

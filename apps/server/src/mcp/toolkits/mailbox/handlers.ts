@@ -74,23 +74,33 @@ const toScreeningFailure = (
       return new OrchestratorMcpFailure({ code: "capability_denied", message: error.message });
     case "MailScreenedAlreadyError":
     case "MailNotToBundleError":
-    case "MailWithUserError":
+    case "MailQuestionRefusedError":
+    case "MailNotToReturnError":
       return invalid(error.message);
     default:
       return new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
   }
 };
 
-const verdictOf = ({
-  action,
-  userWords,
-  saidIn,
-  note,
-  with: mailIds,
-  title,
-  message,
-}: MailScreenParameters): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
-  if (action === "admit") return Effect.succeed({ action });
+const verdictOf = (
+  { environmentId }: McpInvocationContext.McpInvocationScope,
+  {
+    action,
+    question,
+    userWords,
+    saidIn,
+    note,
+    with: mailIds,
+    title,
+    message,
+  }: MailScreenParameters,
+): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
+  if (action === "admit") {
+    return Effect.succeed({ action, ...(question === undefined ? {} : { question }) });
+  }
+  if (question !== undefined) {
+    return Effect.fail(invalid("A `question` goes with `admit` only."));
+  }
   if (action === "bundle") {
     return mailIds === undefined || title === undefined
       ? Effect.fail(invalid("Pass `with` and `title` to bundle a mail, or admit it."))
@@ -101,8 +111,12 @@ const verdictOf = ({
       invalid("Pass `userWords` and `saidIn` to return a mail. You have no such words: admit it."),
     );
   }
-  const words = [`The user wrote, in ${saidIn}:`, `"${userWords}"`, ...(note ? [note] : [])];
-  return Effect.succeed({ action, policyAgentWords: words.join("\n\n") });
+  return Effect.succeed({
+    action,
+    userWords,
+    saidIn: { ...saidIn, environmentId: saidIn.environmentId ?? environmentId },
+    ...(note === undefined ? {} : { note }),
+  });
 };
 
 const NO_SECOND_MAIL =
@@ -198,8 +212,14 @@ const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
 
 const messageOf = (message: MailOutbox.SentMailMessage) => {
   if (message.by === "user") {
-    const { by, at, reply, delivery } = message;
-    return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
+    const { by, at, reply, delivery, bundle } = message;
+    return {
+      by,
+      at,
+      reply: { ...reply, files: reply.files.map(({ name }) => name) },
+      delivery,
+      ...given({ bundle }),
+    };
   }
   const { by, seq, at, body, questions, combined, actions, documents, files } = message;
   return {
@@ -363,7 +383,8 @@ const make = Effect.gen(function* () {
     ),
     t3_mail_screen: McpToolAccess.actsAsCaller((input) =>
       Effect.gen(function* () {
-        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { thread } = scope;
         const mailId = thread === undefined ? null : mailScreenedIn(thread.threadId);
         if (thread === undefined || mailId === null) {
           return yield* new OrchestratorMcpFailure({
@@ -371,7 +392,7 @@ const make = Effect.gen(function* () {
             message: "Only the side chat that was given a mail to screen may use this tool.",
           });
         }
-        const verdict = yield* verdictOf(input);
+        const verdict = yield* verdictOf(scope, input);
         yield* screening
           .decide({ by: thread.threadId, mailId, verdict })
           .pipe(Effect.mapError(toScreeningFailure));

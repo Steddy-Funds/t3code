@@ -65,7 +65,7 @@ const truncateQuote = (quote: string, maxChars: number): string => {
 };
 
 export interface MailReplyMessageInput {
-  readonly writtenBy: "agent" | "t3";
+  readonly writtenBy: "agent" | "t3" | "policy_agent";
   readonly mailId: MailId;
   readonly title: string;
   readonly firstMessageSummarized?: boolean;
@@ -90,18 +90,22 @@ const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_cit
 
 export const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
 
-export const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
+export const onOneLine = (text: string) => inert(text.replace(/[\s\u0085]+/g, " ").trim());
 
 export const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
   JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
-export const quoted = (words: string) =>
+const LINE_BREAK = /\r\n?|[\n\v\f\u0085\u2028\u2029]/;
+
+export const everyLineAfter = (mark: string, words: string) =>
   words
-    .split(/\r\n?|\n/)
-    .map((line) => `  > ${line}`.trimEnd())
+    .split(LINE_BREAK)
+    .map((line) => `${mark}${line}`.trimEnd())
     .join("\n");
+
+export const quoted = (words: string) => everyLineAfter("  > ", words);
 
 const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
   messages.filter((said) => said.by === "agent");
@@ -372,16 +376,26 @@ export const clickedAction = (
   action &&
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
-const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) =>
-  writtenBy === "t3"
-    ? [
-        `The user answered a mail from T3 Code about this thread, ${named(title)} (${mailId}).`,
-        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
-      ]
-    : [
-        `The user answered your mail ${named(title)} (${mailId}).`,
+const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) => {
+  const mail = `${named(title)} (${mailId})`;
+  switch (writtenBy) {
+    case "agent":
+      return [
+        `The user answered your mail ${mail}.`,
         "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
       ];
+    case "t3":
+      return [
+        `The user answered a mail from T3 Code about this thread, ${mail}.`,
+        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
+      ];
+    case "policy_agent":
+      return [
+        `The user answered the question you put to them in the mail ${mail}.`,
+        "Another thread sent that mail and doesn't get this answer. It can't be answered with `t3_mail`.",
+      ];
+  }
+};
 
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
   const { earlier, message, attached } = input;

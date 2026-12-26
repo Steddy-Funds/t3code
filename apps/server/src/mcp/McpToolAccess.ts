@@ -25,6 +25,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import { isScreeningChatOfOther } from "../mailbox/mailScreenerChat.ts";
 import { isOwnBranchTool, isOwnRecordTool } from "../compute/Tools.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { startRefusal } from "../orchestration-v2/ThreadPause.ts";
@@ -540,6 +541,20 @@ const linksUnavailable = new OrchestratorMcpFailure({
   message: "This environment cannot reach linked environments.",
 });
 
+const closedToAgents = new OrchestratorMcpFailure({
+  code: "thread_not_found",
+  message:
+    "That thread is closed to other agents: the policy agent decides in it on a mail to the user.",
+});
+
+const namesClosedThread = (caller: ThreadId | undefined, value: unknown): boolean => {
+  if (typeof value === "string") return isScreeningChatOfOther(caller, value);
+  return (
+    Predicate.isObjectOrArray(value) &&
+    Object.values(value).some((each) => namesClosedThread(caller, each))
+  );
+};
+
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
@@ -615,10 +630,13 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       });
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
-  for (const [name, handle] of Object.entries(handlers)) {
+  for (const [name, handler] of Object.entries(handlers)) {
+    const handle = handler as (
+      params: unknown,
+    ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]> | OrchestratorMcpFailure>;
     handlers[name] = (params: unknown) =>
-      (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
-        params,
+      McpInvocationContext.McpInvocationContext.use(({ thread }) =>
+        namesClosedThread(thread?.threadId, params) ? Effect.fail(closedToAgents) : handle(params),
       ).pipe(
         Effect.tapError(
           Effect.fnUntraced(function* (error) {

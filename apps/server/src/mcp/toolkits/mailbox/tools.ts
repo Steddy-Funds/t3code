@@ -209,7 +209,7 @@ const SentMailMessage = Schema.Union([
 const MailSendTool = Tool.make("t3_mail_send", {
   ...shared,
   description:
-    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They don't see this thread, so the mail must stand on its own. Ask for much at once: every open question, a whole gallery, small asks bundled. Something broke: first do the safe part, find the cause, propose the lasting fix. Prefer options to typing. Retry with the same `clientRequestId`.",
+    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They don't see this thread, so the mail must stand on its own. Ask for much at once: every open question, a whole gallery, small asks bundled. Something broke: first do the safe part, find the cause, propose the lasting fix. Prefer options to typing. A mail that was wrong or is no longer needed: take it back with `t3_mail`, action `withdraw`. Saying so only here leaves it open. Retry with the same `clientRequestId`.",
   parameters: MailSendParameters,
   success: Schema.Struct({ mail: SentMail, next: Schema.String }),
 })
@@ -223,7 +223,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: take back a mail that was wrong or is no longer needed. Saying so only in this thread leaves it open in their mailbox.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: take back a mail that was wrong or is no longer needed.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

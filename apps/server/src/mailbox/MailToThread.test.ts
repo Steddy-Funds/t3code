@@ -1037,6 +1037,13 @@ describe("the user's message in the thread that sent the mail", () => {
         yield* TestClock.adjust("5 minutes");
         assert.strictEqual((yield* arrived(id))[0]?.reached, "moved_thread");
         assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "moved_thread");
+        assert.deepStrictEqual(
+          yield* world.laptop.sql`
+            SELECT message_id FROM mailbox_outbox_wait
+            UNION ALL SELECT message_id FROM mailbox_message_wait
+          `,
+          [],
+        );
       }),
     ),
   );
@@ -1373,6 +1380,23 @@ describe("the user's answer to the policy agent's own question", () => {
         assert.deepStrictEqual(yield* heldBack(id), [
           { reached: "not_yet", waits: linkRefuses(there) },
         ]);
+      }),
+    ),
+  );
+
+  it.effect("goes to the policy agent's thread of now when the link refuses the earlier one", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, reply, answeredPolicyAgent } = yield* asking(world);
+        const now = ThreadId.make("thread-policy-now");
+        yield* world.createThread(now, "User policy");
+        yield* world.laptop.settings.updateSettings({ mailbox: { screenerThreadId: now } });
+        yield* world.moveAwayOf(policyThreadId);
+        world.next.movedIs = "out of reach";
+        yield* reply(id, "own", words("", { answers: some }));
+        assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "thread");
+        const { messages } = yield* world.orchestrator.getThreadProjection(now);
+        assert.strictEqual(messages.length, 1);
       }),
     ),
   );

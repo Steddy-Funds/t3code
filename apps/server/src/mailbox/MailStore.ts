@@ -587,6 +587,7 @@ const make = Effect.gen(function* () {
         UPDATE mailbox_message SET arrival_json = ${yield* jsonOf.arrival(arrival)}
         WHERE message_id = ${messageId}
       `;
+      yield* sql`DELETE FROM mailbox_message_wait WHERE message_id = ${messageId}`;
       return {
         ...record,
         said: record.said.map((said) =>

@@ -29,6 +29,7 @@ import {
   MailReplyRefusedError,
   mailReplyTakesTurn,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailSeenInput,
   type MailUndoInput,
   MailUndoNotNewestError,
@@ -125,7 +126,7 @@ export class Mailbox extends Context.Service<
     >;
     readonly saveDraft: (
       input: MailSaveDraftInput,
-    ) => Effect.Effect<void, MailNotFoundError | MailboxError>;
+    ) => Effect.Effect<MailSaveDraftResult, MailNotFoundError | MailboxError>;
     readonly delay: (
       input: MailDelayInput,
     ) => Effect.Effect<void, MailNotFoundError | MailNotYourTurnError | MailboxError>;
@@ -167,9 +168,11 @@ const isoAfter = (at: IsoDateTime, time: Duration.Duration) =>
 const isScreened = (record: MailRecord) =>
   MailScreener.isScreened(record.envelope.draft, senderKindOf(record));
 
+const mayShareRow = (record: MailRecord) => !isMoney(record) && senderKindOf(record) !== "t3";
+
 const openForScreener = (record: MailRecord): ReadonlyArray<MailScreener.OpenMail> => {
   const { id, envelope, origin, arrivedAt, bundle } = record;
-  if (isMoney(record) || senderKindOf(record) === "t3") return [];
+  if (!mayShareRow(record)) return [];
   const { kind, title } = envelope.draft;
   return [
     {
@@ -319,14 +322,27 @@ const make = Effect.gen(function* () {
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
       return yield* new MailMessageIdReusedError({ mailId, messageId });
     }
-    if (sentFrom.bundle !== undefined && (bundleId === null || record.bundle?.id !== bundleId)) {
+    const goesToSeveral = sentFrom.bundle !== undefined;
+    if (goesToSeveral && (bundleId === null || record.bundle?.id !== bundleId)) {
       return yield* new MailReplyRefusedError({
         mailId,
         problem: "one reply goes to several mails only when they are in one bundle",
       });
     }
+    if (goesToSeveral && !mayShareRow(record)) {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "a money mail, or one of T3's own, is answered alone",
+      });
+    }
     const newest = newestAgentSeq(record);
     if (lastSeen < newest) return yield* new MailMovedOnError({ mailId, newest });
+    if (goesToSeveral && record.standing.state !== "open") {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "one reply goes to several mails only while each of them is open",
+      });
+    }
     const policyQuestionId = record.policyQuestion?.question.id ?? null;
     const forSender = replyForSender(reply, policyQuestionId);
     const takesTurn = forSender !== null && mailReplyTakesTurn(forSender);
@@ -410,11 +426,20 @@ const make = Effect.gen(function* () {
     mailId,
     newest,
     reply,
+    basedOn,
   }) {
     const now = yield* nowIso;
     const record = yield* shown(mailId, now);
-    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) return;
-    yield* store.putDraft(mailId, draftWithoutClick(reply, now));
+    const current = yield* store.draft(mailId);
+    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) {
+      return { outcome: "already_sent", draft: current } satisfies MailSaveDraftResult;
+    }
+    if (basedOn !== undefined && current !== null && current.savedAt !== basedOn) {
+      return { outcome: "newer_draft", draft: current } satisfies MailSaveDraftResult;
+    }
+    const draft = draftWithoutClick(reply, now);
+    yield* store.putDraft(mailId, draft);
+    return { outcome: "saved", draft } satisfies MailSaveDraftResult;
   }, store.keep("mailbox.saveDraft"));
 
   const delayOne = Effect.fn("Mailbox.delayOne")(function* (

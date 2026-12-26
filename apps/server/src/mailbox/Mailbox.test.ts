@@ -455,6 +455,44 @@ describe("what the user sends", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("isn't drafted over a newer draft the client hadn't seen", () =>
+    Effect.gen(function* () {
+      const { mailbox } = yield* withOpenMail;
+      const save = (text: string, basedOn?: string | null, newest = 1) =>
+        mailbox.saveDraft({
+          mailId,
+          newest,
+          reply: words(text),
+          ...(basedOn === undefined ? {} : { basedOn }),
+        });
+      const kept = Effect.map(mailbox.get({ mailId }), ({ draft }) => draft);
+
+      const first = yield* save("from the laptop", null);
+      assert.deepStrictEqual(first, { outcome: "saved", draft: yield* kept });
+      yield* TestClock.adjust("1 second");
+      const second = yield* save("from the phone", first.draft!.savedAt);
+      assert.strictEqual(second.outcome, "saved");
+      for (const basedOn of [null, first.draft!.savedAt]) {
+        assert.deepStrictEqual(yield* save("late", basedOn), {
+          outcome: "newer_draft",
+          draft: second.draft,
+        });
+      }
+      assert.deepStrictEqual(yield* kept, second.draft);
+      assert.strictEqual((yield* save("from an older app")).outcome, "saved");
+      assert.deepStrictEqual((yield* kept)?.reply, words("from an older app"));
+
+      yield* save("");
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual((yield* save("again", first.draft!.savedAt)).outcome, "saved");
+      yield* mailbox.reply(says("sent", words("sent")));
+      assert.deepStrictEqual(yield* save("typed before that", null), {
+        outcome: "already_sent",
+        draft: null,
+      });
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("is held over a restart, once however often it is sent", () =>
     Effect.gen(function* () {
       const first = yield* withOpenMail;

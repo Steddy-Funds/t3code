@@ -618,6 +618,7 @@ import {
   MailReplyInput,
   MailReplyRefusedError,
   MailSaveDraftInput,
+  MailSaveDraftResult,
   MailSeenInput,
   MailUndoInput,
   MailUndoNotNewestError,
@@ -2754,6 +2755,7 @@ const WsMailboxReplyRpc = Rpc.make(WS_METHODS.mailboxReply, {
 
 const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
   payload: MailSaveDraftInput,
+  success: MailSaveDraftResult,
   error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
 });
 

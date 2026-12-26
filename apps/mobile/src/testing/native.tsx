@@ -764,6 +764,12 @@ export const openDatabaseAsync = () => new Promise(noop);
 export const DeviceType = { PHONE: 1, TABLET: 2 };
 export const getItemAsync = async () => null;
 export const setItemAsync = async () => undefined;
+let clipboardString = "";
+export const setStringAsync = async (value: string) => {
+  clipboardString = value;
+  return true;
+};
+export const getStringAsync = async () => clipboardString;
 export const ImpactFeedbackStyle = {
   Light: "light",
   Medium: "medium",

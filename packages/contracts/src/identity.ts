@@ -336,6 +336,7 @@ export const DesktopSigningKeyInfo = Schema.Struct({
   createdAt: IsoDateTime,
   isDefault: Schema.Boolean,
   projectIds: Schema.Array(ProjectId),
+  replacementPending: Schema.optional(Schema.Boolean),
 });
 export type DesktopSigningKeyInfo = typeof DesktopSigningKeyInfo.Type;
 

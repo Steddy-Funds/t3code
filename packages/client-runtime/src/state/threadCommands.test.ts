@@ -1,3 +1,4 @@
+import * as MessageSigner from "../platform/messageSigner.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -199,6 +200,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
             // Distinct per call, so a resend under a fresh command id would show.
             SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
           ),
+          MessageSigner.unavailableLayer,
           Layer.succeed(ThreadTriageOutboxStore, store),
           Layer.succeed(
             EnvironmentThreads.EnvironmentThreads,

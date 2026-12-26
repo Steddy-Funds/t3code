@@ -1,7 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope, codexMcpToolApprovalKey } from "@t3tools/contracts";
+import { identityEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -212,6 +214,50 @@ export function SettingsEnvironmentMaintenanceRouteScreen() {
   return <ServerSettingsDetail page="maintenance" />;
 }
 
+function SignedOnlyRow({
+  target,
+  pending,
+  onWrite,
+}: {
+  readonly target: ScopedMobileSettingsTarget;
+  readonly pending: boolean;
+  readonly onWrite: (value: boolean) => void;
+}) {
+  const m = useMessages();
+  const { environmentId, label } = target.environment;
+  const roster = useAtomValue(identityEnvironment.roster(environmentId));
+  const writable = useEnvironmentsWithScope([target.environment], AuthSettingsWriteScope).has(
+    environmentId,
+  );
+  const managed = managedSettingReason([target], ["signedMessagesOnly"], m);
+  const empty =
+    roster._tag === "Success" && !roster.value.keys.some((key) => key.removedAt === undefined);
+  const reason =
+    roster._tag === "Failure"
+      ? m(msg("Keys unavailable"))
+      : roster._tag === "Initial"
+        ? m(msg("Loading"))
+        : empty
+          ? m(msg("Pin a key here first"))
+          : (managed ?? (!writable ? m(msg("No permission to change settings")) : undefined));
+  return (
+    <SettingsSwitchRow
+      label={label}
+      {...(reason === undefined ? {} : { subtitle: reason })}
+      value={!empty && target.settings.signedMessagesOnly}
+      disabled={pending || reason !== undefined}
+      onValueChange={(value) => {
+        if (
+          !pending &&
+          reason === undefined &&
+          readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+        )
+          onWrite(value);
+      }}
+    />
+  );
+}
+
 function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const gt = useGT();
   const m = useMessages();
@@ -305,6 +351,12 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
     });
   };
+  const signedTargets = projectSelected
+    ? []
+    : targets.filter(
+        ({ environment }) =>
+          environment.serverConfig.environment.capabilities.signedMessages === true,
+      );
   const hasSandboxes = targets.some(
     (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
   );
@@ -525,6 +577,29 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {signedTargets.length > 0 ? (
+                  <SettingsSection title={m(msg("Signed only"))}>
+                    {signedTargets.map((target) => (
+                      <SignedOnlyRow
+                        key={target.environment.environmentId}
+                        target={target}
+                        pending={pendingWrites > 0}
+                        onWrite={(value) => {
+                          const writes = [
+                            {
+                              environmentId: target.environment.environmentId,
+                              patch: { signedMessagesOnly: value },
+                            },
+                          ];
+                          setPendingWrites((count) => count + 1);
+                          void writeSettings([target], writes).finally(() =>
+                            setPendingWrites((count) => count - 1),
+                          );
+                        }}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
                     icon="globe"

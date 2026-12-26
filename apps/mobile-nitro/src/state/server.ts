@@ -1,3 +1,4 @@
+import { createIdentityEnvironmentAtoms } from "@t3tools/client-runtime/state/identity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createOutdatedServerDescriptionCommand,
@@ -105,3 +106,5 @@ export function useScheduledTaskTitle(
     },
   );
 }
+
+export const identityEnvironment = createIdentityEnvironmentAtoms(connectionAtomRuntime);

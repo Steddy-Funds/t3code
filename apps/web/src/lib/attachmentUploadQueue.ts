@@ -5,7 +5,10 @@ import {
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type ChatAttachment,
   type EnvironmentId,
+  type Sha256Hex,
+  type UploadChatAttachment,
 } from "@t3tools/contracts";
+import { hashAttachmentBytes } from "@t3tools/client-runtime/operations";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { translatableError, errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -19,7 +22,7 @@ import {
   verifyPersistedAttachmentUpload,
   type PersistedAttachmentVerification,
 } from "@t3tools/client-runtime/state/attachments";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { create } from "zustand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -37,6 +40,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
+import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 
@@ -72,6 +76,63 @@ interface HeldUpload {
 
 const heldUploads = new Map<string, HeldUpload>();
 const jobKey = (job: UploadJob) => `${job.environmentId}:${job.image.id}`;
+
+async function readAttachmentBytes(environmentId: EnvironmentId, attachment: ChatAttachment) {
+  const connection = readPreparedConnection(environmentId);
+  if (!connection) return null;
+  const minted = await executeAtomQuery(
+    appAtomRegistry,
+    assetEnvironment.createUrl({
+      environmentId,
+      input: {
+        resource: {
+          _tag: "attachment",
+          attachmentId: attachment.id,
+          fileName: attachment.name,
+          mimeType: attachment.mimeType,
+        },
+      },
+    }),
+    { label: "sign attachment", reportFailure: false, refresh: true },
+  );
+  if (minted._tag !== "Success") return null;
+  const url = resolveAssetUrl(connection.httpBaseUrl, minted.value.relativeUrl);
+  if (url === null) return null;
+  const response = await fetch(url);
+  return response.ok ? response.arrayBuffer() : null;
+}
+
+export async function computeComposerAttachmentHashes(
+  attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>,
+  composerAttachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment | undefined>,
+  environmentId: EnvironmentId,
+  knownHashes?: Readonly<Record<string, Sha256Hex>>,
+): Promise<Record<string, Sha256Hex>> {
+  const hashes: Record<string, Sha256Hex> = Object.create(null);
+  for (const [index, attachment] of attachments.entries()) {
+    if ("dataUrl" in attachment) continue;
+    const source = composerAttachments[index];
+    if (source?.file) {
+      const bytes = await source.file.arrayBuffer();
+      if (bytes.byteLength === attachment.sizeBytes) {
+        hashes[attachment.id] = await hashAttachmentBytes(new Uint8Array(bytes));
+      }
+      continue;
+    }
+    const persistedSha256 =
+      source !== undefined && "uploadedSha256" in source ? source.uploadedSha256 : undefined;
+    const expectedHash = persistedSha256 ?? knownHashes?.[attachment.id];
+    if (source !== undefined && expectedHash === undefined) {
+      continue;
+    }
+    const bytes = await readAttachmentBytes(environmentId, attachment);
+    if (bytes === null || bytes.byteLength !== attachment.sizeBytes) continue;
+    const actualHash = await hashAttachmentBytes(new Uint8Array(bytes));
+    if (expectedHash !== undefined && actualHash !== expectedHash) continue;
+    hashes[attachment.id] = actualHash;
+  }
+  return hashes;
+}
 
 function setUploadState(imageId: string, upload: AttachmentUploadState): void {
   useAttachmentUploadStore.setState((state) => ({
@@ -122,14 +183,66 @@ function resolveCurrentFileDraftTarget(job: DraftFileOwner): ComposerThreadTarge
 }
 
 /** Persist background completions even when no composer is mounted. */
-function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string): void {
+function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string, sha256?: Sha256Hex): void {
   const draftTarget = resolveCurrentFileDraftTarget(job);
   if (draftTarget === undefined) {
     return;
   }
   useComposerDraftStore
     .getState()
-    .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId);
+    .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId, sha256);
+}
+
+function shouldHashUploadedAttachment(job: DraftFileOwner): boolean {
+  if (job.image.type !== "file" || job.draftTarget === undefined) {
+    return false;
+  }
+  if (typeof window === "undefined" || window.desktopBridge?.identity === undefined) {
+    return false;
+  }
+  return (
+    appAtomRegistry.get(serverEnvironment.configValueAtom(job.environmentId))?.environment
+      .capabilities.signedMessages === true
+  );
+}
+
+async function hashUploadedAttachmentFile(file: File): Promise<Sha256Hex | undefined> {
+  try {
+    return await hashAttachmentBytes(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    return undefined;
+  }
+}
+
+function stampDraftFileHashIfCurrent(
+  job: DraftFileOwner,
+  readyUpload: ReadyAttachmentUpload,
+  sha256: Sha256Hex,
+): void {
+  if (readAttachmentUpload(job.image.id) !== readyUpload) {
+    return;
+  }
+  const draftTarget = resolveCurrentFileDraftTarget(job);
+  if (draftTarget === undefined) {
+    return;
+  }
+  const draft = useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const current = draft?.files.find((entry) => entry.id === job.image.id);
+  if (
+    current?.uploadEnvironmentId !== readyUpload.environmentId ||
+    current.uploadedAttachmentId !== readyUpload.attachmentId
+  ) {
+    return;
+  }
+  useComposerDraftStore
+    .getState()
+    .setFileUpload(
+      draftTarget,
+      job.image.id,
+      readyUpload.environmentId,
+      readyUpload.attachmentId,
+      sha256,
+    );
 }
 
 function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string): void {
@@ -314,14 +427,22 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       }),
   });
   if (result.status === "uploaded") {
-    setUploadState(job.image.id, {
+    const readyUpload: ReadyAttachmentUpload = {
       status: "ready",
       environmentId: job.environmentId,
       attachmentId: result.attachmentId,
-    });
+    };
+    setUploadState(job.image.id, readyUpload);
     stampDraftFileUpload(job, result.attachmentId);
     if (job.previous) {
       deletePendingUpload(job.previous.environmentId, job.previous.attachmentId);
+    }
+    if (shouldHashUploadedAttachment(job)) {
+      void hashUploadedAttachmentFile(file).then((uploadedSha256) => {
+        if (uploadedSha256 !== undefined) {
+          stampDraftFileHashIfCurrent(job, readyUpload, uploadedSha256);
+        }
+      });
     }
     return result.attachmentId;
   }

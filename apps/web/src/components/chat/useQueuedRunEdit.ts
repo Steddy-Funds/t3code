@@ -12,19 +12,23 @@ import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/threa
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextRecord,
   type EnvironmentContextRecord,
+  type ProjectId,
   type ResponseContextRecord,
   type EnvironmentId,
+  type IsoDateTime,
   type MessageId,
   type ModelSelection,
   type OrchestrationMessageContext,
   type PreviewAnnotationPayload,
   type RunId,
   type ScopedThreadRef,
+  type Sha256Hex,
   type ThreadContextRecord,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -48,6 +52,7 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   awaitAttachmentUploads,
+  computeComposerAttachmentHashes,
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
   releaseDraftAttachments,
@@ -100,6 +105,8 @@ interface EditingQueuedRun {
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
   readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
+  readonly previousSignedDate?: IsoDateTime | undefined;
+  readonly signedAttachmentHashes?: Readonly<Record<string, Sha256Hex>> | undefined;
 }
 
 // Keyed by the route thread, so an edit survives navigating away and back.
@@ -126,11 +133,13 @@ const isDraftOwnedRecord = (record: ComposerContextRecord) =>
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
   readonly draftTarget: ComposerThreadTarget;
   readonly editing: EditingQueuedRun;
   readonly content: QueuedRunEditContent;
   readonly modelSelection?: ModelSelection;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
+  readonly answers: ReturnType<typeof captureSignedAnswers>;
   readonly draftChanged: () => boolean;
 }): Promise<string | null> {
   const m = await getMessages();
@@ -177,9 +186,11 @@ async function submitQueuedRunEdit(input: {
     if (input.draftChanged())
       return m(msg("Draft changed while preparing this message. Review it and save again."));
     // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
+    const editReferencedContextIds = new Set(collectInlineContextIds(editText));
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
         !isDraftOwnedRecord(record) &&
+        (record.kind !== "response" || editReferencedContextIds.has(record.contextId)) &&
         (!("attachmentId" in record) ||
           editing.existingAttachments.some((attachment) => attachment.id === record.attachmentId)),
     );
@@ -198,26 +209,37 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    const editContext: OrchestrationMessageContext = {
+      version: 1,
+      records: [
+        ...new Map(
+          [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+        ).values(),
+      ],
+    };
     const result = await input.editQueuedRun({
       environmentId,
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        ...(editing.previousSignedDate !== undefined
+          ? { previousDate: editing.previousSignedDate }
+          : {}),
+        answers: input.answers,
+        attachmentHashes: () =>
+          computeComposerAttachmentHashes(
+            uploads,
+            [...editing.existingAttachments.map(() => undefined), ...newAttachments],
+            environmentId,
+            editing.signedAttachmentHashes,
+          ),
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
+          context: editContext,
         },
       },
     });
@@ -389,6 +411,19 @@ export function useQueuedRunEdit(input: {
             return chips.length === 0 || chips.some((contextId) => savedChipIds.has(contextId));
           });
     const threadRef = { environmentId, threadId: activeThreadId };
+    const signedFiles = message?.signature?.statement.files;
+    const signedAttachmentHashes =
+      signedFiles !== undefined &&
+      message !== undefined &&
+      signedFiles.length === message.attachments.length &&
+      signedFiles.every((file, index) => file.name === message.attachments[index]?.name)
+        ? Object.fromEntries(
+            message.attachments.map((attachment, index) => [
+              attachment.id,
+              signedFiles[index]!.sha256,
+            ]),
+          )
+        : undefined;
     queuedRunEdits.begin(
       editKey,
       {
@@ -402,6 +437,8 @@ export function useQueuedRunEdit(input: {
         existingAttachments,
         context,
         originalReplyContextId: reply?.contextId,
+        previousSignedDate: message?.signature?.statement.date,
+        signedAttachmentHashes,
       },
       {
         runs: makeQueuedRunsAtom({
@@ -608,6 +645,7 @@ export function useQueuedRunEdit(input: {
     content: QueuedRunEditContent,
     setThreadError: (threadId: ThreadId, error: string | null) => void,
     submission?: {
+      readonly answers?: ReturnType<typeof captureSignedAnswers>;
       readonly dispatchMode: ComposerDispatchMode;
       readonly submissionIntent: ComposerSubmissionIntent;
     },
@@ -651,6 +689,8 @@ export function useQueuedRunEdit(input: {
       );
     const error = await submitQueuedRunEdit({
       environmentId,
+      projectId: serverProjection?.thread.projectId,
+      answers: submission?.answers ?? captureSignedAnswers(serverProjection?.messages),
       draftTarget,
       editing,
       content,

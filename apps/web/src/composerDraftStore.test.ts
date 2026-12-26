@@ -79,6 +79,7 @@ import {
   type ComposerImageAttachment,
   composerFileNeedsReattach,
   hydrateImagesFromPersisted,
+  holdDraftForDispatch,
   partializeComposerDraftStoreState,
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -296,7 +297,8 @@ describe("composerDraftStore file attachments", () => {
     store.addFiles(threadRef, [
       { ...makeFile("file-1"), source: { _tag: "pasted-text" as const } },
     ]);
-    store.setFileUpload(threadRef, "file-1", TEST_ENVIRONMENT_ID, "pending-report-pdf");
+    const sha = "a".repeat(64) as never;
+    store.setFileUpload(threadRef, "file-1", TEST_ENVIRONMENT_ID, "pending-report-pdf", sha);
 
     const persistApi = useComposerDraftStore.persist as unknown as {
       getOptions: () => {
@@ -318,6 +320,7 @@ describe("composerDraftStore file attachments", () => {
           sizeBytes: 6,
           attachmentId: "pending-report-pdf",
           environmentId: TEST_ENVIRONMENT_ID,
+          sha256: sha,
           source: { _tag: "pasted-text" },
         },
       ],
@@ -334,6 +337,7 @@ describe("composerDraftStore file attachments", () => {
         file: null,
         uploadedAttachmentId: "pending-report-pdf",
         uploadEnvironmentId: TEST_ENVIRONMENT_ID,
+        uploadedSha256: sha,
         source: { _tag: "pasted-text" },
       },
     ]);
@@ -1133,6 +1137,31 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(useComposerDraftStore.getState().getDraftSession(draftId)?.branch).toBe("retry-base");
     expect(draftByKey(freshId)?.prompt).toBe("new work");
     expect(draftByKey(draftId)?.prompt).toBe("retry work");
+  });
+
+  it("reloads a pending signature but not a message handed off before the server replies", async () => {
+    const store = useComposerDraftStore.getState();
+    const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const key = threadKeyFor(threadId, TEST_ENVIRONMENT_ID);
+    const reload = () =>
+      partializeComposerDraftStoreState(useComposerDraftStore.getState()).draftsByThreadKey[key]
+        ?.prompt;
+    store.setPrompt(ref, "sign me");
+    using hold = holdDraftForDispatch();
+    store.clearComposerContent(ref, { keepSavedUntil: hold.promise });
+    expect(reload()).toBe("sign me");
+    hold.resolve();
+    await hold.promise;
+    expect(reload()).not.toBe("sign me");
+    const fail = () => {
+      using interrupted = holdDraftForDispatch();
+      store.setPrompt(ref, "interrupted");
+      store.clearComposerContent(ref, { keepSavedUntil: interrupted.promise });
+      throw new Error("lost connection");
+    };
+    expect(fail).toThrow("lost connection");
+    await Promise.resolve();
+    expect(useComposerDraftStore.getState().sendingDraftsByThreadKey).not.toHaveProperty(key);
   });
 
   it("restores a sent draft unpromoted when reloaded before its uploads finish", async () => {

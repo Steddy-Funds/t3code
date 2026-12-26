@@ -101,6 +101,10 @@ const preferObjectMapOverItemArray = (branches: ReadonlyArray<Json>): JsonObject
   return objectMap && itemArray ? objectMap : undefined;
 };
 
+const repeatsItems = ({ prefixItems, items }: JsonObject) =>
+  Array.isArray(prefixItems) &&
+  prefixItems.every((item) => JSON.stringify(item) === JSON.stringify(items));
+
 const compact = (
   schema: Json,
   optional: boolean,
@@ -124,6 +128,7 @@ const compact = (
           )
         : compact(value, false);
   }
+  if (repeatsItems(result)) delete result.prefixItems;
   if (Array.isArray(result.anyOf)) {
     const branches = result.anyOf
       .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))

@@ -48,6 +48,6 @@ export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>) => {
         ...said.map(({ from, words }) => `${from}\n${quoted(inert(truncate(words, maxChars)))}`),
       ].join("\n"),
     ),
-    "They read the mail, not this thread: answer with `t3_mail`, action `reply`, or do nothing if it needs no answer. T3 Code won't remind you of this again.",
+    "Did they ask something, decide something you have since carried out or can't, or do they have to know or decide something new? Then write it there, with `t3_mail`, action `reply`: they read the mail, not this thread. Only a thanks or an ok to what the mail already says needs no answer: then do nothing. T3 Code won't remind you of this again.",
   ].join("\n\n");
 };

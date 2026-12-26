@@ -11,6 +11,8 @@ import {
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
+import { OverrideRecord, SignedRosterEntry } from "./identity.ts";
+import { Sha256Hex } from "./signedMessage.ts";
 import { BrowserLinkTarget } from "./settings.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -1264,22 +1266,51 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
     }),
   ) {}
 
+export const PeerLinkIdentitySyncPayload = Schema.Struct({
+  section: Schema.optionalKey(Schema.Literals(["roster", "overrides"])),
+  requestedHashes: Schema.optionalKey(Schema.Array(Sha256Hex).check(Schema.isMaxLength(500))),
+  rosterEntries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
+  overrides: Schema.Array(OverrideRecord).check(Schema.isMaxLength(500)),
+});
+export type PeerLinkIdentitySyncPayload = typeof PeerLinkIdentitySyncPayload.Type;
+
+export const PeerLinkIdentitySyncResponse = Schema.Struct({
+  hashes: Schema.optionalKey(Schema.Array(Sha256Hex)),
+  rosterEntries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
+  overrides: Schema.Array(OverrideRecord).check(Schema.isMaxLength(500)),
+  rejectedRosterHashes: Schema.optional(Schema.Array(Sha256Hex)),
+});
+export type PeerLinkIdentitySyncResponse = typeof PeerLinkIdentitySyncResponse.Type;
+
 /**
  * What a linking environment asks of this one over its link, outside `/mcp`. The handler accepts
  * only a peer link's own session, so no agent's tool list ever carries it.
  */
-class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").add(
-  HttpApiEndpoint.post("clientPairing", "/api/peer-link/client-pairing", {
-    headers: OptionalBearerHeaders,
-    payload: PeerLinkClientPairingRequest,
-    success: PeerLinkClientPairingCredential,
-    error: [
-      EnvironmentHttpUnauthorizedError,
-      EnvironmentHttpForbiddenError,
-      EnvironmentHttpInternalServerError,
-    ],
-  }),
-) {}
+class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink")
+  .add(
+    HttpApiEndpoint.post("clientPairing", "/api/peer-link/client-pairing", {
+      headers: OptionalBearerHeaders,
+      payload: PeerLinkClientPairingRequest,
+      success: PeerLinkClientPairingCredential,
+      error: [
+        EnvironmentHttpUnauthorizedError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("identitySync", "/api/peer-link/identity-sync", {
+      headers: OptionalBearerHeaders,
+      payload: PeerLinkIdentitySyncPayload,
+      success: PeerLinkIdentitySyncResponse,
+      error: [
+        EnvironmentHttpUnauthorizedError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }),
+  ) {}
 
 // Path tokens and optional body signatures authenticate webhooks; read raw bytes to verify signatures.
 const WebhookParams = Schema.Struct({

@@ -27,10 +27,12 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -148,6 +150,7 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
+    readonly linkedChanges?: Stream.Stream<EnvironmentId>;
   }
 >()("t3/peer/PeerLinks") {}
 
@@ -266,6 +269,15 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const linkedPubSub = yield* PubSub.unbounded<EnvironmentId>();
+  const offline = new Set<EnvironmentId>();
+  const noteAvailability = Effect.fn("PeerLinks.noteAvailability")(function* (
+    environmentId: EnvironmentId,
+    online: boolean,
+  ) {
+    if (!online) offline.add(environmentId);
+    else if (offline.delete(environmentId)) yield* PubSub.publish(linkedPubSub, environmentId);
+  });
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -675,6 +687,8 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    offline.delete(linked.environmentId);
+    yield* PubSub.publish(linkedPubSub, linked.environmentId);
     return { link: linked, alreadyLinked: false };
   });
 
@@ -704,6 +718,7 @@ const make = Effect.gen(function* () {
         answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
+    yield* noteAvailability(link.environmentId, Option.isSome(answered));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
@@ -865,6 +880,7 @@ const make = Effect.gen(function* () {
                 ),
               ),
             ).pipe(Effect.option);
+      yield* noteAvailability(environmentId, Option.isSome(answered));
       if (Option.isNone(answered)) {
         return yield* new PeerLinkError({
           reason: "unreachable",
@@ -904,7 +920,7 @@ const make = Effect.gen(function* () {
               WHERE environment_id = ${environmentId}
             `,
       ),
-      Effect.asVoid,
+      Effect.andThen(noteAvailability(environmentId, outcome.error === null)),
       Effect.ignoreCause({ log: true }),
     );
 
@@ -927,6 +943,7 @@ const make = Effect.gen(function* () {
     resolve,
     recordOutcome,
     recordExpiry,
+    linkedChanges: Stream.fromPubSub(linkedPubSub),
   });
 });
 

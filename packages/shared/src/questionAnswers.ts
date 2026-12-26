@@ -16,9 +16,9 @@ import {
 import { composerContextProviderTextForDisplay } from "./composerContextReferences.ts";
 import { canonicalAnswerSha256 } from "./signedText.ts";
 
-export const APPROVAL_MESSAGE_PREFIX = "approval:";
-export const APPROVAL_FEEDBACK_MESSAGE_PREFIX = "approval-feedback:";
-export const ASYNC_ANSWER_MESSAGE_PREFIX = "async-answer:";
+const APPROVAL_MESSAGE_PREFIX = "approval:";
+const APPROVAL_FEEDBACK_MESSAGE_PREFIX = "approval-feedback:";
+const ASYNC_ANSWER_MESSAGE_PREFIX = "async-answer:";
 
 export function approvalMessageId(requestId: RuntimeRequestId): MessageId {
   return MessageId.make(`${APPROVAL_MESSAGE_PREFIX}${requestId}`);
@@ -48,14 +48,6 @@ export function approvalFeedbackRequestId(messageId: string): RuntimeRequestId |
   return undefined;
 }
 
-export function asyncAnswerRequestId(messageId: string): RuntimeRequestId | undefined {
-  if (messageId.startsWith(ASYNC_ANSWER_MESSAGE_PREFIX)) {
-    const rest = messageId.slice(ASYNC_ANSWER_MESSAGE_PREFIX.length);
-    return rest.length > 0 ? RuntimeRequestId.make(rest) : undefined;
-  }
-  return undefined;
-}
-
 export function isOverridableMessageId(messageId: string): boolean {
   return (
     !messageId.startsWith(ASYNC_ANSWER_MESSAGE_PREFIX) &&
@@ -64,11 +56,11 @@ export function isOverridableMessageId(messageId: string): boolean {
   );
 }
 
-export const isMessageQuestionAnswer = Schema.is(
+const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
 );
 
-export function formatQuestionReplyText(
+function formatQuestionReplyText(
   question: {
     readonly options: ReadonlyArray<{
       readonly label: string;
@@ -82,7 +74,7 @@ export function formatQuestionReplyText(
   return (typeof answer === "string" ? resolve(answer) : answer.map(resolve).join(", ")).trim();
 }
 
-export function unwrapUserInputAnswers(
+function unwrapUserInputAnswers(
   answers: ProviderUserInputAnswers,
 ): ProviderUserInputAnswers {
   return Object.fromEntries(
@@ -171,7 +163,7 @@ export function composeUserInputAnswerText(input: {
   return { ok: true, replies, text: replies.join("\n\n"), typedLength: 0 };
 }
 
-export function approvalOptionScope(
+function approvalOptionScope(
   decision: ProviderApprovalDecision,
   options?: ReadonlyArray<ProviderApprovalOption> | undefined,
 ): "project" | undefined {
@@ -181,7 +173,7 @@ export function approvalOptionScope(
     : undefined;
 }
 
-export function formatApprovalDecisionLine(
+function formatApprovalDecisionLine(
   decision: ProviderApprovalDecision,
   scope?: "project" | undefined,
 ): string {

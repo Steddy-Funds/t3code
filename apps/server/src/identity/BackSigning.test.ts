@@ -1026,6 +1026,7 @@ describe("BackSigning (Piece 6: A6, A7)", () => {
             AND json_extract(m.payload_json, '$.text') <> '${escapedBootstrap}'
             AND json_extract(m.payload_json, '$.text') NOT LIKE 'PLEASE IMPLEMENT THIS PLAN:%'
             AND m.message_id NOT LIKE 'async-answer:%'
+            AND m.message_id NOT LIKE 'approval-feedback:%'
             AND m.message_id NOT LIKE 'mail-reply:%'
           `;
           const plan = yield* sql.unsafe<{ readonly detail: string }>(`

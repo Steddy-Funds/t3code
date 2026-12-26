@@ -227,7 +227,8 @@ const make = Effect.gen(function* () {
         idx.sql === null ||
         !idx.sql.includes("editedByAgent") ||
         !idx.sql.includes("quickAction") ||
-        !idx.sql.includes(LEGACY_PLAN_PROMPT_PREFIX)
+        !idx.sql.includes(LEGACY_PLAN_PROMPT_PREFIX) ||
+        !idx.sql.includes("approval-feedback:")
       ) {
         yield* sql.unsafe(`DROP INDEX IF EXISTS ${idx.name}`);
       }

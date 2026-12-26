@@ -839,6 +839,28 @@ describe("a click in T3's own mail", () => {
     ),
   );
 
+  it.effect("counts once when a stop came between the send and its record", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const id = yield* first.sendFromT3;
+        yield* first.reply(id, "click", goesOn());
+        yield* first.arrived(id);
+        yield* first.stop;
+        const { sql } = world.laptop;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
+
+        const second = yield* world.start;
+        assert.strictEqual((yield* second.arrived(id))[0]?.reached, "thread");
+        assert.strictEqual(world.goOn.taken.length, 1);
+        assert.deepStrictEqual(
+          (yield* world.inThread).map(({ took }) => took?.id),
+          [letItGoOn.id],
+        );
+      }),
+    ),
+  );
+
   it.effect("isn't used up by plain words before it", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -885,6 +907,7 @@ describe("a click in T3's own mail", () => {
         assert.deepStrictEqual(world.clicks, [undefined]);
         assert.deepStrictEqual(world.goOn.taken, []);
         assert.strictEqual((yield* world.goOn.findMail(id))?.origin, "agent");
+        assert.isNull(yield* world.goOn.findMail("no mail's id"));
       }),
     ),
   );

@@ -1,14 +1,20 @@
 import { MailId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { FindMailSentFromHere, type MailSentFromHere } from "../orchestration-v2/QuickActions.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
+const decodeMailId = Schema.decodeUnknownOption(MailId);
+
 export const findMailIn = (store: OutboxStore.OutboxStore["Service"]) =>
-  Effect.fn("findMailSentFromHere")(function* (mailId: string) {
+  Effect.fn("findMailSentFromHere")(function* (said: string) {
+    const mailId = decodeMailId(said);
+    if (Option.isNone(mailId)) return null;
     const mail = yield* store
-      .mail(MailId.make(mailId))
+      .mail(mailId.value)
       .pipe(store.read("outbox.sentFromHere"), Effect.orDie);
     if (mail === null || mail.threadId === null) return null;
     const { threadId, key, envelope } = mail;

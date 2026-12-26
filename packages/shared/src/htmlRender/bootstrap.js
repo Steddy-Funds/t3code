@@ -1,48 +1,18 @@
-import { isComposerFillAllowed } from "./composerFill.ts";
 import { listenForImages } from "./openImage.js";
 import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
-  COMPOSER_FILL_LIMIT_METHOD,
   COMPOSER_FILL_METHOD,
-  COMPOSER_PANEL_FRAGMENT_KEY,
   COMMENT_PART_METHOD,
   COMMENT_PART_FRAGMENT_KEY,
   COMMENT_PART_LIMIT,
   COMMENT_QUOTE_LIMIT,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
-  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
 } from "./protocol.ts";
-
-function disableWebRtc() {
-  for (const name of [
-    "RTCPeerConnection",
-    "webkitRTCPeerConnection",
-    "mozRTCPeerConnection",
-    "RTCDataChannel",
-    "RTCSessionDescription",
-    "RTCIceCandidate",
-  ]) {
-    if (!(name in window)) continue;
-    try {
-      Object.defineProperty(window, name, {
-        value: undefined,
-        writable: false,
-        configurable: false,
-      });
-    } catch {
-      try {
-        delete window[name];
-      } catch {
-        // Ignore non-configurable host properties.
-      }
-    }
-  }
-}
 
 function applyTheme(sheet, theme) {
   if (!theme?.variables || typeof theme.variables !== "object") return;
@@ -140,29 +110,9 @@ function reportHeight() {
 }
 
 function installComposerFill() {
-  let maxFillChars = HTML_RENDER_MAX_COMPOSER_FILL_CHARS;
-  if (window.parent !== window) {
-    window.addEventListener("message", (event) => {
-      if (event.source !== window.parent) return;
-      const data = event.data;
-      if (
-        data?.jsonrpc === "2.0" &&
-        data.method === COMPOSER_FILL_LIMIT_METHOD &&
-        typeof data.params?.maxChars === "number" &&
-        Number.isFinite(data.params.maxChars) &&
-        data.params.maxChars >= 0
-      ) {
-        maxFillChars = Math.min(
-          HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
-          Math.floor(data.params.maxChars),
-        );
-      }
-    });
-  }
   const post = (text) => {
     if (typeof text !== "string") return false;
     if (navigator.userActivation && !navigator.userActivation.isActive) return false;
-    const allowed = isComposerFillAllowed(text, maxFillChars);
     const message = {
       jsonrpc: "2.0",
       method: COMPOSER_FILL_METHOD,
@@ -170,12 +120,12 @@ function installComposerFill() {
     };
     if (window.parent !== window) {
       window.parent.postMessage(message, "*");
-      return allowed;
+      return true;
     }
     if (typeof window.ReactNativeWebView?.postMessage === "function") {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- React Native accepts a single serialized message.
       window.ReactNativeWebView.postMessage(JSON.stringify(message));
-      return allowed;
+      return true;
     }
     return false;
   };
@@ -238,12 +188,6 @@ function listenForCommentParts() {
 
 const sheet = document.getElementById("t3-theme");
 if (sheet) {
-  const isComposerPanel =
-    new RegExp(`[#&]${COMPOSER_PANEL_FRAGMENT_KEY}(?:&|$)`).test(location.hash) ||
-    Array.from(document.querySelectorAll("meta[http-equiv]")).some((meta) =>
-      meta.getAttribute("content")?.includes("webrtc"),
-    );
-  if (isComposerPanel) disableWebRtc();
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   const commentParts = new RegExp(`[#&]${COMMENT_PART_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);

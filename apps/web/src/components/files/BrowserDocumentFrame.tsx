@@ -17,7 +17,6 @@ import {
   type HtmlRenderShortcut,
   htmlRenderComposerFillLimitMessage,
   htmlRenderShortcutsMessage,
-  HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
@@ -390,7 +389,7 @@ export function HtmlRenderDocument(props: {
   const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
   const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
     const base = props.src.split("#", 1)[0] ?? "";
-    const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}${isComposerPanel ? HTML_RENDER_COMPOSER_PANEL_FRAGMENT : ""}`;
+    const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`;
     if (!isComposerPanel) return { src: `${base}${fragments}` };
     const resolved = resolveComposerPanelUrl(base, ownerWindow.location.href);
     return {

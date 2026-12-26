@@ -92,6 +92,51 @@ describe("injectHtmlRenderBootstrap", () => {
     expect(panel.startsWith("<!doctype html><head>")).toBe(true);
     expect(panel).toContain(`content="${COMPOSER_PANEL_META_CSP}"`);
     expect(panel.endsWith(fragment)).toBe(true);
+
+    const htmlAttr = '<html title="<head>"><script>window.x=1</script></html>';
+    const panelHtml = injectHtmlRenderBootstrap(htmlAttr, { composerPanel: true });
+    expect(panelHtml.startsWith('<html title="<head>"><head>')).toBe(true);
+    expect(panelHtml.indexOf(`content="${COMPOSER_PANEL_META_CSP}"`)).toBeLessThan(
+      panelHtml.indexOf("<script>window.x=1</script>"),
+    );
+
+    const headAttr = '<head title="<head>"><script>window.x=1</script></head>';
+    const panelHead = injectHtmlRenderBootstrap(headAttr, { composerPanel: true });
+    expect(panelHead.startsWith('<head title="<head>"><meta')).toBe(true);
+    expect(panelHead.indexOf(`content="${COMPOSER_PANEL_META_CSP}"`)).toBeLessThan(
+      panelHead.indexOf("<script>window.x=1</script>"),
+    );
+  });
+
+  it("keeps ordinary page bootstrap unchanged and adds panel fill/WebRTC code only for composerPanel", () => {
+    const html =
+      "<!doctype html><html><head><title>Chart</title></head><body><p>ok</p></body></html>";
+    const ordinary = injectHtmlRenderBootstrap(html);
+    const panel = injectHtmlRenderBootstrap(html, { composerPanel: true });
+
+    expect(ordinary).not.toContain("composer-fill-limit");
+    expect(ordinary).not.toContain("RTCPeerConnection");
+    expect(ordinary).not.toContain("t3-citation");
+    expect(ordinary).not.toContain("Content-Security-Policy");
+
+    const ordinaryScriptStart = ordinary.indexOf("<script>");
+    const ordinaryScriptEnd =
+      ordinary.indexOf("</script>", ordinaryScriptStart) + "</script>".length;
+    const ordinaryScript = ordinary.slice(ordinaryScriptStart, ordinaryScriptEnd);
+    expect(panel).toContain(ordinaryScript);
+
+    const panelOnlyMarkup = panel.slice(
+      panel.indexOf(ordinaryScript) + ordinaryScript.length,
+      panel.indexOf("<title>"),
+    );
+    expect(panelOnlyMarkup.startsWith("<script>")).toBe(true);
+    expect(panelOnlyMarkup.endsWith("</script>")).toBe(true);
+    expect(panelOnlyMarkup).toContain("composer-fill-limit");
+    expect(panelOnlyMarkup).toContain("RTCPeerConnection");
+    expect(panelOnlyMarkup).toContain("t3-citation");
+    expect(
+      panelOnlyMarkup.slice("<script>".length, -"</script>".length).toLowerCase(),
+    ).not.toContain("</script");
   });
 });
 

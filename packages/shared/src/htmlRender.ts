@@ -6,7 +6,6 @@ import {
 } from "./themePalettes.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
 import {
-  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
@@ -14,15 +13,12 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
-  COMPOSER_FILL_LIMIT_METHOD,
-  COMPOSER_PANEL_ERROR_METHOD,
   COMMENT_PART_METHOD,
   COMMENT_PART_FRAGMENT_KEY,
   COMMENT_PART_LIMIT,
   COMMENT_QUOTE_LIMIT,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
-  COMPOSER_PANEL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
@@ -30,6 +26,7 @@ import {
 import {
   base as baseCss,
   bootstrap,
+  composerPanel,
   escape,
   nativeOpenImage,
   filePreviewScroll,
@@ -37,7 +34,12 @@ import {
 import { collectAssistantCitations } from "./assistantCitations.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
 import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
-import { normalizeComposerFillText } from "./htmlRender/composerFill.ts";
+import {
+  COMPOSER_FILL_LIMIT_METHOD,
+  COMPOSER_PANEL_ERROR_METHOD,
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+  normalizeComposerFillText,
+} from "./htmlRender/composerFill.ts";
 import { graphemeCutIndex } from "./String.ts";
 
 export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
@@ -672,9 +674,6 @@ document.body.append(frame);
 /** Appended after the theme fragment for a frame whose page must not scroll the host. */
 export const HTML_RENDER_CONTAIN_SCROLL_FRAGMENT = `&${CONTAIN_SCROLL_FRAGMENT_KEY}`;
 
-/** Appended after the theme fragment for a composer panel frame. */
-export const HTML_RENDER_COMPOSER_PANEL_FRAGMENT = `&${COMPOSER_PANEL_FRAGMENT_KEY}`;
-
 export function htmlRenderThemeMessage(theme: HtmlRenderTheme) {
   return {
     jsonrpc: "2.0",
@@ -728,8 +727,18 @@ function bootstrapMarkup(markup: string, options?: { readonly composerPanel?: bo
     `<style id="t3-theme">${defaultCss}</style>`,
     `<style>${baseCss}</style>`,
     `<script>${bootstrap}</script>`,
+    options?.composerPanel ? `<script>${composerPanel}</script>` : "",
   ].join("");
 }
+
+const blankStartTagAttributes = (scan: string) =>
+  scan.replace(/<[a-z](?:[^"'<>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)/gi, (tag) =>
+    tag.replace(/"[^"]*(?:"|$)|'[^']*(?:'|$)/g, (quoted) =>
+      quoted.length >= 2 && quoted.endsWith(quoted[0]!)
+        ? quoted[0] + " ".repeat(quoted.length - 2) + quoted[0]
+        : quoted[0] + " ".repeat(quoted.length - 1),
+    ),
+  );
 
 // Blank inert content without shifting offsets so it cannot receive the bootstrap.
 const blankNonMarkup = (html: string) => {
@@ -764,7 +773,8 @@ export function injectHtmlRenderBootstrap(
 ): string {
   const scan = blankNonMarkup(html);
   const markup = bootstrapMarkup(scan, options);
-  const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
+  const headScan = options?.composerPanel ? blankStartTagAttributes(scan) : scan;
+  const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(headScan);
   const firstContent = options?.composerPanel
     ? /<(?!html(?=[\s/>])|head(?=[\s/>]))[a-z]/i.exec(
         html.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, (match) => " ".repeat(match.length)),
@@ -774,7 +784,7 @@ export function injectHtmlRenderBootstrap(
     const at = headOpen.index + headOpen[0].length;
     return html.slice(0, at) + markup + html.slice(at);
   }
-  const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
+  const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(headScan);
   if (htmlOpen && (firstContent === null || htmlOpen.index < firstContent.index)) {
     const at = htmlOpen.index + htmlOpen[0].length;
     return `${html.slice(0, at)}<head>${markup}</head>${html.slice(at)}`;

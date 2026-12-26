@@ -605,17 +605,24 @@ it.effect("offers and clears a composer panel on the calling thread's running tu
         }),
       ),
     ).toMatchObject({ code: "capability_denied" });
-    expect(
-      declaredFailure(
-        yield* offer(threadId, {
-          panel: {
-            title: "Image",
-            height: 180,
-            html: '<img src="/t3-missing-dir/private.png">',
-          },
-        }),
-      ),
-    ).toMatchObject({ code: "capability_denied" });
+    for (const html of [
+      '<img src="/t3-missing-dir/private.png">',
+      '<p title="<head>"><img src="/t3-missing-dir/private.png"></p>',
+      '<html title="<head>"><img src="/t3-missing-dir/private.png"></html>',
+    ]) {
+      expect(
+        declaredFailure(
+          yield* offer(threadId, {
+            panel: {
+              title: "Image",
+              height: 180,
+              html,
+            },
+          }),
+        ),
+        html,
+      ).toMatchObject({ code: "capability_denied" });
+    }
     expect(
       declaredFailure(
         yield* offer(fullAccessThreadId, {

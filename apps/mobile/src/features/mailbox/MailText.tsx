@@ -1,3 +1,4 @@
+import { withoutPanelFile } from "@t3tools/client-runtime/state/composer-panel";
 import { mailDocumentsOf, withoutDocumentFiles } from "@t3tools/client-runtime/state/mailDocuments";
 import {
   linkedMailFile,
@@ -31,7 +32,7 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
   const cards = useOptionalMailCards();
   const textComments = useOptionalMailTextComments();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const { message } = props;
+  const message = withoutPanelFile(props.message);
   const { files } = message;
   const documents = mailDocumentsOf(message);
   const shownBody = props.text ?? message.body;

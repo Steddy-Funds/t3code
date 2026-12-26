@@ -317,6 +317,7 @@ function DocumentCommentBadge({
     <span
       role="img"
       aria-label={label}
+      data-citation-exclude="true"
       data-mail-document-comments={counts.waiting > 0 ? "waiting" : "sent"}
       className={cn(
         "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums",

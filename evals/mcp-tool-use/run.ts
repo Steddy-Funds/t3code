@@ -37,7 +37,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
-import { Tool } from "effect/ai";
+import { AiError, Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -136,6 +136,7 @@ import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gateway
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
+import { ComposerPanelToolkit } from "../../apps/server/src/mcp/toolkits/composerPanel/tools.ts";
 import { QuickActionsToolkit } from "../../apps/server/src/mcp/toolkits/quickActions/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -151,7 +152,18 @@ import {
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
-import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import {
+  attachedPage,
+  attachedPath,
+  checkedDraft,
+  checkedSaid,
+  given,
+} from "../../apps/server/src/mcp/toolkits/mailbox/mailToSend.ts";
+import {
+  MailboxToolkit,
+  type MailThread,
+  type SaidParameters,
+} from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
 import { mailReminderMessage } from "../../apps/server/src/mailbox/mailReminderMessage.ts";
 import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
@@ -894,6 +906,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeviceToolkit,
   HtmlToolkit,
   MessageToolkit,
+  ComposerPanelToolkit,
   QuickActionsToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
@@ -3436,6 +3449,82 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
   return undefined;
 };
 
+const { t3_mail_send: MailSendTool, t3_mail: MailTool } = MailboxToolkit.tools;
+const decodeMailSend = Schema.decodeUnknownEffect(
+  Schema.toCodecJson(MailSendTool.parametersSchema),
+);
+const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parametersSchema));
+
+const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
+
+const mailParts = ({
+  questions,
+  combined,
+  actions,
+  documents,
+  cards,
+  panel,
+  files,
+}: SaidParameters) =>
+  given({
+    questions,
+    combined,
+    actions,
+    documents,
+    cards,
+    panel,
+    files: files?.map((file) =>
+      "html" in file ? attachedPage(file) : attachedPath(file, { path: file.path }),
+    ),
+  });
+
+const mailThread = ({ environmentId, threadId }: MailThread) => ({
+  environmentId: environmentId ?? EVAL_ENVIRONMENT_ID,
+  threadId: threadId ?? ThreadId.make("this-thread"),
+});
+
+const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
+  function* (name: string, decodedOrRaw: unknown) {
+    const input = asSentInJson(decodedOrRaw);
+    if (name === "t3_mail_send") {
+      const mail = yield* decodeMailSend(input);
+      const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = mail;
+      yield* checkedDraft({
+        title,
+        body,
+        kind,
+        questions: [],
+        ...given({
+          risk,
+          amount,
+          deliverAt,
+          about: about?.map(mailThread),
+          userAskedIn: userAskedIn && mailThread(userAskedIn),
+        }),
+        ...mailParts(mail),
+      });
+    }
+    if (name === "t3_mail") {
+      const mail = yield* decodeMail(input);
+      if (mail.action === "reply" && mail.body !== undefined) {
+        yield* checkedSaid({ body: mail.body, ...mailParts(mail) });
+      }
+    }
+    return undefined;
+  },
+  (checked, name) =>
+    checked.pipe(
+      Effect.catchTags({
+        SchemaError: ({ message }) =>
+          Effect.succeed(
+            new AiError.ToolParameterValidationError({ toolName: name, description: message })
+              .message,
+          ),
+        OrchestratorMcpFailure: ({ message }) => Effect.succeed(message),
+      }),
+    ),
+);
+
 export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* (
   sample: Sample,
   config: Config,
@@ -3538,7 +3627,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
-    const refused = productRefusal(sample, name, input);
+    const refused = productRefusal(sample, name, input) ?? (yield* mailRefusal(name, input));
     if (refused !== undefined) return failed(refused);
   }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {

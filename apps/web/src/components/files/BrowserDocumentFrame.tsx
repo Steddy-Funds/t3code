@@ -8,18 +8,21 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
+  composerPanelRelayDocument,
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
   isFilePreviewScrollRestored,
+  isHtmlRenderComposerPanelError,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
+  htmlRenderComposerFillLimitMessage,
   htmlRenderShortcutsMessage,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
   htmlRenderResult,
-  readHtmlRenderComposerFill,
+  readHtmlRenderComposerFillResult,
   type HtmlRenderCommentPart,
   HTML_RENDER_COMMENT_PART_FRAGMENT,
   readHtmlRenderCommentPart,
@@ -352,6 +355,14 @@ function FileDocument(props: {
 }
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
+function resolveComposerPanelUrl(base: string, baseHref: string): string {
+  try {
+    return new URL(base, baseHref).href;
+  } catch {
+    return base;
+  }
+}
+
 export function HtmlRenderDocument(props: {
   readonly src: string;
   readonly title: string;
@@ -361,6 +372,8 @@ export function HtmlRenderDocument(props: {
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
   readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onComposerFillRefused?: (() => void) | undefined;
+  readonly maxComposerFillChars?: number | undefined;
   readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
@@ -369,20 +382,51 @@ export function HtmlRenderDocument(props: {
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
   const theme = useHtmlRenderTheme();
+  const ownerWindow = useOwnerWindow();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`,
-  );
+  const isComposerPanel = props.onComposerFill !== undefined;
+  const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
+  const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
+    const base = props.src.split("#", 1)[0] ?? "";
+    const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`;
+    if (!isComposerPanel) return { src: `${base}${fragments}` };
+    const resolved = resolveComposerPanelUrl(base, ownerWindow.location.href);
+    return {
+      srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, {
+        title: props.title,
+        appearance: theme.appearance,
+        ...(props.maxComposerFillChars !== undefined
+          ? { maxFillChars: props.maxComposerFillChars }
+          : {}),
+      }),
+    };
+  });
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
-    frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(frame.ownerDocument.defaultView ?? window, page, htmlRenderThemeMessage(theme));
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const { maxComposerFillChars } = props;
+  const postMaxFillChars = () => {
+    if (!isComposerPanel || maxComposerFillChars === undefined) return;
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(
+      frame.ownerDocument.defaultView ?? window,
+      page,
+      htmlRenderComposerFillLimitMessage(maxComposerFillChars),
+    );
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget to the sandboxed composer panel
+  useEffect(postMaxFillChars, [isComposerPanel, maxComposerFillChars]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -415,8 +459,6 @@ export function HtmlRenderDocument(props: {
     }
   }
   const shortcuts = [...shortcutsByKey.values()];
-  const isComposerPanel = props.onComposerFill !== undefined;
-  const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
   const postShortcuts = () => {
     if (isComposerPanel) return;
     const frame = frameRef.current;
@@ -481,9 +523,18 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const pointerOverFrameRef = useRef(false);
-  const tabbedIntoFrameRef = useRef(false);
-  const lastTabAtRef = useRef(-Infinity);
+  const frameInteractedRef = useRef(false);
+  const lastHostPointerDownAtRef = useRef(-Infinity);
+  const lastTabRef = useRef<{ readonly event: KeyboardEvent; readonly at: number } | null>(null);
+  const loadedOnceRef = useRef(false);
+  const navigatedRef = useRef(false);
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (isComposerPanel && navigatedRef.current) return;
+    if (isComposerPanel && isHtmlRenderComposerPanelError(event.data)) {
+      navigatedRef.current = true;
+      props.onLoadError?.();
+      return;
+    }
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(followHeight(height, event.timeStamp));
@@ -492,18 +543,16 @@ export function HtmlRenderDocument(props: {
     if (frame.ownerDocument.activeElement !== frame) return;
     const view = frame.ownerDocument.defaultView ?? window;
     if (props.onComposerFill !== undefined) {
-      if (view.navigator.userActivation?.isActive === false) return;
+      if (!view.navigator.userActivation?.isActive) return;
       const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      if (
-        hoverCapable &&
-        !pointerOverFrameRef.current &&
-        !frame.matches(":hover") &&
-        !tabbedIntoFrameRef.current
-      ) {
+      const pointerOnFrame =
+        hoverCapable && (pointerOverFrameRef.current || frame.matches(":hover"));
+      if (!frameInteractedRef.current && !pointerOnFrame) {
         return;
       }
-      const fill = readHtmlRenderComposerFill(event.data);
-      if (fill !== undefined) props.onComposerFill(fill);
+      const fill = readHtmlRenderComposerFillResult(event.data);
+      if (fill?.status === "accepted") props.onComposerFill(fill.text);
+      else if (fill?.status === "refused") props.onComposerFillRefused?.();
       return;
     }
     const key = readHtmlRenderKeyDown(event.data);
@@ -521,7 +570,7 @@ export function HtmlRenderDocument(props: {
           !hoverCapable ||
           pointerOverFrameRef.current ||
           frame.matches(":hover") ||
-          tabbedIntoFrameRef.current
+          frameInteractedRef.current
         ) {
           props.onCommentPart(context);
         }
@@ -561,28 +610,55 @@ export function HtmlRenderDocument(props: {
     const onPointerLeave = () => {
       pointerOverFrameRef.current = false;
     };
-    const view = frame.ownerDocument.defaultView ?? window;
+    // A frame in a thread pop-out posts to the pop-out's window.
+    const doc = frame.ownerDocument;
+    const view = doc.defaultView ?? window;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isTrusted && event.key === "Tab") {
-        lastTabAtRef.current = view.performance.now();
+      if (
+        event.isTrusted &&
+        event.key === "Tab" &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        lastTabRef.current = { event, at: view.performance.now() };
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.isTrusted && event.target !== frame) {
+        lastHostPointerDownAtRef.current = view.performance.now();
+        frameInteractedRef.current = false;
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== frame) {
+        frameInteractedRef.current = false;
       }
     };
     const onWindowBlur = () => {
-      if (
-        frame.ownerDocument.activeElement === frame &&
-        view.performance.now() - lastTabAtRef.current < 250
-      ) {
-        tabbedIntoFrameRef.current = true;
+      if (doc.activeElement !== frame) return;
+      const now = view.performance.now();
+      const lastTab = lastTabRef.current;
+      const tabbedIn =
+        lastTab !== null && !lastTab.event.defaultPrevented && now - lastTab.at < 250;
+      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
+      const pointerIn = hoverCapable
+        ? pointerOverFrameRef.current || frame.matches(":hover")
+        : now - lastHostPointerDownAtRef.current >= 250;
+      if (tabbedIn || pointerIn) {
+        frameInteractedRef.current = true;
       }
     };
     const onWindowFocus = () => {
-      tabbedIntoFrameRef.current = false;
+      frameInteractedRef.current = false;
     };
     view.addEventListener("message", onMessage);
     if (trackPageInput) {
       frame.addEventListener("pointerenter", onPointerEnter);
       frame.addEventListener("pointerleave", onPointerLeave);
       view.addEventListener("keydown", onKeyDown, true);
+      doc.addEventListener("pointerdown", onPointerDown, true);
+      doc.addEventListener("focusin", onFocusIn);
       view.addEventListener("blur", onWindowBlur);
       view.addEventListener("focus", onWindowFocus);
     }
@@ -592,6 +668,8 @@ export function HtmlRenderDocument(props: {
         frame.removeEventListener("pointerenter", onPointerEnter);
         frame.removeEventListener("pointerleave", onPointerLeave);
         view.removeEventListener("keydown", onKeyDown, true);
+        doc.removeEventListener("pointerdown", onPointerDown, true);
+        doc.removeEventListener("focusin", onFocusIn);
         view.removeEventListener("blur", onWindowBlur);
         view.removeEventListener("focus", onWindowFocus);
       }
@@ -601,15 +679,25 @@ export function HtmlRenderDocument(props: {
     <>
       <iframe
         ref={frameRef}
-        src={src}
+        src={frameSource.src}
+        srcDoc={frameSource.srcDoc}
         title={props.title}
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-        sandbox="allow-scripts allow-forms"
+        sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}
+        referrerPolicy={isComposerPanel ? "no-referrer" : undefined}
         // Lets a page's video or image viewer take the screen.
-        allow="fullscreen"
+        allow={isComposerPanel ? undefined : "fullscreen"}
         loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
         onError={props.onLoadError}
         onLoad={(event) => {
+          if (isComposerPanel) {
+            if (loadedOnceRef.current) {
+              navigatedRef.current = true;
+              props.onLoadError?.();
+              return;
+            }
+            loadedOnceRef.current = true;
+          }
           setLoaded(true);
           const frame = event.currentTarget;
           // A navigation can leave the frame element focused while keys still go to the old document.
@@ -621,11 +709,12 @@ export function HtmlRenderDocument(props: {
           }
           // Covers a theme change that landed while the page was loading.
           postTheme();
+          postMaxFillChars();
           postShortcuts();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", props.className)}
-        style={loaded ? { colorScheme: theme.appearance } : undefined}
+        className={cn("border-0", !isComposerPanel && "scheme-light", props.className)}
+        style={loaded || isComposerPanel ? { colorScheme: theme.appearance } : undefined}
       />
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />

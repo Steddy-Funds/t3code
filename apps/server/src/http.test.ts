@@ -1633,6 +1633,33 @@ describe("assetResponseHeaders", () => {
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
     });
+    expect(
+      assetResponseHeaders("/attachments/panel-html.html", {
+        mimeType: "text/html",
+        renderIntent: "composer-panel",
+      }),
+    ).toMatchObject({
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": expect.stringContaining("default-src 'none'"),
+    });
+    expect(
+      assetResponseHeaders("/attachments/panel-html.html", {
+        mimeType: "text/html",
+        renderIntent: "composer-panel",
+      })["Content-Security-Policy"],
+    ).toContain("sandbox allow-scripts");
+    expect(
+      assetResponseHeaders("/attachments/panel-html.html", {
+        mimeType: "text/html",
+        renderIntent: "composer-panel",
+      })["Content-Security-Policy"],
+    ).toContain("webrtc 'block'");
+    expect(
+      assetResponseHeaders("/attachments/panel-html.html", {
+        mimeType: "text/html",
+        renderIntent: "composer-panel",
+      })["Content-Security-Policy"],
+    ).not.toContain("allow-forms");
   });
 
   it("serves the real filename and mime type when the claims carry them", () => {

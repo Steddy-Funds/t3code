@@ -59,8 +59,9 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
       const name = file.slice(file.lastIndexOf("/") + 1);
       const folder = path.join(folderOf(threadId), fingerprint(file));
       const copy = path.join(folder, "file");
-      yield* fs.makeDirectory(folder, { recursive: true }).pipe(
+      const realPath = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
         Effect.andThen(fs.writeFile(copy, bytes, { mode: 0o600 })),
+        Effect.andThen(fs.realPath(copy)),
         Effect.tapError((cause) =>
           Effect.logWarning("a sandbox's mail file was not copied", { threadId, cause }),
         ),
@@ -72,7 +73,7 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
             }),
         ),
       );
-      return { path: copy, name };
+      return { path: realPath, name };
     }),
     whileCopied: <A, E, R>(threadId: ThreadId, send: Effect.Effect<A, E, R>) =>
       threads.withLock(

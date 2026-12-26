@@ -477,6 +477,7 @@ export interface ChatComposerHandle {
     cursor?: number;
     prompt?: string;
     detectTrigger?: boolean;
+    revealCaret?: boolean;
   }) => void;
   addTerminalContext: (selection: TerminalContextSelection) => void;
   getSendContext: () => {
@@ -4646,6 +4647,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         cursor?: number;
         prompt?: string;
         detectTrigger?: boolean;
+        revealCaret?: boolean;
       }) => {
         const promptForState = options?.prompt ?? promptRef.current;
         const cursor = clampCollapsedComposerCursor(
@@ -4663,6 +4665,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               )
             : null,
         );
+        if (options?.revealCaret) {
+          composerEditorRef.current?.requestRevealCaret();
+        }
       },
       addTerminalContext: (selection: TerminalContextSelection) => {
         if (speechInput.freezesEditor || !activeThread) return;

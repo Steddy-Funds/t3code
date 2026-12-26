@@ -4,7 +4,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { createMailboxHarness, environmentId, mail } from "./mailbox.browser.testkit";
 import { MailboxPage } from "./MailboxPage";
@@ -138,10 +138,25 @@ describe("MailAnswered", () => {
       { router: "/mailbox" },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Answered", exact: true }));
+    await expect.element(screen.getByRole("link", { name: /Approve staging/ })).toBeInTheDocument();
+    const answeredButton = screen.getByRole("button", { name: "Answered", exact: true });
+    let activeAfterOpen: Element | null = null;
+    await act(() => {
+      (answeredButton.element() as HTMLButtonElement).click();
+      activeAfterOpen = document.activeElement;
+    });
+    const backButton = screen.getByRole("button", { name: "Mail", exact: true });
+    expect(activeAfterOpen).toBe(backButton.element());
     await expect.element(screen.getByRole("link", { name: /Release 1.4/ })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Mail", exact: true }));
+    let activeAfterBack: Element | null = null;
+    await act(() => {
+      (backButton.element() as HTMLButtonElement).click();
+      activeAfterBack = document.activeElement;
+    });
+    expect(activeAfterBack).toBe(
+      screen.getByRole("button", { name: "Answered", exact: true }).element(),
+    );
     await expect.element(screen.getByRole("link", { name: /Approve staging/ })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Answered", exact: true }));
@@ -149,6 +164,9 @@ describe("MailAnswered", () => {
 
     await userEvent.keyboard("{Escape}");
     await expect.element(screen.getByRole("link", { name: /Approve staging/ })).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Answered", exact: true }))
+      .toHaveFocus();
   });
 
   it("keeps the empty mailbox state with Answered under it, and says when no closed mail exists", async () => {

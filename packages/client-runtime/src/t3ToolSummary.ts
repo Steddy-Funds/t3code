@@ -1410,6 +1410,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "composer-panel":
+      label = done
+        ? resolve(msg`Offered a composer panel`)
+        : resolve(msg`Tried to offer a composer panel`);
+      break;
     case "quick-actions":
       label = done
         ? resolve(msg`Offered quick actions`)

@@ -9568,6 +9568,7 @@
     }
   ],
   "1b1131295f62c44c": "Provider process is gone. Interrupt or restart the child thread to respond.",
+  "a2275bcd62ba9730": "Send unsigned",
   "410ca2b79a82f31f": [
     "Couldn't load output: ",
     {
@@ -18952,6 +18953,13 @@
   "6b8a454421a668d0": ["Reconnect ", ["label"], " to view its scheduled tasks."],
   "fc29cdce9f0c7403": "Could not load scheduled tasks",
   "cb7082b43eca91e3": "Loading scheduled tasks…",
+  "c2316d51c8ec08a3": "Prompt is not signed",
+  "2d3598e8d1146f50": "Unknown signer",
+  "a6595affbbfb0d68": ["Prompt signed by ", ["signer"], " on ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt signed by ", ["signer"], "; key was removed on ", ["date"]],
+  "2c82068ffc542815": ["Prompt signed by ", ["signer"], "; key was removed"],
+  "a3df8c76afc75162": "Prompt signed with a key not in this environment's roster",
+  "4f361da09f2cf468": "Prompt signature is invalid",
   "5c31830a0107114a": ["Delete \"", ["title"], "\"?"],
   "916cac37cfe13e64": "This cannot be undone.",
   "b0526919863fa87e": "Could not update scheduled task",
@@ -19118,6 +19126,9 @@
   "5a3f881a6bc1c4ff": "Create a new worktree",
   "3b91d2c532294f88": "Use the project checkout",
   "08dfe6dcf5ae8c40": "Use a specific checkout",
+  "19020a22474bf864": "Saving this prompt edit from this client will drop its signature.",
+  "b36288d860ec4625": "Editing the prompt from this client will drop its signature.",
+  "84062051e9897366": "Save unsigned",
   "038b86fd8ba9a6aa": "This task uses a legacy interval below one minute. Saving updates it to at least one minute.",
   "2f3f300a16007bd8": "Schedule",
   "ce1b005dfc83db03": "At a time",

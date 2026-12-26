@@ -1599,8 +1599,7 @@ function timelineItem(input: {
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
   const threadRuntimeRequests = input.runtimeRequestsByThreadId?.get(input.row.sourceThreadId);
-  const feedbackRequestId =
-    messageId === null ? undefined : approvalFeedbackRequestId(messageId);
+  const feedbackRequestId = messageId === null ? undefined : approvalFeedbackRequestId(messageId);
   const approvalFeedbackRequest =
     feedbackRequestId === undefined
       ? undefined

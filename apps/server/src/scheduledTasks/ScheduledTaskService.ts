@@ -236,9 +236,7 @@ const encodeSignedSubmissionJson = Schema.encodeEffect(
 const decodeMessageSignatureJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(MessageSignature),
 );
-const encodeMessageSignatureJson = Schema.encodeEffect(
-  Schema.fromJsonString(MessageSignature),
-);
+const encodeMessageSignatureJson = Schema.encodeEffect(Schema.fromJsonString(MessageSignature));
 const decodeScheduleJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.schedule),
 );

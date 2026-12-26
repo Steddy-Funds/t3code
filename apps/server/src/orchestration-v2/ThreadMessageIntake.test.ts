@@ -9,11 +9,21 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
-import { buildSignedBytes, computeContextSha256 } from "@t3tools/shared/signedText";
+import { buildSignedBytes, computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import {
   generateThrowawayKey,
   signBytesWithOpenPgp,
 } from "@t3tools/shared/signatureVerify.testkit";
+import { entry as rosterEntry } from "../identity/signing.testkit.ts";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Identity from "../identity/index.ts";
@@ -30,16 +40,22 @@ import {
   EventId,
   GuestMessageId,
   GuestShareId,
+  IdentityError,
+  IsoDateTime,
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
   RuntimeRequestId,
+  Signer,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  type SignedStatement,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Config from "effect/Config";
@@ -48,6 +64,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as RpcTest from "effect/rpc/RpcTest";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   createAttachmentId,
@@ -67,7 +85,9 @@ import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as Ws from "../ws.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -1395,5 +1415,791 @@ it.live(
           NodeFS.rmSync(home, { recursive: true, force: true });
         }
       });
+    }),
+);
+
+it.effect(
+  "verifies signed answers (with attachments), approvals, Gate 12 options, signedMessagesOnly, and approval re-checks in memory and SQL",
+  () =>
+    Effect.gen(function* () {
+      const envId = EnvironmentId.make("env-p9a-intake");
+      const baseLayer = McpToolkitSupport.makeMcpTestBaseLayer({
+        name: "p9a-intake",
+        prefix: "t3-p9a-intake-",
+        environmentDescriptor: {
+          environmentId: envId,
+          label: "P9A Test",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0-test",
+          capabilities: { repositoryIdentity: false, signedMessages: true },
+        },
+      }).pipe(Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))));
+
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-01-05T09:00:00.000Z"));
+        const config = yield* ServerConfig.ServerConfig;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const roster = yield* Identity.IdentityRoster.IdentityRoster;
+        const check = yield* Identity.SignatureCheck.SignatureCheck;
+        const bridge = yield* Identity.SignatureCheck.SignatureAttachBridge;
+        yield* bridge.bind((command) =>
+          orchestrator.dispatch(command).pipe(
+            Effect.asVoid,
+            Effect.mapError(
+              (cause) =>
+                new IdentityError({
+                  code: "storage_error",
+                  message: "Could not attach signature.",
+                  cause,
+                }),
+            ),
+          ),
+        );
+
+        const rootKey = yield* Effect.promise(() =>
+          generateThrowawayKey("Morgan Reed", "mreed@acme.test", "2026-01-01T00:00:00.000Z"),
+        );
+        const memberKey = yield* Effect.promise(() =>
+          generateThrowawayKey("Jordan Cole", "jcole@acme.test", "2026-01-01T00:00:00.000Z"),
+        );
+        const removedKey = yield* Effect.promise(() =>
+          generateThrowawayKey("Casey Lin", "clin@acme.test", "2026-01-01T00:00:00.000Z"),
+        );
+        const rootFixture = { person: "Morgan Reed", github: ["mreed-acme"], ...rootKey };
+        const memberFixture = {
+          person: "Jordan Cole",
+          github: ["jcole-acme"],
+          ...memberKey,
+        };
+        const removedFixture = {
+          person: "Casey Lin",
+          github: ["clin-acme"],
+          ...removedKey,
+        };
+        yield* roster.pinFirst(rootFixture);
+        yield* TestClock.setTime(Date.parse("2026-01-05T11:30:00.000Z"));
+        yield* roster.append(yield* rosterEntry(rootFixture, removedFixture, 10));
+        yield* roster.append(yield* rosterEntry(rootFixture, removedFixture, 11, "key-remove"));
+        yield* TestClock.setTime(Date.parse("2026-01-05T14:00:00.000Z"));
+
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-p9a-main");
+        const otherThreadId = ThreadId.make("thread-p9a-other");
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("p9a:t1", makeThread(threadId, now), now),
+            threadCreatedEvent("p9a:t2", makeThread(otherThreadId, now), now),
+          ],
+        });
+
+        const questions = [
+          {
+            id: "q1",
+            header: "Target",
+            question: "Deploy to staging?",
+            options: [
+              { label: "Yes", description: "Deploy" },
+              { label: "No", description: "Skip" },
+            ],
+          },
+        ];
+        const approvalOptions = [
+          { decision: "accept" as const, label: "Allow once" },
+          { decision: "decline" as const, label: "Deny" },
+        ];
+        const liveCap = {
+          type: "live" as const,
+          providerSessionId: ProviderSessionId.make("sess-p9a"),
+        };
+
+        const seedUserInputRequest = (
+          requestId: RuntimeRequestId,
+          capability:
+            | { readonly type: "live"; readonly providerSessionId: ProviderSessionId }
+            | { readonly type: "message" },
+          targetThread = threadId,
+        ) =>
+          sink.write({
+            events: [
+              {
+                id: EventId.make(`evt:req:${requestId}`),
+                type: "runtime-request.updated",
+                threadId: targetThread,
+                occurredAt: now,
+                payload: {
+                  id: requestId,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "user_input",
+                  status: "pending",
+                  responseCapability: capability,
+                  createdAt: now,
+                  resolvedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`evt:item:${requestId}`),
+                type: "turn-item.updated",
+                threadId: targetThread,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`item:${requestId}`),
+                  type: "user_input_request",
+                  threadId: targetThread,
+                  runId: null,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "running",
+                  title: null,
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  requestId,
+                  questions,
+                },
+              },
+            ],
+          });
+
+        const seedApprovalRequest = (
+          requestId: RuntimeRequestId,
+          options: ReadonlyArray<{
+            readonly decision: "accept" | "acceptForSession" | "decline" | "cancel";
+            readonly label: string;
+          }> = approvalOptions,
+          prompt = "pnpm migrate:staging",
+          targetThread = threadId,
+        ) =>
+          sink.write({
+            events: [
+              {
+                id: EventId.make(`evt:req:${requestId}`),
+                type: "runtime-request.updated",
+                threadId: targetThread,
+                occurredAt: now,
+                payload: {
+                  id: requestId,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "command",
+                  status: "pending",
+                  responseCapability: liveCap,
+                  createdAt: now,
+                  resolvedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`evt:item:${requestId}`),
+                type: "turn-item.updated",
+                threadId: targetThread,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`item:${requestId}`),
+                  type: "approval_request",
+                  threadId: targetThread,
+                  runId: null,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "running",
+                  title: "Run migration",
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  requestId,
+                  requestKind: "command",
+                  prompt,
+                  options,
+                },
+              },
+            ],
+          });
+
+        const signWith = (privateKey: string, statement: SignedStatement, text: string) =>
+          Effect.promise(async () => ({
+            statement,
+            armored: (
+              await signBytesWithOpenPgp(
+                buildSignedBytes(statement, text),
+                privateKey,
+                statement.date,
+              )
+            ).trim(),
+          }));
+
+        const qLiveReq = RuntimeRequestId.make("req-q-live-signed");
+        yield* seedUserInputRequest(qLiveReq, liveCap);
+        const pendingAttId = ChatAttachmentId.make(createPendingAttachmentId()!);
+        const attBytes = new Uint8Array([9, 8, 7, 6]);
+        NodeFS.writeFileSync(NodePath.join(config.attachmentsDir, `${pendingAttId}.png`), attBytes);
+        const liveComposed = composeUserInputAnswerText({
+          answers: { q1: "Yes" },
+          questions,
+          mode: "live",
+        });
+        expect(liveComposed.ok).toBe(true);
+        const liveAnswerText = liveComposed.ok ? liveComposed.text : "";
+        const liveAnswerSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qLiveReq),
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind: "answer",
+            answers: [
+              {
+                id: qLiveReq,
+                sha256: userInputRequestAnswerValue(questions).sha256,
+              },
+            ],
+            files: [{ name: "proof.png", sha256: sha256Hex(attBytes) }],
+          },
+          liveAnswerText,
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-q-live-signed"),
+          threadId,
+          requestId: qLiveReq,
+          answers: { q1: "Yes" },
+          attachmentsByQuestionId: {
+            q1: [
+              {
+                type: "image",
+                id: pendingAttId,
+                name: "proof.png",
+                mimeType: "image/png",
+                sizeBytes: attBytes.byteLength,
+              },
+            ],
+          },
+          signature: liveAnswerSig,
+        });
+        const afterLiveSigned = yield* projections.getThreadRecords(threadId, [
+          "messages",
+          "runtimeRequests",
+        ]);
+        const storedLiveSigned = afterLiveSigned.messages.find(
+          (m) => m.id === asyncAnswerMessageId(qLiveReq),
+        );
+        expect(storedLiveSigned?.signature?.verdict).toEqual({ is: "valid" });
+        expect(storedLiveSigned?.text).toBe(liveAnswerText);
+        expect(storedLiveSigned?.text).not.toContain("Attached image");
+        expect(storedLiveSigned?.attachments).toHaveLength(1);
+        expect(
+          afterLiveSigned.runtimeRequests.find((r) => r.id === qLiveReq)?.signature,
+        ).toBeUndefined();
+
+        const qLiveUnsigned = RuntimeRequestId.make("req-q-live-unsigned");
+        yield* seedUserInputRequest(qLiveUnsigned, liveCap);
+        const pendingAttUnsigned = ChatAttachmentId.make(createPendingAttachmentId()!);
+        NodeFS.writeFileSync(
+          NodePath.join(config.attachmentsDir, `${pendingAttUnsigned}.png`),
+          attBytes,
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-q-live-unsigned"),
+          threadId,
+          requestId: qLiveUnsigned,
+          answers: { q1: "Yes" },
+          attachmentsByQuestionId: {
+            q1: [
+              {
+                type: "image",
+                id: pendingAttUnsigned,
+                name: "plain.png",
+                mimeType: "image/png",
+                sizeBytes: attBytes.byteLength,
+              },
+            ],
+          },
+        });
+        const storedLiveUnsigned = (yield* projections.getThreadRecords(threadId, [
+          "messages",
+        ])).messages.find((m) => m.id === asyncAnswerMessageId(qLiveUnsigned));
+        expect(storedLiveUnsigned?.signature).toBeUndefined();
+        expect(storedLiveUnsigned?.text).toContain('Attached image "plain.png":');
+
+        const qMsgReq = RuntimeRequestId.make("req-q-msg-signed");
+        yield* seedUserInputRequest(qMsgReq, { type: "message" });
+        const msgComposed = composeUserInputAnswerText({
+          answers: { q1: "No" },
+          questions,
+          mode: "message",
+        });
+        expect(msgComposed.ok).toBe(true);
+        const msgAnswerText = msgComposed.ok ? msgComposed.text : "";
+        const msgAnswerSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qMsgReq),
+            date: IsoDateTime.make("2026-01-05T12:01:00.000Z"),
+            kind: "answer",
+            answers: [
+              {
+                id: qMsgReq,
+                sha256: userInputRequestAnswerValue(questions).sha256,
+              },
+            ],
+            files: [],
+          },
+          msgAnswerText,
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-q-msg-signed"),
+          threadId,
+          requestId: qMsgReq,
+          answers: { q1: "No" },
+          signature: msgAnswerSig,
+        });
+        const storedMsgAnswer = (yield* projections.getThreadRecords(threadId, [
+          "messages",
+          "runtimeRequests",
+        ])).messages.find((m) => m.id === asyncAnswerMessageId(qMsgReq));
+        expect(storedMsgAnswer?.signature?.verdict).toEqual({ is: "valid" });
+        expect(storedMsgAnswer?.text).toBe(msgAnswerText);
+
+        const appValidReq = RuntimeRequestId.make("req-app-valid");
+        yield* seedApprovalRequest(appValidReq);
+        const appHash = approvalRequestAnswerValue({
+          requestKind: "command",
+          title: "Run migration",
+          prompt: "pnpm migrate:staging",
+          options: approvalOptions,
+        }).sha256;
+        const appValidSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: approvalMessageId(appValidReq),
+            date: IsoDateTime.make("2026-01-05T12:02:00.000Z"),
+            kind: "approval",
+            answers: [{ id: appValidReq, sha256: appHash }],
+            files: [],
+          },
+          formatApprovalSignedText({ decision: "accept", feedback: "Staging only" }),
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-app-valid"),
+          threadId,
+          requestId: appValidReq,
+          decision: "accept",
+          feedback: "Staging only",
+          signature: appValidSig,
+        });
+        const afterAppValid = yield* projections.getThreadRecords(threadId, [
+          "messages",
+          "runtimeRequests",
+        ]);
+        expect(
+          afterAppValid.runtimeRequests.find((r) => r.id === appValidReq)?.signature?.verdict,
+        ).toEqual({ is: "valid" });
+        const feedbackMsg = afterAppValid.messages.find(
+          (m) => m.id === approvalFeedbackMessageId(appValidReq),
+        );
+        expect(feedbackMsg?.text).toBe("Staging only");
+        expect(feedbackMsg?.signature).toBeUndefined();
+
+        const appRecheckReq = RuntimeRequestId.make("req-app-recheck");
+        yield* seedApprovalRequest(appRecheckReq);
+        const recheckSig = yield* signWith(
+          memberKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:jcole-acme")],
+            to: { environmentId: envId, threadId },
+            id: approvalMessageId(appRecheckReq),
+            date: IsoDateTime.make("2026-01-05T12:03:00.000Z"),
+            kind: "approval",
+            answers: [{ id: appRecheckReq, sha256: appHash }],
+            files: [],
+          },
+          formatApprovalSignedText({ decision: "accept" }),
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-app-recheck"),
+          threadId,
+          requestId: appRecheckReq,
+          decision: "accept",
+          signature: recheckSig,
+        });
+        const beforePinReq = (yield* projections.getThreadRecords(threadId, [
+          "runtimeRequests",
+        ])).runtimeRequests.find((r) => r.id === appRecheckReq);
+        expect(beforePinReq?.signature?.verdict).toEqual({ is: "unknown_key" });
+
+        yield* roster.append(yield* rosterEntry(rootFixture, memberFixture, 12));
+        yield* check.recheckUnknown(memberKey.fingerprint);
+        const afterPinMem = (yield* projections.getThreadProjection(
+          threadId,
+        ))?.runtimeRequests.find((r) => r.id === appRecheckReq);
+        const afterPinSql = yield* sql<{ readonly signature_json: string | null }>`
+          SELECT signature_json FROM orchestration_v2_runtime_requests WHERE request_id = ${appRecheckReq}
+        `;
+        expect(afterPinMem?.signature?.verdict).toEqual({ is: "valid" });
+        expect(afterPinSql[0]?.signature_json).toContain('"is":"valid"');
+
+        yield* roster.append(yield* rosterEntry(rootFixture, memberFixture, 13, "key-remove"));
+        yield* check.recheckRemoved(memberKey.fingerprint);
+        const afterRemoveMem = (yield* projections.getThreadProjection(
+          threadId,
+        ))?.runtimeRequests.find((r) => r.id === appRecheckReq);
+        const afterRemoveSql = yield* sql<{ readonly signature_json: string | null }>`
+          SELECT signature_json FROM orchestration_v2_runtime_requests WHERE request_id = ${appRecheckReq}
+        `;
+        expect(afterRemoveMem?.signature?.verdict).toEqual({ is: "bad", why: "key_removed" });
+        expect(afterRemoveSql[0]?.signature_json).toContain('"why":"key_removed"');
+
+        const cases: ReadonlyArray<{
+          readonly name: string;
+          readonly expectedWhy: string;
+          readonly makeCmd: (reqId: RuntimeRequestId) => Effect.Effect<OrchestrationV2Command>;
+        }> = [
+          {
+            name: "another request",
+            expectedWhy: "wrong_address",
+            makeCmd: (reqId) =>
+              signWith(
+                rootKey.privateKey,
+                {
+                  version: 1,
+                  signers: [Signer.make("github:mreed-acme")],
+                  to: { environmentId: envId, threadId },
+                  id: approvalMessageId(RuntimeRequestId.make("req-different")),
+                  date: IsoDateTime.make("2026-01-05T12:10:00.000Z"),
+                  kind: "approval",
+                  answers: [{ id: reqId, sha256: appHash }],
+                  files: [],
+                },
+                formatApprovalSignedText({ decision: "accept" }),
+              ).pipe(
+                Effect.map((signature) => ({
+                  type: "runtime-request.respond" as const,
+                  commandId: CommandId.make(`cmd-${reqId}`),
+                  threadId,
+                  requestId: reqId,
+                  decision: "accept" as const,
+                  signature,
+                })),
+              ),
+          },
+          {
+            name: "another thread",
+            expectedWhy: "wrong_address",
+            makeCmd: (reqId) =>
+              signWith(
+                rootKey.privateKey,
+                {
+                  version: 1,
+                  signers: [Signer.make("github:mreed-acme")],
+                  to: { environmentId: envId, threadId: otherThreadId },
+                  id: approvalMessageId(reqId),
+                  date: IsoDateTime.make("2026-01-05T12:11:00.000Z"),
+                  kind: "approval",
+                  answers: [{ id: reqId, sha256: appHash }],
+                  files: [],
+                },
+                formatApprovalSignedText({ decision: "accept" }),
+              ).pipe(
+                Effect.map((signature) => ({
+                  type: "runtime-request.respond" as const,
+                  commandId: CommandId.make(`cmd-${reqId}`),
+                  threadId,
+                  requestId: reqId,
+                  decision: "accept" as const,
+                  signature,
+                })),
+              ),
+          },
+          {
+            name: "changed decision",
+            expectedWhy: "mismatch",
+            makeCmd: (reqId) =>
+              signWith(
+                rootKey.privateKey,
+                {
+                  version: 1,
+                  signers: [Signer.make("github:mreed-acme")],
+                  to: { environmentId: envId, threadId },
+                  id: approvalMessageId(reqId),
+                  date: IsoDateTime.make("2026-01-05T12:12:00.000Z"),
+                  kind: "approval",
+                  answers: [{ id: reqId, sha256: appHash }],
+                  files: [],
+                },
+                formatApprovalSignedText({ decision: "accept" }),
+              ).pipe(
+                Effect.map((signature) => ({
+                  type: "runtime-request.respond" as const,
+                  commandId: CommandId.make(`cmd-${reqId}`),
+                  threadId,
+                  requestId: reqId,
+                  decision: "acceptForSession" as const,
+                  signature,
+                })),
+              ),
+          },
+          {
+            name: "changed approval request options",
+            expectedWhy: "mismatch",
+            makeCmd: (reqId) =>
+              signWith(
+                rootKey.privateKey,
+                {
+                  version: 1,
+                  signers: [Signer.make("github:mreed-acme")],
+                  to: { environmentId: envId, threadId },
+                  id: approvalMessageId(reqId),
+                  date: IsoDateTime.make("2026-01-05T12:13:00.000Z"),
+                  kind: "approval",
+                  answers: [
+                    {
+                      id: reqId,
+                      sha256: approvalRequestAnswerValue({
+                        requestKind: "command",
+                        title: "Run migration",
+                        prompt: "pnpm migrate:staging",
+                        options: [{ decision: "acceptForSession", label: "Different option" }],
+                      }).sha256,
+                    },
+                  ],
+                  files: [],
+                },
+                formatApprovalSignedText({ decision: "accept" }),
+              ).pipe(
+                Effect.map((signature) => ({
+                  type: "runtime-request.respond" as const,
+                  commandId: CommandId.make(`cmd-${reqId}`),
+                  threadId,
+                  requestId: reqId,
+                  decision: "accept" as const,
+                  signature,
+                })),
+              ),
+          },
+          {
+            name: "reused signature",
+            expectedWhy: "reused",
+            makeCmd: (reqId) =>
+              Effect.succeed({
+                type: "runtime-request.respond" as const,
+                commandId: CommandId.make(`cmd-${reqId}`),
+                threadId,
+                requestId: reqId,
+                decision: "accept" as const,
+                feedback: "Staging only",
+                signature: appValidSig,
+              }),
+          },
+          {
+            name: "removed key",
+            expectedWhy: "key_removed",
+            makeCmd: (reqId) =>
+              signWith(
+                removedKey.privateKey,
+                {
+                  version: 1,
+                  signers: [Signer.make("github:clin-acme")],
+                  to: { environmentId: envId, threadId },
+                  id: approvalMessageId(reqId),
+                  date: IsoDateTime.make("2026-01-05T12:14:00.000Z"),
+                  kind: "approval",
+                  answers: [{ id: reqId, sha256: appHash }],
+                  files: [],
+                },
+                formatApprovalSignedText({ decision: "accept" }),
+              ).pipe(
+                Effect.map((signature) => ({
+                  type: "runtime-request.respond" as const,
+                  commandId: CommandId.make(`cmd-${reqId}`),
+                  threadId,
+                  requestId: reqId,
+                  decision: "accept" as const,
+                  signature,
+                })),
+              ),
+          },
+        ];
+
+        for (const testCase of cases) {
+          const reqId = RuntimeRequestId.make(`req-off-${testCase.name.replaceAll(/\s+/g, "-")}`);
+          yield* seedApprovalRequest(reqId);
+          const cmd = yield* testCase.makeCmd(reqId);
+          yield* dispatchCommand(cmd);
+          const resolved = (yield* projections.getThreadRecords(threadId, [
+            "runtimeRequests",
+          ])).runtimeRequests.find((r) => r.id === reqId);
+          expect(resolved?.signature?.verdict, testCase.name).toEqual({
+            is: "bad",
+            why: testCase.expectedWhy,
+          });
+        }
+
+        const qChangedOff = RuntimeRequestId.make("req-off-changed-answer");
+        yield* seedUserInputRequest(qChangedOff, liveCap);
+        const changedComposed = composeUserInputAnswerText({
+          answers: { q1: "Yes" },
+          questions,
+          mode: "live",
+        });
+        expect(changedComposed.ok).toBe(true);
+        const changedAnswerSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qChangedOff),
+            date: IsoDateTime.make("2026-01-05T12:15:00.000Z"),
+            kind: "answer",
+            answers: [
+              {
+                id: qChangedOff,
+                sha256: userInputRequestAnswerValue(questions).sha256,
+              },
+            ],
+            files: [],
+          },
+          changedComposed.ok ? changedComposed.text : "",
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-off-changed-answer"),
+          threadId,
+          requestId: qChangedOff,
+          answers: { q1: "No" },
+          signature: changedAnswerSig,
+        });
+        const storedChangedAnswer = (yield* projections.getThreadRecords(threadId, [
+          "messages",
+        ])).messages.find((m) => m.id === asyncAnswerMessageId(qChangedOff));
+        expect(storedChangedAnswer?.signature?.verdict).toEqual({ is: "bad", why: "mismatch" });
+
+        const appAgentReq = RuntimeRequestId.make("req-app-agent");
+        yield* seedApprovalRequest(appAgentReq);
+        const agentAppSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: approvalMessageId(appAgentReq),
+            date: IsoDateTime.make("2026-01-05T12:16:00.000Z"),
+            kind: "approval",
+            answers: [{ id: appAgentReq, sha256: appHash }],
+            files: [],
+          },
+          formatApprovalSignedText({ decision: "accept" }),
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-app-agent"),
+          threadId,
+          requestId: appAgentReq,
+          decision: "accept",
+          createdBy: "agent",
+          creationSource: "mcp",
+          signature: agentAppSig,
+        });
+        const resolvedAgentReq = (yield* projections.getThreadRecords(threadId, [
+          "runtimeRequests",
+        ])).runtimeRequests.find((r) => r.id === appAgentReq);
+        expect(resolvedAgentReq?.signature).toBeUndefined();
+
+        yield* settings.updateSettings({ signedMessagesOnly: true });
+
+        for (const testCase of cases) {
+          const reqId = RuntimeRequestId.make(`req-on-${testCase.name.replaceAll(/\s+/g, "-")}`);
+          yield* seedApprovalRequest(reqId);
+          const cmd = yield* testCase.makeCmd(reqId);
+          const err = yield* dispatchCommand(cmd).pipe(Effect.flip);
+          expect(err._tag, testCase.name).toBe("SignedOnlyRejectionError");
+          if (err._tag === "SignedOnlyRejectionError") {
+            expect(err.signedOnly, testCase.name).toEqual({
+              reason: "bad_signature",
+              problem: testCase.expectedWhy,
+            });
+          }
+        }
+
+        const unsignedAppOn = RuntimeRequestId.make("req-on-unsigned-accept");
+        yield* seedApprovalRequest(unsignedAppOn);
+        const unsignedErr = yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-on-unsigned-accept"),
+          threadId,
+          requestId: unsignedAppOn,
+          decision: "accept",
+        }).pipe(Effect.flip);
+        expect(unsignedErr._tag).toBe("SignedOnlyRejectionError");
+        if (unsignedErr._tag === "SignedOnlyRejectionError") {
+          expect(unsignedErr.signedOnly.reason).toBe("unsigned");
+        }
+
+        const declineWithFeedbackOn = RuntimeRequestId.make("req-on-decline-feedback");
+        yield* seedApprovalRequest(declineWithFeedbackOn);
+        const declineFeedbackErr = yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-on-decline-feedback"),
+          threadId,
+          requestId: declineWithFeedbackOn,
+          decision: "decline",
+          feedback: "Use staging instead",
+        }).pipe(Effect.flip);
+        expect(declineFeedbackErr._tag).toBe("SignedOnlyRejectionError");
+
+        const plainDecline = RuntimeRequestId.make("req-on-plain-decline");
+        yield* seedApprovalRequest(plainDecline);
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-on-plain-decline"),
+          threadId,
+          requestId: plainDecline,
+          decision: "decline",
+        });
+
+        const plainCancel = RuntimeRequestId.make("req-on-plain-cancel");
+        yield* seedApprovalRequest(plainCancel);
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-on-plain-cancel"),
+          threadId,
+          requestId: plainCancel,
+          decision: "cancel",
+        });
+
+        const plainDismiss = RuntimeRequestId.make("req-on-plain-dismiss");
+        yield* seedUserInputRequest(plainDismiss, liveCap);
+        yield* dispatchCommand({
+          type: "thread.user-input.dismiss",
+          commandId: CommandId.make("cmd-on-plain-dismiss"),
+          threadId,
+          requestId: plainDismiss,
+        });
+      }).pipe(Effect.provide(baseLayer));
     }),
 );

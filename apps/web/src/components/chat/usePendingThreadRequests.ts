@@ -496,7 +496,10 @@ export function usePendingThreadRequests(input: {
       const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
       const attachmentPairs: Array<{
         readonly persisted: ChatAttachment;
-        readonly source: ComposerThreadDraftState["images"][number] | ComposerThreadDraftState["files"][number] | undefined;
+        readonly source:
+          | ComposerThreadDraftState["images"][number]
+          | ComposerThreadDraftState["files"][number]
+          | undefined;
       }> = [];
       const providerAnswers = { ...answers };
       const threadDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);

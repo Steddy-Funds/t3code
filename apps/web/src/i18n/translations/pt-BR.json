@@ -9761,6 +9761,7 @@
     }
   ],
   "1b1131295f62c44c": "O processo do provedor não existe mais. Interrompa ou reinicie a thread filha para responder.",
+  "a2275bcd62ba9730": "Enviar sem assinatura",
   "410ca2b79a82f31f": [
     "Não foi possível carregar a saída: ",
     {
@@ -19232,6 +19233,13 @@
   "6b8a454421a668d0": ["Reconecte ", ["label"], " para ver as tarefas agendadas dele."],
   "fc29cdce9f0c7403": "Não foi possível carregar as tarefas agendadas",
   "cb7082b43eca91e3": "Carregando tarefas agendadas…",
+  "c2316d51c8ec08a3": "O prompt não está assinado",
+  "2d3598e8d1146f50": "Signatário desconhecido",
+  "a6595affbbfb0d68": ["Prompt assinado por ", ["signer"], " em ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt assinado por ", ["signer"], "; a chave foi removida em ", ["date"]],
+  "2c82068ffc542815": ["Prompt assinado por ", ["signer"], "; a chave foi removida"],
+  "a3df8c76afc75162": "Prompt assinado com uma chave que não está na lista deste ambiente",
+  "4f361da09f2cf468": "A assinatura do prompt é inválida",
   "5c31830a0107114a": ["Excluir \"", ["title"], "\"?"],
   "916cac37cfe13e64": "Isso não pode ser desfeito.",
   "b0526919863fa87e": "Não foi possível atualizar a tarefa agendada",
@@ -19398,6 +19406,9 @@
   "5a3f881a6bc1c4ff": "Criar um novo worktree",
   "3b91d2c532294f88": "Usar o checkout do projeto",
   "08dfe6dcf5ae8c40": "Usar um checkout específico",
+  "19020a22474bf864": "Salvar esta edição do prompt neste cliente removerá a assinatura.",
+  "b36288d860ec4625": "Editar o prompt neste cliente removerá a assinatura.",
+  "84062051e9897366": "Salvar sem assinatura",
   "038b86fd8ba9a6aa": "Esta tarefa usa um intervalo legado abaixo de um minuto. Salvar o atualiza para pelo menos um minuto.",
   "2f3f300a16007bd8": "Agendamento",
   "ce1b005dfc83db03": "Em um horário",

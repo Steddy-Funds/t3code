@@ -142,9 +142,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
               size="xs"
               variant="outline"
               disabled={responding}
-              onClick={() =>
-                void submitDecision(signingFailure.requestId, signingFailure.decision)
-              }
+              onClick={() => void submitDecision(signingFailure.requestId, signingFailure.decision)}
             >
               <T>Try again</T>
             </Button>

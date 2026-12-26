@@ -9788,6 +9788,7 @@
     }
   ],
   "1b1131295f62c44c": "Le processus du fournisseur n’existe plus. Interrompez ou redémarrez le fil enfant pour répondre.",
+  "a2275bcd62ba9730": "Envoyer sans signature",
   "410ca2b79a82f31f": [
     "Impossible de charger la sortie : ",
     {
@@ -19307,6 +19308,13 @@
   "6b8a454421a668d0": ["Reconnectez ", ["label"], " pour voir ses tâches planifiées."],
   "fc29cdce9f0c7403": "Impossible de charger les tâches planifiées",
   "cb7082b43eca91e3": "Chargement des tâches planifiées…",
+  "c2316d51c8ec08a3": "Le prompt n'est pas signé",
+  "2d3598e8d1146f50": "Signataire inconnu",
+  "a6595affbbfb0d68": ["Prompt signé par ", ["signer"], " le ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt signé par ", ["signer"], " ; la clé a été retirée le ", ["date"]],
+  "2c82068ffc542815": ["Prompt signé par ", ["signer"], " ; la clé a été retirée"],
+  "a3df8c76afc75162": "Prompt signé avec une clé absente du registre de cet environnement",
+  "4f361da09f2cf468": "La signature du prompt est invalide",
   "5c31830a0107114a": ["Supprimer « ", ["title"], " » ?"],
   "916cac37cfe13e64": "Cette action est irréversible.",
   "b0526919863fa87e": "Impossible de mettre à jour la tâche planifiée",
@@ -19473,6 +19481,9 @@
   "5a3f881a6bc1c4ff": "Créer un nouveau worktree",
   "3b91d2c532294f88": "Utiliser le checkout du projet",
   "08dfe6dcf5ae8c40": "Utiliser un checkout précis",
+  "19020a22474bf864": "Enregistrer cette modification du prompt depuis ce client supprimera sa signature.",
+  "b36288d860ec4625": "Modifier le prompt depuis ce client supprimera sa signature.",
+  "84062051e9897366": "Enregistrer sans signature",
   "038b86fd8ba9a6aa": "Cette tâche utilise un ancien intervalle inférieur à une minute. L’enregistrer le porte à au moins une minute.",
   "2f3f300a16007bd8": "Planification",
   "ce1b005dfc83db03": "À une heure",

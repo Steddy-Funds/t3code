@@ -2,9 +2,13 @@ import { expect, it } from "@effect/vitest";
 import {
   ComposerContextId,
   EnvironmentId,
+  IsoDateTime,
   MessageId,
   NodeId,
+  type MessageSignature,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadProjection,
@@ -13,13 +17,25 @@ import {
   OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunAttemptId,
   RunId,
+  RuntimeRequestId,
   SECRET_REQUEST_UNSAVED_NOTE,
+  Signer,
   ThreadId,
   type ThreadPullRequestLink,
   TurnItemId,
 } from "@t3tools/contracts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
+import { canonicalAnswerSha256 } from "@t3tools/shared/signedText";
+import { generateThrowawayKey } from "@t3tools/shared/signatureVerify.testkit";
 import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
@@ -1999,5 +2015,343 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           expect(dispatched.filter((c) => c.type === "thread.create")).toHaveLength(0);
         }).pipe(Effect.provide(layerWithProvider));
       }),
+  );
+
+  it.effect(
+    "t3_thread_read surfaces standing, signers, and Gate 12 mismatch notes for signed answers, approvals, and approval feedback",
+    () =>
+      Effect.gen(function* () {
+        const roster = yield* Identity.IdentityRoster.IdentityRoster;
+        const keypair = yield* Effect.promise(() =>
+          generateThrowawayKey("Morgan Reed", "mreed@acme.test", "2026-01-01T00:00:00.000Z"),
+        );
+        yield* roster.pinFirst({
+          person: "Morgan Reed",
+          github: ["mreed-acme"],
+          publicKey: keypair.publicKey,
+        });
+
+        const shell = makeShell({ threadId: parentThreadId, title: "Signed Requests" });
+        const projection = makeProjection(shell);
+        const qReqId = RuntimeRequestId.make("req-read-q");
+        const qMismatchReqId = RuntimeRequestId.make("req-read-q-mismatch");
+        const aReqId = RuntimeRequestId.make("req-read-a");
+        const aMismatchReqId = RuntimeRequestId.make("req-read-a-mismatch");
+
+        const questions = [
+          {
+            id: "env",
+            header: "Target",
+            question: "Deploy to staging?",
+            options: [{ label: "Yes", description: "Go" }],
+          },
+        ];
+        const approvalOptions = [
+          { decision: "accept" as const, label: "Allow" },
+          { decision: "decline" as const, label: "Deny" },
+        ];
+        const makeSig = (
+          id: MessageId,
+          requestId: RuntimeRequestId,
+          kind: "answer" | "approval",
+          answerSha256: string,
+        ): MessageSignature => ({
+          statement: {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId, threadId: parentThreadId },
+            id,
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind,
+            answers: [{ id: requestId, sha256: answerSha256 }],
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+          fingerprint: keypair.fingerprint,
+          checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+          verdict: { is: "valid" },
+        });
+
+        const qSig = makeSig(
+          asyncAnswerMessageId(qReqId),
+          qReqId,
+          "answer",
+          userInputRequestAnswerValue(questions).sha256,
+        );
+        const qMismatchSig = makeSig(
+          asyncAnswerMessageId(qMismatchReqId),
+          qMismatchReqId,
+          "answer",
+          canonicalAnswerSha256("a completely different question"),
+        );
+        const aSig = makeSig(
+          approvalMessageId(aReqId),
+          aReqId,
+          "approval",
+          approvalRequestAnswerValue({
+            requestKind: "command",
+            title: "Run staging script",
+            prompt: "pnpm staging",
+            options: approvalOptions,
+          }).sha256,
+        );
+        const aMismatchSig = makeSig(
+          approvalMessageId(aMismatchReqId),
+          aMismatchReqId,
+          "approval",
+          canonicalAnswerSha256("a different approval request"),
+        );
+
+        const qItem: Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }> = {
+          id: TurnItemId.make("item-q-ok"),
+          type: "user_input_request",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: taskId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          requestId: qReqId,
+          questions,
+          questionAnswer: {
+            requestId: qReqId,
+            answers: { env: "Yes" },
+            attachmentsByQuestionId: {},
+          },
+        };
+        const qMismatchItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "user_input_request" }
+        > = {
+          ...qItem,
+          id: TurnItemId.make("item-q-mismatch"),
+          ordinal: 2,
+          requestId: qMismatchReqId,
+        };
+        const aItem: Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }> = {
+          id: TurnItemId.make("item-a-ok"),
+          type: "approval_request",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: taskId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 3,
+          status: "completed",
+          title: "Run staging script",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          requestId: aReqId,
+          requestKind: "command",
+          prompt: "pnpm staging",
+          options: approvalOptions,
+        };
+        const aFeedbackItem: OrchestrationV2TurnItem = {
+          id: TurnItemId.make("item-a-feedback"),
+          type: "user_message",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 4,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          messageId: approvalFeedbackMessageId(aReqId),
+          text: "Staging only",
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "turn_start",
+          attachments: [],
+        };
+        const aMismatchItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "approval_request" }
+        > = {
+          ...aItem,
+          id: TurnItemId.make("item-a-mismatch"),
+          ordinal: 5,
+          requestId: aMismatchReqId,
+        };
+
+        const rows = [qItem, qMismatchItem, aItem, aFeedbackItem, aMismatchItem].map(
+          (item, position) => ({
+            position,
+            visibility: "local" as const,
+            sourceThreadId: parentThreadId,
+            sourceItemId: item.id,
+            item,
+          }),
+        );
+        const messages: OrchestrationV2ConversationMessage[] = [
+          {
+            id: asyncAnswerMessageId(qReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Target: Yes",
+            attachments: [],
+            signature: qSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: asyncAnswerMessageId(qMismatchReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Target: Yes",
+            attachments: [],
+            signature: qMismatchSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: approvalFeedbackMessageId(aReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Staging only",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ];
+        const liveCapability = {
+          type: "live" as const,
+          providerSessionId: ProviderSessionId.make("sess-activity"),
+        };
+        const runtimeRequests: OrchestrationV2RuntimeRequest[] = [
+          {
+            id: qReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            responseCapability: liveCapability,
+            answers: { env: "Yes" },
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: qMismatchReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            responseCapability: liveCapability,
+            answers: { env: "Yes" },
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: aReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: liveCapability,
+            decision: "accept",
+            feedback: "Staging only",
+            signature: aSig,
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: aMismatchReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: liveCapability,
+            decision: "accept",
+            signature: aMismatchSig,
+            createdAt: now,
+            resolvedAt: now,
+          },
+        ];
+
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages,
+              runtimeRequests,
+              turnItems: rows.map((row) => row.item),
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({
+              items: rows,
+              totalItems: rows.length,
+              hasMore: false,
+              hasEarlier: false,
+            }),
+          getRunCount: () => Effect.succeed(0),
+        });
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            limit: 10,
+          });
+          const byId = new Map(result.items.map((item) => [item.itemId, item]));
+          const qOk = byId.get(qItem.id);
+          const qBad = byId.get(qMismatchItem.id);
+          const aOk = byId.get(aItem.id);
+          const aFeedback = byId.get(aFeedbackItem.id);
+          const aBad = byId.get(aMismatchItem.id);
+
+          expect(qOk?.standing).toBe("person");
+          expect(qOk?.signers).toEqual(["github:mreed-acme"]);
+          expect(qOk?.text).not.toContain("answered a different text");
+
+          expect(qBad?.standing).toBe("person");
+          expect(qBad?.text).toContain("[T3 Code: answered a different text than the one here.]");
+
+          expect(aOk?.standing).toBe("person");
+          expect(aOk?.signers).toEqual(["github:mreed-acme"]);
+          expect(aOk?.text).not.toContain("answered a different text");
+
+          expect(aFeedback?.standing).toBe("person");
+          expect(aFeedback?.signers).toEqual(["github:mreed-acme"]);
+
+          expect(aBad?.standing).toBe("person");
+          expect(aBad?.text).toContain("[T3 Code: answered a different text than the one here.]");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(layerBase)),
   );
 });

@@ -985,9 +985,7 @@ function ScheduledTaskSignatureMark({
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const supportsSignedMessages = config?.environment.capabilities.signedMessages === true;
   if (!supportsSignedMessages && signature === undefined) return null;
-  return (
-    <ScheduledTaskSignatureMarkBadge environmentId={environmentId} signature={signature} />
-  );
+  return <ScheduledTaskSignatureMarkBadge environmentId={environmentId} signature={signature} />;
 }
 
 function ScheduledTaskSignatureMarkBadge({

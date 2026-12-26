@@ -1273,16 +1273,15 @@ export function createEnvironmentRpcCommand<
       // Routing requires consent on the origin as well as the actual destination.
       // The transport check below deliberately checks the destination again.
       return permissions.authorize(registry, environmentId, input).pipe(
-        Effect.flatMap((): Effect.Effect<
-          EnvironmentRpcSuccess<TTag>,
-          EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExtraError,
-          EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
-        > => {
-          started = options.onStart?.(target, registry);
-          return options.execute !== undefined
-            ? options.execute(input, registry, environmentId)
-            : requestGuarded(options.tag, input);
-        }),
+        Effect.flatMap(() =>
+          Effect.gen(function* () {
+            started = options.onStart?.(target, registry);
+            if (options.execute !== undefined) {
+              return yield* options.execute(input, registry, environmentId);
+            }
+            return yield* requestGuarded(options.tag, input);
+          }),
+        ),
         Effect.tap(
           (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
         ),

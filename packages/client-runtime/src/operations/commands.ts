@@ -1669,13 +1669,9 @@ export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signSchedu
     if (config.environment.capabilities.signedMessages !== true) {
       return wireInput;
     }
-    const maybeRandom = yield* Effect.serviceOption(SecureRandom.SecureRandom);
-    const uuid = Option.isSome(maybeRandom)
-      ? yield* maybeRandom.value.uuidV4()
-      : yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()).pipe(
-          Effect.provide(SecureRandom.layer),
-        );
-    const taskId = wireInput.id ?? ScheduledTaskId.make(`scheduled-task:${uuid}`);
+    const taskId =
+      wireInput.id ??
+      ScheduledTaskId.make(`scheduled-task:${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`);
     const date = DateTime.formatIso(yield* DateTime.now);
     const signature = yield* maybeSignUserSubmission({
       kind: "schedule",

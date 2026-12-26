@@ -1032,6 +1032,136 @@ describe("withMessageSenderNote", () => {
     expect(hostedSpoofed.slice(hostedPrefix.length)).not.toContain("[T3 Code:");
     expect(hostedSpoofed.slice(hostedPrefix.length)).not.toContain("<sig ");
   });
+
+  it("formats signed scheduled task notes and stays byte-identical when roster is empty", () => {
+    const fp = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const removedFp = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const taskId = ScheduledTaskId.make("sched:nightly");
+    const taskMessageId = MessageId.make("scheduled-task:sched:nightly");
+    const roster: MessageSenderIdentity = {
+      keys: [
+        {
+          fingerprint: fp,
+          person: "Morgan Reed",
+          github: ["mreed-acme"],
+          role: "person",
+          publicKey: "pub",
+          pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          manuallyPinned: true,
+        },
+        {
+          fingerprint: removedFp,
+          person: "Morgan Reed",
+          github: ["mreed-old"],
+          role: "person",
+          publicKey: "pub",
+          pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          removedAt: IsoDateTime.make("2026-02-01T00:00:00.000Z"),
+          manuallyPinned: true,
+        },
+      ],
+      overrides: [],
+    };
+    const empty: MessageSenderIdentity = { keys: [], overrides: [] };
+
+    expect(
+      withMessageSenderNote({ createdBy: "user", creationSource: "web" }, "Ship it", empty),
+    ).toBe("Ship it");
+    expect(
+      withMessageSenderNote(
+        { createdBy: "user", creationSource: "web", scheduledTaskId: taskId },
+        "Run nightly audit",
+        empty,
+      ),
+    ).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat.]\n\nRun nightly audit',
+    );
+    expect(
+      withMessageSenderNote(
+        { createdBy: "agent", creationSource: "mcp", senderThreadId: ThreadId.make("t-1") },
+        "Checking in",
+        empty,
+      ),
+    ).toBe(
+      '[T3 Code: the agent in T3 thread "t-1" sent this message, not the user.]\n\nChecking in',
+    );
+
+    const scheduleSig: MessageSignature = {
+      statement: {
+        version: 1,
+        signers: [Signer.make("github:mreed-acme")],
+        to: { environmentId: EnvironmentId.make("env:1"), threadId: ThreadId.make(taskId) },
+        id: taskMessageId,
+        date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+        kind: "schedule",
+        files: [],
+      },
+      armored: "armored",
+      fingerprint: fp,
+      checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+      verdict: { is: "valid" },
+    };
+
+    const validNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        signature: scheduleSig,
+      },
+      "Check staging health",
+      roster,
+    );
+    expect(validNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt text was signed on 2026-01-05T12:00:00.000Z by Morgan Reed (GitHub mreed-acme); the schedule, timing, and thread are not covered by the signature. Message id "scheduled-task:sched:nightly".]\n\nCheck staging health',
+    );
+
+    const removedNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        signature: {
+          ...scheduleSig,
+          fingerprint: removedFp,
+          verdict: { is: "bad", why: "key_removed" },
+        },
+      },
+      "Check staging health",
+      roster,
+    );
+    expect(removedNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. The key that signed this prompt (Morgan Reed (GitHub mreed-old)) was removed on 2026-02-01T00:00:00.000Z.]\n\nCheck staging health',
+    );
+
+    const unknownNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        signature: { ...scheduleSig, verdict: { is: "unknown_key" } },
+      },
+      "Check staging health",
+      roster,
+    );
+    expect(unknownNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt was signed with a key nobody here has added.]\n\nCheck staging health',
+    );
+
+    const mismatchNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        signature: { ...scheduleSig, verdict: { is: "bad", why: "mismatch" } },
+      },
+      "Check staging health",
+      roster,
+    );
+    expect(mismatchNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt carries a signature that doesn\'t hold: mismatch.]\n\nCheck staging health',
+    );
+  });
 });
 
 describe("thread stream text-delta contract", () => {

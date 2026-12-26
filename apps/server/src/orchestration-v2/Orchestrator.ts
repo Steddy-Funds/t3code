@@ -14764,7 +14764,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (replies.length > 0 && command.createdBy !== undefined))
             ? {
                 messageId: asyncAnswerMessageId(command.requestId),
-                text: verifiedLiveAnswer !== undefined ? verifiedLiveAnswer.text : replies.join("\n\n"),
+                text:
+                  verifiedLiveAnswer !== undefined ? verifiedLiveAnswer.text : replies.join("\n\n"),
                 attachments: liveAttachments,
                 signature: verifiedLiveAnswer?.signature,
                 createdBy: command.createdBy ?? ("user" as const),

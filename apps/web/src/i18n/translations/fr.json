@@ -28272,5 +28272,7 @@
   "6899b043726cca2a": "Cette heure est passée. Choisissez-en une autre.",
   "2fb0add55a14ceb7": ["« ", ["mail"], " » : non ramené"],
   "2f88b1fcd84a0c17": ["Reporté jusqu’à ", ["when"]],
-  "83f9e0d063c6d52d": "Ramener maintenant"
+  "83f9e0d063c6d52d": "Ramener maintenant",
+  "189bc5dc87d208c7": "Courriers reportés",
+  "c9ee04b0f7713b87": "Reportés"
 }

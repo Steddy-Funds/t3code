@@ -1,16 +1,20 @@
-import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  isIndefiniteSnooze,
+  snoozeDayTimeLabel,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { T, useGT, useMessages } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
-import { formatUpcomingTimestamp } from "~/timestampFormat";
+import { getFormattingLocale } from "~/i18n/runtime";
+import { formatShortTimestamp, formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { pickSnoozeChoice, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -137,9 +141,51 @@ export function MailDelayedNotice({
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = useNowMinuteMs();
-  const sending = useIsMailSending(mailRef);
   const when = formatUpcomingTimestamp(until, timestampFormat, now, undefined, m);
 
+  return (
+    <div className="mb-4">
+      <Alert variant="info" size="compact" role="status">
+        <ClockIcon />
+        <AlertDescription>{gt`Put off until ${{ when }}`}</AlertDescription>
+        {canDelay ? (
+          <AlertAction>
+            <BringBackMailButton mailRef={mailRef} mailTitle={mailTitle} />
+          </AlertAction>
+        ) : null}
+      </Alert>
+    </div>
+  );
+}
+
+export function MailReturnTime({ until }: { until: string }) {
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const now = useNowMinuteMs();
+  const locale = getFormattingLocale();
+  return (
+    <time dateTime={until}>
+      {snoozeDayTimeLabel(
+        new Date(until),
+        new Date(now),
+        (date) => formatShortTimestamp(date.toISOString(), format, locale),
+        locale,
+      )}
+    </time>
+  );
+}
+
+export function BringBackMailButton({
+  mailRef,
+  mailTitle,
+  inList = false,
+}: {
+  mailRef: MailRef;
+  mailTitle: string;
+  inList?: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const sending = useIsMailSending(mailRef);
   const bringBack = async () => {
     const result = await delayMail(mailRef, null);
     if (result.state === "refused") {
@@ -151,19 +197,17 @@ export function MailDelayedNotice({
     }
   };
 
+  if (inList) {
+    return (
+      <InlineButton tone="muted" disabled={sending} onClick={() => void bringBack()}>
+        <T>Bring back now</T>
+      </InlineButton>
+    );
+  }
+
   return (
-    <div className="mb-4">
-      <Alert variant="info" size="compact" role="status">
-        <ClockIcon />
-        <AlertDescription>{gt`Put off until ${{ when }}`}</AlertDescription>
-        {canDelay ? (
-          <AlertAction>
-            <Button size="xs" variant="outline" disabled={sending} onClick={() => void bringBack()}>
-              <T>Bring back now</T>
-            </Button>
-          </AlertAction>
-        ) : null}
-      </Alert>
-    </div>
+    <Button size="xs" variant="outline" disabled={sending} onClick={() => void bringBack()}>
+      <T>Bring back now</T>
+    </Button>
   );
 }

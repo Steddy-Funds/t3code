@@ -42,7 +42,7 @@ import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import * as Runtime from "~/lib/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { closeAnsweredMail } from "./MailAnswered";
+import { showMailQueue } from "./MailAnswered";
 
 const machineLabel = "Office";
 const environmentId = EnvironmentId.make("environment:mail");
@@ -96,7 +96,7 @@ export function createMailboxHarness(
   initialSnapshot: Partial<MailboxSnapshot> = {},
   initialClosedPages: ReadonlyArray<readonly [string, MailClosedPage]> = [],
 ) {
-  closeAnsweredMail();
+  showMailQueue();
   let currentSnapshot: MailboxSnapshot = { ...emptySnapshot, ...initialSnapshot };
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   const closedRequests: Array<MailClosedInput> = [];

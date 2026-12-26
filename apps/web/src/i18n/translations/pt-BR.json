@@ -28123,5 +28123,7 @@
   "6899b043726cca2a": "Esse horário já passou. Escolha outro.",
   "2fb0add55a14ceb7": ["\"", ["mail"], "\": não trazida de volta"],
   "2f88b1fcd84a0c17": ["Adiada até ", ["when"]],
-  "83f9e0d063c6d52d": "Trazer agora"
+  "83f9e0d063c6d52d": "Trazer agora",
+  "189bc5dc87d208c7": "Mensagens adiadas",
+  "c9ee04b0f7713b87": "Adiadas"
 }

@@ -27642,5 +27642,7 @@
   "6899b043726cca2a": "That time has passed. Choose another time.",
   "2fb0add55a14ceb7": ["\"", ["mail"], "\": not brought back"],
   "2f88b1fcd84a0c17": ["Put off until ", ["when"]],
-  "83f9e0d063c6d52d": "Bring back now"
+  "83f9e0d063c6d52d": "Bring back now",
+  "189bc5dc87d208c7": "Delayed mail",
+  "c9ee04b0f7713b87": "Delayed"
 }

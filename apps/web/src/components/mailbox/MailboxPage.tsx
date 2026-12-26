@@ -1,5 +1,5 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
+import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailId } from "@t3tools/contracts";
 import { Navigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
@@ -18,7 +18,7 @@ import {
   EmptyTitle,
 } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
-import { AnsweredEmptyAction, useShowingAnsweredMail } from "./MailAnswered";
+import { MailListLinks, useMailList } from "./MailAnswered";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
@@ -30,7 +30,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
-  const showingAnswered = useShowingAnsweredMail();
+  const list = useMailList();
   const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
@@ -51,8 +51,8 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   }
   return (
     <MailboxShell>
-      {newest === undefined && (isSidebarVisible || !showingAnswered) ? (
-        <NoMail showAnswered={!isSidebarVisible} />
+      {newest === undefined && (isSidebarVisible || list === "queue") ? (
+        <NoMail view={isSidebarVisible ? null : mailbox.view} />
       ) : (
         <MailQueue />
       )}
@@ -64,7 +64,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   );
 }
 
-function NoMail({ showAnswered }: { showAnswered: boolean }) {
+function NoMail({ view }: { view: MailboxView | null }) {
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -75,9 +75,9 @@ function NoMail({ showAnswered }: { showAnswered: boolean }) {
           <T>Mailbox empty</T>
         </EmptyTitle>
       </EmptyHeader>
-      {showAnswered ? (
+      {view ? (
         <EmptyContent>
-          <AnsweredEmptyAction />
+          <MailListLinks view={view} />
         </EmptyContent>
       ) : null}
     </Empty>

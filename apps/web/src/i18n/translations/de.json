@@ -28234,5 +28234,7 @@
   "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
   "2fb0add55a14ceb7": ["„", ["mail"], "“: nicht zurückgeholt"],
   "2f88b1fcd84a0c17": ["Zurückgestellt bis ", ["when"]],
-  "83f9e0d063c6d52d": "Jetzt zurückholen"
+  "83f9e0d063c6d52d": "Jetzt zurückholen",
+  "189bc5dc87d208c7": "Zurückgestellte Nachrichten",
+  "c9ee04b0f7713b87": "Zurückgestellt"
 }

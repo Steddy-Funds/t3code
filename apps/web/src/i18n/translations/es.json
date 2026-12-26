@@ -28130,5 +28130,7 @@
   "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
   "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
   "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
-  "83f9e0d063c6d52d": "Traer ahora"
+  "83f9e0d063c6d52d": "Traer ahora",
+  "189bc5dc87d208c7": "Correos pospuestos",
+  "c9ee04b0f7713b87": "Pospuestos"
 }

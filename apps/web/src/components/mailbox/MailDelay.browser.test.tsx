@@ -153,4 +153,64 @@ describe("putting mail off", () => {
     await expect.element(screen.getByText(/Put off until/)).not.toBeInTheDocument();
     await expect.element(screen.getByText("Waiting: 2")).toBeVisible();
   });
+
+  it("lists delayed mail soonest first and follows early returns and scheduled wakes", async () => {
+    await using _desktop = await desktopViewport();
+    const earlier = "2026-12-25T12:19:00.000Z";
+    const scheduled = { ...second, status: { state: "delayed", until: earlier } } as const;
+    using harness = createMailboxHarness({ mails: [delayed, scheduled] });
+    await using screen = await render(mailbox(harness), { router: false });
+    await expect.element(screen.getByText("Waiting: 0")).toBeVisible();
+    const line = screen.getByRole("button", { name: /Delayed\s*2/ });
+    await expect.element(line).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Answered" })).toBeVisible();
+    await userEvent.click(line);
+    const list = screen.getByRole("list", { name: "Delayed mail" });
+    const soonest = list.getByRole("link", { name: /Review/ });
+    const later = list.getByRole("link", { name: /Deployment/ });
+    await expect.element(soonest).toBeVisible();
+    expect([...list.element().querySelectorAll("time")].map((time) => time.dateTime)).toEqual([
+      earlier,
+      until,
+    ]);
+    (soonest.element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.element(later).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(line).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(soonest);
+    await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    const bringBack = list.getByRole("button", { name: "Bring back now" });
+    await userEvent.click(bringBack.first());
+    expect(harness.delays).toEqual([{ mailIds: [second.id], until: null }]);
+    harness.pushSnapshot(waiting);
+    await expect.element(soonest).not.toBeInTheDocument();
+    await expect.element(later).toBeVisible();
+    await expect.element(screen.getByText("Waiting: 1")).toBeVisible();
+    harness.pushSnapshot(both);
+    await expect.element(screen.getByRole("list", { name: "Mail waiting for you" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Delayed/ })).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Waiting: 2")).toBeVisible();
+    harness.pushSnapshot(waiting);
+    await expect.element(screen.getByRole("button", { name: /Delayed\s*1/ })).toBeVisible();
+    expect(harness.closedRequests).toEqual([]);
+  });
+
+  it("opens Delayed from an empty mailbox with the sidebar closed", async () => {
+    using harness = createMailboxHarness({ mails: [delayed] });
+    await using screen = await render(
+      <RegistryContext.Provider value={harness.registry}>
+        <SidebarProvider defaultOpen={false}>
+          <MailboxPage />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: "/mailbox" },
+    );
+    await expect.element(screen.getByText("Mailbox empty")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Delayed\s*1/ }));
+    await expect.element(screen.getByRole("link", { name: /Deployment/ })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Mail", exact: true }));
+    await expect.element(screen.getByText("Mailbox empty")).toBeVisible();
+  });
 });

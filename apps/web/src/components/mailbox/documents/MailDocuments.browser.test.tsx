@@ -480,7 +480,7 @@ describe("MailDocuments", () => {
       seq: 1,
       at: "2026-12-25T20:00:00.000Z",
       by: "agent",
-      body: "Two plan documents attached.",
+      body: "See [rollout.md](rollout.md) for the cutover.",
       documents: [
         { title: "Partitioning strategy", file: "partitioning.md" },
         { title: "Rollout plan", file: "rollout.md" },
@@ -548,6 +548,18 @@ describe("MailDocuments", () => {
     await expect.element(toc.getByRole("img", { name: "2 comments" })).toBeVisible();
     await expect.element(screen.getByText("2 comments ready")).toBeVisible();
     expect(document.body.textContent ?? "").not.toContain("partitioning.md");
+
+    expect(document.body.textContent).not.toContain("rollout.md");
+    await screen.getByRole("button", { name: "Rollout plan", exact: true }).click();
+    await expect.element(screen.getByText("Stage by stage.")).toBeVisible();
+    await screen
+      .getByRole("button", { name: "Row: Range by region Keep region routing out of Q1", exact: true })
+      .click();
+    await expect.element(screen.getByRole("row", { name: /Range by region/ })).toBeVisible();
+    await expect.element(editor).toHaveValue("Keep region routing out of Q1");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall?.[0].comments).toEqual(saved);
 
     await screen
       .getByRole("button", { name: /Remove comment on/ })

@@ -1,3 +1,4 @@
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -568,6 +569,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (!context?.providerAvailable) return;
 
     const threadId = activeThread.id;
+    const answers = captureSignedAnswers(
+      appAtomRegistry.get(environmentThreadDetails.quietThreadAtom({ environmentId, threadId }))
+        ?.projection.messages,
+    );
     const messageId = newMessageId();
     const createdAt = new Date().toISOString();
     sendInFlightRef.current = true;
@@ -601,6 +606,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             environmentId,
             input: {
               threadId,
+              projectId: activeThread.projectId,
+              answers,
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
               runtimeMode,

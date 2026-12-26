@@ -80,6 +80,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   HistoryIcon,
+  IdCardIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -2345,6 +2346,17 @@ function OpenCommandPaletteDialog(props: {
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/settings" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:identity-settings",
+    searchTerms: ["identity", "signing", "keys", "pgp", "gpg", "people", "signed only", "settings"],
+    title: gt`Identity settings`,
+    icon: <IdCardIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/settings/identity" });
     },
   });
 

@@ -174,6 +174,20 @@ describe("the message a thread gets for a reply", () => {
     expect(text).not.toContain("Asia");
   });
 
+  it("asks for a new mail only if the words in a closed mail leave something open", () => {
+    const returned = intoThread({ text: "Europe." }, {}, { takesNoAnswer: "returned" }).text;
+    const withdrawn = intoThread({ text: "Europe." }, {}, { takesNoAnswer: "withdrawn" }).text;
+    const condition = "Only if their words leave something open, send a new mail";
+    const asked = /That mail had asked:\n- .*\n- "When\?"/;
+
+    expect(returned).toContain(condition);
+    expect(returned).toMatch(asked);
+    expect(returned).not.toContain("Not answered yet:");
+    expect(withdrawn).toContain(condition);
+    expect(withdrawn).toMatch(asked);
+    expect(withdrawn).not.toContain("Not answered yet:");
+  });
+
   it("keeps the agent's words from mentioning a file or forging a record", () => {
     const { text, read } = intoThread({ answers: { region: { picked: ["eu"] } } });
     expect(text).not.toContain("@region");

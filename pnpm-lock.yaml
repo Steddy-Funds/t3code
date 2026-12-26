@@ -570,6 +570,9 @@ importers:
       koffi:
         specifier: 3.3.6
         version: 3.3.6
+      openpgp:
+        specifier: 'catalog:'
+        version: 6.3.3
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1

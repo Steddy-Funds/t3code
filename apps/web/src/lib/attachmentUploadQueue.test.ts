@@ -1,3 +1,4 @@
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { EnvironmentId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@t3tools/client-runtime/state/runtime", async () => {
   const Effect = await import("effect/Effect");
   return {
+    executeAtomQuery: mocks.executeAtomQuery,
     awaitAtomResult: (...args: ReadonlyArray<unknown>) =>
       mocks.settledEffect(Effect, () => mocks.executeAtomQuery(...args)),
     runAtomCommand: mocks.runAtomCommand,
@@ -84,6 +86,7 @@ vi.mock("../state/session", () => ({
 }));
 
 import {
+  computeComposerAttachmentHashes,
   awaitAttachmentUploads,
   getUploadedAttachments,
   readAttachmentUpload,
@@ -243,6 +246,94 @@ describe("attachmentUploadQueue", () => {
     vi.unstubAllGlobals();
   });
 
+  it("uses the upload id for each model, not the draft file id", async () => {
+    const source = makeFile("draft");
+    const upload = { ...source, id: "upload" };
+    const hashes = await computeComposerAttachmentHashes([upload], [source], firstEnvironment);
+    expect(hashes).toEqual({ upload: sha256Hex(new Uint8Array([1, 2, 3])) });
+  });
+
+  it("refuses restored draft signing when server returns tampered bytes or digest is missing (A5)", async () => {
+    const file = makeFile("tampered");
+    const originalHash = sha256Hex(new Uint8Array([1, 2, 3]));
+    const upload = {
+      type: "file" as const,
+      id: "uploaded",
+      name: file.name,
+      mimeType: file.mimeType,
+      sizeBytes: 3,
+    };
+    mocks.executeAtomQuery.mockResolvedValue({
+      _tag: "Success",
+      value: { relativeUrl: "/assets/test" },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([9, 9, 9]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [{ ...file, file: null }], firstEnvironment),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [], firstEnvironment, {
+        uploaded: originalHash,
+      }),
+    ).toEqual({});
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({ uploaded: originalHash });
+  });
+
+  it.each(["queued edit", "restored draft"])(
+    "hashes the visible attachment after restart: %s",
+    async (kind) => {
+      const file = makeFile("lost");
+      const upload = {
+        type: "file" as const,
+        id: "uploaded",
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: 3,
+      };
+      const bytes = new Uint8Array([3, 2, 1]);
+      const sources =
+        kind === "queued edit" ? [] : [{ ...file, file: null, uploadedSha256: sha256Hex(bytes) }];
+      mocks.executeAtomQuery.mockResolvedValue({
+        _tag: "Success",
+        value: { relativeUrl: "/assets/test" },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(bytes)),
+      );
+      expect(await computeComposerAttachmentHashes([upload], sources, firstEnvironment)).toEqual({
+        uploaded: sha256Hex(bytes),
+      });
+      expect(mocks.createAssetUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environmentId: firstEnvironment,
+          input: { resource: expect.objectContaining({ attachmentId: "uploaded" }) },
+        }),
+      );
+    },
+  );
+
   it("reuploads an expired image while retaining other ready images", async () => {
     const images = [makeImage("first"), makeImage("second")].map((image) => ({
       ...image,
@@ -358,6 +449,7 @@ describe("attachmentUploadQueue", () => {
           id: file.id,
           uploadedAttachmentId: "pending-environment-1-background.pdf",
           uploadEnvironmentId: firstEnvironment,
+          uploadedSha256: sha256Hex(new Uint8Array([1, 2, 3])),
         },
       ]);
     } finally {

@@ -127,6 +127,45 @@ const resolver = (
     Layer.provide(data(options.messages, options.call)),
   );
 
+it.effect(
+  "a pending copy cannot claim the source before or after the signing key is pinned",
+  () => {
+    const copyId = MessageId.make("a-copy");
+    const messages = [
+      { ...original, id: copyId, text: "Unverified copy" },
+      { ...original, text },
+    ];
+    const services = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+      Layer.provideMerge(data(messages)),
+    );
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const roster = yield* Identity.IdentityRoster.IdentityRoster;
+      const check = yield* Identity.SignatureCheck.SignatureCheck;
+      const bridge = yield* Identity.SignatureCheck.SignatureAttachBridge;
+      yield* bridge.bind(() => Effect.void);
+      const signer = yield* key("ash");
+      const proof = yield* signed(signer, { id: messageId, to: { environmentId: here, threadId } });
+      const copy = { ...proof, statement: { ...proof.statement, id: copyId } };
+      for (const claim of [copy, proof]) {
+        expect((yield* check.check(claim, text)).verdict.is).toBe("unknown_key");
+      }
+      const resolve = (claim: typeof proof) =>
+        quotes.resolveOne({ carried: signedBlock.render({ ...claim, text }, "sig") });
+      const expected = {
+        found: "original",
+        source: { environmentId: here, threadId, messageId },
+        text,
+      };
+      expect.soft(yield* resolve(proof)).toMatchObject(expected);
+      yield* roster.pinFirst(signer);
+      yield* check.recheckUnknown(signer.fingerprint);
+      expect(yield* resolve(proof)).toMatchObject(expected);
+      expect(yield* resolve(copy)).toMatchObject(expected);
+    }).pipe(Effect.provide(services), (test) => Effect.andThen(clock(14), test));
+  },
+);
+
 it.effect("the server checks local and linked signed blocks against its own pinned key", () =>
   Effect.gen(function* () {
     const handlers = yield* Identity.identityHandlers;

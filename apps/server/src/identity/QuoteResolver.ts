@@ -243,7 +243,7 @@ const effectiveMessageTimeMs = (message: OrchestrationV2ConversationMessage): nu
   return signedRef === undefined ? firstSight : Math.min(signedRef, firstSight);
 };
 
-export const signerFromRoster = (
+const signerFromRoster = (
   signature: MessageSignature | undefined,
   roster: IdentityRosterSnapshot,
 ): QuotedSigner | undefined => {
@@ -729,9 +729,15 @@ const make = Effect.gen(function* () {
     }): Effect.fn.Return<{ readonly threadId: ThreadId; readonly messageId: MessageId } | null> {
       const targetBody = input.armored === undefined ? null : normalizedSigBody(input.armored);
       if (targetBody !== null) {
+        const here = yield* localEnvironmentId;
         const hits = yield* sql<{ readonly threadId: string; readonly messageId: string }>`
           SELECT thread_id AS "threadId", message_id AS "messageId" FROM signed_messages
-          WHERE signature_hash = ${sha256Hex(targetBody)} LIMIT 1
+          WHERE signature_hash = ${sha256Hex(targetBody)}
+            AND (verified_at IS NOT NULL OR (
+              environment_id = ${here} AND thread_id = ${input.threadId ?? null}
+              AND message_id = ${input.messageId ?? null}
+            ))
+          ORDER BY verified_at IS NOT NULL DESC LIMIT 1
         `.pipe(Effect.orElseSucceed(() => []));
         const hit = hits[0];
         if (hit)

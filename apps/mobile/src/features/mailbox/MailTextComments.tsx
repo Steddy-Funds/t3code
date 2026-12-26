@@ -30,7 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import * as Haptics from "expo-haptics";
-import { part, plural, T, useGT, Var } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import {
   createContext,
   useContext,
@@ -93,7 +93,12 @@ import {
   type ParseMailCommentOptions,
   type PassageMatchCandidate,
 } from "./mailCommentBlocks";
-import { isCommentSentInMessages, useAutosavedCommentEditor } from "./mailCommentEditor";
+import {
+  isMailCommentSent,
+  useAutosavedCommentEditor,
+  useCommentEditorProblemMessage,
+  type CommentEditorProblem,
+} from "./mailCommentEditor";
 
 const MAIL_COMMENT_TINT = {
   light: {
@@ -146,8 +151,6 @@ export interface MailTextCommentsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly activeCommentId: string | null;
-  readonly hasPendingComment: boolean;
-  readonly settleBeforeSend: () => boolean;
   readonly saveNew: (
     target: MailTextTarget,
     anchor: MailTextAnchor,
@@ -246,18 +249,6 @@ export function useMailTextCommentLabel(
   return `${docTitle} · ${base}`;
 }
 
-export function useMailTextCommentsSettlement(): {
-  readonly hasPendingComment: boolean;
-  readonly settleBeforeSend: () => boolean;
-} {
-  const ctx = useContext(MailTextCommentsContext);
-  if (!ctx) return { hasPendingComment: false, settleBeforeSend: () => true };
-  return {
-    hasPendingComment: ctx.hasPendingComment,
-    settleBeforeSend: ctx.settleBeforeSend,
-  };
-}
-
 export function useWaitingTextComment(comment: MailComment) {
   const ctx = useContext(MailTextCommentsContext);
   const label = useMailTextCommentLabel(comment);
@@ -298,6 +289,7 @@ export function MailTextCommentsProvider(props: {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly sending?: boolean | undefined;
   readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
   readonly onFlushDraft?: (() => void) | undefined;
   readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
@@ -309,6 +301,7 @@ export function MailTextCommentsProvider(props: {
     messages,
     comments,
     canComment,
+    sending = false,
     onChange,
     onFlushDraft,
     onRegisterEditor,
@@ -318,7 +311,6 @@ export function MailTextCommentsProvider(props: {
   const gt = useGT();
   const [prevMailId, setPrevMailId] = useState(mailId);
   const [editor, setEditor] = useState<ActiveMobileTextEditor | null>(null);
-  const [removedOnSave, setRemovedOnSave] = useState(false);
   const [passageChoices, setPassageChoices] = useState<PassageChoiceRequest | null>(null);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(
@@ -331,7 +323,6 @@ export function MailTextCommentsProvider(props: {
   if (prevMailId !== mailId) {
     setPrevMailId(mailId);
     setEditor(null);
-    setRemovedOnSave(false);
     setPassageChoices(null);
     setActiveCommentId(null);
     setSelectedDocuments(new Map());
@@ -391,6 +382,7 @@ export function MailTextCommentsProvider(props: {
     text: string,
     id = uuidv4(),
   ): boolean => {
+    if (sending || isMailCommentSent(messages, id)) return false;
     if (!canCommentOnMailTextTarget(messages, target)) return false;
     const trimmed = text.trim();
     if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
@@ -398,6 +390,7 @@ export function MailTextCommentsProvider(props: {
     let wrote = false;
     const applied = onChange((reply) => {
       ran = true;
+      if (isMailCommentSent(messages, id)) return reply;
       const next = withMailTextComment(messages, reply, {
         id,
         ...target,
@@ -411,12 +404,14 @@ export function MailTextCommentsProvider(props: {
   };
 
   const writeUpdate = (id: string, text: string): boolean => {
+    if (sending || isMailCommentSent(messages, id)) return false;
     const trimmed = text.trim();
     if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
     let ran = false;
     let found = false;
     const applied = onChange((reply) => {
       ran = true;
+      if (isMailCommentSent(messages, id)) return reply;
       if (!reply.comments.some((comment) => comment.id === id)) return reply;
       found = true;
       return withUpdatedMailTextComment(reply, id, trimmed);
@@ -425,66 +420,46 @@ export function MailTextCommentsProvider(props: {
   };
 
   const writeRemove = (ids: ReadonlyArray<string>): boolean =>
-    onChange((reply) => withoutMailTextComments(reply, ids));
+    !sending && onChange((reply) => withoutMailTextComments(reply, ids));
 
   const saveNew = (
     target: MailTextTarget,
     anchor: MailTextAnchor,
     text: string,
     id = uuidv4(),
-  ): boolean => (canComment ? writeNew(target, anchor, text, id) : false);
+  ): boolean => (canComment && !sending ? writeNew(target, anchor, text, id) : false);
 
   const update = (id: string, text: string): boolean =>
-    canComment ? writeUpdate(id, text) : false;
+    canComment && !sending ? writeUpdate(id, text) : false;
 
-  const remove = (ids: ReadonlyArray<string>): boolean => (canComment ? writeRemove(ids) : false);
+  const remove = (ids: ReadonlyArray<string>): boolean =>
+    canComment && !sending ? writeRemove(ids) : false;
 
   const putBack = (removed: ReadonlyArray<MailComment>): boolean => {
-    if (!canComment) return false;
+    if (!canComment || sending) return false;
     return onChange((reply) => withMailTextCommentsBack(reply, removed));
   };
 
   const commentEditor = useAutosavedCommentEditor({
+    mailId,
     draft: editor,
-    canComment,
-    requireExistingOnEdit: true,
+    sending,
+    atLimit: editor?.isNew === true && comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
-    isSent: (id) => isCommentSentInMessages(messages, id),
-    canSaveDraft: (draft, trimmed) => {
-      if (trimmed.length === 0 || draft.text.length > MAIL_COMMENT_MAX_CHARS) return false;
-      if (draft.isNew) {
-        const alreadyPresent = comments.some((comment) => comment.id === draft.id);
-        if (!canCommentOnMailTextTarget(messages, draft.target)) return false;
-        if (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS) return false;
-      }
-      return true;
-    },
-    save: (draft, trimmed) =>
-      draft.kind === "edit"
+    isSent: (id) => isMailCommentSent(messages, id),
+    canSaveDraft: (draft) =>
+      draft.kind === "edit" || canCommentOnMailTextTarget(messages, draft.target),
+    save: (draft, trimmed, options) =>
+      draft.kind === "edit" || options.updateOnly
         ? writeUpdate(draft.id, trimmed)
         : writeNew(draft.target, draft.anchor, trimmed, draft.id),
     remove: (draft) => writeRemove([draft.id]),
     onClose: () => {
       setEditor(null);
-      setRemovedOnSave(false);
-    },
-    onRefused: (_draft, reason) => {
-      if (reason === "removed") setRemovedOnSave(true);
     },
     flushDraft: onFlushDraft,
     registerEditor: onRegisterEditor,
   });
-
-  const hasPendingComment =
-    editor !== null &&
-    editor.kind === "new" &&
-    editor.text.trim().length > 0 &&
-    editor.text.length <= MAIL_COMMENT_MAX_CHARS &&
-    !commentEditor.removedElsewhere &&
-    (comments.some((comment) => comment.id === editor.id) ||
-      comments.length < MAIL_REPLY_MAX_COMMENTS);
-
-  const settleBeforeSend = commentEditor.saveAndClose;
 
   const warnCommentLimit = () => {
     Dialog.alert(
@@ -503,7 +478,6 @@ export function MailTextCommentsProvider(props: {
     pendingJumpRef.current = null;
     setPassageChoices(null);
     setActiveCommentId(null);
-    setRemovedOnSave(false);
     setEditor({
       kind: "new",
       isNew: true,
@@ -546,7 +520,6 @@ export function MailTextCommentsProvider(props: {
     pendingJumpRef.current = null;
     setPassageChoices(null);
     setActiveCommentId(comment.id);
-    setRemovedOnSave(false);
     setEditor({
       kind: "edit",
       isNew: false,
@@ -652,8 +625,6 @@ export function MailTextCommentsProvider(props: {
     comments,
     canComment,
     activeCommentId,
-    hasPendingComment,
-    settleBeforeSend,
     saveNew,
     update,
     remove,
@@ -688,14 +659,13 @@ export function MailTextCommentsProvider(props: {
           key={editor.kind === "edit" ? `edit:${editor.id}` : `new:${editor.id}`}
           editor={editor}
           messages={messages}
-          comments={comments}
           canComment={canComment}
+          sending={sending}
           canSave={commentEditor.canSave}
-          wasAutosaved={commentEditor.wasAutosaved}
-          removedElsewhere={commentEditor.removedElsewhere || removedOnSave}
-          hasUnsavedChanges={commentEditor.hasUnsavedChanges}
+          cannotDismiss={commentEditor.cannotDismiss}
+          problem={commentEditor.problem}
+          removedElsewhere={commentEditor.removedElsewhere}
           onChangeText={(nextText) => {
-            if (removedOnSave && !commentEditor.removedElsewhere) setRemovedOnSave(false);
             setEditor((current) =>
               current !== null && current.id === editor.id
                 ? { ...current, text: nextText }
@@ -716,7 +686,9 @@ export function MailTextCommentsProvider(props: {
           onOutsideDismiss={() => {
             commentEditor.saveAndClose();
           }}
-          onCancel={commentEditor.cancel}
+          onCancel={() => {
+            commentEditor.cancel();
+          }}
         />
       ) : null}
     </MailTextCommentsContext>
@@ -768,12 +740,12 @@ function PassageChoiceSheet(props: {
 function CommentEditorSheet(props: {
   readonly editor: ActiveMobileTextEditor;
   readonly messages: ReadonlyArray<MailMessageView>;
-  readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly sending: boolean;
   readonly canSave: boolean;
-  readonly wasAutosaved: boolean;
+  readonly cannotDismiss: boolean;
+  readonly problem: CommentEditorProblem | null;
   readonly removedElsewhere: boolean;
-  readonly hasUnsavedChanges: boolean;
   readonly onChangeText: (text: string) => void;
   readonly onSave: () => void;
   readonly onDelete?: (() => void) | undefined;
@@ -785,12 +757,12 @@ function CommentEditorSheet(props: {
   const {
     editor,
     messages,
-    comments,
     canComment,
+    sending,
     canSave,
-    wasAutosaved,
+    cannotDismiss,
+    problem,
     removedElsewhere,
-    hasUnsavedChanges,
     onChangeText,
     onSave,
     onDelete,
@@ -804,13 +776,9 @@ function CommentEditorSheet(props: {
     : editor.target;
   const anchor: MailTextAnchor = isEdit ? editor.comment.on : editor.anchor;
   const contextLabel = formatTargetContext(gt, messages, target, anchor);
-  const alreadyPresent = !isEdit && comments.some((comment) => comment.id === editor.id);
-  const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
-  const atLimit = !isEdit && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
-  const showRemovedAlert = removedElsewhere;
+  const problemMessage = useCommentEditorProblemMessage(problem);
   const saveDisabled = !canSave;
-  const dismissDisabled =
-    tooLong || atLimit || showRemovedAlert || (!canComment && (hasUnsavedChanges || wasAutosaved));
+  const dismissDisabled = cannotDismiss || problem === "refused";
   const nearLimit = text.length > MAIL_COMMENT_MAX_CHARS - 200;
   const inputDirection = textDirection(text);
   const labelDirection = textDirection(contextLabel);
@@ -864,28 +832,13 @@ function CommentEditorSheet(props: {
                   : { textAlignVertical: "top" }
               }
             />
-            {tooLong ? (
+            {problemMessage !== null ? (
               <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
-                <T>
-                  Comments can contain up to{" "}
-                  <Var>{MAIL_COMMENT_MAX_CHARS.toLocaleString(locale)}</Var> characters.
-                </T>
+                {problemMessage}
               </Text>
             ) : nearLimit ? (
               <Text textRole="caption" className="text-right tabular-nums text-foreground-muted">
                 {`${text.length.toLocaleString(locale)} / ${MAIL_COMMENT_MAX_CHARS.toLocaleString(locale)}`}
-              </Text>
-            ) : null}
-            {atLimit ? (
-              <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
-                <T>
-                  You can attach up to <Var>{MAIL_REPLY_MAX_COMMENTS}</Var> comments per reply.
-                </T>
-              </Text>
-            ) : null}
-            {showRemovedAlert ? (
-              <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
-                <T>This comment was removed elsewhere. Your text is still here.</T>
               </Text>
             ) : null}
           </View>
@@ -898,7 +851,7 @@ function CommentEditorSheet(props: {
                 icon="trash"
                 tone="danger"
                 size="compact"
-                disabled={!canComment || removedElsewhere}
+                disabled={!canComment || sending || removedElsewhere}
                 onPress={onDelete}
               />
             ) : (

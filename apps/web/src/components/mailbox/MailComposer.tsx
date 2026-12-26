@@ -139,13 +139,15 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       />
       {reply.comments.length > 0 ? null : questionCount}
       {panel ? (
-        <ComposerPanel
-          key={panelKey}
-          environmentId={mailRef.environmentId}
-          mail={control.mail}
-          panel={panel}
-          onFill={fill}
-        />
+        <div className="has-data-[composer-panel=attached]:-mb-2">
+          <ComposerPanel
+            key={panelKey}
+            environmentId={mailRef.environmentId}
+            mail={control.mail}
+            panel={panel}
+            onFill={fill}
+          />
+        </div>
       ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>

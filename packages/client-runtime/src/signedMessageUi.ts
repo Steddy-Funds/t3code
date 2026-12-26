@@ -510,6 +510,8 @@ export function canBackSignMessage(message: BackSignCandidateMessage): boolean {
     message.text !== ATTACHMENT_ONLY_BOOTSTRAP_PROMPT &&
     !message.text.startsWith(LEGACY_PLAN_PROMPT_PREFIX) &&
     !message.id.startsWith("async-answer:") &&
+    !message.id.startsWith("approval:") &&
+    !message.id.startsWith("approval-feedback:") &&
     !message.id.startsWith("mail-reply:")
   );
 }

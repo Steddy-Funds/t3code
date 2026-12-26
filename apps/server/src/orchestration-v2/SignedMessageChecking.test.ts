@@ -92,7 +92,7 @@ const testEnvironmentDescriptor = {
   label: "Test",
   platform: { os: "linux" as const, arch: "x64" as const },
   serverVersion: "0.0.0",
-  capabilities: { repositoryIdentity: false },
+  capabilities: { repositoryIdentity: false, signedMessages: true },
 };
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTestBase = Layer.mergeAll(
@@ -1795,7 +1795,10 @@ it.effect(
 
       const parentId = ThreadId.make("thread:fork-parent");
       const now = yield* DateTime.now;
-      const toParent = { environmentId: EnvironmentId.make("environment:test"), threadId: parentId };
+      const toParent = {
+        environmentId: EnvironmentId.make("environment:test"),
+        threadId: parentId,
+      };
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create:fork-parent"),
@@ -1894,7 +1897,11 @@ it.effect(
 
       const forkMsgId = MessageId.make("msg:fork-child-signed");
       const toFork = { environmentId: EnvironmentId.make("environment:test"), threadId: forkId };
-      const forkSig = yield* signed(signer, { to: toFork, id: forkMsgId, date: "2026-01-05T14:00:00.000Z" });
+      const forkSig = yield* signed(signer, {
+        to: toFork,
+        id: forkMsgId,
+        date: "2026-01-05T14:00:00.000Z",
+      });
       yield* send({
         type: "message.dispatch",
         commandId: CommandId.make("send:fork-child-signed"),

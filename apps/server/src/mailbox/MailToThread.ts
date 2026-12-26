@@ -286,18 +286,31 @@ const make = Effect.gen(function* () {
 
   const looks = yield* Queue.sliding<void>(1);
   const busy = new Set<MailId>();
-  const pauses = new Map<MailId, { readonly failures: number; readonly notBefore: number }>();
+  const pauses = new Map<
+    MailId,
+    {
+      readonly failures: number;
+      readonly notBefore: number;
+      readonly signedOnlyWarned: boolean;
+    }
+  >();
 
   const carry = Effect.fn("MailToThread.carry")(function* (mailId: MailId) {
-    const failures = pauses.get(mailId)?.failures ?? 0;
-    const pauseFor = (pause: Duration.Duration, failed: number) =>
+    const prior = pauses.get(mailId);
+    const failures = prior?.failures ?? 0;
+    const signedOnlyWarned = prior?.signedOnlyWarned ?? false;
+    const pauseFor = (pause: Duration.Duration, failed: number, warned = signedOnlyWarned) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
-        pauses.set(mailId, { failures: failed, notBefore: now + Duration.toMillis(pause) });
+        pauses.set(mailId, {
+          failures: failed,
+          notBefore: now + Duration.toMillis(pause),
+          signedOnlyWarned: warned,
+        });
       });
     yield* deliverAll(mailId).pipe(
       Effect.flatMap((outcome) =>
         outcome === "held"
-          ? pauseFor(HELD_CHECK, 0)
+          ? pauseFor(HELD_CHECK, 0, false)
           : Effect.sync(() => {
               pauses.delete(mailId);
             }),
@@ -305,15 +318,17 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
         const failure = Cause.squash(cause);
+        if (failure instanceof ThreadMessageIntake.SignedOnlyRejectionError) {
+          const log = !signedOnlyWarned ? Effect.logWarning : Effect.logDebug;
+          return log("mail reply refused while Signed only is on; waiting to retry", {
+            mailId,
+            reason: failure.signedOnly.reason,
+          }).pipe(Effect.andThen(pauseFor(growingPause(failures), failures + 1, true)));
+        }
         const log = failures === 0 ? Effect.logWarning : Effect.logDebug;
-        const entry =
-          failure instanceof ThreadMessageIntake.SignedOnlyRejectionError
-            ? log("mail reply refused while Signed only is on; waiting to retry", {
-                mailId,
-                reason: failure.signedOnly.reason,
-              })
-            : log("the user's message didn't reach its thread yet", { mailId }, cause);
-        return entry.pipe(Effect.andThen(pauseFor(growingPause(failures), failures + 1)));
+        return log("the user's message didn't reach its thread yet", { mailId }, cause).pipe(
+          Effect.andThen(pauseFor(growingPause(failures), failures + 1, signedOnlyWarned)),
+        );
       }),
       Effect.ensuring(
         Effect.suspend(() => {

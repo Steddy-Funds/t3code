@@ -704,7 +704,9 @@ describe("each message once and in order", () => {
       Effect.gen(function* () {
         const logged: Array<{ readonly message: unknown; readonly logLevel: string }> = [];
         const captureLogger = Logger.make((options) => {
-          const message = Array.isArray(options.message) ? options.message.join(" ") : options.message;
+          const message = Array.isArray(options.message)
+            ? options.message.join(" ")
+            : options.message;
           logged.push({
             message,
             logLevel: String(options.logLevel),
@@ -765,8 +767,7 @@ describe("each message once and in order", () => {
             assert.isTrue(
               logged.some(
                 (entry) =>
-                  typeof entry.message === "string" &&
-                  entry.message.includes("Signed only"),
+                  typeof entry.message === "string" && entry.message.includes("Signed only"),
               ),
               `expected explicit Signed only refusal log, got: ${JSON.stringify(logged.map((e) => e.message))}`,
             );

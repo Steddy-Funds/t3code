@@ -182,9 +182,11 @@ issued URL remains valid until it expires even if the session or grant is revoke
 - **Structured signing boundary on macOS.** Private keys stay encrypted in Electron's main process
   (`safeStorage`) in [`SigningKeys.ts`](../../apps/desktop/src/identity/SigningKeys.ts). The
   renderer IPC accepts structured message, answer, approval, schedule, override, and roster fields
-  and formats canonical bytes inside the main process—never arbitrary raw bytes—so a compromised
-  renderer or non-Mac surface cannot mint forged statements or roster entries.
-- **Fork-only persistence tables.** `identity_log`, `signed_messages`, and `overrides` (plus
-  `scheduled_task_signatures`) are created lazily by their owning services instead of numbered SQL
-  migrations, avoiding upstream migration-number collisions and allowing older builds to open the
-  database cleanly if rolled back.
+  and formats canonical bytes inside the main process—never arbitrary raw bytes—so the main process
+  cannot be used as a raw signing oracle. Roster changes also gate on Touch ID where supported. This
+  is not a defense against a compromised main renderer for message-level statements:
+  `assertTrustedIdentitySender` verifies the main app frame, so a compromised main renderer can
+  still request valid signatures for message, answer, approval, schedule, and override payloads.
+- **Fork-only persistence tables.** Signed-message, roster, override, and scheduled-signature tables
+  are created lazily by their owning services instead of numbered SQL migrations, avoiding upstream
+  migration-number collisions and allowing older builds to open the database cleanly if rolled back.

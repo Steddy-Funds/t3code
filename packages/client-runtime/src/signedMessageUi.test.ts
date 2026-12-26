@@ -792,6 +792,24 @@ describe("Review findings regression guards (Cluster A)", () => {
         id: MessageId.make("async-answer:123"),
       }),
     ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        id: MessageId.make("approval:123"),
+      }),
+    ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        id: MessageId.make("approval-feedback:123"),
+      }),
+    ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        id: MessageId.make("mail-reply:123"),
+      }),
+    ).toBe(false);
   });
 
   it("C7/M6/Astra #12: diffQuotedWords marks removals, reorderings, repeats, and empty carried text", () => {

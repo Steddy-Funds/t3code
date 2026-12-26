@@ -33,7 +33,7 @@ In a browser, **Settings → Identity** shows your pinned keys, machines, truste
 
 ## What a signature proves and what it doesn't
 
-A valid signature proves that the holder of the corresponding private key signed those exact words, attachments, and target thread, and that the receiving machine trusted that key.
+For messages, answers, and approvals, a valid signature proves that the holder of the corresponding private key signed those exact words, attachments, and target thread, and that the receiving machine trusted that key. For scheduled prompts, a valid signature proves the prompt words and task ID—not the schedule, timing, target thread, or incoming webhook payload.
 
 A signature does not prove:
 

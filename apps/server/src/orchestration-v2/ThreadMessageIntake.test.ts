@@ -2823,7 +2823,9 @@ it.effect(
             keys: (yield* roster.current).keys,
             overrides: [],
           }),
-        ).toContain("this message came through T3 Code's tools, not from the user typing in this chat");
+        ).toContain(
+          "this message came through T3 Code's tools, not from the user typing in this chat",
+        );
 
         const agentAnswerReq = RuntimeRequestId.make("req-agent-pending-answer");
         yield* seedUserInputRequest(agentAnswerReq, liveCap);
@@ -2848,7 +2850,9 @@ it.effect(
             keys: (yield* roster.current).keys,
             overrides: [],
           }),
-        ).toContain("this message came through T3 Code's tools, not from the user typing in this chat");
+        ).toContain(
+          "this message came through T3 Code's tools, not from the user typing in this chat",
+        );
       }).pipe(Effect.provide(baseLayer));
     }),
 );

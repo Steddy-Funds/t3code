@@ -75,24 +75,28 @@ const until = <A, E, R>(
   look: Effect.Effect<A | null, E, R>,
   within: Duration.Input = Duration.seconds(30),
 ) =>
-  look.pipe(
-    Effect.filterOrFail(
-      (found) => found !== null,
-      () => new GateError({ message: "not yet" }),
-    ),
-    Effect.map((found) => found as A),
-    Effect.retry({ schedule: Schedule.spaced(Duration.millis(200)) }),
-    Effect.timeoutOrElse({
-      duration: within,
-      orElse: () =>
-        look.pipe(
-          Effect.exit,
-          Effect.flatMap(
-            (last) => new GateError({ message: `timed out: ${what} (last: ${last})` }),
+  Effect.gen(function* () {
+    const last = yield* Ref.make<string>("no attempt completed");
+    return yield* look.pipe(
+      Effect.tap((found) => Ref.set(last, found === null ? "null" : "matched")),
+      Effect.tapError((error) => Ref.set(last, `error: ${String(error)}`)),
+      Effect.filterOrFail(
+        (found) => found !== null,
+        () => new GateError({ message: "not yet" }),
+      ),
+      Effect.map((found) => found as A),
+      Effect.retry({ schedule: Schedule.spaced(Duration.millis(200)) }),
+      Effect.timeoutOrElse({
+        duration: within,
+        orElse: () =>
+          Ref.get(last).pipe(
+            Effect.flatMap(
+              (seen) => new GateError({ message: `timed out: ${what} (last: ${seen})` }),
+            ),
           ),
-        ),
-    }),
-  );
+      }),
+    );
+  });
 
 const PromptLine = Schema.Struct({ sessionId: Schema.String, prompt: Schema.String });
 const AnswerLine = Schema.Struct({ as: Schema.String, answer: Schema.Unknown });
@@ -1353,7 +1357,7 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         holderBeforeNotify.thread.settledAt,
       );
       const settledCountBeforeNotify = holderBeforeNotify.messages.length;
-      const activeCountBeforeNotify = activeBeforeNotify.messages.length;
+      const activeIdsBeforeNotify = new Set(activeBeforeNotify.messages.map((m) => m.id));
 
       const originRef = {
         environmentId: alpha.environmentId,
@@ -1437,7 +1441,7 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         { notify1, notify2 },
       );
 
-      const activeAfterNotify = yield* until(
+      yield* until(
         "active holder receives override notice",
         alpha
           .rpc((c) =>
@@ -1450,8 +1454,9 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
             Effect.map((proj) =>
               proj.messages.some(
                 (m) =>
-                  m.id.startsWith("message:override-notify:") ||
-                  m.notification?.source.kind === "system",
+                  !activeIdsBeforeNotify.has(m.id) &&
+                  (m.id.startsWith("message:override-notify:") ||
+                    m.notification?.source.kind === "system"),
               )
                 ? proj
                 : null,
@@ -1461,25 +1466,37 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         Duration.seconds(20),
       );
       yield* waitIdle(alpha, activeHolderThread);
-      const holderAfterNotify = yield* alpha.rpc((c) =>
-        c["orchestration.getThreadProjection"]({
-          threadId: holderThread,
-          fields: ["messages"],
-        }),
-      );
-      const activeNotices = activeAfterNotify.messages.filter(
+      const [activeAfterIdle, holderAfterNotify] = yield* Effect.all([
+        alpha.rpc((c) =>
+          c["orchestration.getThreadProjection"]({
+            threadId: activeHolderThread,
+            fields: ["messages"],
+          }),
+        ),
+        alpha.rpc((c) =>
+          c["orchestration.getThreadProjection"]({
+            threadId: holderThread,
+            fields: ["messages"],
+          }),
+        ),
+      ]);
+      const newActiveNotices = activeAfterIdle.messages.filter(
         (m) =>
-          m.id.startsWith("message:override-notify:") || m.notification?.source.kind === "system",
+          !activeIdsBeforeNotify.has(m.id) &&
+          (m.id.startsWith("message:override-notify:") || m.notification?.source.kind === "system"),
       );
       yield* ensure(
-        "Gate 10 active holder got exactly one system notice; settled holder stayed settled without waking",
-        activeNotices.length === 1 &&
+        "Gate 10 active holder got exactly one withdrawal notice after idle; settled holder stayed settled without waking",
+        newActiveNotices.length === 1 &&
+          (newActiveNotices[0]!.text.includes(retractReason) ||
+            newActiveNotices[0]!.text.includes("withdrawn")) &&
           holderAfterNotify.messages.length === settledCountBeforeNotify &&
           holderAfterNotify.thread.settledAt !== null,
         {
-          activeBefore: activeCountBeforeNotify,
-          activeAfter: activeAfterNotify.messages.length,
-          activeNoticeIds: activeNotices.map((m) => m.id),
+          activeBeforeCount: activeIdsBeforeNotify.size,
+          activeAfterCount: activeAfterIdle.messages.length,
+          newActiveNoticeIds: newActiveNotices.map((m) => m.id),
+          newActiveNoticeText: newActiveNotices[0]?.text,
           settledBefore: settledCountBeforeNotify,
           settledAfter: holderAfterNotify.messages.length,
           settledAt: holderAfterNotify.thread.settledAt,

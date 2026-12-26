@@ -522,10 +522,11 @@ it.effect("offers and clears a composer panel on the calling thread's running tu
     const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-    const offer = (caller: ThreadId, args: Record<string, unknown>) =>
+    const offer = (caller: ThreadId, args: Record<string, unknown>, sandbox = false) =>
       server.callTool({ name: "t3_composer_panel", arguments: args }).pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, {
           ...scope,
+          ...(sandbox ? { compute: "bound_root" as const } : {}),
           thread: { ...scope.thread!, threadId: caller },
         }),
         Effect.provideService(McpSchema.McpServerClient, client),
@@ -620,6 +621,24 @@ it.effect("offers and clears a composer panel on the calling thread's running tu
       ),
     ).toMatchObject({ code: "invalid_request" });
 
+    const fromSandbox = yield* offer(
+      fullAccessThreadId,
+      { panel: { title: "Sandbox file", height: 150, path: "/sandbox/panel.html" } },
+      true,
+    );
+    expect(fromSandbox.isError, JSON.stringify(fromSandbox.content)).not.toBe(true);
+    expect(fromSandbox.structuredContent).toEqual({ offered: true });
+    expect(
+      declaredFailure(
+        yield* offer(
+          fullAccessThreadId,
+          {
+            panel: { title: "Sandbox image", height: 150, html: '<img src="/private.png">' },
+          },
+          true,
+        ),
+      ),
+    ).toMatchObject({ code: "capability_denied" });
     const beforeFiles = yield* fileSystem.readDirectory(config.attachmentsDir);
     rejectNextDispatch = true;
     expect(
@@ -634,6 +653,19 @@ it.effect("offers and clears a composer panel on the calling thread's running tu
   }).pipe(
     Effect.provide(
       McpHttpServer.layerComposerPanelToolkit.pipe(
+        Layer.provide(
+          layerStub({
+            readToPublish: (_, input) => {
+              expect(input).toMatchObject({
+                threadId: fullAccessThreadId,
+                path: "/sandbox/panel.html",
+              });
+              return Effect.succeed(
+                new TextEncoder().encode("<!doctype html><button>Sandbox</button>"),
+              );
+            },
+          }),
+        ),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpProviderSessions.layer),
         Layer.provide(ThreadViewers.layer),

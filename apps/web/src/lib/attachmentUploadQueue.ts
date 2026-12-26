@@ -40,6 +40,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
+import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 
@@ -190,6 +191,58 @@ function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string, sha256?
   useComposerDraftStore
     .getState()
     .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId, sha256);
+}
+
+function shouldHashUploadedAttachment(job: DraftFileOwner): boolean {
+  if (job.image.type !== "file" || job.draftTarget === undefined) {
+    return false;
+  }
+  if (typeof window === "undefined" || window.desktopBridge?.identity === undefined) {
+    return false;
+  }
+  return (
+    appAtomRegistry.get(serverEnvironment.configValueAtom(job.environmentId))?.environment
+      .capabilities.signedMessages === true
+  );
+}
+
+async function hashUploadedAttachmentFile(file: File): Promise<Sha256Hex | undefined> {
+  try {
+    return await hashAttachmentBytes(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    return undefined;
+  }
+}
+
+function stampDraftFileHashIfCurrent(
+  job: DraftFileOwner,
+  readyUpload: ReadyAttachmentUpload,
+  sha256: Sha256Hex,
+): void {
+  if (readAttachmentUpload(job.image.id) !== readyUpload) {
+    return;
+  }
+  const draftTarget = resolveCurrentFileDraftTarget(job);
+  if (draftTarget === undefined) {
+    return;
+  }
+  const draft = useComposerDraftStore.getState().getComposerDraft(draftTarget);
+  const current = draft?.files.find((entry) => entry.id === job.image.id);
+  if (
+    current?.uploadEnvironmentId !== readyUpload.environmentId ||
+    current.uploadedAttachmentId !== readyUpload.attachmentId
+  ) {
+    return;
+  }
+  useComposerDraftStore
+    .getState()
+    .setFileUpload(
+      draftTarget,
+      job.image.id,
+      readyUpload.environmentId,
+      readyUpload.attachmentId,
+      sha256,
+    );
 }
 
 function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string): void {
@@ -374,18 +427,22 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       }),
   });
   if (result.status === "uploaded") {
-    const uploadedSha256 = yield* Effect.tryPromise({
-      try: async () => hashAttachmentBytes(new Uint8Array(await file.arrayBuffer())),
-      catch: () => undefined,
-    }).pipe(Effect.orElseSucceed(() => undefined));
-    setUploadState(job.image.id, {
+    const readyUpload: ReadyAttachmentUpload = {
       status: "ready",
       environmentId: job.environmentId,
       attachmentId: result.attachmentId,
-    });
-    stampDraftFileUpload(job, result.attachmentId, uploadedSha256);
+    };
+    setUploadState(job.image.id, readyUpload);
+    stampDraftFileUpload(job, result.attachmentId);
     if (job.previous) {
       deletePendingUpload(job.previous.environmentId, job.previous.attachmentId);
+    }
+    if (shouldHashUploadedAttachment(job)) {
+      void hashUploadedAttachmentFile(file).then((uploadedSha256) => {
+        if (uploadedSha256 !== undefined) {
+          stampDraftFileHashIfCurrent(job, readyUpload, uploadedSha256);
+        }
+      });
     }
     return result.attachmentId;
   }

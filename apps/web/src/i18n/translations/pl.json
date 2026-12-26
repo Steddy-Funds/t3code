@@ -1734,6 +1734,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Zaproponowano szybkie działania",
+  "bc2470c18eff3d91": "Próbowano zaproponować szybkie działania",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3811,6 +3813,7 @@
   "65dacd78e64ee408": "Ta przeglądarka nie może dekodować strumienia tego urządzenia (WebCodecs niedostępne).",
   "d3136d981487784d": "Twoje DNS lub zapora sieciowa może blokować T3 Connect. Spróbuj innej sieci, na przykład innego Wi-Fi lub danych komórkowych.",
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
+  "8926458a96d123cb": "To szybkie działanie nie jest już proponowane. Nic nie wysłano.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Adres URL gita",
   "6e7f53f8debf9323": "URL",
@@ -4307,6 +4310,14 @@
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
   "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
   "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "6ab220a47fc9da98": "Powłoki i inne programy same używają tej nazwy. Wybierz inną.",
+  "7ca8872969111be0": "T3 Code lub agent sam używa tej nazwy. Wybierz inną.",
+  "abbcb5a546445722": "Podaj ścieżkę, która zaczyna się od / i zawiera tylko litery, cyfry oraz . _ ~ / -",
+  "d9cd1defd2829680": "Własny klucz wątku",
+  "05f2a29daf51d07e": "Adres bramy",
+  "d8ba83559e598953": "Pusta wartość",
+  "2ba71d4b421cd138": "T3 Code nie ustawia tej wartości. Użyj klucza, adresu albo pustej wartości.",
+  "ce0698ebfef7e6fb": ["Adres bramy, a po nim ", ["path"]],
   "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
   "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "919ef6f81dd41eb6": "Uśpiony",
@@ -6861,6 +6872,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Wątek jest już niedostępny",
   "fa3ff3772d3cb1ba": "Wątek na innym komputerze",
+  "2e1faaa18f472048": "Wywołania aplikacji",
+  "a4fe0feb7507cc1c": ["Wywołania aplikacji: ", ["label"]],
+  "cb112b6c3c6326b8": "Inne wywołania aplikacji",
   "2a69e5a7c987613a": "Sterowanie komputerem",
   "cade4b3919fbf44c": "Uruchom JavaScript",
   "406c5498b85143cb": ["Umiejętność: ", ["name"]],
@@ -7544,6 +7558,7 @@
   ],
   "84a51776fda6da9b": "Agent aktywnie steruje tymi przeglądarkami. Zamknięcie ich może przerwać bieżące działania przeglądarek.",
   "88d8ce135f11e28b": "Zainstaluj Antigravity w ustawieniach dostawcy przed wysłaniem.",
+  "53cb2ae3cf7e895e": "Połącz Antigravity z bramą w ustawieniach dostawcy przed wysłaniem.",
   "53bacacd1fa6358a": "Zaloguj się do Antigravity w ustawieniach dostawcy przed wysłaniem.",
   "47fd65cf7c3ce204": "Wybierz model Antigravity przed wysłaniem.",
   "ceedf38fa845ab44": "Odśwież modele Antigravity w ustawieniach dostawcy przed wysłaniem.",
@@ -14328,6 +14343,8 @@
   "c9cae7bac5f42342": "Wczytaj więcej",
   "54f59582f641cbaf": "Zgłoszenia",
   "5e187b57c02408b8": "Zgłoszenia przypisane do mnie",
+  "eaa940998a964b59": "Wiadomości z odpowiedzią",
+  "8b47a9633cdfc90e": "Z odpowiedzią",
   "bd9f449016e9688c": ["Wycofane przez: ", ["agent"]],
   "5cd690ed3dbf0105": "Odpowiedziano na telefonie",
   "1cf3a866e3da00f6": "Odpowiedziano w aplikacji na komputer",
@@ -14340,6 +14357,7 @@
   "a2f15000cda4d611": ["Odpowiedz: ", ["agent"], "…"],
   "472d997acb54860e": "To połączenie pozwala czytać pocztę, ale nie odpowiadać",
   "e3ab2e2511c53475": "Wysyłanie",
+  "fa0a5b9eecf63d72": "Pliki są jeszcze przesyłane",
   "f31917b6fa995267": "Wyślij",
   "cd510d9826cff631": "Pytanie",
   "cd3b0a50129211f8": ["Trafi do ", ["machine"], ", gdy znów będzie dostępny"],
@@ -14381,6 +14399,18 @@
   "61a3d1ef248832b0": ["Pobierz ", ["name"]],
   "edc466b402d35029": "Nie dotarło",
   "8ff27aa69c646f8b": "Nie udało się wczytać",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pytanie"],
+        "few": [["answered"], "/", ["count"], " pytania"],
+        "many": [["answered"], "/", ["count"], " pytań"],
+        "other": [["answered"], "/", ["count"], " pytania"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Żadne z tych",
   "b5f87080ee35357e": ["Wybierz co najmniej ", ["count"]],
   "65ad422d24f5314e": "Wybierz wszystkie pasujące",
@@ -14402,6 +14432,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Poprawka",
   "94df02aeba320b1d": ["Pytania: ", ["count"]],
   "3e6762f90d586d60": "Wczytywanie poczty",
   "4d469b3fe2d61e01": {
@@ -14418,6 +14449,8 @@
   "d3cefa3c951eb2b9": "Trwa pisanie…",
   "2d975d1454c5c380": "Wysłano",
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
+  "d81f4ac87ffbe784": "Skrzynka jest offline",
+  "c899b61965f39f69": "Skrzynka łączy się ponownie",
   "93e59a2de869c814": "Na żadnym z twoich komputerów nie działa T3 Code ze skrzynką. Zaktualizuj jeden, aby otrzymywać pocztę.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -14451,6 +14484,8 @@
   ],
   "81353cccfb7acd83": "Poczta",
   "87f6533b148f5a72": "Poczta",
+  "ac4af68920aaa994": "Brak wiadomości z odpowiedzią.",
+  "7733b97bac87289a": "Nie udało się wczytać wiadomości z odpowiedzią.",
   "46dd1c4eaaa202a0": "Otwórz ustawienia",
   "95c13ce1ac77056b": [
     ["machine"],
@@ -14462,20 +14497,21 @@
   "260967cda133a309": "Trwa podsumowywanie. Do tego czasu widzisz wiadomość samego agenta.",
   "a4c443c472b57f99": "Poczta lub wątki",
   "fb026022fd9b1dc6": ["Poczta, oczekuje: ", ["count"]],
-  "871fb342962363b1": [["mailbox"], " nie odpowiada. Zostaną wysłane, gdy znów będzie dostępny."],
+  "0285cd4060a6c1c4": ["Ruszy dalej, gdy ", ["mailbox"], " znów będzie dostępny."],
   "ebe3477ac28e88c4": [["machine"], " nie ma połączenia z ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " nie akceptuje już połączenia z ", ["machine"], "."],
   "dbaab74eea17a386": ["Połączenie z ", ["machine"], " do ", ["mailbox"], " pozwala tylko czytać."],
   "81c67441d144d672": [["mailbox"], " wymaga nowszej wersji T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Nie ma już tego na ", ["mailbox"], ". Tylko agent może wysłać ponownie."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " wiadomość nie może dotrzeć do ", ["mailbox"]],
-        "few": [["count"], " wiadomości nie mogą dotrzeć do ", ["mailbox"]],
-        "many": [["count"], " wiadomości nie może dotrzeć do ", ["mailbox"]],
-        "other": [["count"], " wiadomości nie może dotrzeć do ", ["mailbox"]]
+        "one": [["count"], " wiadomość z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]],
+        "few": [["count"], " wiadomości z ", ["machine"], " nie mogą dotrzeć do ", ["mailbox"]],
+        "many": [["count"], " wiadomości z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]],
+        "other": [["count"], " wiadomości z ", ["machine"], " nie może dotrzeć do ", ["mailbox"]]
       }
     ]
   ],
@@ -20036,6 +20072,9 @@
   "cd2acbace965052d": "Jedna lub dwie litery albo cyfry.",
   "fc10b8da35c8560e": "Albo wklej dowolny emoji",
   "4051af9bdf152942": "Zapisz ikonę",
+  "1adf67467381f999": "Zmienne dla aplikacji",
+  "7ac188b474401a46": "Nie udało się zapisać zmiennych",
+  "a8436e3ceab80365": ["Zmień ", ["name"]],
   "b752d257b98e76e8": "Repozytorium gita",
   "bf3283f05a785a2d": "Folder",
   "e9e59cea46148bff": "Brak",
@@ -20064,6 +20103,25 @@
   "745ae24b44c20aea": ["Zastąp wartość ", ["name"]],
   "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
   "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "fd7771222f22f843": "Zmień",
+  "a59881f41996f82a": "Usuń",
+  "18b571e9c92a129a": [
+    "Zmienne z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " są wyłączone w tym projekcie."
+  ],
+  "87ffe02f81c711d3": "Dodaj zmienną",
+  "1a7279d9b40bef27": [
+    "Zmień ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "Wątki otrzymają ją przy następnym uruchomieniu agenta.",
   "c978eb836bac1834": "Wklej dane logowania lub klucz",
   "9a8be057d0a6aea3": "Dodaj wartość",
   "b7088cd1c566d9c9": "Zastąp",
@@ -20080,6 +20138,8 @@
   "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
   "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
   "5e30f0a44711f04a": "Nazwa",
+  "8927bbb505465027": "Wartość",
+  "5a26ff6ca8c32058": "Ścieżka po adresie (opcjonalnie)",
   "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
   "15acc9e2fc4d0919": ["Reguła grupowania dla ", ["path"], " na ", ["environment"]],
@@ -20175,6 +20235,7 @@
   "1930483bf4818623": "Sprawdzanie Twojego konta…",
   "134a7d9754fc2217": "Dokończ logowanie w terminalu poniżej.",
   "effd613ec02d2f4c": "Wpisz swoje poświadczenia poniżej.",
+  "05dd000b5edd3fe8": "Połączono.",
   "0739a81c1e02a6b3": "Zalogowano.",
   "87db335d17f1a59a": "Wykrywanie metod logowania…",
   "706a381ab54273c1": "Aplikacja nie oferuje logowania w aplikacji. Dokończ konfigurację zgodnie z dokumentacją dostawcy.",
@@ -20191,6 +20252,13 @@
   "dee7577532a78229": "Zmień konto",
   "8be9d7f3874364ef": "Ponów logowanie",
   "54696ff0d5fe1b8e": "Połącz",
+  "3e36097875d3e732": [
+    "Rozłączyć ",
+    ["provider"],
+    " na ",
+    ["environment"],
+    "? Spowoduje to zatrzymanie działających wątków, które używają tego połączenia. Historia wątków zostanie zachowana."
+  ],
   "71aecae4e088c882": [
     "Wylogować ",
     ["provider"],
@@ -20355,6 +20423,7 @@
   "1133859d617c8eea": "Ścieżka CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
+  "1b7ee6b3a7ea72bf": "Adres bramy",
   "5c23fb5b38762b09": "Projekt GCP",
   "fddda8ab066bb6b8": "Lokalizacja GCP",
   "ec1c7c1a84bb3b28": "Źródło ACP",
@@ -20376,7 +20445,7 @@
   "a3b693fb7ca3174e": "Dodatkowe argumenty CLI przekazywane przy starcie sesji.",
   "551d98dc74df638a": "Kompaktuj po 100 000 do 1 000 000 tokenów. Zostaw puste, aby użyć domyślnej wartości Claude.",
   "82b13c46005c2eab": "Kiedy kompaktować bezczynny wątek powyżej 200 000 tokenów: po Twoim powrocie, tuż przed wygaśnięciem jego cache promptów czy nigdy. Nadpisuje domyślne ustawienie w Dostawcy > Zaawansowane.",
-  "64565bcf0b25ff9e": "Konto Google i Gemini Enterprise korzystają z Twojego obecnego planu. Klucz API Gemini i Agent Platform naliczają opłaty za użycie na Twój klucz lub projekt Google Cloud.",
+  "9905de3068d82e1e": "Konto Google i Gemini Enterprise korzystają z Twojego obecnego planu. Klucz API Gemini i Agent Platform naliczają opłaty za użycie na Twój klucz lub projekt Google Cloud. Brama wysyła wywołania modeli do serwera CLIProxyAPI, bez logowania przez Google.",
   "d7577da004121503": "Klucz express Gemini lub Vertex AI. Przechowywany osobno na hoście.",
   "2dffea5b1668724a": "Wymagany dla Gemini Enterprise. Agent Platform używa go, gdy nie ustawiono klucza API.",
   "ffa97dd5c4bd21b8": "Region dla Gemini Enterprise lub Agent Platform.",
@@ -20390,6 +20459,7 @@
   "55c5e772a15a272b": "Ścieżka do pliku binarnego OpenCode.",
   "a52641d13d0ce376": "Zostaw puste, aby T3 Code uruchamiało serwer w razie potrzeby.",
   "85ed7d87f9d82e97": "Przechowywane osobno na hoście.",
+  "186aa73dae26dc4c": "HTTPS lub HTTP dla bramy na tym hoście.",
   "05100e67460b0231": "Ścieżka do pliku binarnego agenta kodującego Pi.",
   "0cd1d572e8d4d0de": "Dodatkowe argumenty CLI przekazywane do pi --mode rpc przy starcie sesji.",
   "5de5b5e2925cbf52": "Ograniczony do jednego repozytorium, projektu lub workspace. Utwórz go w ustawieniach Bitbucket tego elementu.",
@@ -20405,6 +20475,7 @@
   "961b28144c57c466": "Nigdy",
   "03061f8b23d9e122": "Konto Google",
   "acb057fb20f6832a": "Klucz API Gemini",
+  "6dfb39e18de14829": "Brama",
   "100e50358fc96dc1": "Lokalne polecenie",
   "f22bc7b2110bce2c": "Plik wykonywalny",
   "b3cc9547be2143e3": "Nazwa lub ścieżka pliku wykonywalnego na tym środowisku.",
@@ -23605,6 +23676,7 @@
   "2188f8c4a49df39f": "pull request pr prowadzony przegląd przewodnik preferencje gust prompt własne",
   "461a015c5a76d153": "komendy skrypty konfiguracja uruchom serwer dev checkout worktree t3.json import",
   "fa837fdbe5649031": "śledzone foldery multi repo obszar roboczy code-workspace przeskanuj ponownie dodaj folder",
+  "d80a2a9cd65693f8": "model brama klucz adres zmienna środowiskowa eval skrypt koszt wątek t3.json modelEnv",
   "d842bbb512f50220": "piaskownica sekret logowanie klucz token hasło zmienna środowiskowa npm prywatny rejestr",
   "56530cce23d87a06": "Ikona środowiska",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
@@ -25265,6 +25337,58 @@
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
   "79183ccad52902e4": "Wejście terminala",
   "44d5235a44eca3e1": "Historia przewijania terminala",
+  "c89c26ff31f00733": "Tego artefaktu już nie ma.",
+  "22c8ab940f3bbd28": "Historia jest przygotowywana. Spróbuj ponownie za minutę.",
+  "dc6375c242e5805c": "Historia zostanie przygotowana, gdy zapisy wątków będą znów włączone. Włącz je w Ustawienia → Wątki.",
+  "340d70534f2e771a": "Nie udało się odczytać artefaktu.",
+  "db608cf0ac3c435f": "Zapis tego wątku zaczyna się od drugiej wiadomości albo od pierwszej, jeśli jest długa. Pojawiają się tu też projekty i listy kontrolne zapisane przez agentów.",
+  "9184dcf746f94016": "Włącz „Prowadź zapis każdego wątku” w Ustawienia → Wątki.",
+  "b6f8eea2f225061e": ["Nieukończone: ", ["open"], " z ", ["asks"]],
+  "5d70d8f4b4a9f151": "Notatki",
+  "046734272c9708c5": "Pliki z piaskownicy",
+  "318bf9ff411ecb99": "Wszystkie zmiany",
+  "9a7eeafc5fb4e289": "Wszystkie artefakty",
+  "e1007f75a5a78492": "Wcześniejsze wersje",
+  "7e175559b6351bd1": ["Wersja z ", ["time"]],
+  "1a41cdbff593ada9": "Pokaż starsze wersje",
+  "ee5afc78fc432abf": "Nie ma jeszcze artefaktów",
+  "c3b589c9735095c4": [
+    "Zmieniono ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "aktualizacja w drodze",
+  "7c2a49f3e90bab97": "nie zapisano w Cloudflare, T3 Code spróbuje ponownie",
+  "ddf74c645bf6fa59": "Pokaż najnowszą",
+  "ca6685e0a8f76859": "Artefakty · zapis",
+  "8800bba6b1475f42": [
+    "Artefakty · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " notatka"],
+        "few": [["notes"], " notatki"],
+        "many": [["notes"], " notatek"],
+        "other": [["notes"], " notatki"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefakty · zapis, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " notatka"],
+        "few": [["notes"], " notatki"],
+        "many": [["notes"], " notatek"],
+        "other": [["notes"], " notatki"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Slajd ", ["number"]],
   "d27c0abf15356201": "Ta przeglądarka nie potrafi rysować slajdów.",
   "687612b219717474": "Podgląd ograniczony do prezentacji od 1 do 500 slajdów.",
@@ -26352,6 +26476,30 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Utworzono ", ["count"], " klucze aplikacji"],
+        "many": ["Utworzono ", ["count"], " kluczy aplikacji"],
+        "one": ["Utworzono ", ["count"], " klucz aplikacji"],
+        "other": ["Utworzono ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano utworzyć ", ["count"], " klucze aplikacji"],
+        "many": ["Próbowano utworzyć ", ["count"], " kluczy aplikacji"],
+        "one": ["Próbowano utworzyć ", ["count"], " klucz aplikacji"],
+        "other": ["Próbowano utworzyć ", ["count"], " klucza aplikacji"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -26436,6 +26584,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Dla aplikacji, która sama wywołuje modele, na przykład evala lub skryptu. Powłoka agenta otrzymuje te zmienne z własnym kluczem bramy danego wątku, więc wywołania aplikacji liczą się w tym wątku.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -26463,6 +26612,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Pokaż artefakty wątku",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -26494,6 +26644,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefakty",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -26722,6 +26873,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Wywołania ", ["model"], " przez aplikacje nie mają ceny"],
   "0701b4cb498eba8a": "Najdroższe wątki",
   "6c9aa89730dc32f3": "Według modelu",
   "354ea2435a38c9a8": "unpriced",
@@ -26784,10 +26936,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Najpierw odpowiedz na pytanie agenta.",
+  "7fea305c127e112d": "Najpierw odpowiedz na oczekującą prośbę o zatwierdzenie.",
+  "dd363128300f4cb9": "Wybrany model nie może teraz przyjąć wiadomości.",
+  "916e8f2b3e934b62": "Najpierw dokończ edycję wiadomości w kolejce.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

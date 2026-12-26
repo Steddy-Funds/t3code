@@ -57,6 +57,7 @@ import {
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
+import { ProjectModelEnvSettings } from "./ProjectModelEnvSettings";
 import { ProjectSavedValuesSettings } from "./ProjectSavedValuesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
@@ -716,6 +717,7 @@ function ProjectDetail({
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+        <ProjectModelEnvSettings members={group.memberProjects} />
         <ProjectSavedValuesSettings members={group.memberProjects} />
         {checkoutChoices}
         <SettingsSection title={gt`Danger`}>

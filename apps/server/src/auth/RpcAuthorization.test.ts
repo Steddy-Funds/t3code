@@ -267,6 +267,40 @@ describe("RPC scope middleware", () => {
     }),
   );
 
+  it.effect("refuses a click on a quick action to a client that may only read", () =>
+    Effect.gen(function* () {
+      const method = ORCHESTRATION_V2_WS_METHODS.sendQuickAction;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(method, () => Effect.die("the click must not run")),
+            RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      const click = {
+        commandId: CommandId.make("click"),
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        creationSource: "web",
+        offer: { runId: RunId.make("run"), actions: [{ id: "merge", label: "Merge it" }] },
+        actionId: "merge",
+        typed: "",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      } as const;
+      expect(yield* client[method](click).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthOrchestrationOperateScope,
+      });
+    }),
+  );
+
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

@@ -114,5 +114,8 @@ Traps that have broken multiple adapters:
 - **Logins and bills.** Set `outage` on a failure only when the provider's words name the cause. A
   plain 503, 529, timeout or 429 has none, and a refusal such as `auth_unavailable` can be a used-up
   limit or a short pause: calling it a sign-in sends people to fix a login that works.
+- **Gateway keys.** The threads of an instance that gives an `apiAddress` can run on several keys of
+  that gateway. Its sessions and its text generation must both take `gatewayKey`: T3 asks a refused
+  model through text generation, and on the wrong key one key's answer would count for another.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.

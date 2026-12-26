@@ -122,13 +122,69 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
           outbox.claimNext({
             workerId: "gate",
             lane: "turns",
-            delegateFilter: [[TEST_PROVIDER_INSTANCE_ID, null]],
-            budgetBlocks: [[TEST_PROVIDER_INSTANCE_ID, model]],
+            delegateFilter: [[TEST_PROVIDER_INSTANCE_ID, null, null]],
+            budgetBlocks: [[TEST_PROVIDER_INSTANCE_ID, model, null]],
           });
         const whileClosed = yield* claim(TEST_MODEL_SELECTION.model);
         assert.equal(Option.isNone(whileClosed), isStartedByAgent(message));
         const claimed = Option.isSome(whileClosed) ? whileClosed : yield* claim("another-model");
         assert.equal(Option.getOrThrow(claimed).request.type, "provider-turn.start");
+        yield* outbox.succeed({ effectId: Option.getOrThrow(claimed).id, workerId: "gate" });
+      }),
+  );
+
+  it.effect.each([
+    { gatewayKey: undefined, blocked: "own", isLeft: true },
+    { gatewayKey: "spare", blocked: "own", isLeft: false },
+    { gatewayKey: "user", blocked: "own", isLeft: false },
+    { gatewayKey: "user", blocked: "user", isLeft: true },
+    { gatewayKey: "user", blocked: null, isLeft: true },
+  ] as const)(
+    "a start on the gateway key $gatewayKey is left while $blocked is blocked: $isLeft",
+    ({ gatewayKey, blocked, isLeft }) =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const id = `gateway-key:${gatewayKey}:${blocked}`;
+        const threadId = ThreadId.make(`thread:${id}`);
+        const runId = RunId.make(`run:${id}`);
+        const run = makeRun(threadId, runId, now, {
+          status: "starting",
+          ...(gatewayKey && { gatewayKey }),
+        });
+        const thread = makeThread(threadId, now);
+        yield* eventSink.write({
+          events: [
+            threadCreatedEvent(`event:thread:${id}`, {
+              ...thread,
+              lineage: { ...thread.lineage, relationshipToParent: "subagent" },
+            }),
+            runEvent(`event:run:${id}`, "run.created", run),
+            messageUpdatedEvent(
+              `event:message:${id}`,
+              makeMessage(threadId, MessageId.make(run.userMessageId), now, {
+                role: "user",
+                runId,
+                createdBy: "agent",
+                creationSource: "mcp",
+              }),
+            ),
+          ],
+        });
+        yield* outbox.enqueue([
+          {
+            id: `effect:${id}`,
+            commandId: CommandId.make(`command:${id}`),
+            threadId,
+            request: { type: "provider-turn.start", runId },
+          },
+        ]);
+        const claim = (delegateFilter: EffectOutbox.ClaimOptions["delegateFilter"]) =>
+          outbox.claimNext({ workerId: "gate", lane: "turns", delegateFilter });
+        const whileBlocked = yield* claim([[TEST_PROVIDER_INSTANCE_ID, null, blocked]]);
+        assert.equal(Option.isNone(whileBlocked), isLeft);
+        const claimed = Option.isSome(whileBlocked) ? whileBlocked : yield* claim([]);
         yield* outbox.succeed({ effectId: Option.getOrThrow(claimed).id, workerId: "gate" });
       }),
   );

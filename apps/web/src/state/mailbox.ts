@@ -64,7 +64,7 @@ export type MailboxState =
       readonly state: "ready";
       readonly environmentId: EnvironmentId;
       readonly name: string;
-      readonly reconnecting: boolean;
+      readonly away: "reconnecting" | "offline" | null;
       readonly view: MailboxView;
     };
 
@@ -98,11 +98,15 @@ const mailboxStateAtom = Atom.make((get): MailboxState => {
   const { phase } = connection;
   const live = get(mailboxEnvironment.mailbox(environmentId));
   const view = Option.getOrNull(AsyncResult.value(live));
-  if (
-    view !== null &&
-    (phase === "connected" || phase === "connecting" || phase === "reconnecting")
-  )
-    return { state: "ready", environmentId, name, reconnecting: phase !== "connected", view };
+  if (view !== null) {
+    if (phase === "connected") return { state: "ready", environmentId, name, away: null, view };
+    if (phase === "connecting" || phase === "reconnecting") {
+      return { state: "ready", environmentId, name, away: "reconnecting", view };
+    }
+    if (phase === "offline") {
+      return { state: "ready", environmentId, name, away: "offline", view };
+    }
+  }
   if (phase === "connected" && AsyncResult.isFailure(live) && !live.waiting) {
     return { state: "failed", environmentId, name };
   }

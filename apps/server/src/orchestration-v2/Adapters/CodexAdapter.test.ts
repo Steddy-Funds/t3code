@@ -11,6 +11,9 @@ import {
 import {
   CheckpointId,
   CodexSettings,
+  type ComputeBinding,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -32,6 +35,7 @@ import {
   TurnItemId,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { NodeHttpServer } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -43,6 +47,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -665,10 +670,12 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   options: {
     readonly scenario?: string;
     readonly client?: FakeCodexClientOptions;
+    readonly homePath?: string;
     readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
     readonly onUsageLimits?: CodexAdapter.CodexAdapterOptions["onUsageLimits"];
     readonly models?: CodexAdapter.CodexAdapterOptions["models"];
+    readonly keyProvider?: CodexAdapter.CodexAdapterOptions["keyProvider"];
     readonly sampleUsage?: CodexAdapter.CodexAdapterOptions["sampleUsage"];
     readonly promptSuggestions?: Effect.Effect<boolean>;
     readonly backgroundCompaction?: Effect.Effect<boolean>;
@@ -692,7 +699,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   let servedThreads: (() => ReadonlyArray<ThreadId>) | undefined;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
     instanceId: CODEX_DEFAULT_INSTANCE_ID,
-    settings: DEFAULT_CODEX_SETTINGS,
+    settings: { ...DEFAULT_CODEX_SETTINGS, homePath: options.homePath ?? "" },
     environment: {},
     clientFactory: {
       open: (input) => {
@@ -707,6 +714,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
     ...(options.models === undefined ? {} : { models: options.models }),
+    ...(options.keyProvider === undefined ? {} : { keyProvider: options.keyProvider }),
     digest: yield* Digest.Digest,
     fileSystem: yield* FileSystem.FileSystem,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
@@ -6604,6 +6612,466 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
           });
         }
         assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+});
+
+describe("CodexAdapter gateway key", () => {
+  const TOKEN = "model_providers.gw.experimental_bearer_token";
+  const keyed = (key: string) => ({ gatewayKey: Redacted.make(key) });
+  const LOGIN = "the login's own key";
+
+  const openWithKeys = Effect.fnUntraced(function* (
+    runtimePolicy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>,
+    client: { readonly onTurnStart?: NonNullable<FakeCodexClientOptions["onTurnStart"]> } = {},
+  ) {
+    const loaded = new Map<string, string>();
+    const askedWith: Array<string> = [];
+    const askedWithout: Array<string> = [];
+    let isStuck = false;
+    let isUnreadable = false;
+    let hasSettings = true;
+    let failsUnload = false;
+    let running: ReadonlyArray<{ readonly processId: string }> = [];
+    const keyIn = (params: unknown) => {
+      const token = configOf(params, TOKEN);
+      return typeof token === "string" ? token : LOGIN;
+    };
+    const opened = yield* openCodexHarness({
+      scenario: "gateway-key",
+      keyProvider: Effect.sync(() => (isUnreadable ? undefined : "gw")),
+      runtimePolicy,
+      client: {
+        ...client,
+        onRequest: (method, params, ctrl, fallback) => {
+          const threadId = (params as { readonly threadId?: string }).threadId ?? "";
+          if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
+            if (keyIn(params) === LOGIN) askedWithout.push(method);
+          }
+          switch (method) {
+            case "thread/start":
+            case "thread/fork":
+              return fallback().pipe(
+                Effect.tap((response) =>
+                  Effect.sync(() => {
+                    const { thread } = response as { readonly thread: { readonly id: string } };
+                    loaded.set(thread.id, keyIn(params));
+                  }),
+                ),
+              );
+            case "thread/resume":
+              if (!loaded.has(threadId)) loaded.set(threadId, keyIn(params));
+              return fallback();
+            case "thread/backgroundTerminals/list":
+              return Effect.succeed({ data: running, nextCursor: null });
+            case "config/read":
+              return hasSettings
+                ? fallback()
+                : Effect.fail(codexRpcError(method, -32600, "settings can't be read"));
+            case "thread/unsubscribe":
+              if (failsUnload) {
+                failsUnload = false;
+                return Effect.fail(codexRpcError(method, -32603, "made-up failure"));
+              }
+              if (isStuck) return Effect.succeed({ status: "unsubscribed" });
+              loaded.delete(threadId);
+              return ctrl
+                .schedule(ctrl.emitNotification("thread/closed", { threadId }))
+                .pipe(Effect.as({ status: "unsubscribed" }));
+            case "mcpServer/resource/read":
+              return loaded.has(threadId)
+                ? Effect.succeed({ contents: [] })
+                : Effect.fail(codexRpcError(method, -32600, `thread not found: ${threadId}`));
+            case "thread/read":
+              return Effect.map(fallback(), (response) => {
+                const { thread } = response as { readonly thread: object };
+                const type = loaded.has(threadId) ? "idle" : "notLoaded";
+                return { thread: { ...thread, status: { type } } };
+              });
+            case "turn/start":
+            case "thread/compact/start":
+              askedWith.push(loaded.get(threadId) ?? "not loaded");
+              return fallback();
+            default:
+              return fallback();
+          }
+        },
+      },
+    });
+    return {
+      ...opened,
+      loaded,
+      askedWith,
+      askedWithout,
+      keepLoaded: (isKept = true) => {
+        isStuck = isKept;
+      },
+      failNextUnload: () => {
+        failsUnload = true;
+      },
+      loseSettings: (areLost = true) => {
+        hasSettings = !areLost;
+      },
+      loseProvider: () => {
+        isUnreadable = true;
+      },
+      setRunning: (processIds: ReadonlyArray<string>) => {
+        running = processIds.map((processId) => ({ processId }));
+      },
+    };
+  });
+
+  it.effect("goes with every call that starts, resumes or forks a thread", () =>
+    Effect.gen(function* () {
+      const { harness, thread, controller, loaded, askedWith, askedWithout, nativeThreadId } =
+        yield* openWithKeys(keyed("key-1"), {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            controller
+              .emitSubagentStarted({
+                parentThreadId: threadId,
+                parentTurnId: turnId,
+                childThreadId: "native-child",
+              })
+              .pipe(Effect.andThen(controller.emitTextTurn({ threadId, turnId, text: "Done" }))),
+        });
+      const other = yield* harness.ensureThread({
+        threadId: ThreadId.make("thread-other"),
+        runtimePolicy: keyed("key-2"),
+      });
+      yield* thread.turn("one");
+      yield* other.turn("two");
+      yield* Effect.yieldNow.pipe(
+        Effect.repeat({
+          until: () => controller.requests().some(({ method }) => method === "thread/resume"),
+        }),
+      );
+      yield* harness.session.unloadThread!({
+        providerThread: thread.currentProviderThread(),
+        awaitClosed: true,
+      });
+      yield* thread.resume({ runtimePolicy: keyed("key-1") });
+      yield* thread.turn("three");
+      loaded.clear();
+      yield* harness.session.mcpApps!.readResource({
+        providerThread: thread.currentProviderThread(),
+        server: "weather",
+        uri: "ui://weather",
+      });
+      assert.equal(loaded.get(nativeThreadId()), "key-1");
+      loaded.clear();
+      const first = makeSourceTurn({
+        id: "provider-turn-first",
+        ordinal: 1,
+        nativeId: "native-turn-first",
+        providerThreadId: thread.currentProviderThread().id,
+        now: yield* DateTime.now,
+      });
+      yield* thread.rollback(
+        { type: "thread_start", checkpointId: CheckpointId.make("cp-first"), appRunOrdinal: 0 },
+        [first],
+      );
+      assert.equal(loaded.get(nativeThreadId()), "key-1");
+      const fork = yield* thread.fork({
+        sourceProviderTurns: [first],
+        providerTurnId: first.id,
+        targetThreadId: ThreadId.make("thread-forked"),
+      });
+      assert.equal(loaded.get(fork.nativeThreadRef?.nativeId ?? ""), "key-1");
+      assert.equal(loaded.get(nativeThreadId()), "key-1");
+      assert.deepEqual(askedWith, ["key-1", "key-2", "key-1"]);
+      assert.deepEqual(askedWithout, []);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("changes at the first turn with another key, after Codex let the thread go", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith, askedWithout, controller } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      const environment = { MADE_UP: Redacted.make("workspace value") };
+      yield* thread.turn("on the user's key", {
+        runtimePolicy: { ...keyed("key-user"), environment },
+      });
+      const reload = controller.requests().findLast(({ method }) => method === "thread/resume");
+      assert.equal(
+        configOf(reload?.params, "shell_environment_policy.set.MADE_UP"),
+        "workspace value",
+      );
+      yield* thread.turn("still on it", { runtimePolicy: keyed("key-user") });
+      assert.deepEqual(askedWith, [LOGIN, "key-user", "key-user"]);
+      assert.deepEqual(askedWithout, ["thread/start"]);
+      assert.lengthOf(
+        controller.requests().filter(({ method }) => method === "thread/unsubscribe"),
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("puts the app's variables in the shell policy only, and reloads when they change", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openWithKeys({});
+      const withApp = (value: string) => ({
+        runtimePolicy: { shellEnvironment: { OPENAI_API_KEY: Redacted.make(value) } },
+      });
+      yield* thread.turn("without");
+      yield* thread.turn("with", withApp("app-1"));
+      yield* thread.turn("same", withApp("app-1"));
+      yield* thread.turn("changed", withApp("app-2"));
+      yield* thread.turn("gone", { runtimePolicy: {} });
+      const loads = controller
+        .requests()
+        .filter(({ method }) => method === "thread/start" || method === "thread/resume");
+      assert.deepEqual(
+        loads.map(({ params }) => configOf(params, "shell_environment_policy.set.OPENAI_API_KEY")),
+        [undefined, "app-1", "app-2", undefined],
+      );
+      for (const { params } of loads) {
+        const { "shell_environment_policy.set.OPENAI_API_KEY": _shell, ...rest } = (
+          params as { readonly config: Record<string, unknown> }
+        ).config;
+        assert.notMatch(JSON.stringify(rest), /app-[12]/);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("waits for a command that a refused turn left running", () =>
+    Effect.gen(function* () {
+      const { harness, thread, askedWith, setRunning, hasPendingBackgroundWork } =
+        yield* openWithKeys(
+          {},
+          {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              turnId === "fake-codex-turn-1"
+                ? controller
+                    .emitCommand({
+                      threadId,
+                      turnId,
+                      id: "slow",
+                      command: "sleep 40",
+                      processId: "4242",
+                      status: "inProgress",
+                    })
+                    .pipe(
+                      Effect.andThen(
+                        controller.completeTurn({ threadId, turnId, status: "failed" }),
+                      ),
+                    )
+                : controller.emitTextTurn({ threadId, turnId, text: "Done" }),
+          },
+        );
+      const hasLiveCommands = () =>
+        harness.session.hasLiveCommands!(thread.currentProviderThread());
+      setRunning(["4242"]);
+      yield* thread.turn("on the login's key");
+      assert.isFalse(yield* hasPendingBackgroundWork);
+      assert.isTrue(yield* hasLiveCommands());
+      yield* thread.turn("beside the command", { runtimePolicy: keyed("key-user") });
+      setRunning([]);
+      assert.isFalse(yield* hasLiveCommands());
+      yield* thread.turn("after it", { runtimePolicy: keyed("key-user") });
+      assert.deepEqual(askedWith, [LOGIN, LOGIN, "key-user"]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("changes for a compaction too, which can be the user's first line", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      yield* thread.resume({ runtimePolicy: keyed("key-user") });
+      yield* thread.compact("/compact", { runtimePolicy: keyed("key-user") });
+      assert.deepEqual(askedWith, [LOGIN, "key-user"]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("is the thread's in a sandbox too, and another one needs a new session", () =>
+    Effect.gen(function* () {
+      yield* HttpServer.serveEffect(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const { id, method } = (yield* request.json) as {
+            readonly id?: number;
+            readonly method: string;
+          };
+          if (id === undefined) return HttpServerResponse.empty({ status: 202 });
+          const result =
+            method === "initialize"
+              ? {
+                  protocolVersion: "2025-06-18",
+                  capabilities: { tools: {} },
+                  serverInfo: { name: "t3-code", version: "1" },
+                }
+              : { tools: [{ name: "compute_read", inputSchema: { type: "object" } }] };
+          return yield* HttpServerResponse.json({ jsonrpc: "2.0", id, result });
+        }),
+      );
+      const { address } = yield* HttpServer.HttpServer;
+      assert(address._tag === "InetAddressV4");
+      const threadId = ThreadId.make("thread-sandbox-key");
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-own"),
+        threadId,
+        providerSessionId: "mcp-sandbox-key",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: `http://127.0.0.1:${address.port}/mcp`,
+        authorizationHeader: "Bearer made-up",
+        browserToolsAvailable: false,
+      });
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-codex-key-" });
+      yield* fileSystem.writeFileString(
+        `${homePath}/config.toml`,
+        `model_provider = "gw"
+[model_providers.gw]
+name = "Gateway"
+base_url = "http://127.0.0.1:1/v1"
+experimental_bearer_token = "the-login-key"
+`,
+      );
+      const binding: ComputeBinding = {
+        threadId,
+        revision: 1,
+        state: "bound",
+        provider: "sbx",
+        environmentId: EnvironmentId.make("adapter-host"),
+        target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots: ["/guest"],
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      };
+      const runtimePolicy = {
+        ...CODEX_TEST_RUNTIME_POLICY,
+        cwd: null,
+        compute: { binding, grants: [], instructions: "", skillIndex: "" },
+        ...keyed("made-up-spare-key"),
+      };
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "sandbox-key",
+        homePath,
+        keyProvider: Effect.succeed("gw"),
+        runtimePolicy,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "thread/start"
+              ? fallback().pipe(
+                  Effect.map((response) => {
+                    const started = response as { readonly thread: object };
+                    const thread = {
+                      ...started.thread,
+                      cliVersion: "0.179.0",
+                      ephemeral: true,
+                      modelProvider: "gw",
+                      path: null,
+                      projectId: null,
+                      sessionId: "native-sandbox",
+                      source: "vscode",
+                      status: { type: "idle" },
+                    };
+                    return {
+                      ...started,
+                      approvalsReviewer: "user",
+                      isolatedDynamicTools: true,
+                      thread,
+                    };
+                  }),
+                )
+              : fallback(),
+        },
+      });
+      const started = controller.requests().find(({ method }) => method === "thread/start");
+      assert.equal(configOf(started?.params, TOKEN), "made-up-spare-key");
+      const continues = (key: object) =>
+        harness.session.continuesCompute!({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: { ...runtimePolicy, ...key },
+        });
+      assert.isTrue(yield* continues({}));
+      assert.isFalse(yield* continues(keyed("made-up-user-key")));
+      assert.isFalse(yield* continues({ gatewayKey: undefined }));
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerAdapterTest, NodeHttpServer.layerTest))),
+  );
+
+  it.effect("starts no turn on another key when the provider can't be read", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith, loseProvider } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      loseProvider();
+      const refused = yield* Effect.flip(
+        thread.startTurn("on the user's key", { runtimePolicy: keyed("key-user") }),
+      );
+      assert.equal(refused._tag, "ProviderAdapterTurnStartError");
+      assert.deepEqual(askedWith, [LOGIN]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("tries again at the next turn when Codex doesn't let the thread go", () =>
+    Effect.gen(function* () {
+      const { thread, askedWith, keepLoaded, controller } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      keepLoaded();
+      const waiting = yield* thread
+        .turn("Codex keeps it", { runtimePolicy: keyed("key-user") })
+        .pipe(Effect.forkScoped);
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(waiting);
+      const again = yield* thread
+        .turn("once more", { runtimePolicy: keyed("key-user") })
+        .pipe(Effect.forkScoped);
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(again);
+      assert.deepEqual(askedWith, [LOGIN, LOGIN, LOGIN]);
+      assert.lengthOf(
+        controller.requests().filter(({ method }) => method === "thread/unsubscribe"),
+        2,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("tells the old key when changing it fails, and the turn goes out on that one", () =>
+    Effect.gen(function* () {
+      const { harness, thread, askedWith, keepLoaded, failNextUnload } = yield* openWithKeys({});
+      yield* thread.turn("on the login's key");
+      keepLoaded();
+      failNextUnload();
+      const used = yield* harness.session.takeGatewayKey!({
+        threadId: harness.defaultThreadId,
+        providerThread: thread.currentProviderThread(),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...keyed("key-user") },
+        message: { createdBy: "user", creationSource: "web" },
+      });
+      assert.equal(used, "own");
+      yield* thread.turn("on the key it told");
+      assert.deepEqual(askedWith, [LOGIN, LOGIN]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["Codex doesn't let the thread go", "its settings can't be read"] as const)(
+    "tells which key the next turn goes out on when %s",
+    (why) =>
+      Effect.gen(function* () {
+        const { harness, thread, askedWith, keepLoaded, loseSettings } = yield* openWithKeys({});
+        yield* thread.turn("on the login's key");
+        const fail = why.startsWith("Codex") ? keepLoaded : loseSettings;
+        const keyOfNextTurn = Effect.gen(function* () {
+          const asked = yield* harness.session.takeGatewayKey!({
+            threadId: harness.defaultThreadId,
+            providerThread: thread.currentProviderThread(),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...keyed("key-user") },
+            message: { createdBy: "user", creationSource: "web" },
+          }).pipe(Effect.forkScoped);
+          yield* TestClock.adjust("11 seconds");
+          return yield* Fiber.join(asked);
+        });
+        fail(true);
+        assert.equal(yield* keyOfNextTurn, "own");
+        yield* thread.turn("on the old key");
+        fail(false);
+        assert.equal(yield* keyOfNextTurn, ProviderAdapter.gatewayKeyDigest(keyed("key-user")));
+        yield* thread.turn("on the user's key", { runtimePolicy: keyed("key-user") });
+        assert.deepEqual(askedWith, [LOGIN, LOGIN, "key-user"]);
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });

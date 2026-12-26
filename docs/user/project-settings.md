@@ -23,6 +23,10 @@ Use the **"Applying settings for …"** selector at the top of Settings (web/des
 - **Icons**: In **Settings → Projects**, set an icon, emoji, monogram, or image (applies across checkouts). Without one, T3 Code generates a two-character monogram (or single CJK character) from the project name.
 - **Multiple repositories**: See [Projects with several repositories](./multi-repo-projects.md).
 
+## Variables for apps
+
+**Settings → Projects → Variables for apps** gives an app that calls models itself a gateway key of the thread that runs it, so its calls count on that thread. The same variables can live in the repository: see [`modelEnv`](./t3-json.md#variables-for-apps-modelenv).
+
 ## Worktree settings
 
 Configure worktrees in **Settings → Worktrees** (environment default or project override):

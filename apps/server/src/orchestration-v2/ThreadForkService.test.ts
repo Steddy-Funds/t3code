@@ -110,7 +110,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly gatewayKey?: "spare" } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -226,6 +226,24 @@ it.effect("rejects in-progress and rolled-back fork sources", () =>
       assert.equal(error.targetThreadId, targetThreadId);
       assert.equal(error.cause, ThreadForkService.forkableSourceRunStatusError(sourceRun));
     }
+  }),
+);
+
+it.effect.each([
+  ["spare", undefined, "spare"],
+  ["user", undefined, undefined],
+  [undefined, undefined, undefined],
+  ["user", "spare", "spare"],
+] as const)("a fork of a thread marked %s, started as %s, is marked %s", ([source, start, mark]) =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const projection = makeSourceProjection(sourceRun);
+    const { targetThread } = yield* planFork(
+      sourceRun,
+      { ...projection, thread: { ...projection.thread, gatewayKey: source } },
+      start === undefined ? {} : { gatewayKey: start },
+    );
+    assert.equal(targetThread.gatewayKey, mark);
   }),
 );
 

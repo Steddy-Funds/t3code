@@ -1,13 +1,6 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import {
-  EnvironmentId,
-  MailFile,
-  MailId,
-  MailMessageId,
-  type MailMessageView,
-  type MailReply,
-} from "@t3tools/contracts";
+import { EnvironmentId, MailFile, MailId, MailMessageId, type MailReply } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -21,14 +14,10 @@ import { environmentSession } from "~/state/session";
 import { render } from "../../../../test/render";
 import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
-import {
-  MailCommentableText,
-  MailTextCommentsProvider,
-  MailTextCommentViewport,
-} from "../MailTextComments";
+import { MailTextCommentsProvider, MailTextCommentViewport } from "../MailTextComments";
 import { MailText } from "../MailText";
-import { MailDocumentBody, MailDocuments } from "./MailDocuments";
-import { VERY_LONG_DOCUMENT_CHARS, withoutDocumentFiles } from "./mailDocuments.logic";
+import { MailDocumentBody } from "./MailDocuments";
+import { VERY_LONG_DOCUMENT_CHARS } from "./mailDocuments.logic";
 
 const environmentId = EnvironmentId.make("mail-docs-env");
 
@@ -76,17 +65,19 @@ function mockConnection() {
 function Subject({
   mailId,
   message,
+  later,
   fileName,
   onReply,
 }: {
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
+  readonly later?: AgentMailMessage;
   readonly fileName?: string;
   readonly onReply?: (reply: MailReply) => void;
 }) {
   const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const messages: ReadonlyArray<MailMessageView> = [message];
+  const messages = later ? [message, later] : [message];
   const change = (update: (current: MailReply) => MailReply) => {
     setReply((current) => {
       const next = update(current);
@@ -123,17 +114,9 @@ function Subject({
                 fileName={fileName}
               />
             ) : (
-              <>
-                <MailCommentableText seq={message.seq} file={null}>
-                  <MailText environmentId={environmentId} message={withoutDocumentFiles(message)} />
-                </MailCommentableText>
-                <MailDocuments
-                  environmentId={environmentId}
-                  mailId={mailId}
-                  message={message}
-                  machine="Laptop"
-                />
-              </>
+              messages.map((said) => (
+                <MailText key={said.id} environmentId={environmentId} message={said} />
+              ))
             )}
           </MailTextCommentViewport>
           <div className="mt-6">
@@ -625,6 +608,70 @@ describe("MailDocuments", () => {
         on: { what: "text", file: "second.md", quote: "Switch regions on Monday." },
       },
     ]);
+  });
+
+  it("keeps a comment on a later reply's document when the first message uses the same file name", async () => {
+    await page.viewport(1280, 800);
+    using _connection = mockConnection();
+    const version = (seq: number, title: string): AgentMailMessage => ({
+      id: MailMessageId.make(`3f2b8c1e-5d4a-4c6b-9e7f-00000000000${seq}`),
+      seq,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: `Review ${seq}`,
+      documents: [{ title, file: "plan.md" }],
+      files: [makeFile(makeHash(`6${seq}`), "plan.md")],
+    });
+    using _addresses = vi
+      .spyOn(assetEnvironment, "createUrl")
+      .mockImplementation(({ input: { resource } }) =>
+        Atom.make(
+          AsyncResult.success({
+            relativeUrl:
+              resource._tag === "mail-file" && resource.sha256 === makeHash("61")
+                ? "/__test-mail-docs/6/original"
+                : "/__test-mail-docs/6/revised",
+            expiresAt: 4_000_000_000_000,
+          }),
+        ),
+      );
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/__test-mail-docs/6/original"))
+        return Promise.resolve(new Response("Start with one region."));
+      if (url.endsWith("/__test-mail-docs/6/revised"))
+        return Promise.resolve(new Response("Start with two regions."));
+      return realFetch(input, init);
+    });
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <Subject
+        mailId={makeMailId("6")}
+        message={version(1, "Original plan")}
+        later={version(2, "Revised plan")}
+        onReply={onReply}
+      />,
+    );
+    await expect.element(screen.getByText("Start with one region.")).toBeVisible();
+    const revised = screen.getByText("Start with two regions.");
+    await expect.element(revised).toBeVisible();
+    expect(document.body.textContent).not.toContain("plan.md");
+    await revised.hover();
+    await page.getByRole("button", { name: "Comment on section" }).click();
+    await page.getByRole("textbox").fill("Use the revised rollout");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+    expect(onReply.mock.lastCall?.[0].comments).toMatchObject([
+      {
+        seq: 2,
+        text: "Use the revised rollout",
+        on: { what: "text", file: "plan.md", quote: "Start with two regions." },
+      },
+    ]);
+    const contents = screen.getByRole("navigation", { name: "Contents" });
+    await expect.element(contents.last().getByRole("img", { name: "1 comment" })).toBeVisible();
+    await expect.element(contents.first().getByRole("img")).not.toBeInTheDocument();
   });
 
   it("leaves a mail with one long body and no documents unchanged", async () => {

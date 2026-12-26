@@ -25,9 +25,11 @@ import {
   ComposerDockResizeHandle,
   useComposerDockWidthStore,
 } from "../chat/ComposerDockResizeHandle";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
@@ -40,14 +42,8 @@ import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
 import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
-import {
-  MailCommentableText,
-  MailTextCommentsProvider,
-  MailTextCommentViewport,
-} from "./MailTextComments";
+import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
-import { MailDocuments } from "./documents/MailDocuments";
-import { withoutDocumentFiles } from "./documents/mailDocuments.logic";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
 export function OpenMail({
@@ -111,10 +107,16 @@ function MailHeader({
           <T context="mailbox">Mail</T>
         </Button>
       ) : null}
-      {icon}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
-        {title}
-      </span>
+      {isMobile ? (
+        <span className="flex flex-1 justify-center">{icon}</span>
+      ) : (
+        <>
+          {icon}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+            {title}
+          </span>
+        </>
+      )}
       {actions}
     </>
   );
@@ -236,7 +238,9 @@ function MailPage({
           >
             <MailTextCommentViewport viewport={mailViewport}>
               <div
-                className="flex h-full flex-col overflow-y-auto scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+                tabIndex={-1}
+                data-workspace-focus-default={isMobile ? "" : undefined}
+                className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
                 style={
                   {
                     "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
@@ -245,13 +249,10 @@ function MailPage({
               >
                 <div
                   tabIndex={-1}
-                  data-workspace-focus-default={isMobile ? "" : undefined}
                   className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
                 >
                   <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
-                    {closed ? (
-                      <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
-                    ) : null}
+                    {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
                     <div
                       className={cn(
                         "transition-opacity duration-150 motion-reduce:transition-none",
@@ -276,6 +277,7 @@ function MailPage({
                         isDropping && "opacity-60",
                       )}
                     >
+                      <MailboxAwayNotice />
                       {isSidebarVisible ? null : <MailUndoNotice />}
                       <MailComposer control={control} />
                     </div>
@@ -299,6 +301,7 @@ function MailBody({
   control: MailReplyControl;
   machine: string;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const now = useNowMinuteMs();
   const { environmentId } = control.mailRef;
@@ -309,8 +312,15 @@ function MailBody({
       <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(mail.title)}>
         {mail.title}
       </h1>
-      <p className="mt-1.5 truncate border-b border-border pb-4 text-xs text-muted-foreground">
-        {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+      <p className="mt-1.5 flex min-w-0 items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate">
+          {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+        </span>
+        {mail.origin.claimed.origin === "external" ? (
+          <Badge variant="secondary">
+            {gt({ context: "mail from an agent outside this app" })`External`}
+          </Badge>
+        ) : null}
       </p>
       <div className="pt-4">
         {isBeingWritten ? (
@@ -320,18 +330,10 @@ function MailBody({
         ) : null}
         {first.by === "agent" ? (
           <>
-            <MailCommentableText seq={first.seq} file={null}>
-              <MailText
-                environmentId={environmentId}
-                message={withoutDocumentFiles(first)}
-                text={mail.written?.message ?? first.body}
-              />
-            </MailCommentableText>
-            <MailDocuments
+            <MailText
               environmentId={environmentId}
-              mailId={mail.id}
               message={first}
-              machine={machine}
+              text={mail.written?.message ?? first.body}
             />
             {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
             <MailQuestions control={control} message={first} />

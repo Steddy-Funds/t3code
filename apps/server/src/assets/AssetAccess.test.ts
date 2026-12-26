@@ -8,6 +8,8 @@ import {
   AssetPreviewTypeValidationError,
   CommandId,
   EventId,
+  MailFileHash,
+  MailId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -266,6 +268,37 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         resource: { ...resource, itemId: oversizedScreenshotItem.id },
       }).pipe(Effect.flip);
       expect(oversized._tag).toBe("AssetWorkspaceAssetNotFoundError");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("shows a mail's page boxed in and hands out a type with scripts as a download", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mail-file-" });
+      const file = path.join(root, "a".repeat(64));
+      yield* fileSystem.writeFileString(file, "<script>alert(1)</script>");
+      const resource = {
+        _tag: "mail-file" as const,
+        mailId: MailId.make("00000000-0000-4000-8000-000000000001"),
+        sha256: MailFileHash.make("a".repeat(64)),
+      };
+      const unknown = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
+      expect(unknown._tag).toBe("AssetWorkspaceAssetNotFoundError");
+      const served = Effect.fn(function* (fileName: string, mimeType: string) {
+        const issued = yield* issueAssetUrl({
+          resource,
+          mailFile: { path: file, fileName, mimeType },
+        });
+        const [, , , token = "", name = ""] = issued.relativeUrl.split("/");
+        const asset = yield* resolveAsset(token, name);
+        if (asset?.kind !== "file") return expect.fail("expected a file");
+        return (yield* assetFileResponse(asset)).headers;
+      });
+      const page = yield* served("page.html", "text/html");
+      expect(page["content-security-policy"]).toContain("sandbox");
+      const drawing = yield* served("drawing.svg", "image/svg+xml");
+      expect(drawing["content-disposition"]).toMatch(/^attachment/);
     }).pipe(Effect.provide(layerTest)),
   );
 

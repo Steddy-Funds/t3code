@@ -44,6 +44,7 @@ import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
+import { outagesOnKey, withOutages } from "./outagesOnKey.ts";
 import {
   cachedOutages,
   hydrateCachedProvider,
@@ -172,6 +173,10 @@ export class ProviderRegistry extends Context.Service<
     readonly setOutages: (
       outages: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>,
     ) => Effect.Effect<void>;
+
+    readonly outagesByKey: Effect.Effect<
+      ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>
+    >;
 
     readonly streamChanges: Stream.Stream<ReadonlyArray<ServerProvider>>;
   }
@@ -666,13 +671,11 @@ export const layer = Layer.effect(
         manifest.compatibility,
         ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
       );
-    const withOutages = ({ outages: _outages, ...provider }: ServerProvider): ServerProvider => {
-      const outages = currentOutages.get(provider.instanceId);
-      return outages === undefined ? provider : { ...provider, outages };
-    };
+    const withUsersOutages = (provider: ServerProvider) =>
+      withOutages(provider, outagesOnKey(currentOutages.get(provider.instanceId) ?? [], "user"));
     const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>(
       bootProviders.map((provider) =>
-        withOutages(classifyCompatibility(provider, initialManifest)),
+        withUsersOutages(classifyCompatibility(provider, initialManifest)),
       ),
     );
     const workspaceRefreshesRef = yield* Ref.make<
@@ -713,7 +716,7 @@ export const layer = Layer.effect(
         workspaceSnapshots: _workspaceSnapshots,
         workspaceRescannedAt: _workspaceRescannedAt,
         ...machineProvider
-      } = withOutages(saved);
+      } = withOutages(saved, currentOutages.get(key));
       yield* writeProviderStatusCache({ filePath, provider: machineProvider }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -776,7 +779,7 @@ export const layer = Layer.effect(
 
           const providers = orderProviderSnapshots(
             [...mergedProviders.values()].map((provider) =>
-              withOutages(classifyCompatibility(provider, manifest)),
+              withUsersOutages(classifyCompatibility(provider, manifest)),
             ),
           );
           const providersToPersist = providers.filter((provider) =>
@@ -1809,6 +1812,14 @@ export const layer = Layer.effect(
         yield* Effect.forEach(changed, saveProvider, { concurrency: "unbounded", discard: true });
         yield* upsertProviders([], { persist: false });
       }),
+      outagesByKey: Effect.sync(
+        () =>
+          new Map(
+            [...currentOutages].filter(([, outages]) =>
+              outages.some(({ gatewayKeys }) => gatewayKeys !== undefined),
+            ),
+          ),
+      ),
       get streamChanges() {
         return Stream.fromPubSub(changesPubSub);
       },
@@ -1847,6 +1858,7 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
       "ProviderRegistry.setProviderMaintenanceActionState",
     )(() => Effect.succeed([])),
     setOutages: Effect.fn("ProviderRegistry.setOutages")(() => Effect.void),
+    outagesByKey: Effect.succeed(new Map()),
     streamChanges: Stream.empty,
   }),
 );

@@ -1,3 +1,4 @@
+import { stopReasonWords } from "@t3tools/client-runtime/state/threadBudget";
 import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
@@ -37,6 +38,9 @@ export function threadRelationshipStatusLabel(
     case "cancelled":
     case "interrupted":
       return resolve(msg({ context: "agent status" })`Stopped`);
+    case "outOfBudget":
+    case "pastDue":
+      return stopReasonWords(status, resolve);
     case "rolled_back":
       return resolve(msg({ context: "agent status" })`Reverted`);
     case "resolved_native":
@@ -106,7 +110,9 @@ export function ThreadRelationshipIcon({
               ? "bg-destructive"
               : status === "completed"
                 ? "bg-success"
-                : "bg-muted-foreground/45",
+                : status === "outOfBudget" || status === "pastDue"
+                  ? "bg-warning"
+                  : "bg-muted-foreground/45",
         )}
         aria-hidden="true"
       />

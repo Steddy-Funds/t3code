@@ -10,10 +10,12 @@ import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import { hasComputeSettingsAtom } from "~/state/compute";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { useCanChooseMailbox } from "~/state/mailbox";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
+import { useHasThreadBudgets } from "~/state/threadBudget";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
@@ -76,6 +78,7 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig !== null &&
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
+  const hasThreadBudgetsEnvironment = useHasThreadBudgets();
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
   const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
   const hasThreadAutoSettlement =
@@ -83,6 +86,7 @@ export function useAvailableSettingsSearchItems() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canMaintain = useEnvironmentScope(primaryEnvironmentId, AuthEnvironmentMaintainScope);
   const hasPeerLinkHost = usePeerLinkHosts().length > 0;
+  const canChooseMailbox = useCanChooseMailbox();
   const hasSandboxSettings = useAtomValue(hasComputeSettingsAtom);
   const cloudLinkState = usePrimaryCloudLinkState().data;
   // Same fallback as the Connections row: older servers imply a tunnel from `linked`.
@@ -109,10 +113,12 @@ export function useAvailableSettingsSearchItems() {
     hasThreadAutoSettlement,
     managedTunnelActive,
     hasPeerLinkHost,
+    canChooseMailbox,
     hasSandboxSettings,
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
+    hasThreadBudgetsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,

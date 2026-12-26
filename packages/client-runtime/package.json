@@ -6,6 +6,7 @@
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./list-format": "./src/listFormat.ts",
+    "./mail-pins": "./src/mailPins.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {
@@ -564,6 +565,10 @@
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"
     },
+    "./state/stopped-agents": {
+      "types": "./src/state/stoppedAgents.ts",
+      "default": "./src/state/stoppedAgents.ts"
+    },
     "./state/thread-inbox": {
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"
@@ -1040,9 +1045,45 @@
       "types": "./src/state/machineFormat.ts",
       "default": "./src/state/machineFormat.ts"
     },
+    "./state/threadBudget": {
+      "types": "./src/state/threadBudget.ts",
+      "default": "./src/state/threadBudget.ts"
+    },
+    "./state/threadBudgetStop": {
+      "types": "./src/state/threadBudgetStop.ts",
+      "default": "./src/state/threadBudgetStop.ts"
+    },
+    "./state/threadBudgetAmountOff": {
+      "types": "./src/state/threadBudgetAmountOff.ts",
+      "default": "./src/state/threadBudgetAmountOff.ts"
+    },
+    "./state/threadBudgetNotice": {
+      "types": "./src/state/threadBudgetNotice.ts",
+      "default": "./src/state/threadBudgetNotice.ts"
+    },
+    "./state/threadBudgetDue": {
+      "types": "./src/state/threadBudgetDue.ts",
+      "default": "./src/state/threadBudgetDue.ts"
+    },
     "./state/loadPause": {
       "types": "./src/state/loadPause.ts",
       "default": "./src/state/loadPause.ts"
+    },
+    "./state/mailbox": {
+      "types": "./src/state/mailbox.ts",
+      "default": "./src/state/mailbox.ts"
+    },
+    "./state/mailFiles": {
+      "types": "./src/state/mailFiles.ts",
+      "default": "./src/state/mailFiles.ts"
+    },
+    "./state/mailQuestions": {
+      "types": "./src/state/mailQuestions.ts",
+      "default": "./src/state/mailQuestions.ts"
+    },
+    "./state/mailReply": {
+      "types": "./src/state/mailReply.ts",
+      "default": "./src/state/mailReply.ts"
     },
     "./state/servedSites": {
       "types": "./src/state/servedSites.ts",

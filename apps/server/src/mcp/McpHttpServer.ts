@@ -97,6 +97,8 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ServedSitesToolkit } from "./toolkits/servedSites/tools.ts";
 import * as ServedSitesHandlers from "./toolkits/servedSites/handlers.ts";
+import { MailboxToolkit } from "./toolkits/mailbox/tools.ts";
+import * as MailboxHandlers from "./toolkits/mailbox/handlers.ts";
 import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
 import * as ThreadRecordHandlers from "./toolkits/threadRecord/handlers.ts";
 import * as ThreadRecords from "../threadRecords/ThreadRecords.ts";
@@ -109,6 +111,8 @@ import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import * as ThreadBudgetHandlers from "./toolkits/threadBudget/handlers.ts";
+import { ThreadBudgetToolkit } from "./toolkits/threadBudget/tools.ts";
 import * as ThreadUsageHandlers from "./toolkits/threadUsage/handlers.ts";
 import { ThreadUsageToolkit } from "./toolkits/threadUsage/tools.ts";
 import * as AppKeyHandlers from "./toolkits/appKey/handlers.ts";
@@ -1784,6 +1788,10 @@ const layerThreadUsageToolkit = servedToolkitRegistration(
   ThreadUsageToolkit,
   ThreadUsageHandlers.layer,
 );
+export const layerThreadBudgetToolkit = servedToolkitRegistration(
+  ThreadBudgetToolkit,
+  ThreadBudgetHandlers.layer,
+);
 const layerGatewayBudgetToolkit = servedToolkitRegistration(
   GatewayBudgetToolkit,
   GatewayBudgetHandlers.layer,
@@ -1817,6 +1825,8 @@ const layerServedSitesToolkit = servedToolkitRegistration(
   ServedSitesToolkit,
   ServedSitesHandlers.layer,
 );
+
+const layerMailboxToolkit = servedToolkitRegistration(MailboxToolkit, MailboxHandlers.layer);
 
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
@@ -1917,6 +1927,7 @@ export const layerTools = Layer.mergeAll(
   layerOrchestratorToolkit,
   layerThreadToolkit,
   layerThreadUsageToolkit,
+  layerThreadBudgetToolkit,
   layerGatewayBudgetToolkit,
   layerAppKeyToolkit,
   layerThreadRecordToolkit,
@@ -1926,6 +1937,7 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerServedSitesToolkit,
+  layerMailboxToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

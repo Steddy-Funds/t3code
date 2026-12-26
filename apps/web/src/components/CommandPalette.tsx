@@ -74,6 +74,7 @@ import {
   CornerLeftUpIcon,
   CpuIcon,
   ImagesIcon,
+  InboxIcon,
   ScrollTextIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -2281,6 +2282,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:mailbox",
+    searchTerms: ["mail", "mailbox", "inbox", "questions", "answers", "agents waiting"],
+    title: gt`Open mail`,
+    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/mailbox" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

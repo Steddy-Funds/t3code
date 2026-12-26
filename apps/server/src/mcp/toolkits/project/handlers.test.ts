@@ -17,7 +17,6 @@ import {
   type ProviderOutage,
   type RuntimeMode,
   type ServerProvider,
-  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -34,6 +33,7 @@ import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
 import * as GatewayKeys from "../../../gatewayBudget/GatewayKeys.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import type { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -48,6 +48,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { recordingBudgets } from "../threadBudget/recordingBudgets.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -62,10 +63,8 @@ const clientLaunchHarness = (input: {
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
-  readonly providerInstances?: ServerSettings["providerInstances"];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
-  readonly serverDefaultModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
@@ -83,6 +82,7 @@ const clientLaunchHarness = (input: {
   readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
+  readonly budgets?: Layer.Layer<ThreadBudgets>;
   readonly outage?: (gatewayKey: GatewayKeyName | undefined) => ProviderOutage | undefined;
 }) => {
   const projectId = ProjectId.make("project:client-target");
@@ -90,10 +90,7 @@ const clientLaunchHarness = (input: {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-opus",
   };
-  const projectDefaultModel =
-    input.overrideModel === undefined && input.serverDefaultModel === undefined
-      ? modelSelection
-      : null;
+  const projectDefaultModel = input.overrideModel === undefined ? modelSelection : null;
   const workspaceRoot = input.workspaceRoot ?? "/projects/client-target";
 
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -108,8 +105,6 @@ const clientLaunchHarness = (input: {
     },
     settings: {
       fallbackModelSelection: input.fallbackModel ?? null,
-      ...(input.serverDefaultModel && { defaultModelSelection: input.serverDefaultModel }),
-      ...(input.providerInstances && { providerInstances: input.providerInstances }),
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
@@ -295,6 +290,7 @@ const clientLaunchHarness = (input: {
   const layerDependencies = Layer.mergeAll(
     layerSupport,
     layerWrappedLaunches,
+    input.budgets ?? Layer.empty,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -925,106 +921,6 @@ it.effect("a launch with a model its provider does not advertise creates no thre
   ),
 );
 
-describe("a launch from an instance that names the one its children run on", () => {
-  const driver = ProviderDriverKind.make("claudeAgent");
-  const mine = ProviderInstanceId.make("claudeAgent_mine");
-  const swarm = ProviderInstanceId.make("claudeAgent");
-  const selection = {
-    instanceId: mine,
-    model: "claude-opus",
-    options: [{ id: "effort", value: "high" }],
-  };
-  const providers: ServerProvider[] = [mine, swarm].map((instanceId) => ({
-    instanceId,
-    driver,
-    enabled: true,
-    installed: true,
-    status: "ready",
-    version: null,
-    auth: { status: "authenticated" },
-    checkedAt: "2026-01-01T00:00:00Z",
-    models: [],
-    slashCommands: [],
-    skills: [],
-  }));
-  const instances = (swarmEnabled = true) => ({
-    [mine]: { driver, enabled: true, childrenInstanceId: swarm },
-    [swarm]: { driver, enabled: swarmEnabled },
-  });
-
-  it.effect.each([
-    { from: "a thread on it", caller: true, asked: undefined, defaults: {} },
-    { from: "a thread that asks for it", caller: true, asked: selection, defaults: {} },
-    {
-      from: "a project whose default it is",
-      caller: false,
-      asked: undefined,
-      defaults: { overrideModel: selection },
-    },
-    {
-      from: "a server whose default it is",
-      caller: false,
-      asked: undefined,
-      defaults: { serverDefaultModel: selection },
-    },
-  ])("starts on the named one: $from", ({ caller, asked, defaults }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-        const { projectId, call } = yield* clientLaunchHarness({
-          runtimeModeCeiling: "full-access",
-          launched,
-          providers,
-          providerInstances: instances(),
-          ...defaults,
-          ...(caller && {
-            callerThread: {
-              ...liveThreadShell(ThreadId.make("thread:mine"), {
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                activeRunId: RunId.make("run:mine"),
-              }),
-              providerInstanceId: mine,
-              projectId: ProjectId.make("project:client-target"),
-              modelSelection: selection,
-            },
-          }),
-        });
-        const result = yield* call("t3_thread_launch", {
-          title: "Fix",
-          projectId,
-          ...(asked && { modelSelection: asked }),
-        });
-        expect(result.at(-1)?.result).toMatchObject({ modelSelection: { instanceId: swarm } });
-        expect(launched.map((launch) => launch.modelSelection)).toEqual([
-          { ...selection, instanceId: swarm },
-        ]);
-      }),
-    ),
-  );
-
-  it.effect("starts nothing while the named one is off", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-        const { projectId, call } = yield* clientLaunchHarness({
-          runtimeModeCeiling: "full-access",
-          launched,
-          providers,
-          providerInstances: instances(false),
-          overrideModel: selection,
-        });
-        const result = yield* call("t3_thread_launch", { title: "Fix", projectId });
-        expect(result.at(-1)?.result).toMatchObject({
-          code: "provider_unavailable",
-          message: expect.stringContaining("that instance is turned off for this project"),
-        });
-        expect(launched).toHaveLength(0);
-      }),
-    ),
-  );
-});
-
 describe("a launch on a model that is out", () => {
   const usageLimit: ProviderOutage = {
     kind: "usage_limit",
@@ -1317,6 +1213,49 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
       expect(ids[2]).not.toEqual(ids[0]);
       // Without a key every launch is new.
       expect(ids[3]).not.toEqual(ids[4]);
+    }),
+  ),
+);
+
+it.effect("a launch takes its budget along once, and a refused budget launches nothing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const budgets = recordingBudgets({
+        refuse: ({ input }) => (input.usd === 90 ? "noRoomAbove" : undefined),
+      });
+      const callerThread = liveThreadShell(ThreadId.make("thread:caller"));
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        budgets: budgets.layer,
+        callerThread,
+      });
+      const launch = (input: { readonly usd?: number; readonly clientRequestId: string }) =>
+        call("t3_thread_launch", {
+          title: "Fix",
+          projectId,
+          message: "Fix the bug",
+          ...input,
+        }).pipe(Effect.map((result) => result.at(-1)?.result));
+
+      expect(yield* launch({ usd: 90, clientRequestId: "refused" })).toMatchObject({
+        message: "Only $4.20 is left above. Nothing was started.",
+      });
+      expect(launched).toHaveLength(0);
+
+      yield* launch({ usd: 5, clientRequestId: "given" });
+      yield* launch({ usd: 5, clientRequestId: "given" });
+      yield* launch({ clientRequestId: "none" });
+      expect(launched.map(({ budget }) => budget?.usd)).toEqual([5, undefined, undefined]);
+      expect(launched[1]!.commandId).toBe(launched[0]!.commandId);
+      expect(budgets.calls.slice(1)).toEqual([
+        {
+          method: "first",
+          by: { type: "agent", threadId: callerThread.id },
+          input: { parentThreadId: callerThread.id, usd: 5 },
+        },
+      ]);
     }),
   ),
 );

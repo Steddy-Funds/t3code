@@ -3,6 +3,8 @@ import {
   GatewayKeyName,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
+  LOAD_PAUSE_INTERRUPT_REASON,
+  OrchestrationV2StoredAppThread,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
@@ -17,7 +19,6 @@ import * as Stream from "effect/Stream";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
-import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { openCompletionWakes } from "./NotificationMailbox.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -140,6 +141,7 @@ import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFol
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import * as PurgedThreadUsage from "./purgedThreadUsage.ts";
+import { threadBudgetForShell } from "../budget/threadBudgetForShell.ts";
 import { UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -268,7 +270,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "latestRunCompletedAt"
   | "updatedAt"
   | "limitRecovery"
-  | "loadPause"
+  | "pause"
   | "snoozedUntil"
 > & {
   readonly isOurBudget?: boolean;
@@ -327,7 +329,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
-  | "loadPause"
+  | "pause"
 > &
   Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
@@ -721,6 +723,9 @@ export interface ProjectionUsageThread {
   } | null;
   /** The selected model, for turns recorded before usage carried model ids. */
   readonly model: string | null;
+  readonly isSettled: boolean;
+  readonly isSubagent: boolean;
+  readonly createdAt: string;
 }
 
 /** A thread in a linked environment that a thread here sent work to. */
@@ -731,6 +736,8 @@ export interface ProjectionUsageRemoteThread {
   readonly label: string;
   /** `messaged`: only follow-ups name it, so it may work for another. `moved`: the thread itself. */
   readonly relation: "delegated" | "messaged" | "moved";
+  readonly isOver: boolean;
+  readonly startedAt: string | null;
 }
 
 export interface ProjectionThreadUsageRecords {
@@ -1066,7 +1073,7 @@ export interface ProjectionStoreV2Shape {
    */
   readonly getThreadUsageRecords: (
     threadIds: ReadonlyArray<ThreadId>,
-    options?: { readonly alone?: boolean },
+    options?: { readonly alone?: boolean; readonly costOnly?: boolean },
   ) => Effect.Effect<ProjectionThreadUsageRecords, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
@@ -1181,14 +1188,14 @@ export interface ProjectionStoreV2Shape {
     resultId: TurnItemId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /**
-   * Whether an interrupt reached the run, so it is ending. A load pause interrupts too, but its
-   * work resumes: `ignoreLoadPause` asks whether someone stopped the run. Reads one index entry,
+   * Whether an interrupt reached the run, so it is ending. A pause interrupts too, but its
+   * work resumes: `ignorePause` asks whether someone stopped the run. Reads one index entry,
    * however long the thread is.
    */
   readonly hasRunInterruptRequest: (
     threadId: ThreadId,
     runId: RunId,
-    options?: { readonly ignoreLoadPause?: boolean },
+    options?: { readonly ignorePause?: boolean },
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** One run and node with the run's provider thread, active attempt and provider turn, read together. */
   readonly getRunProviderRecords: (
@@ -1799,7 +1806,6 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     OrchestrationV2ThreadShell,
     | "projectId"
     | "creationSource"
-    | "latestRunCompletedAt"
     | "archivedAt"
     | "snoozedUntil"
     | "snoozedAt"
@@ -1924,7 +1930,7 @@ const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undef
   filters.some((values) => values?.length === 0);
 
 const encodeThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const encodeThreadUpdatedAt = Schema.encodeEffect(
   OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
@@ -2022,7 +2028,7 @@ const decodeForkRunIds = Schema.decodeUnknownEffect(forkRunIdsJson);
 const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
 const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const decodeRunPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema),
@@ -2691,7 +2697,8 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
-    loadPause: projection.thread.loadPause ?? null,
+    pause: projection.thread.pause ?? null,
+    ...threadBudgetForShell(projection.thread),
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -2983,7 +2990,8 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
-    loadPause: input.state.thread.loadPause ?? null,
+    pause: input.state.thread.pause ?? null,
+    ...threadBudgetForShell(input.state.thread),
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -5282,11 +5290,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY continuation.ordinal ASC LIMIT 1
           ), CASE WHEN (
             SELECT status FROM orchestration_v2_projection_runs WHERE run_id = +run_chain.run_id
-          ) = 'failed' THEN (
+          ) IN ('failed', 'interrupted', 'completed', 'cancelled') THEN (
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
-              AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
+              AND COALESCE(
+                json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId'),
+                json_extract(continuation.payload_json, '$.pauseContinuationOfRunId')
+              ) = +run_chain.run_id
             ORDER BY continuation.status = 'cancelled'
               AND json_extract(continuation.payload_json, '$.startedAt') IS NULL,
               continuation.ordinal ASC LIMIT 1
@@ -7142,7 +7153,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             settledOverride: thread.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: thread.limitRecovery ?? null,
-            loadPause: thread.loadPause ?? null,
+            pause: thread.pause ?? null,
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }
@@ -8646,8 +8657,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
           WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'run_interrupt_request' AND status <> 'cancelled'
             ${
-              options?.ignoreLoadPause === true
-                ? sql`AND json_extract(payload_json, '$.message') IS NOT ${LOAD_PAUSE_INTERRUPT_REASON}`
+              options?.ignorePause === true
+                ? sql`AND json_extract(payload_json, '$.pause') IS NOT 1
+                  AND json_extract(payload_json, '$.message') IS NOT ${LOAD_PAUSE_INTERRUPT_REASON}`
                 : sql``
             }
           LIMIT 1`;
@@ -12906,7 +12918,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
                   snoozedUntil: thread.snoozedUntil ?? null,
                   snoozedAt: thread.snoozedAt ?? null,
-                  loadPause: thread.loadPause ?? null,
+                  pause: thread.pause ?? null,
                   status,
                   latestRunId,
                   latestRunRequestedAt:
@@ -13543,6 +13555,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE ${activeListedShellSql}
                   AND (
                     ${mayBeLiveSql}
+                    OR t.thread_id IN (
+                      SELECT budgeted.thread_id
+                      FROM orchestration_v2_projection_threads budgeted
+                      WHERE CASE WHEN json_valid(budgeted.payload_json)
+                        THEN json_extract(budgeted.payload_json, '$.budget.id') END IS NOT NULL
+                    )
                     OR EXISTS (
                       SELECT 1 FROM orchestration_v2_projection_runs r
                       WHERE r.thread_id = t.thread_id
@@ -13643,6 +13661,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               archivedAt: state.thread.archivedAt,
               snoozedUntil: state.thread.snoozedUntil ?? null,
               snoozedAt: state.thread.snoozedAt ?? null,
+              lastVisitedAt: state.thread.lastVisitedAt,
+              ...(state.thread.budget && { budget: state.thread.budget }),
               pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
@@ -13998,9 +14018,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getThreadUsageRecords = Effect.fn("ProjectionStore.getThreadUsageRecords")(function* (
       requested: ReadonlyArray<ThreadId>,
-      options?: { readonly alone?: boolean },
+      options?: { readonly alone?: boolean; readonly costOnly?: boolean },
     ) {
+      if (requested.length === 0)
+        return { threads: new Map(), providerTurns: [], toolCalls: new Map(), remoteThreads: [] };
       const alone = options?.alone === true;
+      const costOnly = options?.costOnly === true;
       const threads = new Map<ThreadId, ProjectionUsageThread>();
       const moved: ProjectionUsageRemoteThread[] = [];
       const launches = alone
@@ -14032,6 +14055,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly moved_environment: string | null;
           readonly moved_thread: string | null;
           readonly moved_label: string | null;
+          readonly is_settled: number;
+          readonly is_subagent: number;
+          readonly created_at: string;
         }>`
           SELECT t.thread_id, t.title,
             json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
@@ -14042,7 +14068,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             json_extract(t.payload_json, '$.handoff.environmentId') AS moved_environment,
             CASE WHEN json_extract(t.payload_json, '$.handoff.state') = 'departed'
               THEN json_extract(t.payload_json, '$.handoff.threadId') END AS moved_thread,
-            json_extract(t.payload_json, '$.handoff.label') AS moved_label
+            json_extract(t.payload_json, '$.handoff.label') AS moved_label,
+            ${PurgedThreadUsage.isSettled(sql)} AS is_settled,
+            json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+              AS is_subagent,
+            t.created_at
           FROM orchestration_v2_projection_threads t
           -- Deleting a thread does not undo what it spent.
           WHERE ${
@@ -14071,6 +14101,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     threadId: ThreadId.make(row.from_thread),
                   },
             model: row.model?.trim() || null,
+            isSettled: row.is_settled === 1,
+            isSubagent: row.is_subagent === 1,
+            createdAt: row.created_at,
           });
           if (row.moved_environment !== null && row.moved_thread !== null)
             moved.push({
@@ -14079,6 +14112,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               threadId: ThreadId.make(row.moved_thread),
               label: row.moved_label ?? row.moved_environment,
               relation: "moved",
+              isOver: false,
+              startedAt: null,
             });
         }
         // A launch names a top-level thread, so each round loads lineages no earlier one did.
@@ -14103,11 +14138,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT turn.provider_turn_id, turn.thread_id, turn.started_at, turn.completed_at,
             json_extract(turn.payload_json, '$.turnTokenUsage') AS usage_json,
             json_extract(turn.payload_json, '$.tokenUsage.promptCacheTtlMs') AS prompt_cache_ttl_ms,
-            ${PurgedThreadUsage.workedUncounted(sql)} AS worked_uncounted
+            ${costOnly ? sql`0` : PurgedThreadUsage.workedUncounted(sql)} AS worked_uncounted
           FROM orchestration_v2_projection_provider_turns turn
           WHERE turn.thread_id IN ${sql.in(threadIds)}
         `,
-        PurgedThreadUsage.toolCallCounts(sql, threadIds),
+        costOnly ? Effect.succeed([]) : PurgedThreadUsage.toolCallCounts(sql, threadIds),
         PurgedThreadUsage.remoteThreads(sql, threadIds),
       ]);
       return {
@@ -14133,6 +14168,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             threadId: ThreadId.make(row.remote_id),
             label: row.label,
             relation: row.delegated === 1 ? ("delegated" as const) : ("messaged" as const),
+            isOver: row.over === 1,
+            startedAt: row.started_at,
           })),
         ],
       } satisfies ProjectionThreadUsageRecords;

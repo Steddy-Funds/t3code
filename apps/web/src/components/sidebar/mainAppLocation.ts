@@ -1,4 +1,5 @@
-import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useMatches, useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
@@ -23,6 +24,9 @@ export function isSidebarUtilityPage(pathname: string) {
   );
 }
 
+const isMailPage = (pathname: string) =>
+  pathname === "/mailbox" || pathname.startsWith("/mailbox/");
+
 // Pages the root route always renders without the app shell, so they are never
 // a page to return to. Other paths seen before auth or on a prompt-link landing
 // are still recorded; they are real app URLs, so returning to one is harmless.
@@ -41,6 +45,8 @@ export function isShellLessPage(pathname: string) {
 const isImporterPage = (pathname: string) => /^\/welcome\/?$/.test(pathname);
 
 let mainAppHref: string | null = null;
+let threadsHref: string | null = null;
+let lastPageWasMail = false;
 interface AppModalReturnLocation {
   readonly href: string;
   readonly historyIndex: number;
@@ -126,7 +132,10 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    lastPageWasMail = isMailPage(pathname);
+    if (isSidebarUtilityPage(pathname)) return;
+    mainAppHref = href;
+    if (!lastPageWasMail) threadsHref = href;
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -151,6 +160,23 @@ export function getAppModalReturnThreadTarget() {
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: mainAppHref ?? "/" });
+}
+
+export function useNavigateToThreads() {
+  const navigate = useNavigate();
+  return () => navigate({ href: threadsHref ?? "/" });
+}
+
+export function useShowsMail() {
+  const here = useMatches({
+    select: (matches) =>
+      matches.some(({ pathname }) => isAppModalPage(pathname))
+        ? null
+        : matches.some(({ pathname }) => isMailPage(pathname)),
+  });
+  const [behindModal, setBehindModal] = useState(() => here ?? lastPageWasMail);
+  if (here !== null && here !== behindModal) setBehindModal(here);
+  return here ?? behindModal;
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

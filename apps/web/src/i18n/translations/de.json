@@ -1454,6 +1454,88 @@
   "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
   "75d7bfffbbe16453": "TalkTo verlassen",
   "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail gesendet"],
+        "other": [["count"], " Mails gesendet"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu senden"],
+        "other": ["Versucht, ", ["count"], " Mails zu senden"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Mails aufgelistet",
+  "3c16b46f6baa45a2": "Versucht, Mails aufzulisten",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail gelesen"],
+        "other": [["count"], " Mails gelesen"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu lesen"],
+        "other": ["Versucht, ", ["count"], " Mails zu lesen"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail beantwortet"],
+        "other": [["count"], " Mails beantwortet"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu beantworten"],
+        "other": ["Versucht, ", ["count"], " Mails zu beantworten"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail zurückgezogen"],
+        "other": [["count"], " Mails zurückgezogen"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zurückzuziehen"],
+        "other": ["Versucht, ", ["count"], " Mails zurückzuziehen"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Schnellaktionen angeboten",
   "bc2470c18eff3d91": "Versucht, Schnellaktionen anzubieten",
   "2fdb19ea67ff5c1b": [
@@ -3716,6 +3798,94 @@
   "f5655e9e3559a718": "Arbeitet",
   "8f87dd57633cf866": "Genehmigung nötig",
   "775c4a4f12684201": "Braucht deine Eingabe",
+  "8cd4abe646d0d310": [["amount"], " drüber"],
+  "9d077fd976b240fa": ["noch ", ["amount"]],
+  "330774e4bcfd5576": ["noch ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " zu spät"],
+  "503fa95dd2751f9f": "Frist vorbei",
+  "ed3604c14baa5c2c": "Budget aufgebraucht",
+  "d9484c96fea5e647": "Über seinem Budget",
+  "e953303d60bd8ffe": "Frist überschritten",
+  "1f952b11dc5bab25": "Vom Budget gestoppt",
+  "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
+  "48e23fa68262519e": "Mit dem Thread darüber gestoppt.",
+  "477f02c1490be56c": ["Gestoppt mit ", ["thread"], "."],
+  "9d1793e9b72e852a": "Frag etwas oder sag, dass er weitermachen soll",
+  "ed3a3a1d8afc1858": "Frag ihn etwas",
+  "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
+  "e885333e4a220d54": [
+    "Gestoppt: ",
+    ["used"],
+    " ausgegeben, ",
+    ["percent"],
+    " % über dem Budget von ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Fällig: ", ["time"], ". Stoppt dann."],
+  "3db58b59e46d5db8": ["Fällig: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["War fällig: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["War fällig: ", ["time"], ". Läuft weiter bis ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " über dem Budget von ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " über dem Budget von ",
+    ["limit"],
+    ". Stoppt bei ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Noch ", ["amount"], " vom Budget von ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Noch ",
+    ["amount"],
+    " vom Budget von ",
+    ["limit"],
+    ". Stoppt bei ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " sind ausgegeben, damit stoppt der Thread."],
+  "cb85ab90322ce999": [["used"], " sind ausgegeben. Damit stoppt der Thread bei ", ["stop"], "."],
+  "a5950b9316b9269b": "Der Thread darüber ist früher fällig.",
+  "fde783b88a186a93": "Das Budget darüber hat dafür keinen Platz.",
+  "6d45bb0f3a3c1a51": "Du kannst dieses Budget nicht ändern.",
+  "ddd28774da5fe2bd": "Der Rechner braucht für Budgets ein neueres T3 Code.",
+  "f335eeb33cd25318": [["machine"], " antwortet nicht. Die Threads dort stoppen von selbst."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " hat keinen Preis und wird nicht mitgezählt."],
+        "other": [["models"], " haben keinen Preis und werden nicht mitgezählt."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Durch ein Budget auf einem anderen Rechner gestoppt",
+  "d997fe276e7293c7": [["thread"], " ist fällig: ", ["time"], ". Später geht es hier nicht."],
+  "e8295413471c68ed": ["Durch ein Budget auf ", ["machine"], " gestoppt"],
+  "559611604b2ed4d5": ["Gestoppt mit ", ["thread"], ", dessen Frist vorbei ist"],
+  "5f4dc8c011839e40": ["Gestoppt mit ", ["thread"], ", dessen Budget aufgebraucht ist"],
+  "f7a09b6f55f03b01": ["Durch das Budget von ", ["thread"], " gestoppt"],
+  "6d6c0a87089cc6f9": [
+    "Nach Fristende (",
+    ["time"],
+    ") gestoppt: ",
+    ["used"],
+    " vom Budget von ",
+    ["limit"],
+    " ausgegeben"
+  ],
+  "3e1620a0ab2b35ba": ["Agent gewarnt: ", ["timeLeft"], ", fällig: ", ["time"]],
+  "99d1120c54a1331f": ["Agent gewarnt: ", ["used"], " von ", ["limit"], " ausgegeben"],
+  "27371e681109dcba": [
+    "Agent gewarnt: ",
+    ["used"],
+    " von ",
+    ["limit"],
+    " ausgegeben, ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Fertig",
   "7648cd8201317d85": "Fehlgeschlagen",
   "cfc3f175863ddf0f": "Gestoppt",
@@ -6100,6 +6270,12 @@
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
+  "852432dcf5037edc": "Mail senden",
+  "10501b2cd3dcfe70": "Mails prüfen",
+  "e167afd759e33c58": "Mails auflisten",
+  "04884b7e5b417233": "Mail lesen",
+  "845e465e5c37631b": "Mail beantworten",
+  "46e5832c32461557": "Mail zurückziehen",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Lizenzeintrag ", ["number"], " ist kein Objekt."],
   "2b05c9878fcc5d2a": ["Lizenzeintrag ", ["number"], " hat eine ungültige Struktur."],
@@ -6661,6 +6837,7 @@
   "9cf217639b7829ef": "Hauptseitenleiste umschalten",
   "5a5871ff4f304d82": ["Hauptseitenleiste umschalten (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "e591f7d67f74fbea": "Mail-Liste",
   "9ca05b5fe661652d": "Refs durchsuchen...",
   "ed84bc1fcb047d58": "Worktree vom Remote starten",
   "abe09be0859888d6": "aktuell",
@@ -6946,6 +7123,7 @@
   "6e63446be265174c": "Issues öffnen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
+  "287377b47ec9a0d7": "Mail öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
@@ -8217,6 +8395,7 @@
     },
     " installieren"
   ],
+  "665cee773c0cc409": "Ein Teil seiner Kosten wird nicht mitgezählt.",
   "4f55be1fe16f685e": "Auf einem anderen Rechner, daher kann der Agent dieses Rechners es nicht lesen. Entferne es oder wechsle zum Senden zurück.",
   "5bbac0e5afeec779": "Aktueller Thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -10835,6 +11014,31 @@
   "bc4f9e0dbf9ed78b": [["item"], " zurückgelegt."],
   "0e88ab9f5175886c": [["item"], " bei ", ["target"], " abgelegt."],
   "01c4c228140e4c4d": [["name"], " verschieben"],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Nicht gespeichert. Versuche es noch einmal.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Ändern."],
+  "b55953735750dab5": "Enter entfernt das Budget.",
+  "7e179aa0daebe56d": "Enter entfernt die Frist.",
+  "d375955c3cebae80": "Gib eine Zeit ein, etwa 20:00, morgen 9:00 oder 3 Stunden.",
+  "612f170cd1d43716": "Dieser Zeitpunkt ist vorbei.",
+  "d274ce8ac3d996e9": ["Fällig: ", ["time"], ". Enter speichert."],
+  "e0021368afe3af3a": "Frist",
+  "bedc6cf70e85288b": "Die Frist ist vorbei. Enter entfernt den Betrag und stoppt den Thread.",
+  "b2b01d5cbb80a81e": "Enter entfernt den Betrag.",
+  "7acc5cde129bdb38": "Gib einen Betrag ein, etwa 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter speichert."],
+  "ca864f0bf9af0c32": [["warning"], " Enter speichert."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " weiterer"],
+        "other": [["count"], " weitere"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Thread-Details",
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "28d123ab4d64cf98": [
@@ -11702,6 +11906,7 @@
   "6420d1b544e25bc0": "Befehle und Änderungen ohne Nachfrage erlauben.",
   "176a04cb74bd9045": "Darf in seiner Sandbox alles, erreicht aber keinen Rechner.",
   "f3e628efe079a3fc": [["organization"], " beschränkt Threads auf ", ["mode"], "."],
+  "71d440181f7ff3a1": "Frist und Budget",
   "d7cb45af5c78b157": "Lokaler Checkout oder Worktree",
   "4a5b2fa42b4f00e5": "Branch und Pull Request",
   "aa3c0b142e86e0b7": "Änderungen",
@@ -13241,6 +13446,183 @@
   "c9cae7bac5f42342": "Mehr laden",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Mir zugewiesene Issues",
+  "eaa940998a964b59": "Beantwortete Mails",
+  "8b47a9633cdfc90e": "Beantwortet",
+  "bd9f449016e9688c": ["Zurückgezogen von ", ["agent"]],
+  "5cd690ed3dbf0105": "Auf deinem Handy beantwortet",
+  "1cf3a866e3da00f6": "In der Desktop-App beantwortet",
+  "13efc633951ba973": "In der Web-App beantwortet",
+  "b38afbf590682e5b": "Erledigt",
+  "6081ff2efec6491e": "Erledigt",
+  "5daa9a144a0994cf": [["agent"], " hat geschrieben"],
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "711b5ef4236cd575": [["agent"], " antworten"],
+  "a2f15000cda4d611": [["agent"], " antworten…"],
+  "472d997acb54860e": "Diese Verbindung kann Mails lesen, aber nicht beantworten",
+  "e3ab2e2511c53475": "Wird gesendet",
+  "fa0a5b9eecf63d72": "Dateien werden noch hochgeladen",
+  "f31917b6fa995267": "Senden",
+  "cd510d9826cff631": "Frage",
+  "cd3b0a50129211f8": ["Geht an ", ["machine"], ", sobald der Rechner wieder da ist"],
+  "ae71490018d87d78": "Ging an den neuen Ort des Threads",
+  "b71e29e3014e6d88": "Das hat niemanden erreicht: Der Thread wurde gelöscht",
+  "0635f8341438f70c": ["Wartet hier, bis ", ["agent"], " nachsieht"],
+  "b54f1f020eab0cbe": "Details zur Anfrage",
+  "7f8c6929439f7ed5": "Extern",
+  "98c079c44da88468": ["nennt sich ", ["name"]],
+  "71afb70242b2766b": "Risiko",
+  "a4a08b77eb4a1229": "Richtlinien für Ausgaben",
+  "cf75cef28f6e1670": "Kommt an",
+  "bc4dbb36f324bf16": ["Noch auf ", ["machine"], ": hier ist kein Platz"],
+  "021fef50c7e57fbe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Bild"],
+        "other": [["count"], " Bilder"]
+      }
+    ]
+  ],
+  "7c8917d2c83215d7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gruppe"],
+        "other": [["count"], " Gruppen"]
+      }
+    ]
+  ],
+  "9eb31446fd7be8ff": "Nicht angekommen",
+  "61a3d1ef248832b0": [["name"], " herunterladen"],
+  "edc466b402d35029": "Nicht angekommen",
+  "8ff27aa69c646f8b": "Konnte nicht geladen werden",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " Frage"],
+        "other": [["answered"], "/", ["count"], " Fragen"]
+      }
+    ]
+  ],
+  "d81bca7296f8b278": "Nichts davon",
+  "b5f87080ee35357e": ["Wähle mindestens ", ["count"]],
+  "65ad422d24f5314e": "Wähle alles Zutreffende",
+  "08ded25461220abe": ["Wähle mindestens ", ["count"], " oder nichts davon."],
+  "cf0f7a25b321a21a": ["Deine Antwort auf „", ["question"], "“"],
+  "d14a3f2d3a50b89b": "Oder schreib eine Antwort…",
+  "c004c3f562f4b092": "Schreib eine Antwort…",
+  "75231e5de78863d0": [["count"], " von ", ["agent"]],
+  "dc39128e395b598d": "Mails, die auf dich warten",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Screenshot"],
+        "other": [["count"], " Screenshots"]
+      }
+    ]
+  ],
+  "f4ce0502b73e35f7": "Fix",
+  "94df02aeba320b1d": [["count"], " Fragen"],
+  "3e6762f90d586d60": "Mail wird geladen",
+  "4d469b3fe2d61e01": {
+    "t": "strong",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " warten"
+    ]
+  },
+  "d3cefa3c951eb2b9": "Wird geschrieben…",
+  "2d975d1454c5c380": "Gesendet",
+  "a698bedbffaa97c1": ["„", ["label"], "“ gesendet"],
+  "d81f4ac87ffbe784": "Das Postfach ist offline",
+  "c899b61965f39f69": "Das Postfach verbindet sich neu",
+  "93e59a2de869c814": "Auf keinem deiner Rechner läuft ein T3 Code mit Postfach. Aktualisiere einen, um Mails zu bekommen.",
+  "30e84c0696a5f8d9": [
+    ["machine"],
+    " braucht eine neuere Version von T3 Code, um deine Mails aufzunehmen."
+  ],
+  "c5d43eebe657e264": "Der Rechner mit dem Postfach",
+  "9eab6ab5ab182768": "Postfach leer",
+  "c7c7f07e4ddbb290": "Noch kein Postfach",
+  "918ec910e93c36af": "Mails konnten nicht geöffnet werden",
+  "dbfbc746335ae5ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist verbunden, aber das Postfach hat nicht geantwortet."
+  ],
+  "7843964187f63ff3": "Rechner mit dem Postfach nicht erreichbar",
+  "790bcd0c15dfc0db": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " antwortet nicht. Prüfe, ob der Rechner online ist, und versuche es erneut."
+  ],
+  "b8f83def5d505f33": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist nicht mit dieser App verbunden. Verbinde den Rechner oder wähle in den Einstellungen einen anderen."
+  ],
+  "81353cccfb7acd83": "Mail",
+  "87f6533b148f5a72": "Mail",
+  "ac4af68920aaa994": "Noch keine beantworteten Mails.",
+  "7733b97bac87289a": "Beantwortete Mails konnten nicht geladen werden.",
+  "46dd1c4eaaa202a0": "Einstellungen öffnen",
+  "95c13ce1ac77056b": [
+    ["machine"],
+    " ist nicht erreichbar. Deine Antwort kommt an, sobald der Rechner wieder da ist."
+  ],
+  "3436a02646a56762": "Diese Mail ist nicht mehr im Postfach",
+  "45d50b3776eed903": "Diese Mail konnte nicht geöffnet werden",
+  "18b1ef0daf7b31df": "Das Postfach hat nicht geantwortet.",
+  "260967cda133a309": "Wird zusammengefasst. Bis dahin steht hier die Nachricht des Agenten.",
+  "a4c443c472b57f99": "Mail oder Threads",
+  "fb026022fd9b1dc6": ["Mail, ", ["count"], " warten"],
+  "0285cd4060a6c1c4": ["Geht weiter, sobald ", ["mailbox"], " wieder da ist."],
+  "ebe3477ac28e88c4": [["machine"], " ist nicht mit ", ["mailbox"], " verknüpft."],
+  "c7ad4361c5498a0a": [
+    ["mailbox"],
+    " akzeptiert die Verknüpfung von ",
+    ["machine"],
+    " nicht mehr."
+  ],
+  "dbaab74eea17a386": [
+    "Die Verknüpfung von ",
+    ["machine"],
+    " zu ",
+    ["mailbox"],
+    " darf nur lesen."
+  ],
+  "81c67441d144d672": [["mailbox"], " braucht eine neuere Version von T3 Code."],
+  "a324005e22f130ed": [
+    "Auf ",
+    ["mailbox"],
+    " nicht mehr vorhanden. Nur der Agent kann erneut senden."
+  ],
+  "234aac66bfaad7f8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 Mail von ", ["machine"], " erreicht ", ["mailbox"], " nicht"],
+        "other": [["count"], " Mails von ", ["machine"], " erreichen ", ["mailbox"], " nicht"]
+      }
+    ]
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Zugriff",
   "11940688ec3a7047": "Verbinden",
@@ -16159,14 +16541,12 @@
   "2f0c483a5aea8b35": "Artwork",
   "e1ade8e1d15f6e0d": "Nightly-Artwork",
   "e37677a15b1dc4dc": "Dev-Artwork",
-  "83e9890e28774019": "Versions-Badge",
   "fa19d6dfe885a810": "Komfortabel",
   "82489df317cb56f7": "Breit",
   "238e97d628be7d44": "Voll",
   "3030dbd27556b44d": "Wie Chat",
   "6e884c1f8bd20472": "Wort",
   "355a2fee28a2a337": "Balken",
-  "9d870d19f23c6721": "Nur integrierte Designs zeigen Artwork, daher zeigt dieses Design das Versions-Badge.",
   "054c67007b708d88": "Nur integrierte Designs zeigen Artwork.",
   "ad0aa38ee9fe8b32": "Wähle, wie Dev- und Nightly-Umgebungen gekennzeichnet werden.",
   "ae855c2abea26b43": "Dev- oder Nightly-Artwork im Kopf der Seitenleiste anzeigen.",
@@ -16261,6 +16641,16 @@
   "c3634a39f8c033a6": "Widerrufen",
   "09ba343962484e0f": "Endpunkt, den QR-Code und URL der Kopplung verwenden",
   "dd89d1ad1667ec1e": ["Seit ", ["duration"], " verbunden"],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Diese Verknüpfung ist abgelaufen, stoppt aber noch ", ["count"], " Thread."],
+        "other": ["Diese Verknüpfung ist abgelaufen, stoppt aber noch ", ["count"], " Threads."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Zuletzt verbunden um ", ["time"]],
   "3590f38baae16865": "Noch nicht verbunden.",
   "6926af8ef81aa40a": "Desktop",
@@ -16596,41 +16986,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " ist deaktiviert, daher können Agenten hier keine weiteren starten."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " existiert nicht mehr, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " existiert nicht mehr, daher können Agenten hier keine weiteren starten."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " bietet nicht an: ",
-    ["models"],
-    ". Nachrichten mit einem dieser Modelle bleiben auf ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Hier gestartete Agenten laufen auf",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " ist nicht installiert oder nicht angemeldet, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " ist deaktiviert, daher bleiben deine Nachrichten auf ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "t3 konnte nicht installiert werden",
   "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
   "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
@@ -16949,7 +17304,41 @@
     ["environment"],
     " von diesem Gerät entfernen?\nDadurch werden Kopplung, Anmeldedaten und zwischengespeicherte Threads hier vergessen. Schalte es stattdessen aus, um es gespeichert zu lassen."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Thread, den ein Budget dort gestoppt hat, läuft in 2 Minuten mit seinen Agenten weiter."
+        ],
+        "other": [
+          ["count"],
+          " Threads, die ein Budget dort gestoppt hat, laufen in 2 Minuten mit ihren Agenten weiter."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Threads hier, die Budgets auf anderen Rechnern gestoppt haben, laufen in 2 Minuten weiter.",
   "9601411b66e0e2a4": "Alle anderen Clients widerrufen?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Thread, den ein Budget auf einem anderen Rechner gestoppt hat, läuft in 2 Minuten mit seinen Agenten weiter."
+        ],
+        "other": [
+          "Bis zu ",
+          ["count"],
+          " Threads, die Budgets auf anderen Rechnern gestoppt haben, laufen in 2 Minuten mit ihren Agenten weiter."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Netzwerkzugriff aktivieren",
   "22bc67cd349cb76e": "Das WSL-Backend konnte nicht aktualisiert werden.",
   "51ea846864fce77a": "WSL-Backend konnte nicht geändert werden",
@@ -18276,7 +18665,6 @@
       "c": "Mehr Infos"
     }
   ],
-  "e2f95efd342f60f1": "Deine Nachrichten hier laufen auf",
   "b98758fde5f1896b": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange T3 Code geöffnet ist.",
   "8f3543ce0f2efc8f": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
   "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
@@ -19662,6 +20050,7 @@
   "388f38e8ab00ab3f": "Threads mit PR behalten",
   "b30df6c651944a20": "Gemergte Threads automatisch erledigen",
   "0b9bf3c26e587da8": "Nach Nutzungslimits fortsetzen",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Bis zum Zurücksetzen der Limits zurückstellen",
   "d5110e041bd41b25": "Optionen zum Zurückstellen",
   "ce4c1599719b5fd0": "Zeilenumbruch",
@@ -21264,6 +21653,11 @@
   "ca8b75a7d7d7ce7e": "Design duplizieren",
   "f2043e87a10cb831": "Design bearbeiten",
   "595bdeefcdc9bf31": "Design-Datei exportieren",
+  "309874a62c9b1564": "Bis dahin erfährt es nur sein Agent. Agenten unter einem Thread melden sich bei diesem Thread.",
+  "8cd50474ddc577b4": "Der Zeit, die er bekommen hat.",
+  "3bd3da478ce50303": "Seine Agenten stoppen mit ihm. Eine Frist ohne Betrag stoppt ihn pünktlich.",
+  "9dc76d2b73ee33f8": "Ab 90 % des Budgets.",
+  "108269e690af714a": [["percent"], " % darüber"],
   "fa7d4ad3c25e571f": "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.",
   "924e03e2b25540c1": "Thread-Details auf Standard zurücksetzen",
   "6376ba05eace0f70": ["Thread-Details: ", ["enabled"], " von ", ["total"], " an"],
@@ -21769,6 +22163,33 @@
   "aba29d437ae25c42": "Präferenzen",
   "6eefc4a4a2fea182": "Code",
   "b35682794f0edef1": "Verbindungen",
+  "5fac5e419e94a519": "Diese Mail ist nicht mehr im Postfach.",
+  "f5f355356878111f": "Diese Mail ist bereits geschlossen.",
+  "198afe5127d6ff6d": "Diese Mail wurde schon beantwortet. Du kannst trotzdem noch etwas schreiben.",
+  "2b33a063653213f9": "Das Postfach hat diese Antwort nicht angenommen.",
+  "649e8e2b8b49244d": "Diese Mail enthält Fragen, sie schließt sich also mit einer Antwort.",
+  "eebcd3c27d5ad8ac": "Das lässt sich nicht mehr rückgängig machen.",
+  "05303e71b9cebafe": "Du hast danach noch einmal geschrieben. Mach zuerst die neuere Nachricht rückgängig.",
+  "4ff8905e63fe9eb5": "Der Rechner mit dem Postfach ist nicht erreichbar.",
+  "5ce9fa24a90f4e04": "Das hat nicht geklappt. Versuche es erneut.",
+  "532d0b25e77cdaf6": ["Wähle bei „", ["question"], "“ mindestens ", ["count"], " oder nichts."],
+  "ca495b7c8e6e3d1f": [
+    "Eine Nachricht fasst höchstens ",
+    ["count"],
+    " Dateien. Sende sie in zwei Teilen."
+  ],
+  "6e5b1baadd95b27b": ["Zwei Dateien heißen „", ["name"], "“. Entferne eine davon."],
+  "d6098471463b3107": "Das ist zu lang für eine Nachricht. Sende es in zwei Teilen.",
+  "a342226d493ca101": "Dieser Server nimmt keine Dateien an.",
+  "d1a544b5c08bbcdd": "Diese Datei ist leer.",
+  "9f08d187cf69c56d": [["agent"], " war schneller"],
+  "b82ebee3ef6fbd2b": "Es wurde nichts gesendet. Lies die neue Nachricht und sende dann erneut.",
+  "7e853af046707486": "Verbindung beim Senden verloren",
+  "4acc7a90ed0463aa": "Diese Mail ist vielleicht schon geschlossen.",
+  "3c0f5314690e24bb": "Deine Antwort ist vielleicht schon angekommen. Steht sie noch im Eingabefeld, sende sie erneut: Sie geht nicht doppelt raus.",
+  "b78789e7942142e6": ["„", ["mail"], "“: nicht gesendet"],
+  "8ed8a113b325f411": ["„", ["name"], "“ konnte nicht angehängt werden"],
+  "840c75e5d83611c3": "Nicht rückgängig gemacht",
   "b9ffed6cd6a28aed": [["label"], "-Konten und -Token"],
   "867dca6444e71536": [["label"], "-Anmeldedaten"],
   "02c2801b9dccd002": "alle lokalen dateien nicht committete änderungen bearbeitet verfolgt ignoriert env build-ausgabe bereinigung aufräumen",
@@ -21790,6 +22211,14 @@
   "fab797610f6e1fe3": "Aufgaben von Agenten in Sandboxes",
   "cd19901ce59764de": "Minuten, die Aufgaben von Agenten auf ein Nutzungslimit warten",
   "c6228500ba1b2b95": "delegate subagent aufgabe agent thread nutzung nutzungslimit kontingent warten start zurücksetzen",
+  "20562fd54d0f30a1": "Mir Bescheid geben bei",
+  "26c47561417b9d4d": "budget geld kosten überschritten hinweis benachrichtigen betrag",
+  "f36733bd0166dfc1": "Mir Bescheid geben bei Verspätung um",
+  "d5e7ebd97537b21d": "budget frist fällig verspätung hinweis benachrichtigen zeit",
+  "a5ff62baaeb2c6e2": "Thread stoppen bei",
+  "2ebcf98274d4a8c1": "budget geld kosten überschritten limit pause stopp betrag",
+  "5e2b7d8dcf10cdfe": "Agent warnen alle",
+  "086eb917555713fa": "budget geld kosten frist warnung agent",
   "07b88f0e514ec75b": "Farbschema",
   "814fc53dfb629524": "darstellung hell dunkel system modus",
   "8892e553d5365d77": "Designs",
@@ -21988,6 +22417,7 @@
   "fe1c1f28d52ecb5c": "Deine Nachrichten",
   "adc905dfed97ca76": "identität unsignierte nachrichten bestätigen signieren thread verlauf",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
+  "c0809d1fb167900a": "Postfach Mail Posteingang Agenten Fragen stellen Antwort Rechner für Mails",
   "e20f0878193be8ee": "hinzufügen koppeln backend host code ssh konfiguration agent tunnel gespeichert t3 connect",
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",
@@ -22079,9 +22509,6 @@
       }
     ]
   ],
-  "2fbd421139ce3c29": "Zurück",
-  "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -24269,6 +24696,11 @@
   "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
   "308d0f4d21435be5": [["target"], " ist in T3 Code nicht online."],
   "8b02d3cdb4d6ac64": "Starte T3 Code dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
+  "308cc6f4ce992c57": [
+    "Die alte Verknüpfung besteht noch auf ",
+    ["label"],
+    ". Widerrufe sie dort unter Einstellungen → Freigabe & Zugriff."
+  ],
   "fa895ba7c209a3e5": [
     "Deine Sitzung auf ",
     {
@@ -24662,6 +25094,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Thread-Budget ", ["count"], "-mal gelesen"],
+        "other": ["Thread-Budget ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Thread-Budget ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Thread-Budget ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Thread-Budget ", ["count"], "-mal festgelegt"],
+        "other": ["Thread-Budget ", ["count"], "-mal festgelegt"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Thread-Budget ", ["count"], "-mal festzulegen"],
+        "other": ["Versucht, das Thread-Budget ", ["count"], "-mal festzulegen"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -25031,7 +25503,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Dieser Thread",
+  "e976825cbf7180e1": ["fällig: ", ["time"]],
+  "23e92e3261917fe3": "App-Aufrufe",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " ausgegeben"
+    ]
+  },
+  "f956e8f432d286ec": "Nach Agent",
+  "f0ebd17721c50a75": [
+    "Frist: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Dieser Thread und alles darunter, ", ["threads"], " Threads"],
   "c6dcb7df47b9a2df": "Cost",
@@ -25432,6 +25936,12 @@
   "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
   "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
   "52fe98fc446f2fc9": "No provider available.",
+  "832789e41f965679": "Ein Rechner, mit dem diese App nicht verbunden ist",
+  "63253bb70c7ccfda": ["Das Postfach auf ", ["machines"], " konnte nicht geändert werden"],
+  "8db7666cfd8bc4cc": "Rechner mit dem Postfach",
+  "8c4766b24b183e3d": ["Mails von ", ["machines"], " gehen woandershin"],
+  "52e04b62c0d20338": ["An ", ["machine"], " senden"],
+  "5831cec892d0a443": "Rechner mit dem Postfach",
   "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
   "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
   "bc766de3278dbb46": "Machine becomes stressed",
@@ -28002,6 +28512,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Threads dort, die ein Budget hier gestoppt hat, laufen in 2 Minuten weiter.",
   "39dbf39462276c85": "Bestätigen…",
   "bf0b3f29084653f0": "sandbox compute rechenleistung docker boat api-schlüssel api key konto anmeldung budget ausgaben obergrenze preis limits verknüpfter rechner genutzt von",
   "6adf51568f767e0a": [
@@ -28069,5 +28580,54 @@
     ["sandboxes"]
   ],
   "05fc5c3ed3d2a693": "Verknüpfte Rechner, die du einschaltest, bekommen Sandboxes von den Anbietern hier, bei denen „Ohne Nachfrage erstellen“ eingeschaltet ist. Auch die Threads, die sie hier starten, bekommen eine, statt im Ordner des Projekts zu arbeiten. Was sie nutzen, zählt zu den Limits oben.",
-  "bb3a49f41b94f7f0": "Jeder Thread in „Auto“ oder „Vollzugriff“ darf dort Sandboxes erstellen, innerhalb der Limits dieses Rechners."
+  "bb3a49f41b94f7f0": "Jeder Thread in „Auto“ oder „Vollzugriff“ darf dort Sandboxes erstellen, innerhalb der Limits dieses Rechners.",
+  "2e32bfb2980fd31a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar"],
+        "other": [["count"], " Kommentare"]
+      }
+    ],
+    " entfernt"
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar bereit"],
+        "other": [["count"], " Kommentare bereit"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " weitere auf ", ["pictures"], " Bildern"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " weitere"],
+  "fa58658dfcbcbcd7": ["Kommentar zu ", ["picture"], " entfernen"],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobil)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Löschen",
+  "9fee73fef652b246": "Kommentare",
+  "ace3070cbeb32e31": "Weniger anzeigen",
+  "ea0d9a9cbc3a7d90": ["Eine Antwort fasst ", ["count"], " Kommentare"],
+  "9475bfea9b21ca0f": "Sende erst diese, dann geht es weiter.",
+  "4ef3c40201d63f7b": "Bilder in dieser Mail",
+  "321e7353f923c889": "Desktop und Mobil",
+  "a43c8b92cce07b72": "Bild schließen",
+  "6acdf49705564f2e": "Vorheriges Bild",
+  "07106e0790c68a7b": "Nächstes Bild",
+  "e38bf1a225138b47": "Dieses Bild ist noch unterwegs.",
+  "7f8ec3c49cccc28e": "Dieses Bild ist nicht angekommen.",
+  "54d6e8d625e8b600": "Auf dem Rechner mit dem Postfach ist kein Platz mehr, daher blieb dieses Bild beim Absender.",
+  "f670159808c7f0d6": "Dieses Bild konnte nicht geladen werden.",
+  "a556ad72af955917": [["title"], " (Mobil)"],
+  "7e2f438f5ae3c81f": ["Pin ", ["number"], " · ", ["title"], " (Desktop)"],
+  "a9b1dbd60e76cde8": ["Pin ", ["number"], " · ", ["title"], " (Mobil)"],
+  "358b6e5030f05082": ["Pin ", ["number"], " · ", ["title"]],
+  "458017c498c3949b": "Kommentar speichern",
+  "a77a0bb59800869a": "Einzeln",
+  "f69f2ecee1f8801b": "Nebeneinander",
+  "3b5027192f9a223a": "Desktop",
+  "8d9ff8d11ae284b7": "Mobil"
 }

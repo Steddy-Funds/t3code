@@ -1095,6 +1095,14 @@ function antigravityQuotaFamily(id: string) {
   return id.includes("argon") ? "argon" : id.includes("carbon") ? "carbon" : "gemini";
 }
 
+const ANTIGRAVITY_METERED_MODEL = /^(gemini|claude|gpt)/;
+
+export function antigravityModelsShareQuota(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (![a, b].every((model) => ANTIGRAVITY_METERED_MODEL.test(model))) return false;
+  return antigravityQuotaFamily(a) === antigravityQuotaFamily(b);
+}
+
 /** Each Antigravity quota blocks only the models it meters. */
 export function antigravityWindowLimitsModel(
   window: Pick<ServerProviderUsageWindow, "id">,
@@ -1103,7 +1111,7 @@ export function antigravityWindowLimitsModel(
   // A hub can prefix model ids, such as "ag/gemini-3.1-pro".
   const base = model?.slice(model.lastIndexOf("/") + 1);
   // An alias such as "fast" may route to either quota, so both hold it back.
-  if (base === undefined || !/^(gemini|claude|gpt)/.test(base)) return true;
+  if (base === undefined || !ANTIGRAVITY_METERED_MODEL.test(base)) return true;
   return antigravityQuotaFamily(window.id) === antigravityQuotaFamily(base);
 }
 

@@ -105,6 +105,7 @@ function isMergeableQueuedRun(
     run.sourcePlanRef === undefined &&
     run.restartContinuationOfRunId === undefined &&
     run.usageLimitContinuationOfRunId === undefined &&
+    run.pauseContinuationOfRunId === undefined &&
     run.manualContinuationOfRunId === undefined &&
     run.steerWhenReadyRunId === undefined &&
     run.outputSchema === undefined &&

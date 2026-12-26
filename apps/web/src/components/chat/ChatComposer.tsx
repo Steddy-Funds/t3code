@@ -94,8 +94,6 @@ import {
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
-import { messageRoute } from "@t3tools/client-runtime/provider-outages";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   lazy,
@@ -260,7 +258,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useQuietThreadShellSelector } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -339,6 +337,7 @@ import {
   type ComposerDispatchMode,
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { stoppedComposerPlaceholder } from "@t3tools/client-runtime/state/threadBudget";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   providerSkillInstructions,
@@ -1137,9 +1136,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (config) => config?.pastedSecretFiles === true,
   );
   const permitted = useAtomValue(serverEnvironment.storePastedSecret.permissionAtom(environmentId));
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const startedByUser = !activeThread || threadStartedByUser(activeThread.source);
-  const composerMessageRoute = messageRoute(serverConfig, activeProjectId, startedByUser);
   const canStorePastedSecrets = canOperateThread && permitted && supportsPastedSecretFiles;
   const storeKey = useAtomCommand(serverEnvironment.storePastedSecret, {
     label: "store pasted secret",
@@ -3222,8 +3218,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const stoppedPlaceholder = useQuietThreadShellSelector(routeThreadRef, (shell) =>
+    shell === null ? null : stoppedComposerPlaceholder(shell.source, m),
+  );
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
+    stoppedPlaceholder === null &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -3422,7 +3422,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         providerSetupInstanceId={providerSetupInstanceId}
         onOpenProviderSetup={onOpenProviderSetup}
         onAddProvider={canAddProvider ? openAddProvider : undefined}
-        messageRoute={composerMessageRoute}
         providerCatalogPending={providerCatalogPending}
         isSendBusy={isSendBusy}
         multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
@@ -5068,7 +5067,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    gt`Ask anything...`
+                    (stoppedPlaceholder ?? gt`Ask anything...`)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -5269,7 +5268,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ??
+                              : (stoppedPlaceholder ??
+                                offeredPromptSuggestion ??
                                 m(
                                   aside ? QUICK_COMPOSER_PLACEHOLDER : DEFAULT_COMPOSER_PLACEHOLDER,
                                 ))

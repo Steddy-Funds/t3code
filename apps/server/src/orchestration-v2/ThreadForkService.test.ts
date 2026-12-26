@@ -6,11 +6,13 @@ import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadPause,
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -133,7 +135,7 @@ const planFork = (
   }).pipe(Effect.provide(ThreadForkService.layer));
 
 it.effect(
-  "resets a fork's pin, pin class, snooze, settle and delegation state but keeps its origin",
+  "resets a fork's pin, pin class, snooze, settle, delegation and budget state but keeps its origin",
   () =>
     Effect.gen(function* () {
       const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
@@ -173,6 +175,20 @@ it.effect(
         historyOrigin: "v1_import",
         linkOrigin,
         tags: ["private", "pin:incident"],
+        budget: {
+          id: ThreadBudgetId.make("budget:source"),
+          startedAt: sourceCreatedAt,
+          changedAt: sourceCreatedAt,
+          offsetUsd: 0,
+          usd: 50,
+          dueAt: null,
+          hard: false,
+          wentOnTo: {},
+          usedUsd: 0,
+          warnedPercent: { usd: 0, due: 0 },
+          linked: [],
+        },
+        budgetsAbove: [],
       };
       const sourceRun = makeSourceRun("completed");
       const result = yield* planFork(sourceRun, {
@@ -192,6 +208,8 @@ it.effect(
       assert.isUndefined(result.targetThread.pullRequests?.[0]?.reviewTarget);
       assert.isUndefined(result.targetThread.delegatedFrom);
       assert.isUndefined(result.targetThread.handoff);
+      assert.isUndefined(result.targetThread.budget);
+      assert.isUndefined(result.targetThread.budgetsAbove);
       assert.equal(result.targetThread.historyOrigin, "v1_import");
       assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
       assert.deepEqual(result.targetThread.tags, ["private"]);
@@ -214,6 +232,37 @@ it.effect(
         runId: sourceRunId,
       });
     }),
+);
+
+const loadCause = {
+  type: "load",
+  id: "episode",
+  at: DateTime.formatIso(snoozedAt),
+  reason: { rule: "load", value: 2, threshold: 1, shareOfLoad: 0.5 },
+  containersPaused: [{ id: "container" }],
+} satisfies OrchestrationV2ThreadPause["causes"][number];
+const budgetCause = {
+  type: "budget",
+  id: "budget",
+  at: DateTime.formatIso(snoozedAt),
+} satisfies OrchestrationV2ThreadPause["causes"][number];
+
+it.effect.each([
+  { name: "load", causes: [loadCause], expected: undefined },
+  {
+    name: "load and a budget",
+    causes: [loadCause, budgetCause],
+    expected: { cutRunId: null, causes: [budgetCause] },
+  },
+])("a fork of a thread paused by $name takes only the budget's pause", ({ causes, expected }) =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const { targetThread } = yield* planFork(sourceRun, {
+      ...makeSourceProjection(sourceRun),
+      thread: { ...makeSourceThread(), pause: { cutRunId: sourceRunId, causes } },
+    });
+    assert.deepEqual(targetThread.pause, expected);
+  }),
 );
 
 it.effect("rejects in-progress and rolled-back fork sources", () =>

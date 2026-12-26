@@ -50,6 +50,9 @@ import type { AgentThreadPlace } from "../mcp/ThreadPlace.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import { UserClock } from "../userClock/UserClock.ts";
+import { type BudgetServices, firstBudget, sentDue } from "../mcp/toolkits/threadBudget/calls.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -185,6 +188,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const random = yield* SecureRandom.SecureRandom;
+  const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
   );
@@ -374,16 +378,22 @@ const make = Effect.gen(function* () {
         input.interactionMode === undefined || input.interactionMode === "inherit"
           ? undefined
           : yield* resolveInteractionMode(parent.thread.interactionMode, input.interactionMode);
+      // One key for the launch there and the record here, so a retry finds both.
+      // Both are scoped to the provider session, as every key a caller passes is:
+      // the forwarder scopes the launch's, and the record's names it.
+      const key = input.clientRequestId ?? (yield* random.uuidV4());
+      const commandId = CommandId.make(
+        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+      );
+      const budget = (yield* threads.hasReceipt(commandId))
+        ? undefined
+        : yield* firstBudget(budgeting, scope, input, "linked");
       const projectId = yield* resolveRemoteProject(
         scope,
         target.environmentId,
         parent.thread.projectId,
         target.projectId,
       );
-      // One key for the launch there and the record here, so a retry finds both.
-      // Both are scoped to the provider session, as every key a caller passes is:
-      // the forwarder scopes the launch's, and the record's names it.
-      const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const localQuotedTask =
         input.quotes !== undefined && input.quotes.length > 0
@@ -420,6 +430,8 @@ const make = Effect.gen(function* () {
             ...(autonomy === "default" ? {} : { autonomy }),
             ...(input.waitForLimit && { waitForLimit: true }),
           },
+          ...(budget && budget.usd !== null && { usd: budget.usd }),
+          ...sentDue(budget?.dueAt),
         });
       const launched = yield* launch(input.place).pipe(
         Effect.catchIf(
@@ -449,9 +461,6 @@ const make = Effect.gen(function* () {
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
-      );
-      const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
       );
       const remoteChild: OrchestrationV2RemoteTaskChild = {
         environmentId: target.environmentId,

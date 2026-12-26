@@ -7,6 +7,7 @@ import {
   type AuthClientSession,
   type AuthEnvironmentScope,
   AuthWebSocketTicketUse,
+  type EnvironmentId,
   RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
@@ -29,6 +30,7 @@ import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
 } from "./EnvironmentAuth.ts";
+import * as LinkStops from "./LinkStops.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
@@ -116,6 +118,7 @@ export class SessionTokenExpiredError extends Schema.TaggedError<SessionTokenExp
     sessionId: AuthSessionId,
     expiresAt: Schema.DateTimeUtc,
     observedAt: Schema.DateTimeUtc,
+    peerLink: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -412,6 +415,8 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      readonly peerEnvironmentId?: EnvironmentId;
+      readonly replacesLinkSessionId?: AuthSessionId;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
@@ -548,19 +553,13 @@ function toClientMetadata(record: {
   };
 }
 
-function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthClientSession {
-  return {
-    ...input,
-    current: false,
-  };
-}
-
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const linkStops = yield* LinkStops.LinkStops;
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -605,6 +604,11 @@ const make = Effect.gen(function* () {
       );
   }
 
+  const toAuthClientSession = (input: Omit<AuthClientSession, "current">): AuthClientSession => {
+    const stoppedThreads = linkStops.stoppedThreads(input.sessionId);
+    return { ...input, current: false, ...(stoppedThreads > 0 && { stoppedThreads }) };
+  };
+
   const emitUpsert = (clientSession: AuthClientSession) =>
     PubSub.publish(changesPubSub, {
       type: "clientUpserted",
@@ -628,7 +632,8 @@ const make = Effect.gen(function* () {
     const connectedSessions = yield* Ref.get(connectedSessionsRef);
     const connected = connectedSessions.has(row.value.sessionId);
     const now = yield* DateTime.now;
-    if (!connected && row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
+    const isExpired = row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds;
+    if (!connected && isExpired && !(yield* authSessions.holdsBudgetLines(sessionId))) {
       return Option.none<AuthClientSession>();
     }
     return Option.some(
@@ -645,6 +650,18 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+
+  yield* linkStops.changed.pipe(
+    Stream.runForEach((sessionId) =>
+      loadActiveSession(sessionId).pipe(
+        Effect.flatMap((session) =>
+          Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
+        ),
+        Effect.catch((error) => Effect.logWarning("auth.stopped-threads-not-sent", { error })),
+      ),
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
 
   const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
     Ref.modify(connectedSessionsRef, (current) => {
@@ -771,6 +788,10 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(input?.peerEnvironmentId ? { peerEnvironmentId: input.peerEnvironmentId } : {}),
+        ...(input?.replacesLinkSessionId
+          ? { replacesLinkSessionId: input.replacesLinkSessionId }
+          : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -914,6 +935,7 @@ const make = Effect.gen(function* () {
           sessionId: claims.sid,
           expiresAt: row.value.expiresAt,
           observedAt,
+          ...(claims.plk === 1 && { peerLink: true as const }),
         });
       }
 
@@ -1358,4 +1380,7 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+export const layer = Layer.effect(SessionStore, make).pipe(
+  Layer.provide(LinkStops.layer),
+  Layer.provideMerge(AuthSessions.layer),
+);

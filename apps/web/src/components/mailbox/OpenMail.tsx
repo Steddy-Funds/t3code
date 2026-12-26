@@ -359,7 +359,7 @@ function MailPage({
                         <div
                           className={cn(
                             "transition-opacity duration-150 motion-reduce:transition-none",
-                            closed && "opacity-60",
+                            closed && closed.how !== "returned" && "opacity-60",
                           )}
                         >
                           <MailBody

@@ -18,6 +18,7 @@ import {
   MailSaidDraft,
   type MailStuck,
   type MailUserMessage,
+  type MailWithdrawRequest,
   mailWriteBackProblem,
   OrchestratorMcpClientRequestId,
   type ThreadId,
@@ -121,6 +122,7 @@ export class MailOutbox extends Context.Service<
     readonly withdraw: (input: {
       readonly caller: MailCaller;
       readonly mailId: MailId;
+      readonly reason?: string;
     }) => Effect.Effect<
       SentMail,
       MailNotFoundError | MailAlreadyClosedError | MailboxUnreachableError | OutboxError
@@ -410,18 +412,19 @@ const make = Effect.gen(function* () {
   const withdrawAs = Effect.fn("MailOutbox.withdrawAs")(function* (
     caller: OutboxCaller,
     mailId: MailId,
+    why: Pick<MailWithdrawRequest, "reason">,
   ) {
     const closeAsWithdrawn = Effect.fnUntraced(function* () {
       const closedAt = yield* nowIso;
       yield* store
-        .close(mailId, { outcome: "withdrawn", closedAt })
+        .close(mailId, { outcome: "withdrawn", closedAt, ...why })
         .pipe(store.change("outbox.withdraw"));
     });
     const atMailbox = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
       const { mailbox, key, deliveredAt } = mail;
       return yield* carriers
         .to(mailbox)
-        .withdraw({ mailId, key })
+        .withdraw({ mailId, key, ...why })
         .pipe(
           Effect.map(({ outcome }) => outcome),
           Effect.catchTags({
@@ -450,8 +453,9 @@ const make = Effect.gen(function* () {
   const withdraw: MailOutbox["Service"]["withdraw"] = Effect.fn("MailOutbox.withdraw")(function* ({
     caller,
     mailId,
+    ...why
   }) {
-    yield* withdrawAs(caller, mailId);
+    yield* withdrawAs(caller, mailId, why);
     return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
   });
 
@@ -471,7 +475,7 @@ const make = Effect.gen(function* () {
       const caller = callerOf(ref);
       const sent = yield* store.requestOf(caller, ref.key).pipe(store.read("outbox.fromT3"));
       if (sent === null) return;
-      yield* withdrawAs(caller, sent.mailId).pipe(
+      yield* withdrawAs(caller, sent.mailId, {}).pipe(
         Effect.catchTags({
           MailAlreadyClosedError: () => Effect.void,
           MailNotFoundError: () => Effect.void,

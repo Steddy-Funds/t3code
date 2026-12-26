@@ -513,13 +513,19 @@ export type MailEnvelope = typeof MailEnvelope.Type;
 export const MailOutcome = Schema.Literals(["answered", "done", "withdrawn", "returned"]);
 export type MailOutcome = typeof MailOutcome.Type;
 
+export const MailWithdrawReason = ShortText;
+
 export const MailClosing = Schema.Union([
   Schema.Struct({
     outcome: Schema.Literal("done"),
     closedAt: IsoDateTime,
     surface: MailSurface,
   }),
-  Schema.Struct({ outcome: Schema.Literal("withdrawn"), closedAt: IsoDateTime }),
+  Schema.Struct({
+    outcome: Schema.Literal("withdrawn"),
+    closedAt: IsoDateTime,
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     outcome: Schema.Literal("returned"),
     closedAt: IsoDateTime,
@@ -1208,7 +1214,10 @@ export const MailAnswersResponse = Schema.Struct({
 });
 export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
-export const MailWithdrawRequest = MailAndKey;
+export const MailWithdrawRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  reason: Schema.optionalKey(MailWithdrawReason),
+});
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });

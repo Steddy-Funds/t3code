@@ -641,6 +641,14 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         message: "This mail is already closed (done).",
       });
 
+      const withdrawn: Array<unknown> = [];
+      const own = yield* harness({
+        outbox: { withdraw: (input) => Effect.sync(() => (withdrawn.push(input), sentMail)) },
+      });
+      const reason = "The check passed on its own.";
+      yield* own.call("t3_mail", { action: "withdraw", mailId, reason });
+      expect(withdrawn).toEqual([{ caller: { origin: "internal", threadId }, mailId, reason }]);
+
       const deleted = yield* harness({ deleted: true });
       for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {
         expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });

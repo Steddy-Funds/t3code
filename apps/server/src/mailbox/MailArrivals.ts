@@ -267,7 +267,7 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   const withdraw: MailArrivals["Service"]["withdraw"] = Effect.fn("MailArrivals.withdraw")(
-    function* ({ mailId, key }) {
+    function* ({ mailId, key, ...why }) {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
@@ -276,7 +276,7 @@ const make = Effect.gen(function* () {
         if (standing.state === "held" || standing.state === "closed") return standing.outcome;
         yield* store.update(
           record,
-          { standing: { state: "closed", outcome: "withdrawn", closedAt: now } },
+          { standing: { state: "closed", outcome: "withdrawn", closedAt: now, ...why } },
           now,
         );
         yield* store.event(mailId, "withdrawn", now);

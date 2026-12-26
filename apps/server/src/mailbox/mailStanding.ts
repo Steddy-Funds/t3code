@@ -4,6 +4,7 @@ import {
   MailMessageId,
   type MailStatus,
   MailSurface,
+  MailWithdrawReason,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -41,7 +42,11 @@ const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
 const Closed = Schema.Union([
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("answered") }),
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("done"), surface: MailSurface }),
-  Schema.Struct({ ...closedAs, outcome: Schema.Literal("withdrawn") }),
+  Schema.Struct({
+    ...closedAs,
+    outcome: Schema.Literal("withdrawn"),
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     ...closedAs,
     outcome: Schema.Literal("returned"),

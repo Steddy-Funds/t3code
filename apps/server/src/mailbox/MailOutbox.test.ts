@@ -461,6 +461,21 @@ describe("who may bring mail and ask for answers", () => {
 });
 
 describe("what an agent sends", () => {
+  it.effect("is taken back with the reason, which the user reads in the mail", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const reason = "The door was painted already.";
+        yield* outbox.withdraw({ caller: agent, mailId: id, reason });
+        const { closing } = yield* desk.mailbox.get({ mailId: id });
+        assert.deepInclude(closing, { outcome: "withdrawn", reason });
+      }),
+    ),
+  );
+
   it.effect("goes once for one request id, stays with its caller and can be taken back", () =>
     onTwoMachines(
       Effect.gen(function* () {

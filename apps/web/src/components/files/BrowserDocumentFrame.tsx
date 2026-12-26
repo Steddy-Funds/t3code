@@ -487,7 +487,7 @@ export function HtmlRenderDocument(props: {
     if (frame.ownerDocument.activeElement !== frame) return;
     const view = frame.ownerDocument.defaultView ?? window;
     if (props.onComposerFill !== undefined) {
-      if (view.navigator.userActivation?.isActive === false) return;
+      if (!view.navigator.userActivation?.isActive) return;
       const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
       if (
         hoverCapable &&
@@ -541,6 +541,7 @@ export function HtmlRenderDocument(props: {
     const onPointerLeave = () => {
       pointerOverFrameRef.current = false;
     };
+    // A frame in a thread pop-out posts to the pop-out's window.
     const view = frame.ownerDocument.defaultView ?? window;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isTrusted && event.key === "Tab") {
@@ -584,7 +585,8 @@ export function HtmlRenderDocument(props: {
         src={src}
         title={props.title}
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-        sandbox="allow-scripts allow-forms"
+        sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}
+        referrerPolicy={isComposerPanel ? "no-referrer" : undefined}
         // Lets a page's video or image viewer take the screen.
         allow={isComposerPanel ? undefined : "fullscreen"}
         loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}

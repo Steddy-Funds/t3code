@@ -517,6 +517,8 @@ describe("HtmlRenderDocument", () => {
     expect(onComposerFill).not.toHaveBeenCalled();
 
     const iframeEl = screen.getByTitle("Schedule panel").element() as HTMLIFrameElement;
+    expect(iframeEl.sandbox.contains("allow-forms")).toBe(false);
+    expect(iframeEl.referrerPolicy).toBe("no-referrer");
     const outer = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const box = iframeEl.getBoundingClientRect();
     const innerX = outer.left + box.left + 40;

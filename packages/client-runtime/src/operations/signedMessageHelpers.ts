@@ -29,7 +29,7 @@ export function resolveMessageSignature(
 ): MessageSignature | undefined {
   if (message.signature !== undefined) return message.signature;
   const requestId = approvalFeedbackRequestId(message.id);
-  if (requestId === null || runtimeRequests === undefined) return undefined;
+  if (requestId === undefined || runtimeRequests === undefined) return undefined;
   return runtimeRequests.find((request) => request.id === requestId)?.signature;
 }
 

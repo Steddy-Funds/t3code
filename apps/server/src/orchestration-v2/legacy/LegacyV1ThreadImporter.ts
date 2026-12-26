@@ -21,6 +21,7 @@ import {
   ThreadPullRequestLink,
   TurnItemId,
 } from "@t3tools/contracts";
+import { stripClientQuoteProofs } from "@t3tools/shared/composerContextReferences";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
@@ -161,7 +162,9 @@ function attachmentsFor(row: LegacyMessageRow) {
 
 function contextFor(row: LegacyMessageRow) {
   if (!row.context_json) return undefined;
-  return Option.getOrUndefined(decodeMessageContext(parseJson(row.context_json)));
+  return stripClientQuoteProofs(
+    Option.getOrUndefined(decodeMessageContext(parseJson(row.context_json))),
+  );
 }
 
 function linkedPullRequestFor(row: LegacyThreadRow) {

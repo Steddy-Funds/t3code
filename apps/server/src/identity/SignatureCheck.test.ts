@@ -63,6 +63,7 @@ const bad: ReadonlyArray<
       },
     },
   ],
+  ["outdated_edit", {}, { previousDate: at(14) }],
   ["outdated_edit", { kind: "edit" }, { previousDate: at(13) }],
   ["file_changed", {}, { files: [{ sha256: "a".repeat(64), name: "notes" }] }],
   ["context_changed", {}, { contextSha256: "a".repeat(64) }],
@@ -311,7 +312,8 @@ it.effect("a missing or failing attachment leaves the row pending for the next r
     const bridge = yield* Check.SignatureAttachBridge;
     const roster = yield* Roster.IdentityRoster;
     yield* clock(10);
-    yield* check.check(yield* signed(a), text);
+    const sig = yield* signed(a);
+    yield* check.check(sig, text);
     yield* roster.pinFirst(a);
     const sql = yield* SqlClient.SqlClient;
     const row = sql`SELECT verdict_is FROM signed_messages`;
@@ -322,6 +324,7 @@ it.effect("a missing or failing attachment leaves the row pending for the next r
     );
     yield* check.recheckUnknown(a.fingerprint).pipe(Effect.result);
     expect(yield* row).toEqual([{ verdict_is: "unknown_key" }]);
+    expect((yield* check.check(sig, text)).verdict.is).toBe("valid");
     yield* bridge.bind(() => Effect.void);
     expect(yield* check.recheckUnknown(a.fingerprint)).toBe(1);
     expect(yield* row).toEqual([{ verdict_is: "valid" }]);
@@ -372,5 +375,56 @@ it.effect("rechecks a missing context against the exact original message revisio
     yield* check.recheckUnknown(a.fingerprint);
     expect(seen[0]?.expectedSignature).toEqual({ ...sig, text, verdict: initial.verdict });
     expect(seen[0]?.signature.verdict).toEqual({ is: "bad", why: "context_changed" });
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each(["before", "after"])(
+  "a pending copy cannot block the actual owner %s pinning",
+  (when) =>
+    Effect.gen(function* () {
+      const a = yield* key("ash");
+      const sig = yield* signed(a);
+      const check = yield* Check.SignatureCheck;
+      const roster = yield* Roster.IdentityRoster;
+      const bridge = yield* Check.SignatureAttachBridge;
+      const sql = yield* SqlClient.SqlClient;
+      yield* bridge.bind(() => Effect.void);
+      yield* clock(14);
+      const copy = { ...sig, statement: { ...sig.statement, id: other } };
+      expect((yield* check.check(copy, text, { expectedMessageId: other })).verdict.is).toBe(
+        "unknown_key",
+      );
+      if (when === "before") expect((yield* check.check(sig, text)).verdict.is).toBe("unknown_key");
+      yield* clock(15);
+      yield* roster.pinFirst(a);
+      yield* check.recheckUnknown(a.fingerprint);
+      expect((yield* check.check(sig, text)).verdict.is).toBe("valid");
+      expect(yield* sql`SELECT message_id FROM signed_messages WHERE verdict_is='valid'`).toEqual([
+        { message_id: sig.statement.id },
+      ]);
+      expect(yield* sql`SELECT verdict_is FROM signed_messages WHERE message_id=${other}`).toEqual([
+        { verdict_is: "bad" },
+      ]);
+    }).pipe(Effect.provide(services)),
+);
+
+it.effect("a verified retry replaces a failed recheck and survives later removal", () =>
+  Effect.gen(function* () {
+    const a = yield* key("ash");
+    const b = yield* key("brook");
+    const sig = yield* signed(b);
+    const check = yield* Check.SignatureCheck;
+    const roster = yield* Roster.IdentityRoster;
+    yield* (yield* Check.SignatureAttachBridge).bind(() => Effect.void);
+    yield* clock(10);
+    yield* roster.pinFirst(a);
+    yield* clock(13);
+    yield* check.check(sig, "altered");
+    yield* roster.append(yield* entry(a, b, 11));
+    yield* check.recheckUnknown(b.fingerprint);
+    expect((yield* check.check(sig, text)).verdict.is).toBe("valid");
+    yield* clock(15);
+    yield* roster.append(yield* entry(a, b, 14, "key-remove"));
+    expect((yield* check.check(sig, text)).verdict.is).toBe("valid");
   }).pipe(Effect.provide(services)),
 );

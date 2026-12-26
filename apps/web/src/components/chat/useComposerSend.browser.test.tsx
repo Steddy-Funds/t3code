@@ -143,6 +143,7 @@ function setup(scenario: Scenario = {}) {
       reviewComments: draft()?.reviewComments ?? [],
       threadContexts: [],
       environmentContexts: [],
+      quoteContexts: [],
       selectedPromptEffort: null,
       selectedModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       multipleModelSelections: null,

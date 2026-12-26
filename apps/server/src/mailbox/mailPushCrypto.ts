@@ -295,6 +295,134 @@ export function decryptWebPushPayload(input: {
   return new Uint8Array(decrypted.subarray(0, end));
 }
 
+function stripInlineMarkdown(text: string): string {
+  let result = text;
+  result = result.replace(/!\[([^\]]*)\]\((?:[^()\s]+|\([^()\s]*\))*\)/g, "$1");
+  result = result.replace(/\[([^\]]+)\]\((?:[^()\s]+|\([^()\s]*\))*\)/g, "$1");
+  result = result.replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1");
+  result = result.replace(/<(https?:\/\/[^>\s]+|mailto:[^>\s]+)>/g, "$1");
+  result = result.replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1");
+  result = result.replace(/\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/g, "$1");
+  result = result.replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "$1");
+  result = result.replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1");
+  result = result.replace(/(?<![\p{L}\p{N}_])___(?=\S)(.+?)(?<=\S)___(?![\p{L}\p{N}_])/gu, "$1");
+  result = result.replace(/(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, "$1");
+  result = result.replace(/(?<![\p{L}\p{N}_])_(?=\S)(.+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, "$1");
+  result = result.replace(/\\([\\`*_{}[\]()#+\-.!~|>])/g, "$1");
+  return result;
+}
+
+function stripLineMarkdown(line: string): string {
+  let sentinel = "\uE000";
+  while (line.includes(sentinel)) {
+    sentinel += "\uE000";
+  }
+  const codes: Array<string> = [];
+  let tokenized = "";
+  let cursor = 0;
+  while (cursor < line.length) {
+    const tickStart = line.indexOf("`", cursor);
+    if (tickStart === -1) {
+      tokenized += line.slice(cursor);
+      break;
+    }
+    let tickEnd = tickStart;
+    while (tickEnd < line.length && line[tickEnd] === "`") {
+      tickEnd += 1;
+    }
+    const fenceLen = tickEnd - tickStart;
+    let search = tickEnd;
+    let closeStart = -1;
+    while (search < line.length) {
+      const idx = line.indexOf("`", search);
+      if (idx === -1) break;
+      let end = idx;
+      while (end < line.length && line[end] === "`") end += 1;
+      if (end - idx === fenceLen) {
+        closeStart = idx;
+        break;
+      }
+      search = end;
+    }
+    if (closeStart === -1) {
+      tokenized += line.slice(cursor, tickEnd);
+      cursor = tickEnd;
+      continue;
+    }
+    tokenized += line.slice(cursor, tickStart);
+    let code = line.slice(tickEnd, closeStart);
+    if (code.length >= 2 && code.startsWith(" ") && code.endsWith(" ") && code.trim().length > 0) {
+      code = code.slice(1, -1);
+    }
+    tokenized += `${sentinel}${codes.length}${sentinel}`;
+    codes.push(code);
+    cursor = closeStart + fenceLen;
+  }
+  let stripped = stripInlineMarkdown(tokenized);
+  for (let i = 0; i < codes.length; i += 1) {
+    stripped = stripped.replace(`${sentinel}${i}${sentinel}`, () => codes[i]!);
+  }
+  return stripped;
+}
+
+export function stripNotificationMarkdown(text: string): string {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const out: Array<string> = [];
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+
+  for (const rawLine of lines) {
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
+    if (fenceChar === null) {
+      if (fenceMatch !== null) {
+        const marker = fenceMatch[1]!;
+        const info = fenceMatch[2]!;
+        if (!(marker[0] === "`" && info.includes("`"))) {
+          fenceChar = marker[0] as "`" | "~";
+          fenceLen = marker.length;
+          continue;
+        }
+      }
+    } else {
+      if (
+        fenceMatch !== null &&
+        fenceMatch[1]![0] === fenceChar &&
+        fenceMatch[1]!.length >= fenceLen &&
+        fenceMatch[2]!.trim() === ""
+      ) {
+        fenceChar = null;
+        fenceLen = 0;
+        continue;
+      }
+      const trimmedCode = rawLine.trim();
+      if (trimmedCode !== "") out.push(trimmedCode);
+      continue;
+    }
+
+    if (/^ {0,3}\[[^\]]+\]:\s+\S+/.test(rawLine)) continue;
+    if (/^ {0,3}(?:[-*_][ \t]*){3,}$/.test(rawLine)) continue;
+    if (/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(rawLine)) continue;
+
+    let line = rawLine;
+    line = line.replace(/^ {0,3}(?:>[ \t]?)+/, "");
+    line = line.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    line = line.replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, "");
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      line = line
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((cell) => cell.trim())
+        .join(" · ");
+    }
+    const cleaned = stripLineMarkdown(line)
+      .replace(/[ \t]{2,}/g, " ")
+      .trim();
+    if (cleaned !== "") out.push(cleaned);
+  }
+  return out.join("\n");
+}
+
 function truncateText(text: string, maxChars: number): string {
   const trimmed = text.trim();
   if (trimmed.length <= maxChars) return trimmed;
@@ -320,6 +448,7 @@ export function buildDeclarativePushPayload(notice: MailNotice, origin: string):
           title,
           ...(currentBody === "" ? {} : { body: currentBody }),
           navigate,
+          tag: notice.mailId,
         },
       }),
       "utf8",

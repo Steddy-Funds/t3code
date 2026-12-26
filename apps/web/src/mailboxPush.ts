@@ -72,6 +72,17 @@ export type MailPushSubscribeOutcome =
   | { readonly status: "unavailable"; readonly reason: MailPushUnavailableReason }
   | { readonly status: "dismissed" };
 
+export type MailPushSyncOutcome =
+  | { readonly status: "synced"; readonly endpoint: string; readonly publicKey: string }
+  | { readonly status: "none" }
+  | { readonly status: "mismatch"; readonly publicKey: string }
+  | { readonly status: "unavailable"; readonly reason: MailPushUnavailableReason };
+
+export interface MailAppBadgeNavigator {
+  readonly setAppBadge?: (contents?: number) => Promise<void>;
+  readonly clearAppBadge?: () => Promise<void>;
+}
+
 interface WindowWithDeclarativePush {
   readonly pushManager?: MailPushManagerLike;
   readonly desktopBridge?: unknown;
@@ -214,6 +225,25 @@ function detectDeviceLabel(
   return undefined;
 }
 
+function buildPushSubscriptionPayload(
+  subscription: MailPushBrowserSubscription,
+  env: MailPushEnvironment,
+): MailPushSubscription | null {
+  const p256dh = subscription.getKey("p256dh");
+  const auth = subscription.getKey("auth");
+  if (p256dh === null || auth === null) return null;
+  const label = detectDeviceLabel(env);
+  return {
+    endpoint: subscription.endpoint,
+    origin: env.origin,
+    keys: {
+      p256dh: bytesToBase64Url(p256dh),
+      auth: Redacted.make(bytesToBase64Url(auth)),
+    },
+    ...(label === undefined ? {} : { label }),
+  };
+}
+
 /** @public */
 export async function getMailPushSubscription(
   env: MailPushEnvironment = readMailPushEnvironment(),
@@ -224,6 +254,65 @@ export async function getMailPushSubscription(
   } catch {
     return null;
   }
+}
+
+/** @public */
+export async function syncExistingMailPushSubscription(input: {
+  readonly getPublicKey: () => Promise<string>;
+  readonly register: (subscription: MailPushSubscription) => Promise<void>;
+  readonly env?: MailPushEnvironment;
+}): Promise<MailPushSyncOutcome> {
+  const env = input.env ?? readMailPushEnvironment();
+  const availability = getMailPushAvailability(env);
+  if (!availability.available) {
+    return { status: "unavailable", reason: availability.reason };
+  }
+  const existing = await getMailPushSubscription(env);
+  if (existing === null) {
+    return { status: "none" };
+  }
+  const publicKey = await input.getPublicKey();
+  const expectedKey = base64UrlToBytes(publicKey);
+  if (!sameApplicationServerKey(existing.options?.applicationServerKey, expectedKey)) {
+    return { status: "mismatch", publicKey };
+  }
+  const payload = buildPushSubscriptionPayload(existing, env);
+  if (payload === null) {
+    return { status: "mismatch", publicKey };
+  }
+  await input.register(payload);
+  return { status: "synced", endpoint: existing.endpoint, publicKey };
+}
+
+/** @public */
+export function syncMailAppBadge(
+  openCount: number,
+  options?: {
+    readonly navigator?: MailAppBadgeNavigator;
+    readonly isDesktopApp?: boolean;
+  },
+): Promise<void> | null {
+  const isDesktopApp =
+    options?.isDesktopApp ??
+    (typeof window !== "undefined" &&
+      (window as Window & WindowWithDeclarativePush).desktopBridge !== undefined);
+  if (isDesktopApp) return null;
+  const nav =
+    options?.navigator ??
+    (typeof navigator !== "undefined" ? (navigator as MailAppBadgeNavigator) : undefined);
+  if (nav === undefined) return null;
+  const count = Math.max(0, Math.trunc(openCount));
+  if (count > 0) {
+    if (typeof nav.setAppBadge !== "function") return null;
+    return Promise.resolve(nav.setAppBadge(count)).catch(() => undefined);
+  }
+  if (typeof nav.clearAppBadge === "function") {
+    return Promise.resolve(nav.clearAppBadge()).catch(() => undefined);
+  }
+  if (typeof nav.setAppBadge === "function") {
+    return Promise.resolve(nav.setAppBadge(0)).catch(() => undefined);
+  }
+  return null;
 }
 
 /** @public */
@@ -271,24 +360,13 @@ export async function subscribeMailPush(input: {
     });
     createdNew = true;
   }
-  const p256dh = subscription.getKey("p256dh");
-  const auth = subscription.getKey("auth");
-  if (p256dh === null || auth === null) {
+  const payload = buildPushSubscriptionPayload(subscription, env);
+  if (payload === null) {
     if (createdNew) {
       await subscription.unsubscribe().catch(() => undefined);
     }
     throw new Error("The browser did not provide push encryption keys.");
   }
-  const label = detectDeviceLabel(env);
-  const payload: MailPushSubscription = {
-    endpoint: subscription.endpoint,
-    origin: env.origin,
-    keys: {
-      p256dh: bytesToBase64Url(p256dh),
-      auth: Redacted.make(bytesToBase64Url(auth)),
-    },
-    ...(label === undefined ? {} : { label }),
-  };
   try {
     await input.register(payload);
   } catch (error) {

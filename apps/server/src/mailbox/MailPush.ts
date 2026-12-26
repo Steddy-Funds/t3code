@@ -1,4 +1,5 @@
 import {
+  AuthSessionId,
   type MailboxError,
   MailboxStorageError,
   type MailId,
@@ -22,6 +23,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import {
   buildDeclarativePushPayload,
   decodeSubscriptionKeys,
@@ -56,8 +58,12 @@ const PushRow = Schema.Struct({
   auth: Schema.String,
   origin: Schema.String,
   label: Schema.NullOr(Schema.String),
+  sessionId: Schema.String,
 });
 const decodePushRows = Schema.decodeUnknownEffect(Schema.Array(PushRow));
+
+const isRetryablePushStatus = (status: number) =>
+  status === 408 || status === 429 || (status >= 500 && status < 600);
 
 export interface MailNotice {
   readonly mailId: MailId;
@@ -72,7 +78,10 @@ export class MailPush extends Context.Service<
   {
     readonly notify: (notice: MailNotice) => Effect.Effect<{ readonly reached: number }>;
     readonly key: Effect.Effect<MailPushKey, MailboxError>;
-    readonly subscribe: (input: MailPushSubscription) => Effect.Effect<void, MailboxError>;
+    readonly subscribe: (
+      sessionId: AuthSessionId,
+      input: MailPushSubscription,
+    ) => Effect.Effect<void, MailboxError>;
     readonly unsubscribe: (input: MailPushUnsubscribeInput) => Effect.Effect<void, MailboxError>;
   }
 >()("t3/mailbox/MailPush") {}
@@ -140,6 +149,7 @@ const make = Effect.fn("MailPush.make")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const authSessions = yield* AuthSessions.AuthSessionRepository;
   const http = yield* HttpClient.HttpClient;
   const keyLock = yield* Semaphore.make(1);
   let cachedKeyPair: VapidKeyPair | null = null;
@@ -151,10 +161,15 @@ const make = Effect.fn("MailPush.make")(function* (
       auth TEXT NOT NULL,
       origin TEXT NOT NULL,
       label TEXT,
+      session_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
   `;
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_push)`;
+  if (!columns.some(({ name }) => name === "session_id")) {
+    yield* sql`ALTER TABLE mailbox_push ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`;
+  }
 
   const ensureKeyPair = keyLock.withPermits(1)(
     Effect.suspend(() => {
@@ -227,15 +242,23 @@ const make = Effect.fn("MailPush.make")(function* (
         if (outcome.status >= 200 && outcome.status < 300) {
           return true;
         }
-        if (outcome.status === 404 || outcome.status === 410) {
-          yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
-          return false;
-        }
         if (outcome.status >= 300 && outcome.status < 400) {
           yield* Effect.logWarning("Mailbox push redirect refused.", {
             host: endpointUrl.hostname,
             status: outcome.status,
           });
+          return false;
+        }
+        if (!isRetryablePushStatus(outcome.status)) {
+          if (outcome.status >= 400 && outcome.status < 500) {
+            yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
+          }
+          if (outcome.status !== 404 && outcome.status !== 410) {
+            yield* Effect.logWarning("Mailbox push delivery refused.", {
+              host: endpointUrl.hostname,
+              status: outcome.status,
+            });
+          }
           return false;
         }
         if (attempt === retryDelays.length) {
@@ -267,8 +290,19 @@ const make = Effect.fn("MailPush.make")(function* (
     Effect.withSpan("MailPush.key"),
   );
 
+  const isSessionActive = Effect.fn("MailPush.isSessionActive")(function* (
+    sessionId: string,
+    now: DateTime.Utc,
+  ) {
+    if (sessionId.length === 0) return false;
+    const found = yield* authSessions.getById({ sessionId: AuthSessionId.make(sessionId) });
+    if (Option.isNone(found)) return false;
+    if (found.value.revokedAt !== null) return false;
+    return found.value.expiresAt.epochMilliseconds > now.epochMilliseconds;
+  });
+
   const subscribe: MailPush["Service"]["subscribe"] = Effect.fn("MailPush.subscribe")(
-    function* (input) {
+    function* (sessionId, input) {
       const origin = parsePushOrigin(input.origin);
       if (origin === null) {
         return yield* new MailboxStorageError({ operation: "push.subscribe" });
@@ -283,23 +317,34 @@ const make = Effect.fn("MailPush.make")(function* (
         .pipe(Effect.mapError(storageError("push.subscribe")));
       const now = DateTime.formatIso(yield* DateTime.now);
       yield* sql`
-        INSERT INTO mailbox_push (endpoint, p256dh, auth, origin, label, created_at, updated_at)
-        VALUES (
-          ${input.endpoint},
-          ${input.keys.p256dh},
-          ${auth},
-          ${origin},
-          ${input.label ?? null},
-          ${now},
-          ${now}
-        )
-        ON CONFLICT (endpoint) DO UPDATE SET
-          p256dh = excluded.p256dh,
-          auth = excluded.auth,
-          origin = excluded.origin,
-          label = excluded.label,
-          updated_at = excluded.updated_at
-      `.pipe(Effect.mapError(storageError("push.subscribe")));
+      INSERT INTO mailbox_push (
+        endpoint,
+        p256dh,
+        auth,
+        origin,
+        label,
+        session_id,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        ${input.endpoint},
+        ${input.keys.p256dh},
+        ${auth},
+        ${origin},
+        ${input.label ?? null},
+        ${sessionId},
+        ${now},
+        ${now}
+      )
+      ON CONFLICT (endpoint) DO UPDATE SET
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        origin = excluded.origin,
+        label = excluded.label,
+        session_id = excluded.session_id,
+        updated_at = excluded.updated_at
+    `.pipe(Effect.mapError(storageError("push.subscribe")));
     },
   );
 
@@ -312,7 +357,7 @@ const make = Effect.fn("MailPush.make")(function* (
   const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (notice) {
     return yield* Effect.gen(function* () {
       const rawRows = yield* sql`
-        SELECT endpoint, p256dh, auth, origin, label
+        SELECT endpoint, p256dh, auth, origin, label, session_id AS "sessionId"
         FROM mailbox_push
         ORDER BY created_at
       `;
@@ -320,9 +365,21 @@ const make = Effect.fn("MailPush.make")(function* (
       if (rows.length === 0) {
         return { reached: 0 };
       }
+      const now = yield* DateTime.now;
+      const activeRows: Array<typeof PushRow.Type> = [];
+      for (const row of rows) {
+        if (yield* isSessionActive(row.sessionId, now)) {
+          activeRows.push(row);
+        } else {
+          yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
+        }
+      }
+      if (activeRows.length === 0) {
+        return { reached: 0 };
+      }
       const keyPair = yield* ensureKeyPair;
       const results = yield* Effect.forEach(
-        rows,
+        activeRows,
         (row) =>
           deliverOne(row, notice, keyPair).pipe(Effect.catchDefect(() => Effect.succeed(false))),
         { concurrency: NOTIFY_CONCURRENCY },
@@ -351,7 +408,7 @@ export const layerWithOptions = (options?: MailPushOptions) => {
   const retryDelays = options?.retryDelays ?? DEFAULT_RETRY_DELAYS;
   const sleep = options?.sleep ?? Effect.sleep;
   return Layer.effect(MailPush, make(transport, retryDelays, sleep)).pipe(
-    Layer.provide(transport.layerClient),
+    Layer.provide(Layer.mergeAll(transport.layerClient, AuthSessions.layer)),
   );
 };
 

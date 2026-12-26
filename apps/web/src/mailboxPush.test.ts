@@ -11,6 +11,8 @@ import {
   bytesToBase64Url,
   getMailPushAvailability,
   subscribeMailPush,
+  syncExistingMailPushSubscription,
+  syncMailAppBadge,
   unsubscribeMailPush,
   type MailPushBrowserSubscription,
   type MailPushEnvironment,
@@ -264,6 +266,120 @@ describe("subscribeMailPush and unsubscribeMailPush", () => {
     expect(unregister).toHaveBeenCalledWith({
       endpoint: "https://web.push.apple.com/QTestSubscription",
     });
+  });
+});
+
+describe("syncExistingMailPushSubscription", () => {
+  it("re-registers when the existing browser subscription matches the server VAPID key", async () => {
+    const existing = makeSubscription();
+    const register = vi.fn(async () => undefined);
+    const env = makeEnv({
+      notificationPermission: "granted",
+      pushManager: {
+        getSubscription: vi.fn(async () => existing),
+        subscribe: vi.fn(async () => existing),
+      },
+    });
+
+    const outcome = await syncExistingMailPushSubscription({
+      getPublicKey: async () => SAMPLE_VAPID_KEY,
+      register,
+      env,
+    });
+    expect(outcome).toEqual({
+      status: "synced",
+      endpoint: "https://web.push.apple.com/QTestSubscription",
+      publicKey: SAMPLE_VAPID_KEY,
+    });
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]?.[0].origin).toBe("https://steddy-compute.tail.ts.net");
+  });
+
+  it("reports mismatch and skips registration when the browser key differs or is absent", async () => {
+    for (const applicationServerKey of [base64UrlToBytes(OTHER_VAPID_KEY).buffer, null]) {
+      const existing = makeSubscription({ applicationServerKey });
+      const register = vi.fn(async () => undefined);
+      const env = makeEnv({
+        notificationPermission: "granted",
+        pushManager: {
+          getSubscription: vi.fn(async () => existing),
+          subscribe: vi.fn(async () => existing),
+        },
+      });
+
+      const outcome = await syncExistingMailPushSubscription({
+        getPublicKey: async () => SAMPLE_VAPID_KEY,
+        register,
+        env,
+      });
+      expect(outcome).toEqual({ status: "mismatch", publicKey: SAMPLE_VAPID_KEY });
+      expect(register).not.toHaveBeenCalled();
+    }
+  });
+
+  it("skips server calls when there is no browser subscription or push is unavailable", async () => {
+    const getPublicKey = vi.fn(async () => SAMPLE_VAPID_KEY);
+    const register = vi.fn(async () => undefined);
+
+    expect(
+      await syncExistingMailPushSubscription({
+        getPublicKey,
+        register,
+        env: makeEnv(),
+      }),
+    ).toEqual({ status: "none" });
+    expect(
+      await syncExistingMailPushSubscription({
+        getPublicKey,
+        register,
+        env: makeEnv({ isDesktopApp: true }),
+      }),
+    ).toEqual({ status: "unavailable", reason: "unsupported" });
+    expect(getPublicKey).not.toHaveBeenCalled();
+    expect(register).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncMailAppBadge", () => {
+  it("sets the app badge to the open count and clears it at zero", async () => {
+    const setAppBadge = vi.fn(async () => undefined);
+    const clearAppBadge = vi.fn(async () => undefined);
+    const badgeNav = { setAppBadge, clearAppBadge };
+
+    await syncMailAppBadge(3, { navigator: badgeNav, isDesktopApp: false });
+    await syncMailAppBadge(1, { navigator: badgeNav, isDesktopApp: false });
+    await syncMailAppBadge(0, { navigator: badgeNav, isDesktopApp: false });
+
+    expect(setAppBadge.mock.calls).toEqual([[3], [1]]);
+    expect(clearAppBadge).toHaveBeenCalledTimes(1);
+  });
+
+  it("no-ops inside the desktop app or when the badging API is missing", () => {
+    const setAppBadge = vi.fn(async () => undefined);
+    const clearAppBadge = vi.fn(async () => undefined);
+
+    expect(
+      syncMailAppBadge(2, { navigator: { setAppBadge, clearAppBadge }, isDesktopApp: true }),
+    ).toBeNull();
+    expect(syncMailAppBadge(2, { navigator: {}, isDesktopApp: false })).toBeNull();
+    expect(setAppBadge).not.toHaveBeenCalled();
+    expect(clearAppBadge).not.toHaveBeenCalled();
+  });
+
+  it("swallows rejected badging calls cleanly", async () => {
+    const setAppBadge = vi.fn(async () => {
+      throw new Error("not installed");
+    });
+    const clearAppBadge = vi.fn(async () => {
+      throw new Error("not installed");
+    });
+
+    await expect(
+      syncMailAppBadge(2, { navigator: { setAppBadge, clearAppBadge }, isDesktopApp: false }),
+    ).resolves.toBeUndefined();
+    await expect(
+      syncMailAppBadge(0, { navigator: { setAppBadge, clearAppBadge }, isDesktopApp: false }),
+    ).resolves.toBeUndefined();
   });
 });
 

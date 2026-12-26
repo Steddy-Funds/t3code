@@ -1,4 +1,9 @@
-import type { MailPushSubscription, MailPushUnsubscribeInput } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type MailPushSubscription,
+  type MailPushUnsubscribeInput,
+} from "@t3tools/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -10,27 +15,38 @@ import {
   type MailPushBrowserSubscription,
   type MailPushEnvironment,
 } from "../../mailboxPush";
+import { startMailboxPushSync } from "../../mailboxPushSync";
+import type { MailboxState } from "../../state/mailbox";
 import { MailPushSettingControl } from "./MailPushSetting";
 
 const SAMPLE_VAPID_KEY = bytesToBase64Url(new Uint8Array(65).fill(4).buffer);
+const OTHER_VAPID_KEY = bytesToBase64Url(new Uint8Array(65).fill(7).buffer);
 const SAMPLE_P256DH = new Uint8Array(65).fill(9).buffer;
 const SAMPLE_AUTH = new Uint8Array(16).fill(3).buffer;
 
-function makeEnv(overrides?: Partial<MailPushEnvironment>): {
+function makeBrowserSubscription(
+  applicationServerKey: ArrayBuffer | null = base64UrlToBytes(SAMPLE_VAPID_KEY).buffer,
+  onUnsubscribe?: () => void,
+): MailPushBrowserSubscription {
+  return {
+    endpoint: "https://web.push.apple.com/QBrowserTest1",
+    options: { applicationServerKey },
+    getKey: (name) => (name === "p256dh" ? SAMPLE_P256DH : SAMPLE_AUTH),
+    unsubscribe: async () => {
+      onUnsubscribe?.();
+      return true;
+    },
+  };
+}
+
+function makeEnv(
+  overrides?: Partial<MailPushEnvironment>,
+  initialSubscription: MailPushBrowserSubscription | null = null,
+): {
   readonly env: MailPushEnvironment;
   readonly getActiveSubscription: () => MailPushBrowserSubscription | null;
 } {
-  let activeSubscription: MailPushBrowserSubscription | null = null;
-  const makeBrowserSubscription = (): MailPushBrowserSubscription => ({
-    endpoint: "https://web.push.apple.com/QBrowserTest1",
-    options: { applicationServerKey: base64UrlToBytes(SAMPLE_VAPID_KEY).buffer },
-    getKey: (name) => (name === "p256dh" ? SAMPLE_P256DH : SAMPLE_AUTH),
-    unsubscribe: async () => {
-      activeSubscription = null;
-      return true;
-    },
-  });
-
+  let activeSubscription: MailPushBrowserSubscription | null = initialSubscription;
   const env: MailPushEnvironment = {
     isSecureContext: true,
     protocol: "https:",
@@ -44,7 +60,12 @@ function makeEnv(overrides?: Partial<MailPushEnvironment>): {
     pushManager: {
       getSubscription: async () => activeSubscription,
       subscribe: async () => {
-        activeSubscription = makeBrowserSubscription();
+        activeSubscription = makeBrowserSubscription(
+          base64UrlToBytes(SAMPLE_VAPID_KEY).buffer,
+          () => {
+            activeSubscription = null;
+          },
+        );
         return activeSubscription;
       },
     },
@@ -170,5 +191,150 @@ describe("MailPushSetting", () => {
     await expect.element(toggle).not.toBeChecked();
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Push endpoint refused");
     expect(getActiveSubscription()).toBeNull();
+  });
+
+  it("shows off without registering when the browser subscription belongs to another mailbox key", async () => {
+    const existing = makeBrowserSubscription(base64UrlToBytes(OTHER_VAPID_KEY).buffer);
+    const { env } = makeEnv({ notificationPermission: "granted" }, existing);
+    const register = vi.fn(async () => undefined);
+
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-other"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={register}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
+
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("re-registers a matching browser subscription on mount and shows on only after register succeeds", async () => {
+    const existing = makeBrowserSubscription(base64UrlToBytes(SAMPLE_VAPID_KEY).buffer);
+    const { env } = makeEnv({ notificationPermission: "granted" }, existing);
+    let resolveRegister!: () => void;
+    const register = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRegister = resolve;
+        }),
+    );
+
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-match"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={register}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
+
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    await expect.element(toggle).not.toBeChecked();
+
+    resolveRegister();
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).toBeChecked();
+  });
+
+  it("stays off on mount when re-registering a matching browser subscription fails", async () => {
+    const existing = makeBrowserSubscription(base64UrlToBytes(SAMPLE_VAPID_KEY).buffer);
+    const { env } = makeEnv({ notificationPermission: "granted" }, existing);
+    const register = vi.fn(async () => {
+      throw new Error("server unavailable");
+    });
+
+    await using screen = await render(
+      <MailPushSettingControl
+        canOperate
+        hasEnvironment
+        cacheKey="env-fail"
+        getPublicKey={async () => SAMPLE_VAPID_KEY}
+        register={register}
+        unregister={async () => undefined}
+        env={env}
+      />,
+    );
+
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startMailboxPushSync", () => {
+  it("updates the app badge with open counts and re-registers on app open and session replacement", async () => {
+    const envId = EnvironmentId.make("env-mailbox");
+    const registry = AtomRegistry.make();
+    const readyState = (open: number): MailboxState => ({
+      state: "ready",
+      environmentId: envId,
+      name: "Studio",
+      away: null,
+      view: {
+        now: "2026-12-26T00:00:00.000Z",
+        mails: [],
+        counts: { open, incoming: 0 },
+        closedRevision: 0,
+        stuck: [],
+        icons: {},
+      },
+    });
+    const stateAtom = Atom.make<MailboxState>({ state: "loading" });
+    const envIdAtom = Atom.make<EnvironmentId | null>(envId);
+    const phaseAtom = Atom.make<string | null>("connected");
+    const sessionAtom = Atom.make<{ readonly sessionId: string | null; readonly canSync: boolean }>(
+      {
+        sessionId: "sess-1",
+        canSync: true,
+      },
+    );
+    const setAppBadge = vi.fn(async () => undefined);
+    const clearAppBadge = vi.fn(async () => undefined);
+    const register = vi.fn(async () => undefined);
+    const existing = makeBrowserSubscription(base64UrlToBytes(SAMPLE_VAPID_KEY).buffer);
+    const { env } = makeEnv({ notificationPermission: "granted" }, existing);
+
+    const stop = startMailboxPushSync(registry, {
+      mailboxStateAtom: stateAtom,
+      mailboxEnvironmentIdAtom: envIdAtom,
+      connectionPhaseAtom: () => phaseAtom,
+      sessionAtom: () => sessionAtom,
+      getEnvironment: () => env,
+      badge: { navigator: { setAppBadge, clearAppBadge }, isDesktopApp: false },
+      getPublicKey: async () => SAMPLE_VAPID_KEY,
+      register,
+    });
+
+    try {
+      await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+      expect(setAppBadge).not.toHaveBeenCalled();
+
+      registry.set(stateAtom, readyState(2));
+      expect(setAppBadge).toHaveBeenCalledWith(2);
+
+      registry.set(stateAtom, readyState(1));
+      expect(setAppBadge).toHaveBeenCalledWith(1);
+
+      registry.set(stateAtom, readyState(0));
+      expect(clearAppBadge).toHaveBeenCalledTimes(1);
+
+      registry.set(sessionAtom, { sessionId: "sess-2", canSync: true });
+      await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+    } finally {
+      stop();
+    }
   });
 });

@@ -7,25 +7,46 @@ import * as NodePath from "node:path";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { MailId, MailPushSubscription } from "@t3tools/contracts";
+import { AuthSessionId, EnvironmentId, MailId, MailPushSubscription } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient } from "effect/http";
 import { describe, expect } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as MailArrivals from "./MailArrivals.ts";
+import * as Mailbox from "./Mailbox.ts";
+import {
+  at,
+  envelopeOf,
+  key,
+  layerMachine,
+  mailId,
+  messageIdOf,
+  overLink,
+  says,
+  setTime,
+  untilMailIs,
+  words,
+} from "./Mailbox.testkit.ts";
+import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
 import {
   buildDeclarativePushPayload,
   decryptWebPushPayload,
   encryptWebPushPayload,
+  stripNotificationMarkdown,
   verifyVapidAuthorization,
 } from "./mailPushCrypto.ts";
 import {
@@ -33,6 +54,10 @@ import {
   makePushTransport,
   parsePushEndpoint,
 } from "./mailPushEndpoint.ts";
+import * as MailScreener from "./MailScreener.ts";
+import * as MailStore from "./MailStore.ts";
+import * as MailWriter from "./MailWriter.ts";
+import * as OutboxStore from "./OutboxStore.ts";
 
 const FIXTURES_DIR = NodePath.resolve(import.meta.dirname, "../peer/fixtures");
 const LOCALHOST_CERT = NodeFS.readFileSync(NodePath.join(FIXTURES_DIR, "localhost-cert.pem"));
@@ -122,14 +147,25 @@ const startLocalPushService = (
       }),
   );
 
-const layerPushDeps = () =>
-  Layer.mergeAll(
-    SqlitePersistence.layerMemory,
-    ServerSecretStore.layer.pipe(
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-push-test-" })),
-      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
-    ),
+const layerPushDeps = () => {
+  const base = Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer);
+  const config = ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-push-test-" }).pipe(
+    Layer.provide(base),
   );
+  const persistence = SqlitePersistence.layerMemory;
+  const secrets = ServerSecretStore.layer.pipe(Layer.provide(config), Layer.provide(base));
+  const environment = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("test-mail-push-environment")),
+  });
+  const sessions = SessionStore.layer.pipe(
+    Layer.provide(persistence),
+    Layer.provide(secrets),
+    Layer.provide(environment),
+    Layer.provide(config),
+    Layer.provide(base),
+  );
+  return Layer.mergeAll(persistence, secrets, sessions);
+};
 
 const SAMPLE_MAIL_ID = MailId.make("11111111-2222-4333-8444-555555555555");
 
@@ -183,6 +219,35 @@ describe("MailPushSubscription origin contract", () => {
     ]) {
       expect(() => decode({ ...base, origin }), `expected ${origin} to fail`).toThrow();
     }
+  });
+});
+
+describe("stripNotificationMarkdown", () => {
+  it("strips Markdown formatting while preserving inline code content and snake_case identifiers", () => {
+    expect(
+      stripNotificationMarkdown(
+        [
+          "## Ship **v1.11** to [staging](https://example.com/a_(b))",
+          "",
+          "> Check `auth_sessions` and **run `a *b* c`** before _deploy_ ~~now~~",
+          "",
+          "- Keep snake_case_name and 3 * 4 = 12",
+          "- ![chart](https://example.com/c.png) ready",
+          "",
+          "```ts",
+          "const ok = true;",
+          "```",
+        ].join("\n"),
+      ),
+    ).toBe(
+      [
+        "Ship v1.11 to staging",
+        "Check auth_sessions and run a *b* c before deploy now",
+        "Keep snake_case_name and 3 * 4 = 12",
+        "chart ready",
+        "const ok = true;",
+      ].join("\n"),
+    );
   });
 });
 
@@ -265,7 +330,9 @@ describe("A4 push endpoint allowlist and SSRF guard", () => {
   it.effect("refuses private and non-push-service subscriptions in production MailPush.layer", () =>
     Effect.gen(function* () {
       const push = yield* MailPush.MailPush;
+      const sessions = yield* SessionStore.SessionStore;
       const sql = yield* SqlClient.SqlClient;
+      const session = yield* sessions.issue({ subject: "owner" });
       const sub = makeSubscriber();
 
       for (const endpoint of [
@@ -275,7 +342,7 @@ describe("A4 push endpoint allowlist and SSRF guard", () => {
         "https://example.com/push",
       ]) {
         const error = yield* Effect.flip(
-          push.subscribe({
+          push.subscribe(session.sessionId, {
             endpoint,
             origin: "https://app.t3.codes",
             keys: { p256dh: sub.p256dh, auth: Redacted.make(sub.auth) },
@@ -308,7 +375,7 @@ describe("A4 push endpoint allowlist and SSRF guard", () => {
 
 describe("MailPush service end-to-end against localhost HTTPS push service", () => {
   it.effect(
-    "persists VAPID keys across restarts and delivers encrypted declarative push payloads",
+    "persists VAPID keys across restarts and delivers encrypted declarative push payloads with tag",
     () =>
       Effect.gen(function* () {
         const received: Array<CapturedPushRequest> = [];
@@ -318,6 +385,9 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         });
 
         const deps = yield* Layer.build(layerPushDeps());
+        const sessions = Context.get(deps, SessionStore.SessionStore);
+        const session1 = yield* sessions.issue({ subject: "phone-1" });
+        const session2 = yield* sessions.issue({ subject: "phone-2" });
         const pushLayer = MailPush.layerWithOptions({
           transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
         });
@@ -340,19 +410,19 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         const endpoint1 = `https://127.0.0.1:${server.port}/sub/phone-1`;
         const endpoint2 = `https://127.0.0.1:${server.port}/sub/phone-2`;
 
-        yield* restartedInstance.subscribe({
+        yield* restartedInstance.subscribe(session1.sessionId, {
           endpoint: endpoint1,
           origin: "https://box.tail1234.ts.net:443",
           keys: { p256dh: phone1.p256dh, auth: Redacted.make(phone1.auth) },
           label: "iPhone",
         });
-        yield* restartedInstance.subscribe({
+        yield* restartedInstance.subscribe(session1.sessionId, {
           endpoint: endpoint1,
           origin: "https://box.tail1234.ts.net",
           keys: { p256dh: phone1Updated.p256dh, auth: Redacted.make(phone1Updated.auth) },
           label: "iPhone 16",
         });
-        yield* restartedInstance.subscribe({
+        yield* restartedInstance.subscribe(session2.sessionId, {
           endpoint: endpoint2,
           origin: "https://app.t3.codes:8443",
           keys: { p256dh: phone2.p256dh, auth: Redacted.make(phone2.auth) },
@@ -427,6 +497,7 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
             title: "Ship v1.11 to staging?",
             body: "Two checks passed and one question waits for you.",
             navigate: `https://box.tail1234.ts.net/mailbox/${SAMPLE_MAIL_ID}`,
+            tag: SAMPLE_MAIL_ID,
           },
         });
         expect(decrypted2.notification.navigate).toBe(
@@ -442,10 +513,11 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
               "https://box.tail1234.ts.net",
             ),
           ),
-        ) as { readonly notification: { readonly navigate: string } };
+        ) as { readonly notification: { readonly navigate: string; readonly tag: string } };
         expect(encodedPayload.notification.navigate).toBe(
           "https://box.tail1234.ts.net/mailbox/mail%2Fwith%20space%261",
         );
+        expect(encodedPayload.notification.tag).toBe("mail/with space&1");
         const hugeEscaped = buildDeclarativePushPayload(
           sampleNotice({ message: "\u0001".repeat(600) }),
           "https://box.tail1234.ts.net",
@@ -459,6 +531,7 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         expect(Object.keys(decrypted1.notification).toSorted()).toEqual([
           "body",
           "navigate",
+          "tag",
           "title",
         ]);
 
@@ -473,15 +546,184 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
   );
 
   it.effect(
-    "removes 404 and 410 subscriptions immediately without retrying and refuses redirects",
+    "stops delivery and deletes rows when sessions are revoked via revoke, revokeByProofKey, or revokeAllExcept",
+    () =>
+      Effect.gen(function* () {
+        const hits: Array<string> = [];
+        const server = yield* startLocalPushService((req) => {
+          hits.push(req.path);
+          return { status: 201 };
+        });
+
+        const deps = yield* Layer.build(layerPushDeps());
+        const sessions = Context.get(deps, SessionStore.SessionStore);
+        const sql = Context.get(deps, SqlClient.SqlClient);
+        const push = Context.get(
+          yield* Layer.build(
+            MailPush.layerWithOptions({
+              transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
+            }).pipe(Layer.provide(Layer.succeedContext(deps))),
+          ),
+          MailPush.MailPush,
+        );
+
+        const subscribeDevice = (sessionId: AuthSessionId, path: string) => {
+          const sub = makeSubscriber();
+          return push.subscribe(sessionId, {
+            endpoint: `https://127.0.0.1:${server.port}${path}`,
+            origin: "https://box.tail1234.ts.net",
+            keys: { p256dh: sub.p256dh, auth: Redacted.make(sub.auth) },
+          });
+        };
+
+        const direct = yield* sessions.issue({ subject: "direct-phone" });
+        yield* subscribeDevice(direct.sessionId, "/revoke-direct");
+        yield* sessions.revoke(direct.sessionId);
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(hits).toEqual([]);
+        expect(
+          (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`)[0]?.count,
+        ).toBe(0);
+
+        const byKey = yield* sessions.issue({
+          subject: "relay-phone",
+          method: "dpop-access-token",
+          proofKeyThumbprint: "device-proof-key-1",
+        });
+        yield* subscribeDevice(byKey.sessionId, "/revoke-proof-key");
+        yield* sessions.revokeByProofKey("device-proof-key-1");
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(hits).toEqual([]);
+        expect(
+          (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`)[0]?.count,
+        ).toBe(0);
+
+        const keeper = yield* sessions.issue({ subject: "keeper-phone" });
+        const other = yield* sessions.issue({ subject: "other-phone" });
+        yield* subscribeDevice(keeper.sessionId, "/keeper");
+        yield* subscribeDevice(other.sessionId, "/other");
+        yield* sessions.revokeAllExcept(keeper.sessionId);
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
+        expect(hits).toEqual(["/keeper"]);
+        const remaining = yield* sql<{ endpoint: string }>`SELECT endpoint FROM mailbox_push`;
+        expect(remaining.map((row) => new URL(row.endpoint).pathname)).toEqual(["/keeper"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "deletes expired and legacy unbound rows, and resumes delivery when a replaced session re-subscribes",
+    () =>
+      Effect.gen(function* () {
+        const hits: Array<string> = [];
+        const server = yield* startLocalPushService((req) => {
+          hits.push(req.path);
+          return { status: 201 };
+        });
+
+        const deps = yield* Layer.build(layerPushDeps());
+        const sessions = Context.get(deps, SessionStore.SessionStore);
+        const sql = Context.get(deps, SqlClient.SqlClient);
+
+        const legacySub = makeSubscriber();
+        yield* sql`
+          CREATE TABLE mailbox_push (
+            endpoint TEXT PRIMARY KEY,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            origin TEXT NOT NULL,
+            label TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO mailbox_push (endpoint, p256dh, auth, origin, label, created_at, updated_at)
+          VALUES (
+            ${`https://127.0.0.1:${server.port}/legacy`},
+            ${legacySub.p256dh},
+            ${legacySub.auth},
+            ${"https://box.tail1234.ts.net"},
+            ${"Old Phone"},
+            ${"2026-12-26T00:00:00.000Z"},
+            ${"2026-12-26T00:00:00.000Z"}
+          )
+        `;
+
+        const push = Context.get(
+          yield* Layer.build(
+            MailPush.layerWithOptions({
+              transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
+            }).pipe(Layer.provide(Layer.succeedContext(deps))),
+          ),
+          MailPush.MailPush,
+        );
+
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(hits).toEqual([]);
+        expect(
+          (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`)[0]?.count,
+        ).toBe(0);
+
+        const shortLived = yield* sessions.issue({
+          subject: "expiring-phone",
+          ttl: Duration.seconds(30),
+        });
+        const expiringSub = makeSubscriber();
+        yield* push.subscribe(shortLived.sessionId, {
+          endpoint: `https://127.0.0.1:${server.port}/expiring`,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: expiringSub.p256dh, auth: Redacted.make(expiringSub.auth) },
+        });
+        yield* TestClock.adjust(Duration.seconds(31));
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(hits).toEqual([]);
+        expect(
+          (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`)[0]?.count,
+        ).toBe(0);
+
+        const first = yield* sessions.issue({
+          subject: "replaced-phone",
+          method: "dpop-access-token",
+          proofKeyThumbprint: "replace-key",
+        });
+        const replacedSub = makeSubscriber();
+        const endpoint = `https://127.0.0.1:${server.port}/replaced`;
+        yield* push.subscribe(first.sessionId, {
+          endpoint,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: replacedSub.p256dh, auth: Redacted.make(replacedSub.auth) },
+        });
+        const replacement = yield* sessions.issue({
+          subject: "replaced-phone",
+          method: "dpop-access-token",
+          proofKeyThumbprint: "replace-key",
+          replaceActiveForSubjectAndMethod: true,
+        });
+        yield* push.subscribe(replacement.sessionId, {
+          endpoint,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: replacedSub.p256dh, auth: Redacted.make(replacedSub.auth) },
+        });
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
+        expect(hits).toEqual(["/replaced"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "removes permanently refused 4xx subscriptions immediately without retrying and refuses redirects",
     () =>
       Effect.gen(function* () {
         const hits = new Map<string, number>();
+        const pauses: Array<number> = [];
         let serverPort = 0;
         const server = yield* startLocalPushService((req) => {
           hits.set(req.path, (hits.get(req.path) ?? 0) + 1);
+          if (req.path === "/refused-400") return { status: 400 };
+          if (req.path === "/refused-401") return { status: 401 };
+          if (req.path === "/refused-403") return { status: 403 };
           if (req.path === "/gone-404") return { status: 404 };
           if (req.path === "/gone-410") return { status: 410 };
+          if (req.path === "/refused-413") return { status: 413 };
           if (req.path === "/redirect") {
             return {
               status: 302,
@@ -493,18 +735,32 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         serverPort = server.port;
 
         const deps = yield* Layer.build(layerPushDeps());
+        const sessions = Context.get(deps, SessionStore.SessionStore);
+        const session = yield* sessions.issue({ subject: "owner" });
         const push = Context.get(
           yield* Layer.build(
             MailPush.layerWithOptions({
               transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
+              sleep: (duration) =>
+                Effect.sync(() => {
+                  pauses.push(Duration.toMillis(duration));
+                }),
             }).pipe(Layer.provide(Layer.succeedContext(deps))),
           ),
           MailPush.MailPush,
         );
 
-        for (const path of ["/gone-404", "/gone-410", "/redirect", "/healthy"]) {
+        const permanentPaths = [
+          "/refused-400",
+          "/refused-401",
+          "/refused-403",
+          "/gone-404",
+          "/gone-410",
+          "/refused-413",
+        ];
+        for (const path of [...permanentPaths, "/redirect", "/healthy"]) {
           const sub = makeSubscriber();
-          yield* push.subscribe({
+          yield* push.subscribe(session.sessionId, {
             endpoint: `https://127.0.0.1:${server.port}${path}`,
             origin: "https://box.tail1234.ts.net",
             keys: { p256dh: sub.p256dh, auth: Redacted.make(sub.auth) },
@@ -512,16 +768,18 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         }
 
         expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
-        expect(hits.get("/gone-404")).toBe(1);
-        expect(hits.get("/gone-410")).toBe(1);
+        for (const path of permanentPaths) {
+          expect(hits.get(path), path).toBe(1);
+        }
         expect(hits.get("/redirect")).toBe(1);
         expect(hits.get("/redirect-target")).toBeUndefined();
         expect(hits.get("/healthy")).toBe(1);
+        expect(pauses).toEqual([]);
 
         const sql = Context.get(deps, SqlClient.SqlClient);
         const remaining = yield* sql<{ endpoint: string }>`
-        SELECT endpoint FROM mailbox_push ORDER BY endpoint
-      `;
+          SELECT endpoint FROM mailbox_push ORDER BY endpoint
+        `;
         expect(remaining.map((row) => new URL(row.endpoint).pathname)).toEqual([
           "/healthy",
           "/redirect",
@@ -529,64 +787,154 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
       }).pipe(Effect.scoped),
   );
 
-  it.effect("retries transient failures with growing pauses and never throws when all fail", () =>
-    Effect.gen(function* () {
-      const pauses: Array<number> = [];
-      const flakyStatuses = [503, 500, 201];
-      let flakyAttempt = 0;
-      let always503Hits = 0;
+  it.effect(
+    "retries only 408, 429, 5xx, and transport failures with growing pauses and keeps the row",
+    () =>
+      Effect.gen(function* () {
+        const pauses: Array<number> = [];
+        const flakyStatuses = [408, 429, 201];
+        let flakyAttempt = 0;
+        let always503Hits = 0;
 
-      const server = yield* startLocalPushService((req) => {
-        if (req.path === "/flaky") {
-          const status = flakyStatuses[flakyAttempt] ?? 201;
-          flakyAttempt += 1;
-          return { status };
-        }
-        always503Hits += 1;
-        return { status: 503 };
-      });
+        const server = yield* startLocalPushService((req) => {
+          if (req.path === "/flaky") {
+            const status = flakyStatuses[flakyAttempt] ?? 201;
+            flakyAttempt += 1;
+            return { status };
+          }
+          always503Hits += 1;
+          return { status: 503 };
+        });
 
-      const deps = yield* Layer.build(layerPushDeps());
-      const push = Context.get(
-        yield* Layer.build(
-          MailPush.layerWithOptions({
-            transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
-            sleep: (duration) =>
-              Effect.sync(() => {
-                pauses.push(Duration.toMillis(duration));
-              }),
-          }).pipe(Layer.provide(Layer.succeedContext(deps))),
-        ),
-        MailPush.MailPush,
-      );
+        const deps = yield* Layer.build(layerPushDeps());
+        const sessions = Context.get(deps, SessionStore.SessionStore);
+        const session = yield* sessions.issue({ subject: "owner" });
+        const push = Context.get(
+          yield* Layer.build(
+            MailPush.layerWithOptions({
+              transport: { allowedTestHosts: ["127.0.0.1"], ca: LOCALHOST_CERT },
+              sleep: (duration) =>
+                Effect.sync(() => {
+                  pauses.push(Duration.toMillis(duration));
+                }),
+            }).pipe(Layer.provide(Layer.succeedContext(deps))),
+          ),
+          MailPush.MailPush,
+        );
 
-      const flakySub = makeSubscriber();
-      yield* push.subscribe({
-        endpoint: `https://127.0.0.1:${server.port}/flaky`,
-        origin: "https://box.tail1234.ts.net",
-        keys: { p256dh: flakySub.p256dh, auth: Redacted.make(flakySub.auth) },
-      });
+        const flakySub = makeSubscriber();
+        yield* push.subscribe(session.sessionId, {
+          endpoint: `https://127.0.0.1:${server.port}/flaky`,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: flakySub.p256dh, auth: Redacted.make(flakySub.auth) },
+        });
 
-      expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
-      expect(flakyAttempt).toBe(3);
-      expect(pauses).toEqual([1000, 2000]);
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
+        expect(flakyAttempt).toBe(3);
+        expect(pauses).toEqual([1000, 2000]);
 
-      pauses.length = 0;
-      yield* push.unsubscribe({ endpoint: `https://127.0.0.1:${server.port}/flaky` });
-      const brokenSub = makeSubscriber();
-      yield* push.subscribe({
-        endpoint: `https://127.0.0.1:${server.port}/always-503`,
-        origin: "https://box.tail1234.ts.net",
-        keys: { p256dh: brokenSub.p256dh, auth: Redacted.make(brokenSub.auth) },
-      });
+        pauses.length = 0;
+        yield* push.unsubscribe({ endpoint: `https://127.0.0.1:${server.port}/flaky` });
+        const brokenSub = makeSubscriber();
+        yield* push.subscribe(session.sessionId, {
+          endpoint: `https://127.0.0.1:${server.port}/always-503`,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: brokenSub.p256dh, auth: Redacted.make(brokenSub.auth) },
+        });
 
-      expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
-      expect(always503Hits).toBe(4);
-      expect(pauses).toEqual([1000, 2000, 4000]);
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(always503Hits).toBe(4);
+        expect(pauses).toEqual([1000, 2000, 4000]);
 
-      const sql = Context.get(deps, SqlClient.SqlClient);
-      const kept = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`;
-      expect(kept[0]?.count).toBe(1);
-    }).pipe(Effect.scoped),
+        const sql = Context.get(deps, SqlClient.SqlClient);
+        const kept = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`;
+        expect(kept[0]?.count).toBe(1);
+
+        yield* push.unsubscribe({ endpoint: `https://127.0.0.1:${server.port}/always-503` });
+        pauses.length = 0;
+        const closedPort = yield* Effect.scoped(
+          startLocalPushService(() => ({ status: 201 })).pipe(Effect.map((s) => s.port)),
+        );
+        const transportSub = makeSubscriber();
+        yield* push.subscribe(session.sessionId, {
+          endpoint: `https://127.0.0.1:${closedPort}/closed`,
+          origin: "https://box.tail1234.ts.net",
+          keys: { p256dh: transportSub.p256dh, auth: Redacted.make(transportSub.auth) },
+        });
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(pauses).toEqual([1000, 2000, 4000]);
+        const keptAfterTransport = yield* sql<{ count: number }>`
+          SELECT COUNT(*) AS count FROM mailbox_push
+        `;
+        expect(keptAfterTransport[0]?.count).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("Mailbox.notify message text", () => {
+  it.effect(
+    "uses written.message for the first agent message, the newest body on follow-ups, and strips Markdown",
+    () =>
+      Effect.gen(function* () {
+        yield* setTime("10:00:00");
+        const notices = yield* Queue.unbounded<MailPush.MailNotice>();
+        const writerLayer = Layer.succeed(MailWriter.MailWriter, {
+          write: () =>
+            Effect.succeed({
+              title: "Deploy decision",
+              message: "## Ready\n\n- Check `auth_sessions` and **[staging](https://example.com)**",
+              writtenBy: "test-writer",
+            }),
+        });
+        const pushLayer = Layer.succeed(MailPush.MailPush, {
+          notify: (notice) => Queue.offer(notices, notice).pipe(Effect.as({ reached: 1 })),
+          key: Effect.succeed({ publicKey: "test-key" }),
+          subscribe: () => Effect.void,
+          unsubscribe: () => Effect.void,
+        });
+        const services = yield* Layer.build(
+          Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+            Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+            Layer.provide(Layer.mergeAll(writerLayer, MailScreener.layer, pushLayer)),
+          ),
+        );
+        const mailbox = Context.get(services, Mailbox.Mailbox);
+        const arrivals = Context.get(services, MailArrivals.MailArrivals);
+
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailId, {
+            title: "Original title",
+            body: "Raw **draft** body that should not replace written.message",
+          }),
+          key,
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open");
+        const firstNotice = yield* Queue.take(notices);
+        expect(firstNotice.title).toBe("Deploy decision");
+        expect(firstNotice.message).toBe("Ready\nCheck auth_sessions and staging");
+
+        yield* mailbox.reply(says("reply-1", words("Go ahead")));
+        yield* TestClock.adjust("10 seconds");
+        yield* arrivals.answers({
+          asks: [{ mailId, key, after: 0, closedAt: null }],
+          arrivals: [],
+          waitSeconds: 0,
+        });
+        yield* arrivals.writeBack({
+          mailId,
+          key,
+          message: {
+            id: messageIdOf("follow-up"),
+            at: at("10:05:00"),
+            body: "> **Follow-up**: run `vp run check` and _verify_ ~~old~~ new",
+          },
+          files: [],
+        });
+
+        const secondNotice = yield* Queue.take(notices);
+        expect(secondNotice.title).toBe("Deploy decision");
+        expect(secondNotice.message).toBe("Follow-up: run vp run check and verify old new");
+      }).pipe(Effect.scoped, Effect.provide(layerMachine)),
   );
 });

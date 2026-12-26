@@ -37,7 +37,7 @@ const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachi
   ),
 ).pipe(Atom.withLabel("web-mailbox:machines"));
 
-const mailboxEnvironmentIdAtom = Atom.make((get) =>
+export const mailboxEnvironmentIdAtom = Atom.make((get) =>
   chosenMailbox(get(mailboxMachinesAtom), get(primaryEnvironmentIdAtom)),
 ).pipe(Atom.withLabel("web-mailbox:environment-id"));
 
@@ -68,7 +68,7 @@ export type MailboxState =
       readonly view: MailboxView;
     };
 
-const mailboxStateAtom = Atom.make((get): MailboxState => {
+export const mailboxStateAtom = Atom.make((get): MailboxState => {
   if (!get(environmentCatalog.catalogValueAtom).isReady) return { state: "loading" };
   const presentations = get(environmentPresentations.presentationsAtom);
   const environmentId = get(mailboxEnvironmentIdAtom);

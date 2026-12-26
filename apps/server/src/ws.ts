@@ -3717,7 +3717,7 @@ const layerWsRpc = (
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
           ...(yield* servedSitesHandlers),
-          ...(yield* mailboxHandlers),
+          ...(yield* mailboxHandlers(currentSession)),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

@@ -16,11 +16,11 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   getMailPushAvailability,
-  getMailPushSubscription,
   mailboxPushKeyCommand,
   mailboxPushSubscribeCommand,
   mailboxPushUnsubscribeCommand,
   subscribeMailPush,
+  syncExistingMailPushSubscription,
   unsubscribeMailPush,
   type MailPushEnvironment,
   type MailPushUnavailableReason,
@@ -77,11 +77,13 @@ export function MailPushSettingControl({
 }: MailPushSettingControlProps) {
   const gt = useGT();
   const stableGetPublicKey = useStableCallback(getPublicKey);
+  const stableRegister = useStableCallback(register);
   const [availability, setAvailability] = useState(() => getMailPushAvailability(env));
   const [subscriptionState, setSubscriptionState] = useState<{
+    readonly key: string | null;
     readonly ready: boolean;
     readonly subscribed: boolean;
-  }>(() => ({ ready: !availability.available, subscribed: false }));
+  }>(() => ({ key: cacheKey, ready: false, subscribed: false }));
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const cachedKeyRef = useRef<{
@@ -89,24 +91,66 @@ export function MailPushSettingControl({
     readonly key: string;
   } | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads browser push subscription and prefetches VAPID key for iOS gesture timing
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- verifies browser push key, re-registers on match, and prefetches VAPID key for iOS gesture timing
   useEffect(() => {
-    if (!availability.available) return;
+    if (!availability.available || !canOperate) return;
     let active = true;
-    void getMailPushSubscription(env).then((existing) => {
+    const fetchKey = async () => {
+      if (cacheKey !== null && cachedKeyRef.current?.cacheKey === cacheKey) {
+        return cachedKeyRef.current.key;
+      }
+      const key = await stableGetPublicKey();
+      if (active && cacheKey !== null) {
+        cachedKeyRef.current = { cacheKey, key };
+      }
+      return key;
+    };
+    void settlePromise(() =>
+      syncExistingMailPushSubscription({
+        getPublicKey: fetchKey,
+        register: stableRegister,
+        ...(env === undefined ? {} : { env }),
+      }),
+    ).then((result) => {
       if (!active) return;
-      setSubscriptionState({ ready: true, subscribed: existing !== null });
+      if (result._tag !== "Success") {
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
+        return;
+      }
+      const outcome = result.value;
+      if (outcome.status === "synced") {
+        if (cacheKey !== null) {
+          cachedKeyRef.current = { cacheKey, key: outcome.publicKey };
+        }
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: true });
+        return;
+      }
+      if (outcome.status === "mismatch") {
+        if (cacheKey !== null) {
+          cachedKeyRef.current = { cacheKey, key: outcome.publicKey };
+        }
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
+        return;
+      }
+      if (outcome.status === "unavailable") {
+        setAvailability({ available: false, reason: outcome.reason });
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
+        return;
+      }
+      setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
+      if (cacheKey !== null && cachedKeyRef.current?.cacheKey !== cacheKey) {
+        void settlePromise(fetchKey);
+      }
     });
-    if (canOperate && cacheKey !== null && cachedKeyRef.current?.cacheKey !== cacheKey) {
-      void settlePromise(() => stableGetPublicKey()).then((result) => {
-        if (!active || result._tag !== "Success") return;
-        cachedKeyRef.current = { cacheKey, key: result.value };
-      });
-    }
     return () => {
       active = false;
     };
-  }, [availability.available, cacheKey, canOperate, env, stableGetPublicKey]);
+  }, [availability.available, cacheKey, canOperate, env, stableGetPublicKey, stableRegister]);
+
+  const activeState =
+    availability.available && canOperate && subscriptionState.key === cacheKey
+      ? subscriptionState
+      : { ready: !availability.available || !canOperate, subscribed: false };
 
   const handleToggle = async (nextChecked: boolean) => {
     if (!canOperate || busy) return;
@@ -138,13 +182,13 @@ export function MailPushSettingControl({
         return;
       }
       if (outcome.value.status === "subscribed") {
-        setSubscriptionState({ ready: true, subscribed: true });
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: true });
         setAvailability({ available: true });
       } else if (outcome.value.status === "unavailable") {
-        setSubscriptionState({ ready: true, subscribed: false });
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
         setAvailability({ available: false, reason: outcome.value.reason });
       } else {
-        setSubscriptionState({ ready: true, subscribed: false });
+        setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
       }
       return;
     }
@@ -162,7 +206,7 @@ export function MailPushSettingControl({
       setErrorMessage(failure instanceof Error ? failure.message : turnOffFallback);
       return;
     }
-    setSubscriptionState({ ready: true, subscribed: false });
+    setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
   };
 
   const blockerMessage = !availability.available
@@ -187,8 +231,8 @@ export function MailPushSettingControl({
       control={
         <Switch
           aria-label={gt`Notify me`}
-          checked={availability.available && subscriptionState.subscribed}
-          disabled={!availability.available || !canOperate || !subscriptionState.ready || busy}
+          checked={availability.available && activeState.subscribed}
+          disabled={!availability.available || !canOperate || !activeState.ready || busy}
           onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
         />
       }

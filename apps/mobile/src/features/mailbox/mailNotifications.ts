@@ -1,4 +1,8 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
+import {
+  type MailNotificationSnapshot,
+  newWaitingMails,
+} from "@t3tools/client-runtime/state/mailNotifications";
 import type { EnvironmentId, MailSummary } from "@t3tools/contracts";
 import * as Notifications from "expo-notifications";
 import { useSyncExternalStore } from "react";
@@ -8,7 +12,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { getAgentNotificationDeepLinkOnScreen } from "../agent-awareness/notificationNavigation";
 import { encodeMailDeepLink } from "../agent-awareness/notificationPayload";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
-import { type MailNotificationSnapshot, newWaitingMails } from "./mailNotificationDiff";
 
 export interface MailArrivalNotice {
   readonly id: string;

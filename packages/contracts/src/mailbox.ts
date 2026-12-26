@@ -1225,6 +1225,7 @@ export const MailAnswersResponse = Schema.Struct({
     }),
   ),
   notFound: Schema.Array(MailId),
+  tookWaits: Schema.optionalKey(Schema.Boolean),
 });
 export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 

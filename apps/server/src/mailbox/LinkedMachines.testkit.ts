@@ -55,6 +55,7 @@ export const serveMailbox = (
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
     const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
     const disk = { free: Number.POSITIVE_INFINITY };
+    const older = { knowsNoWaits: false, asked: yield* Queue.unbounded<void>() };
     const onDisk = <A, E>(arriving: Effect.Effect<A, E>) =>
       Effect.provideService(arriving, FreeDiskBytes, () => Effect.sync(() => disk.free));
     const peer = yield* servePeer(
@@ -64,12 +65,18 @@ export const serveMailbox = (
     ).pipe(
       Effect.provideService(MailArrivals.MailArrivals, {
         ...arrivals,
+        answers: ({ waits, ...input }) => {
+          if (waits === undefined || !older.knowsNoWaits) {
+            return arrivals.answers(waits === undefined ? input : { ...input, waits });
+          }
+          return Effect.ensuring(arrivals.answers(input), Queue.offer(older.asked, undefined));
+        },
         deliver: (input) => onDisk(arrivals.deliver(input)),
         receiveFile: (input) => onDisk(arrivals.receiveFile(input)),
       }),
       Effect.provideService(UserWords.UserWords, { find }),
     );
-    return { mailbox, arrivals, disk, peer, machine };
+    return { mailbox, arrivals, disk, older, peer, machine };
   });
 
 export interface Wire {
@@ -100,7 +107,7 @@ type Threads = ThreadManagementService.ThreadManagementService["Service"];
 type Command = Parameters<Threads["dispatch"]>[0];
 
 const threadsTitled = (
-  named: { title: string },
+  named: { title: string; hasQuestion: boolean },
   received: Array<Command>,
   dispatches: Queue.Enqueue<Command>,
 ) =>
@@ -113,7 +120,7 @@ const threadsTitled = (
         modelSelection: { model: "claude-opus-5-6" },
         deletedAt: null,
         archivedAt: null,
-        pendingRuntimeRequest: null,
+        pendingRuntimeRequest: named.hasQuestion ? { kind: "user_input" } : null,
       }),
     dispatch: (command: Command) =>
       Effect.suspend(() => {
@@ -168,7 +175,7 @@ export const senderMachine = ({
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
-    const thread = { title: "Paint the door" };
+    const thread = { title: "Paint the door", hasQuestion: false };
     const received: Array<Command> = [];
     const dispatches = yield* Queue.unbounded<Command>();
     const machine = yield* Layer.build(

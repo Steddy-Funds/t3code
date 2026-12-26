@@ -152,8 +152,18 @@ const make = Effect.gen(function* () {
           .pipe(store.keep("courier.arrivalsReported"));
       }
       const waits = yield* store.waits(mailbox).pipe(store.read("courier.waits"));
+      let ignoresWaits = false;
       for (const some of Arr.chunksOf(waits, ASKS_PER_REQUEST)) {
-        yield* carrier.answers({ asks: [], arrivals: [], waits: some, waitSeconds: 0 });
+        const { tookWaits } = yield* carrier.answers({
+          asks: [],
+          arrivals: [],
+          waits: some,
+          waitSeconds: 0,
+        });
+        if (tookWaits !== true) {
+          ignoresWaits = true;
+          break;
+        }
         yield* store
           .waitsReported(
             some.map(({ messageId }) => messageId),
@@ -162,7 +172,7 @@ const make = Effect.gen(function* () {
           .pipe(store.keep("courier.waitsReported"));
       }
       yield* store.reached(mailbox, isTooOld ? "mailbox_too_old" : null);
-      return isTooOld ? REFUSED_MAIL_PAUSE : ("until_change" as const);
+      return isTooOld || ignoresWaits ? REFUSED_MAIL_PAUSE : ("until_change" as const);
     },
     (saying, mailbox) =>
       Effect.tapErrorTag(saying, "MailboxAwayError", ({ reason }) =>

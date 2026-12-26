@@ -261,6 +261,7 @@ const make = Effect.gen(function* () {
         { discard: true },
       ).pipe(store.change("mailbox.arrivals"));
     }
+    const tookWaits = waiting.length > 0 ? { tookWaits: true } : {};
     const waitUntil = DateTime.addDuration(yield* DateTime.now, Duration.seconds(waitSeconds));
     const subscription = yield* store.changes;
     while (true) {
@@ -270,9 +271,9 @@ const make = Effect.gen(function* () {
         news: store.answers(hashed, at),
         next: store.nextDelivery(at),
       }).pipe(store.read("mailbox.answers"));
-      if (news.mails.length > 0) return yield* handOut(hashed);
+      if (news.mails.length > 0) return { ...(yield* handOut(hashed)), ...tookWaits };
       const left = DateTime.toEpochMillis(waitUntil) - DateTime.toEpochMillis(now);
-      if (news.notFound.length > 0 || left <= 0) return news;
+      if (news.notFound.length > 0 || left <= 0) return { ...news, ...tookWaits };
       const untilNext = next === null ? left : Date.parse(next) - DateTime.toEpochMillis(now);
       yield* Effect.raceFirst(
         PubSub.take(subscription),

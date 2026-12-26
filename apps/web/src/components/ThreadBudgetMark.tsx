@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  budgetRowWords,
+  budgetToWatch,
   nearWords,
   notCountedWords,
   threadBudgetStopped,
@@ -15,13 +17,14 @@ import {
 } from "@t3tools/client-runtime/state/threadBudgetStop";
 import type { ScopedThreadRef, ThreadBudget } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { MonitorOffIcon, PauseIcon } from "lucide-react";
+import { ChevronRightIcon, MonitorOffIcon, PauseIcon, WalletIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useQuietThreadShellSelector } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { threadBudgets, useBudgetMoment, useThreadBudgetView } from "../state/threadBudget";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export const threadBudgetMarkId = (
@@ -61,11 +64,7 @@ export function ThreadBudgetTitleBadge({
   readonly threadRef: ScopedThreadRef;
   readonly onOpenDetails: () => void;
 }) {
-  const budget = useQuietThreadShellSelector(threadRef, (shell) =>
-    shell === null || shell.settledOverride === "settled" || budgetStopCause(shell.source) !== null
-      ? null
-      : (shell.source.budget ?? null),
-  );
+  const budget = useBudgetToWatch(threadRef);
   if (budget === null) return null;
   return (
     <LiveBudgetMark
@@ -74,6 +73,58 @@ export function ThreadBudgetTitleBadge({
       isStopped={false}
       onOpenDetails={onOpenDetails}
     />
+  );
+}
+
+const useBudgetToWatch = (threadRef: ScopedThreadRef) =>
+  useQuietThreadShellSelector(threadRef, (shell) => (shell === null ? null : budgetToWatch(shell)));
+
+export function ThreadBudgetComposerRow({
+  threadRef,
+  onOpenDetails,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onOpenDetails: () => void;
+}) {
+  const isShown = useAtomValue(threadBudgets.shownAtom(threadRef.environmentId));
+  const budget = useBudgetToWatch(threadRef);
+  if (!isShown || budget === null) return null;
+  return (
+    <LiveBudgetComposerRow threadRef={threadRef} budget={budget} onOpenDetails={onOpenDetails} />
+  );
+}
+
+function LiveBudgetComposerRow({
+  threadRef,
+  budget,
+  onOpenDetails,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly budget: ThreadBudget;
+  readonly onOpenDetails: () => void;
+}) {
+  const m = useMessages();
+  const { view, nowMs } = useThreadBudgetView(threadRef, budget);
+  const momentOf = useBudgetMoment(nowMs);
+  const words = budgetRowWords(view, momentOf, m);
+  if (words === null || view.near === null) return null;
+  return (
+    <div className="flex rounded-(--control-radius) bg-background tabular-nums">
+      <Button
+        size="chip"
+        variant="outline"
+        className="w-full justify-start"
+        aria-label={whereItStopsWords(view, view.near, momentOf, m)}
+        onClick={onOpenDetails}
+      >
+        <WalletIcon aria-hidden className="text-warning-foreground" />
+        <span className="text-warning-foreground">{words.left}</span>
+        <span className="min-w-0 flex-1 truncate text-start text-muted-foreground">
+          {words.about}
+        </span>
+        <ChevronRightIcon aria-hidden />
+      </Button>
+    </div>
   );
 }
 

@@ -598,11 +598,17 @@ function formatComposerContextProviderPayload(
       if (quote.found === "not_found") {
         const missingId =
           quote.claimed?.messageId ?? ("messageId" in request ? request.messageId : undefined);
-        const lines = [
-          missingId !== undefined
-            ? `Quote cannot be found for message ${inlineField(missingId)}.`
-            : "Quote cannot be found.",
-        ];
+        const headline =
+          quote.reason === "timeout"
+            ? quote.claimed !== undefined
+              ? `Quote could not be checked: ${inlineField(quote.claimed.environmentId)} could not be reached in time for message ${inlineField(quote.claimed.messageId)}.`
+              : missingId !== undefined
+                ? `Quote could not be checked: remote machine could not be reached in time for message ${inlineField(missingId)}.`
+                : "Quote could not be checked: remote machine could not be reached in time."
+            : missingId !== undefined
+              ? `Quote cannot be found for message ${inlineField(missingId)}.`
+              : "Quote cannot be found.";
+        const lines = [headline];
         if (quote.claimed !== undefined) {
           lines.push(
             `claimed source: t3-thread://v2/${inlineField(quote.claimed.environmentId)}/${inlineField(quote.claimed.threadId)}`,

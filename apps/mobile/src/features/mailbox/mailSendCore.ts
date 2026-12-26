@@ -72,6 +72,7 @@ export interface MailSenderDeps {
     ref: MailRef,
     undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
   ) => void;
+  readonly onSendLockChange?: (ref: MailRef, locked: boolean) => void;
   readonly now?: () => number;
   readonly schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
 }
@@ -208,55 +209,62 @@ export function createMailSender(deps: MailSenderDeps) {
     typed: MailReply,
   ): Promise<MailSendResult> =>
     oneAtATime(ref, async () => {
-      await deps.unclearSends.ready();
       const key = mailKey(ref);
-      const settle = (message: OneMail, result: PostResult): MailSendResult => {
-        if (result.state === "unclear") return result;
-        if (result.state === "undecided") return { state: "refused", why: result.why };
-        deps.unclearSends.write(key, null);
-        if (result.state !== "taken") return result;
-        deps.clearSentDraft(ref, mail, typed);
-        hold({ ...ref, messageId: message.messageId, reply: typed }, result.held);
-        return { state: "sent" };
-      };
+      deps.onSendLockChange?.(ref, true);
+      try {
+        await deps.unclearSends.ready();
+        const settle = (message: OneMail, result: PostResult): MailSendResult => {
+          if (result.state === "unclear") return result;
+          if (result.state === "undecided") return { state: "refused", why: result.why };
+          deps.unclearSends.write(key, null);
+          if (result.state !== "taken") return result;
+          deps.clearSentDraft(ref, mail, typed);
+          hold({ ...ref, messageId: message.messageId, reply: typed }, result.held);
+          return { state: "sent" };
+        };
 
-      const before = deps.unclearSends.read()[key];
-      const isSameAgain =
-        before !== undefined &&
-        before.message.lastSeen === lastSeen &&
-        Equal.equals(before.typed, typed) &&
-        !mail.messages.some(({ id }) => id === before.message.messageId);
-      if (isSameAgain) {
-        const { message } = before;
-        sendsHere(message.messageId);
-        const result = await post(ref, message);
-        const undone = result.state === "taken" ? await wasUndoneSince(ref, message) : false;
-        if (undone === null) return { state: "unclear", what: "reply" };
-        if (!undone) return settle(message, result);
-        deps.unclearSends.write(key, null);
-      }
+        const before = deps.unclearSends.read()[key];
+        const isSameAgain =
+          before !== undefined &&
+          before.message.lastSeen === lastSeen &&
+          Equal.equals(before.typed, typed) &&
+          !mail.messages.some(({ id }) => id === before.message.messageId);
+        if (isSameAgain) {
+          const { message } = before;
+          sendsHere(message.messageId);
+          const result = await post(ref, message);
+          const undone = result.state === "taken" ? await wasUndoneSince(ref, message) : false;
+          if (undone === null) return { state: "unclear", what: "reply" };
+          if (!undone) return settle(message, result);
+          deps.unclearSends.write(key, null);
+        }
 
-      const typedProblem = replyProblem(mail.messages, typed);
-      if (typedProblem !== null) return { state: "refused", why: typedProblem };
-      const message: OneMail = {
-        mailId: ref.mailId,
-        messageId: MailMessageId.make(deps.newId()),
-        lastSeen,
-        reply: await deps.withMarkedCopies({
-          environmentId: ref.environmentId,
+        const typedProblem = replyProblem(mail.messages, typed);
+        if (typedProblem !== null) return { state: "refused", why: typedProblem };
+        const message: OneMail = {
           mailId: ref.mailId,
-          messages: mail.messages,
-          reply: typed,
-        }),
-      };
-      const problem = replyProblem(mail.messages, message.reply);
-      if (problem !== null) return { state: "refused", why: problem };
-      sendsHere(message.messageId);
-      deps.unclearSends.write(key, { typed, message });
-      await deps.unclearSends.flush();
-      const result = await post(ref, message);
-      if (result.state === "undecided") deps.unclearSends.write(key, null);
-      return settle(message, result);
+          messageId: MailMessageId.make(deps.newId()),
+          lastSeen,
+          reply: await deps.withMarkedCopies({
+            environmentId: ref.environmentId,
+            mailId: ref.mailId,
+            messages: mail.messages,
+            reply: typed,
+          }),
+        };
+        const problem = replyProblem(mail.messages, message.reply);
+        if (problem !== null) return { state: "refused", why: problem };
+        sendsHere(message.messageId);
+        deps.unclearSends.write(key, { typed, message });
+        await deps.unclearSends.flush();
+        const result = await post(ref, message);
+        if (result.state === "undecided") deps.unclearSends.write(key, null);
+        return settle(message, result);
+      } finally {
+        if (deps.unclearSends.read()[key] === undefined) {
+          deps.onSendLockChange?.(ref, false);
+        }
+      }
     });
 
   const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>

@@ -248,6 +248,11 @@ const fallbackAnnotations = (
 
 export const formatQuoteAsPlainFallback = (quote: Quote): string => {
   if (quote.found === "not_found") {
+    if (quote.reason === "timeout") {
+      return quote.claimed === undefined
+        ? "Quote could not be checked: remote machine could not be reached in time."
+        : `Quote could not be checked: ${stripControls(quote.claimed.environmentId)} could not be reached in time for message ${stripControls(quote.claimed.messageId)}.`;
+    }
     const id = quote.claimed?.messageId;
     return id === undefined
       ? "Quote cannot be found."
@@ -1526,11 +1531,16 @@ const make = Effect.gen(function* () {
     readonly nested?: Quote[];
     readonly seenSources?: Set<string>;
   }): Effect.fn.Return<Quote | null> {
+    const source: MessageRef = {
+      environmentId: input.environmentId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+    };
+    const link = yield* links
+      .get(input.environmentId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(link)) return null;
     const fetchEffect = Effect.gen(function* () {
-      const link = yield* links
-        .get(input.environmentId)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(link)) return null;
       const limits: PeerMcpClient.PeerCallLimits = {
         runtimeMode: "approval-required",
         interactionMode: "plan",
@@ -1754,19 +1764,29 @@ const make = Effect.gen(function* () {
       input.remoteDeadline === undefined
         ? REMOTE_LOOKUP_MS
         : input.remoteDeadline - (yield* Clock.currentTimeMillis);
-    if (remaining <= 0) return null;
+    if (remaining <= 0) {
+      return {
+        found: "not_found",
+        text: "",
+        claimed: source,
+        reason: "timeout",
+      };
+    }
     const fetched = yield* fetchEffect.pipe(
+      Effect.orElseSucceed(() => null),
       Effect.timeoutOption(Duration.millis(remaining)),
-      Effect.orElseSucceed(() => Option.none()),
     );
-    if (Option.isNone(fetched) || fetched.value === null) return null;
+    if (Option.isNone(fetched)) {
+      return {
+        found: "not_found",
+        text: "",
+        claimed: source,
+        reason: "timeout",
+      };
+    }
+    if (fetched.value === null) return null;
     const { foundItem, fullText, parsed, remoteAnswers, remoteFullQuotes, collectedItems } =
       fetched.value;
-    const source: MessageRef = {
-      environmentId: input.environmentId,
-      threadId: input.threadId,
-      messageId: input.messageId,
-    };
     const localEnvId = yield* localEnvironmentId;
 
     const expandRemoteNested = Effect.fn("QuoteResolver.expandRemoteNested")(function* (
@@ -2100,8 +2120,8 @@ const make = Effect.gen(function* () {
       });
       if (
         remoteOriginal !== null &&
-        (!externalUntrusted ||
-          (remoteOriginal.found !== "not_found" && remoteOriginal.signature !== undefined))
+        remoteOriginal.found !== "not_found" &&
+        (!externalUntrusted || remoteOriginal.signature !== undefined)
       ) {
         return remoteOriginal;
       }

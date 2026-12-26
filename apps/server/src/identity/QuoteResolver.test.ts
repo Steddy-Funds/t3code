@@ -1634,3 +1634,151 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect(
+  "remote quote timeout says the machine could not be reached in time and differs from a missing message",
+  () => {
+    const slowA = MessageId.make("slow-ref-a");
+    const slowB = MessageId.make("slow-ref-b");
+    let peerCalls = 0;
+    const timeoutLayer = resolver({
+      call: () => {
+        peerCalls += 1;
+        return Effect.never;
+      },
+    });
+    const missingLayer = resolver({
+      call: () =>
+        Effect.succeed({
+          items: [],
+          hasMore: false,
+          nextPosition: null,
+        }),
+    });
+    return Effect.gen(function* () {
+      const timeoutResult = yield* Effect.gen(function* () {
+        const quotes = yield* QuoteResolver;
+        const intake = resolveIntake(quotes);
+        const intakeFiber = yield* Effect.forkChild(
+          intake({
+            caller: { threadId },
+            text: "[A](t3-context://v1/quote/q_a) [B](t3-context://v1/quote/q_b)",
+            context: {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  kind: "quote",
+                  contextId: ComposerContextId.make("q_a"),
+                  label: "A",
+                  request: { environmentId, threadId, messageId: slowA },
+                },
+                {
+                  version: 1,
+                  kind: "quote",
+                  contextId: ComposerContextId.make("q_b"),
+                  label: "B",
+                  request: { environmentId, threadId, messageId: slowB },
+                },
+              ],
+            },
+          }),
+        );
+        yield* TestClock.adjust("5 seconds");
+        const polled = intakeFiber.pollUnsafe();
+        if (polled === undefined) {
+          yield* Fiber.interrupt(intakeFiber);
+        }
+        expect(polled).toBeDefined();
+        const resolved = yield* Fiber.join(intakeFiber);
+        const reqFiber = yield* Effect.forkChild(
+          quotes.fromRequests({ threadId }, [
+            { environmentId, threadId, messageId: slowA },
+            { environmentId, threadId, messageId: slowB },
+          ]),
+        );
+        yield* TestClock.adjust("5 seconds");
+        const polledReq = reqFiber.pollUnsafe();
+        if (polledReq === undefined) {
+          yield* Fiber.interrupt(reqFiber);
+        }
+        expect(polledReq).toBeDefined();
+        const fromReq = yield* Fiber.join(reqFiber);
+        return { resolved, fromReq };
+      }).pipe(Effect.provide(timeoutLayer));
+
+      expect(peerCalls).toBe(4);
+      expect(timeoutResult.resolved.context?.records).toHaveLength(2);
+      for (const record of timeoutResult.resolved.context?.records ?? []) {
+        expect(record).toMatchObject({
+          kind: "quote",
+          quote: {
+            found: "not_found",
+            reason: "timeout",
+            claimed: { environmentId, threadId },
+          },
+        });
+      }
+      const projectedTimeout = projectComposerContextForProvider({
+        text: timeoutResult.resolved.text,
+        records: timeoutResult.resolved.context?.records ?? [],
+      });
+      expect(projectedTimeout).toContain("could not be reached in time");
+      expect(projectedTimeout).toContain(environmentId);
+      expect(projectedTimeout).not.toContain("Quote cannot be found");
+
+      const firstQuote = timeoutResult.resolved.context?.records[0];
+      if (firstQuote?.kind === "quote" && "quote" in firstQuote && firstQuote.quote !== undefined) {
+        const plain = formatQuoteAsPlainFallback(firstQuote.quote);
+        expect(plain).toContain("could not be reached in time");
+        expect(plain).not.toContain("Quote cannot be found");
+      }
+
+      expect(timeoutResult.fromReq).toHaveLength(2);
+      for (const record of timeoutResult.fromReq) {
+        expect(record.quote).toMatchObject({
+          found: "not_found",
+          reason: "timeout",
+          claimed: { environmentId, threadId },
+        });
+      }
+
+      const missingResult = yield* Effect.gen(function* () {
+        const quotes = yield* QuoteResolver;
+        return yield* resolveIntake(quotes)({
+          caller: { threadId },
+          text: "[M](t3-context://v1/quote/q_m)",
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "quote",
+                contextId: ComposerContextId.make("q_m"),
+                label: "M",
+                request: { environmentId, threadId, messageId: slowA },
+              },
+            ],
+          },
+        });
+      }).pipe(Effect.provide(missingLayer));
+      const missingRec = missingResult.context?.records[0];
+      expect(missingRec).toMatchObject({
+        kind: "quote",
+        quote: { found: "not_found", claimed: { environmentId, threadId, messageId: slowA } },
+      });
+      if (
+        missingRec?.kind === "quote" &&
+        "quote" in missingRec &&
+        missingRec.quote?.found === "not_found"
+      ) {
+        expect(missingRec.quote.reason).toBeUndefined();
+      }
+      const projectedMissing = projectComposerContextForProvider({
+        text: missingResult.text,
+        records: missingResult.context?.records ?? [],
+      });
+      expect(projectedMissing).toContain("Quote cannot be found");
+    });
+  },
+);

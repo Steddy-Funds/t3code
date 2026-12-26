@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  findRosterKey,
   quoteCardStanding,
-  resolveMessageStandingDisplay,
+  resolveQuoteProofDisplay,
   signatureProblemMessage,
   uncheckedQuoteWords,
-  type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
   EnvironmentId,
@@ -122,8 +120,10 @@ export function QuoteCard(props: {
   const rawStanding = quoteCardStanding(quote, roster);
   const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
   const authorName =
-    quote.signer?.person ??
-    (quote.author.createdBy === "agent" ? m(msg("Agent")) : m(msg("Unsigned")));
+    standing === "bad_signature"
+      ? m(msg("Bad signature"))
+      : (quote.signer?.person ??
+        (quote.author.createdBy === "agent" ? m(msg("Agent")) : m(msg("Unsigned"))));
   const canOpenOriginal = quote.found === "original" && quote.source.threadId.length > 0;
   const primaryAnswer = quote.answers?.[0];
   const answerText = primaryAnswer?.text;
@@ -139,41 +139,14 @@ export function QuoteCard(props: {
     : false;
   const laterCount = quote.laterFromSigner.signed + quote.laterFromSigner.unsigned;
 
-  const rosterKey = findRosterKey(roster, quote.signature?.fingerprint);
-  const standingDisplay: MessageStandingDisplay = quote.signature
-    ? resolveMessageStandingDisplay({
-        message: { createdBy: quote.author.createdBy, signature: quote.signature },
-        roster,
-      })
-    : {
-        visible: true,
-        baseStanding: standing,
-        effectiveStanding: standing,
-        rosterKey:
-          rosterKey ??
-          (quote.signer
-            ? {
-                fingerprint: "",
-                person: quote.signer.person,
-                github: [...quote.signer.github],
-                role: quote.signer.role,
-                publicKey: "",
-                pinnedAt: quote.sentAt,
-                manuallyPinned: true,
-              }
-            : null),
-        isUnknownKey: false,
-        keyRemovedLater: quote.signer?.keyRemovedLater === true,
-        multiplePeopleInRoster: false,
-        macComparison: null,
-        localCheck: null,
-        override: null,
-        replaces: null,
-      };
+  const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
+    quote,
+    roster,
+  );
 
   const quoteProblem =
     quote.signature?.verdict.is === "bad"
-      ? m(signatureProblemMessage(quote.signature.verdict.why, standingDisplay.rosterKey, locale))
+      ? m(signatureProblemMessage(quote.signature.verdict.why, quoteRemovedKey, locale))
       : null;
 
   const displayText =
@@ -205,6 +178,7 @@ export function QuoteCard(props: {
               signature: quote.signature,
               override: quote.overridden ?? null,
               answersPreview: answerText,
+              removedKey: quoteRemovedKey,
               onOpenMessageRef: props.onOpenMessageRef,
             })
           }

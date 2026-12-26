@@ -16,6 +16,7 @@ import type {
   MessageStanding,
   OrchestrationV2CreationSource,
   OverrideRecord,
+  RosterKey,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
@@ -167,6 +168,7 @@ export function ProofDetailsContent({
   creationSource,
   timestampFormat,
   answersPreview,
+  removedKey,
   onSignMessage,
   onOpenMessageRef,
 }: {
@@ -180,6 +182,7 @@ export function ProofDetailsContent({
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
   readonly timestampFormat: TimestampFormat;
   readonly answersPreview?: string | undefined;
+  readonly removedKey?: Pick<RosterKey, "person" | "removedAt"> | null | undefined;
   readonly onSignMessage?: (() => void) | undefined;
   readonly onOpenMessageRef?: ((ref: MessageRef) => void) | undefined;
 }) {
@@ -255,7 +258,7 @@ export function ProofDetailsContent({
   const signedLater = isSignedLater(sentAt, signedAt);
   const serverProblem =
     signature?.verdict.is === "bad"
-      ? m(signatureProblemMessage(signature.verdict.why, display.rosterKey, locale))
+      ? m(signatureProblemMessage(signature.verdict.why, removedKey ?? display.rosterKey, locale))
       : null;
   const macProblem =
     display.localCheck?.verdict.is === "bad"

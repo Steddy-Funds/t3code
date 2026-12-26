@@ -1,16 +1,10 @@
 import {
   quoteCardStanding,
-  resolveMessageStandingDisplay,
+  resolveQuoteProofDisplay,
   signatureProblemMessage,
   uncheckedQuoteWords,
-  type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
-import type {
-  MessageSignature,
-  MessageStanding,
-  Quote,
-  QuoteContextRecord,
-} from "@t3tools/contracts";
+import type { MessageStanding, QuoteContextRecord } from "@t3tools/contracts";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
@@ -75,48 +69,6 @@ function renderSimpleDiff(original: string, carried: string): ReactNode {
       token
     );
   });
-}
-
-function buildQuoteProofDisplay(
-  quote: Extract<Quote, { found: "original" | "carried" }>,
-  roster: ReturnType<typeof useEnvironmentRoster>,
-): { readonly display: MessageStandingDisplay; readonly signature?: MessageSignature } {
-  const standing = quoteCardStanding(quote, roster);
-  if (quote.signature) {
-    return {
-      display: resolveMessageStandingDisplay({
-        message: { createdBy: quote.author.createdBy, signature: quote.signature },
-        roster,
-      }),
-      signature: quote.signature,
-    };
-  }
-  const effectiveStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
-  return {
-    display: {
-      visible: true,
-      baseStanding: effectiveStanding,
-      effectiveStanding,
-      rosterKey: quote.signer
-        ? {
-            fingerprint: "",
-            person: quote.signer.person,
-            github: [...quote.signer.github],
-            role: quote.signer.role,
-            publicKey: "",
-            pinnedAt: quote.sentAt,
-            manuallyPinned: true,
-          }
-        : null,
-      isUnknownKey: false,
-      keyRemovedLater: quote.signer?.keyRemovedLater === true,
-      multiplePeopleInRoster: false,
-      macComparison: null,
-      localCheck: null,
-      override: null,
-      replaces: null,
-    },
-  };
 }
 
 export function QuoteCard({
@@ -209,7 +161,9 @@ export function QuoteCard({
   const rawStanding = quoteCardStanding(quote, roster);
   const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
   const authorName =
-    quote.signer?.person ?? (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`);
+    standing === "bad_signature"
+      ? gt`Bad signature`
+      : (quote.signer?.person ?? (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
 
   const canOpenOriginal =
     quote.found === "original" &&
@@ -241,13 +195,14 @@ export function QuoteCard({
       ? (attestedEnvironment?.label ?? quote.attestedBy)
       : null;
 
-  const { display: proofDisplay, signature: proofSignature } = buildQuoteProofDisplay(
-    quote,
-    roster,
-  );
+  const {
+    display: proofDisplay,
+    signature: proofSignature,
+    removedKey: quoteRemovedKey,
+  } = resolveQuoteProofDisplay(quote, roster);
   const quoteProblem =
     proofSignature?.verdict.is === "bad"
-      ? m(signatureProblemMessage(proofSignature.verdict.why, proofDisplay.rosterKey, locale))
+      ? m(signatureProblemMessage(proofSignature.verdict.why, quoteRemovedKey, locale))
       : null;
 
   const statusBadge = (() => {
@@ -361,6 +316,7 @@ export function QuoteCard({
               signature={proofSignature}
               timestampFormat={ctx.timestampFormat}
               answersPreview={primaryAnswer?.text}
+              removedKey={quoteRemovedKey}
               onOpenMessageRef={(ref) => ctx.onOpenThread(ref.threadId, ref.environmentId)}
             />
           </PopoverPopup>
@@ -572,8 +528,10 @@ export function FoldedQuoteChips({
         const chipName =
           quote.found === "not_found"
             ? gt`Not found`
-            : (quote.signer?.person ??
-              (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
+            : standing === "bad_signature"
+              ? gt`Bad signature`
+              : (quote.signer?.person ??
+                (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
         return (
           <span
             key={record.contextId}

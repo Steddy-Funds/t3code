@@ -30,6 +30,7 @@ import {
   formatQuoteChipLabel,
   quoteCardStanding,
   resolveMessageStandingDisplay,
+  resolveQuoteProofDisplay,
   signatureProblemMessage,
   signedOnlyRejectionMessage,
   splitUserMessageQuotes,
@@ -427,6 +428,38 @@ describe("formatting and quoteCardStanding helpers", () => {
       laterFromSigner: { signed: 0, unsigned: 0 },
     };
     expect(quoteCardStanding(signedOriginal, ROSTER)).toBe("person");
+  });
+
+  it("uses Quote.removedKey for design v7 key_removed wording without treating the person as a valid signer", () => {
+    const removedQuote: Extract<Quote, { found: "original" }> = {
+      found: "original",
+      source: TARGET_REF,
+      text: "Raise the daily transfer cap",
+      author: { createdBy: "user" },
+      removedKey: {
+        person: "Tomas Sato",
+        removedAt: "2026-12-18T09:30:00.000Z",
+      },
+      signature: makeSignature({
+        fingerprint: "9999999999999999999999999999999999999999",
+        verdict: { is: "bad", why: "key_removed" },
+      }),
+      sentAt: "2026-12-25T19:32:15.747Z",
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+
+    const resolved = resolveQuoteProofDisplay(removedQuote, null);
+    expect(resolved.display.effectiveStanding).toBe("bad_signature");
+    expect(resolved.display.rosterKey).toBeNull();
+    expect(resolved.removedKey).toEqual({
+      person: "Tomas Sato",
+      removedAt: "2026-12-18T09:30:00.000Z",
+    });
+
+    const msgText = mSource(signatureProblemMessage("key_removed", resolved.removedKey, "en-US"));
+    expect(msgText).toContain("Tomas Sato");
+    expect(msgText).toContain("Dec 18, 2026");
+    expect(msgText).toContain("this machine hadn't checked it before then.");
   });
 
   it("Item 8: formats quote chip labels from words only without unchecked signer names", () => {

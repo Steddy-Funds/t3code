@@ -15,6 +15,7 @@ import type {
   MessageStanding,
   OrchestrationV2CreationSource,
   OverrideRecord,
+  RosterKey,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -131,6 +132,7 @@ export function ProofDetailsSheet({
   override,
   replaces,
   answersPreview,
+  removedKey,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
@@ -142,6 +144,7 @@ export function ProofDetailsSheet({
   readonly override?: ProofOverrideSummary | null | undefined;
   readonly replaces?: OverrideRecord | null | undefined;
   readonly answersPreview?: string | undefined;
+  readonly removedKey?: Pick<RosterKey, "person" | "removedAt"> | null | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -153,7 +156,7 @@ export function ProofDetailsSheet({
   const verdict = signature?.verdict;
   const problemReason =
     verdict?.is === "bad"
-      ? m(signatureProblemMessage(verdict.why, display.rosterKey, locale))
+      ? m(signatureProblemMessage(verdict.why, removedKey ?? display.rosterKey, locale))
       : display.isUnknownKey
         ? gt`This key is not on this server’s roster.`
         : null;
@@ -168,7 +171,8 @@ export function ProofDetailsSheet({
       ? formatIsoTime(signature.statement.date, locale)
       : null;
 
-  const signerGithub = display.rosterKey?.github ?? [];
+  const signerGithub =
+    display.effectiveStanding === "person" ? (display.rosterKey?.github ?? []) : [];
   const personName = display.rosterKey?.person ?? null;
   const title =
     display.effectiveStanding === "bad_signature"

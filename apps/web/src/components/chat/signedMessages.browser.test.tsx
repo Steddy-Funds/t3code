@@ -1045,4 +1045,71 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       openOverrideNotifyModal(null);
     }
   });
+
+  it("renders Quote.removedKey design v7 wording on a key_removed quote card and popover even without local roster entry", async () => {
+    setup();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, { ...ROSTER, keys: [] }]]));
+    const removedQuote: Quote = {
+      found: "original",
+      source: TARGET_REF,
+      text: "Raise the daily transfer cap to $50,000",
+      author: { createdBy: "user" },
+      removedKey: {
+        person: "Tomas Sato",
+        removedAt: "2026-12-18T09:30:00.000Z",
+      },
+      sentAt: "2026-12-25T19:32:15.747Z",
+      signature: makeSignature({
+        fingerprint: "C3D4E5F60718293A4B5C6D7E8F90112233445566",
+        verdict: { is: "bad", why: "key_removed" },
+        statement: {
+          ...makeSignature().statement,
+          signers: ["github:spoofed" as Signer],
+        },
+      }),
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+    const record: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-removed-key"),
+      label: "Raise the daily transfer cap",
+      kind: "quote",
+      request: {
+        messageId: MSG_ID,
+        threadId: THREAD_ID,
+        environmentId: ENV_ID,
+      },
+      quote: removedQuote,
+    };
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <TimelineRowCtx value={makeTimelineCtx()}>
+          <QuoteCard record={record} />
+        </TimelineRowCtx>
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect.element(screen.getByRole("button", { name: "Bad signature" })).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          /Signed with a key of Tomas Sato's that was removed on .+; this machine hadn't checked it before then\./,
+        ),
+      )
+      .toBeVisible();
+    expect(screen.getByText("Unsigned", { exact: true }).query()).toBeNull();
+    expect(screen.getByText(/spoofed/).query()).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Bad signature" }));
+    await expect
+      .element(
+        page
+          .getByText(
+            /Signed with a key of Tomas Sato's that was removed on .+; this machine hadn't checked it before then\./,
+          )
+          .nth(1),
+      )
+      .toBeVisible();
+  });
 });

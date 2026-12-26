@@ -15,6 +15,7 @@ import type {
   MessageStanding,
   OrchestrationV2CreationSource,
   OverrideRecord,
+  RosterKey,
 } from "@t3tools/contracts";
 import { T3UIKit } from "app-t3uikit";
 import * as DateTime from "effect/DateTime";
@@ -108,6 +109,7 @@ export interface ProofSheetPayload {
   readonly override?: ProofOverrideSummary | null | undefined;
   readonly replaces?: OverrideRecord | null | undefined;
   readonly answersPreview?: string | undefined;
+  readonly removedKey?: Pick<RosterKey, "person" | "removedAt"> | null | undefined;
   readonly onOpenMessageRef?: ((ref: MessageRef) => void) | undefined;
 }
 
@@ -135,7 +137,7 @@ function ProofSheetBody() {
   const verdict = signature?.verdict;
   const problemReason =
     verdict?.is === "bad"
-      ? m(signatureProblemMessage(verdict.why, display.rosterKey, locale))
+      ? m(signatureProblemMessage(verdict.why, payload.removedKey ?? display.rosterKey, locale))
       : display.isUnknownKey
         ? m(msg("This key is not on this server’s roster."))
         : null;
@@ -149,7 +151,8 @@ function ProofSheetBody() {
     signature?.statement.sent && signature.statement.date !== signature.statement.sent
       ? formatIsoTime(signature.statement.date, locale)
       : null;
-  const signerGithub = display.rosterKey?.github ?? [];
+  const signerGithub =
+    display.effectiveStanding === "person" ? (display.rosterKey?.github ?? []) : [];
   const personName = display.rosterKey?.person ?? null;
   const heading =
     display.effectiveStanding === "bad_signature"

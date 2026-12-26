@@ -642,6 +642,76 @@ export function quoteCardStanding(
   return quote.author.createdBy === "agent" ? "agent" : "unsigned";
 }
 
+export function resolveQuoteProofDisplay(
+  quote: Extract<Quote, { found: "original" | "carried" }>,
+  roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
+): {
+  readonly display: MessageStandingDisplay;
+  readonly signature?: MessageSignature | undefined;
+  readonly removedKey: Pick<RosterKey, "person" | "removedAt"> | null;
+} {
+  const standing = quoteCardStanding(quote, roster);
+  const effectiveStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
+  const synthesizedRosterKey: RosterKey | null =
+    effectiveStanding !== "bad_signature" && quote.signer
+      ? {
+          fingerprint: quote.signature?.fingerprint ?? "",
+          person: quote.signer.person,
+          github: [...quote.signer.github],
+          role: quote.signer.role,
+          publicKey: "",
+          pinnedAt: quote.sentAt,
+          manuallyPinned: true,
+        }
+      : null;
+
+  if (quote.signature && roster && roster.keys.length > 0) {
+    const resolved = resolveMessageStandingDisplay({
+      message: { createdBy: quote.author.createdBy, signature: quote.signature },
+      roster,
+    });
+    const display: MessageStandingDisplay =
+      resolved.rosterKey === null && synthesizedRosterKey !== null
+        ? {
+            ...resolved,
+            visible: true,
+            baseStanding: effectiveStanding,
+            effectiveStanding,
+            rosterKey: synthesizedRosterKey,
+            keyRemovedLater: quote.signer?.keyRemovedLater === true,
+          }
+        : {
+            ...resolved,
+            visible: true,
+            keyRemovedLater: resolved.keyRemovedLater || quote.signer?.keyRemovedLater === true,
+          };
+    return {
+      display,
+      signature: quote.signature,
+      removedKey: quote.removedKey ?? display.rosterKey,
+    };
+  }
+
+  const display: MessageStandingDisplay = {
+    visible: true,
+    baseStanding: effectiveStanding,
+    effectiveStanding,
+    rosterKey: synthesizedRosterKey,
+    isUnknownKey: quote.signature?.verdict.is === "unknown_key",
+    keyRemovedLater: quote.signer?.keyRemovedLater === true,
+    multiplePeopleInRoster: false,
+    macComparison: null,
+    localCheck: null,
+    override: null,
+    replaces: null,
+  };
+  return {
+    display,
+    signature: quote.signature,
+    removedKey: quote.removedKey ?? display.rosterKey,
+  };
+}
+
 export function isMessageSigningFailedError(
   error: unknown,
 ): error is { readonly _tag: "MessageSigningFailedError"; readonly message: string } {

@@ -67,6 +67,7 @@ const SIGNED_MESSAGES_CONFIG = {
 async function renderQuote(options: {
   readonly offersSignedMessages: boolean;
   readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
+  readonly record?: QuoteContextRecord;
 }): Promise<string> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const registry = AtomRegistry.make();
@@ -83,7 +84,7 @@ async function renderQuote(options: {
     await act(async () => {
       root.render(
         <RegistryContext value={registry}>
-          <QuoteCard environmentId={ENV_ID} record={FORGED_RECORD} />
+          <QuoteCard environmentId={ENV_ID} record={options.record ?? FORGED_RECORD} />
         </RegistryContext>,
       );
     });
@@ -126,4 +127,48 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
       expect(text).not.toContain("Original");
     },
   );
+
+  it("uses Quote.removedKey for design v7 key_removed wording without showing Unsigned or unchecked Signer", async () => {
+    const removedRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "original",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Raise the daily transfer cap",
+        author: { createdBy: "user" },
+        removedKey: {
+          person: "Tomas Sato",
+          removedAt: "2026-12-18T09:30:00.000Z",
+        },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        signature: {
+          statement: {
+            version: 1,
+            signers: ["github:spoofed" as Signer],
+            to: { environmentId: ENV_ID, threadId: THREAD_ID },
+            id: MSG_ID,
+            date: "2026-12-25T19:32:15.747Z",
+            kind: "message",
+            files: [],
+          },
+          armored: FORGED_BLOCK,
+          fingerprint: "C3D4E5F60718293A4B5C6D7E8F90112233445566",
+          checkedAt: "2026-12-25T19:32:15.747Z",
+          verdict: { is: "bad", why: "key_removed" },
+        },
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: removedRecord,
+    });
+    expect(text).toContain("Bad signature");
+    expect(text).toMatch(
+      /Signed with a key of Tomas Sato's that was removed on .+; this machine hadn't checked it before then\./,
+    );
+    expect(text).not.toContain("Unsigned");
+    expect(text).not.toContain("spoofed");
+  });
 });

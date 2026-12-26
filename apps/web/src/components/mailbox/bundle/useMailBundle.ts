@@ -46,8 +46,12 @@ import { readMailTurn, useAttachMailFiles, useToastUnclearMailSend } from "../us
 import {
   buildBundleReplyEntries,
   type BundleRowReplySource,
+  type BundleSendSnapshot,
+  bundleSnapshotDrift,
+  type BundleSnapshotDrift,
   bundleYesAllPlan,
   type BundleYesAllPlan,
+  captureBundleSendSnapshot,
   composeBundleRowText,
   type OpenMailBundleSummary,
   splitBundleDraftTexts,
@@ -612,80 +616,134 @@ export function useMailBundle(
     }
   };
 
-  const send = useStableCallback(async (text: string, mode: "normal" | "yes_all" = "normal") => {
-    if (
-      !canReply ||
-      awayReason !== null ||
-      uploads.length > 0 ||
-      !allLoaded ||
-      composerLimitRejectedRef.current
-    ) {
+  const captureSendSnapshot = (): BundleSendSnapshot => captureBundleSendSnapshot(rows);
+
+  const reportSnapshotDrift = (drift: BundleSnapshotDrift) => {
+    if (drift.kind === "moved_on") {
+      reportMovedOn(drift.mailId, drift.newest);
       return;
     }
-    if (!settleRowComments()) return;
-    const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
-      const mail = row.detail!;
-      return {
-        mail,
-        shownMessages: row.shownMessages,
-        lastSeen: row.seen,
-        draft: openMailReply(
-          readMailDraft({ environmentId, mailId: mail.id }, mail),
-          row.openQuestions,
-        ),
-        openQuestions: row.openQuestions,
-      };
-    });
-    const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
-    if (mode === "yes_all" && plan === null) return;
-
-    const stale = rows.find(
-      (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
-    );
-    if (stale?.detail !== null && stale !== undefined) {
-      reportMovedOn(stale.summary.id, newestAgentSeq(stale.detail.messages));
-      return;
-    }
-
-    const built = buildBundleReplyEntries(latestSources, plan?.answersByMailId);
-    if (!built.ok) {
-      const row = rows[built.rowIndex];
-      const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
+    if (drift.kind === "joined") {
+      const row = rowInfoOf(drift.mailId);
+      setExpanded(drift.mailId, true);
       setBlocker({
-        kind: built.reason === "empty_row" ? "empty_row" : "refused",
-        mailId: built.mailId,
-        rowIndex: built.rowIndex,
-        title:
-          built.reason === "empty_row"
-            ? gt`Row ${{ row: built.rowIndex + 1 }} ("${{ mail: mailTitle }}") has nothing to send`
-            : gt`Nothing was sent: "${{ mail: mailTitle }}"`,
-        description:
-          built.reason === "empty_row"
-            ? gt`Answer this row or add a note in the composer, then send again.`
-            : gt`Check your answer on row ${{ row: built.rowIndex + 1 }} and try again.`,
+        kind: "refused",
+        mailId: drift.mailId,
+        rowIndex: row?.index ?? null,
+        title: gt`Nothing was sent: "${{ mail: drift.title }}" joined this bundle`,
+        description: gt`Review the new row before sending.`,
       });
       return;
     }
+    if (drift.kind === "left") {
+      setBlocker({
+        kind: "refused",
+        mailId: null,
+        rowIndex: null,
+        title: gt`Nothing was sent: this bundle changed`,
+        description: gt`A mail left this bundle before sending. Review the remaining rows, then send again.`,
+      });
+      return;
+    }
+    const row = rowInfoOf(drift.mailId);
+    setExpanded(drift.mailId, true);
+    setBlocker({
+      kind: "refused",
+      mailId: drift.mailId,
+      rowIndex: row?.index ?? null,
+      title: gt`Nothing was sent: "${{ mail: drift.title }}" changed`,
+      description: gt`Review the updated row, then send again.`,
+    });
+  };
 
-    setBlocker(null);
-    const chipLabel =
-      plan === null
-        ? text.trim() || null
-        : plan.mode === "all"
-          ? gt`Yes to all ${{ count: plan.count }}`
-          : gt`Yes to remaining ${{ count: plan.count }}`;
-    settle(
-      await sendMailBatch({
-        environmentId,
-        bundleId: bundle.id,
-        entries: built.entries,
-        label: chipLabel,
-      }),
-    );
-  });
+  const send = useStableCallback(
+    async (
+      text: string,
+      mode: "normal" | "yes_all" = "normal",
+      snapshot?: BundleSendSnapshot,
+    ) => {
+      if (!canReply || awayReason !== null || uploads.length > 0) return;
+      if (snapshot !== undefined) {
+        const drift = bundleSnapshotDrift(snapshot, rows);
+        if (drift !== null) {
+          reportSnapshotDrift(drift);
+          return;
+        }
+      }
+      if (!allLoaded || composerLimitRejectedRef.current) return;
+      if (!settleRowComments()) return;
+      const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
+        const mail = row.detail!;
+        return {
+          mail,
+          shownMessages: row.shownMessages,
+          lastSeen: row.seen,
+          draft: openMailReply(
+            readMailDraft({ environmentId, mailId: mail.id }, mail),
+            row.openQuestions,
+          ),
+          openQuestions: row.openQuestions,
+        };
+      });
+      const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
+      if (mode === "yes_all" && plan === null) return;
 
-  const finish = useStableCallback(async () => {
-    if (!canReply || awayReason !== null || !takesDone) return;
+      const stale = rows.find(
+        (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
+      );
+      if (stale?.detail !== null && stale !== undefined) {
+        reportMovedOn(stale.summary.id, newestAgentSeq(stale.detail.messages));
+        return;
+      }
+
+      const built = buildBundleReplyEntries(latestSources, plan?.answersByMailId);
+      if (!built.ok) {
+        const row = rows[built.rowIndex];
+        const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
+        setBlocker({
+          kind: built.reason === "empty_row" ? "empty_row" : "refused",
+          mailId: built.mailId,
+          rowIndex: built.rowIndex,
+          title:
+            built.reason === "empty_row"
+              ? gt`Row ${{ row: built.rowIndex + 1 }} ("${{ mail: mailTitle }}") has nothing to send`
+              : gt`Nothing was sent: "${{ mail: mailTitle }}"`,
+          description:
+            built.reason === "empty_row"
+              ? gt`Answer this row or add a note in the composer, then send again.`
+              : gt`Check your answer on row ${{ row: built.rowIndex + 1 }} and try again.`,
+        });
+        return;
+      }
+
+      setBlocker(null);
+      const chipLabel =
+        plan === null
+          ? text.trim() || null
+          : plan.mode === "all"
+            ? gt`Yes to all ${{ count: plan.count }}`
+            : gt`Yes to remaining ${{ count: plan.count }}`;
+      settle(
+        await sendMailBatch({
+          environmentId,
+          bundleId: bundle.id,
+          entries: built.entries,
+          label: chipLabel,
+        }),
+      );
+    },
+  );
+
+  const finish = useStableCallback(async (snapshot?: BundleSendSnapshot) => {
+    if (!canReply || awayReason !== null) return;
+    if (snapshot !== undefined) {
+      const drift = bundleSnapshotDrift(snapshot, rows);
+      if (drift !== null) {
+        reportSnapshotDrift(drift);
+        return;
+      }
+    }
+    if (!takesDone) return;
     const stale = rows.find(
       (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
     );
@@ -749,6 +807,7 @@ export function useMailBundle(
     stopRowUpload,
     showRowWaiting,
     refreshMail,
+    captureSendSnapshot,
     send,
     finish,
   };

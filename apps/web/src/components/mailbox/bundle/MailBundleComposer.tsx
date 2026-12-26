@@ -111,18 +111,20 @@ export function MailBundleComposer({
 
   const handleAction = (action: ComposerAction) => {
     if (action === doneAction) {
-      void control.finish();
+      void control.finish(control.captureSendSnapshot());
       return;
     }
     if (action === yesAllAction) {
       if (!control.settleRowComments()) return;
-      speech.submitAfterDictation((said) => void control.send(said, "yes_all"));
+      const snapshot = control.captureSendSnapshot();
+      speech.submitAfterDictation((said) => void control.send(said, "yes_all", snapshot));
     }
   };
 
   const submit = () => {
     if (!control.settleRowComments()) return;
-    speech.submitAfterDictation((said) => void control.send(said, "normal"));
+    const snapshot = control.captureSendSnapshot();
+    speech.submitAfterDictation((said) => void control.send(said, "normal", snapshot));
   };
 
   const actionsDisabledReason = canReply

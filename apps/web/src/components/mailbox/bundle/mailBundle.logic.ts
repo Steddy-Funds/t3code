@@ -6,6 +6,7 @@ import {
 import {
   isMailReplyEmpty,
   type MailMessages,
+  newestAgentSeq,
   openMailReply,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -158,13 +159,121 @@ export const isSingleInlineRowQuestion = (questions: ReadonlyArray<OpenMailQuest
   );
 };
 
+const optionIsWord = (
+  option: OpenMailQuestion["options"][number],
+  word: "yes" | "no",
+): boolean =>
+  option.label.trim().toLowerCase() === word || option.value?.trim().toLowerCase() === word;
+
 export function findYesOptionValue(question: OpenMailQuestion): string | null {
-  if (question.multiSelect === true) return null;
-  const match = question.options.find(
-    (option) =>
-      option.label.trim().toLowerCase() === "yes" || option.value?.trim().toLowerCase() === "yes",
+  if (
+    question.multiSelect === true ||
+    question.allowCustomAnswer === true ||
+    question.options.length !== 2
+  ) {
+    return null;
+  }
+  const [first, second] = question.options as [
+    OpenMailQuestion["options"][number],
+    OpenMailQuestion["options"][number],
+  ];
+  const firstYes = optionIsWord(first, "yes") && !optionIsWord(first, "no");
+  const firstNo = optionIsWord(first, "no") && !optionIsWord(first, "yes");
+  const secondYes = optionIsWord(second, "yes") && !optionIsWord(second, "no");
+  const secondNo = optionIsWord(second, "no") && !optionIsWord(second, "yes");
+  if (firstYes && secondNo) return mailOptionValue(first);
+  if (secondYes && firstNo) return mailOptionValue(second);
+  return null;
+}
+
+export interface BundleRowSnapshot {
+  readonly mailId: MailId;
+  readonly seen: number;
+  readonly usersTurn: boolean;
+  readonly questionSignature: string;
+}
+
+export interface BundleSendSnapshot {
+  readonly rows: ReadonlyArray<BundleRowSnapshot>;
+}
+
+export type BundleSnapshotDrift =
+  | { readonly kind: "joined"; readonly mailId: MailId; readonly title: string }
+  | { readonly kind: "left"; readonly mailId: MailId }
+  | { readonly kind: "moved_on"; readonly mailId: MailId; readonly newest: number }
+  | { readonly kind: "changed"; readonly mailId: MailId; readonly title: string };
+
+export interface BundleCurrentRowLike {
+  readonly summary: Pick<MailSummary, "id" | "title">;
+  readonly detail: MailDetail | null;
+  readonly seen: number;
+  readonly usersTurn: boolean;
+  readonly openQuestions: ReadonlyArray<OpenMailQuestion>;
+}
+
+const questionSignatureOf = (questions: ReadonlyArray<OpenMailQuestion>): string =>
+  JSON.stringify(
+    questions.map(({ id, question, multiSelect, allowCustomAnswer, options }) => [
+      id,
+      question,
+      multiSelect ?? false,
+      allowCustomAnswer ?? false,
+      options.map((option) => [option.label, mailOptionValue(option)]),
+    ]),
   );
-  return match === undefined ? null : mailOptionValue(match);
+
+export function captureBundleSendSnapshot(
+  rows: ReadonlyArray<BundleCurrentRowLike>,
+): BundleSendSnapshot {
+  return {
+    rows: rows.map((row) => ({
+      mailId: row.summary.id,
+      seen: row.seen,
+      usersTurn: row.usersTurn,
+      questionSignature: questionSignatureOf(row.openQuestions),
+    })),
+  };
+}
+
+export function bundleSnapshotDrift(
+  snapshot: BundleSendSnapshot,
+  currentRows: ReadonlyArray<BundleCurrentRowLike>,
+): BundleSnapshotDrift | null {
+  const snapById = new Map(snapshot.rows.map((row) => [row.mailId, row] as const));
+  for (const row of currentRows) {
+    if (!snapById.has(row.summary.id)) {
+      return {
+        kind: "joined",
+        mailId: row.summary.id,
+        title: row.detail?.title ?? row.summary.title,
+      };
+    }
+  }
+  const currentById = new Map(currentRows.map((row) => [row.summary.id, row] as const));
+  for (const snap of snapshot.rows) {
+    const current = currentById.get(snap.mailId);
+    if (current === undefined) {
+      return { kind: "left", mailId: snap.mailId };
+    }
+    const newest =
+      current.detail === null
+        ? current.seen
+        : Math.max(current.seen, newestAgentSeq(current.detail.messages));
+    if (newest > snap.seen) {
+      return { kind: "moved_on", mailId: snap.mailId, newest };
+    }
+    if (
+      current.usersTurn !== snap.usersTurn ||
+      questionSignatureOf(current.openQuestions) !== snap.questionSignature
+    ) {
+      return {
+        kind: "changed",
+        mailId: snap.mailId,
+        title: current.detail?.title ?? current.summary.title,
+      };
+    }
+  }
+  return null;
 }
 
 export interface BundleRowReplySource {

@@ -185,7 +185,9 @@ describe("subscribeMailPush and unsubscribeMailPush", () => {
       unsubscribe: oldUnsubscribe,
     });
     const freshSub = makeSubscription({ endpoint: "https://web.push.apple.com/QNew" });
-    const register = vi.fn(async () => undefined);
+    const register = vi.fn<(subscription: MailPushSubscription) => Promise<void>>(
+      async () => undefined,
+    );
     const env = makeEnv({
       notificationPermission: "granted",
       pushManager: {
@@ -237,7 +239,7 @@ describe("subscribeMailPush and unsubscribeMailPush", () => {
 
     const outcome = await subscribeMailPush({
       getPublicKey,
-      register: vi.fn(async () => undefined),
+      register: vi.fn<(subscription: MailPushSubscription) => Promise<void>>(async () => undefined),
       env,
     });
     expect(outcome).toEqual({ status: "unavailable", reason: "permission_denied" });
@@ -272,7 +274,9 @@ describe("subscribeMailPush and unsubscribeMailPush", () => {
 describe("syncExistingMailPushSubscription", () => {
   it("re-registers when the existing browser subscription matches the server VAPID key", async () => {
     const existing = makeSubscription();
-    const register = vi.fn(async () => undefined);
+    const register = vi.fn<(subscription: MailPushSubscription) => Promise<void>>(
+      async () => undefined,
+    );
     const env = makeEnv({
       notificationPermission: "granted",
       pushManager: {
@@ -298,7 +302,9 @@ describe("syncExistingMailPushSubscription", () => {
   it("reports mismatch and skips registration when the browser key differs or is absent", async () => {
     for (const applicationServerKey of [base64UrlToBytes(OTHER_VAPID_KEY).buffer, null]) {
       const existing = makeSubscription({ applicationServerKey });
-      const register = vi.fn(async () => undefined);
+      const register = vi.fn<(subscription: MailPushSubscription) => Promise<void>>(
+        async () => undefined,
+      );
       const env = makeEnv({
         notificationPermission: "granted",
         pushManager: {
@@ -319,7 +325,9 @@ describe("syncExistingMailPushSubscription", () => {
 
   it("skips server calls when there is no browser subscription or push is unavailable", async () => {
     const getPublicKey = vi.fn(async () => SAMPLE_VAPID_KEY);
-    const register = vi.fn(async () => undefined);
+    const register = vi.fn<(subscription: MailPushSubscription) => Promise<void>>(
+      async () => undefined,
+    );
 
     expect(
       await syncExistingMailPushSubscription({
@@ -342,7 +350,7 @@ describe("syncExistingMailPushSubscription", () => {
 
 describe("syncMailAppBadge", () => {
   it("sets the app badge to the open count and clears it at zero", async () => {
-    const setAppBadge = vi.fn(async () => undefined);
+    const setAppBadge = vi.fn<(count?: number) => Promise<void>>(async () => undefined);
     const clearAppBadge = vi.fn(async () => undefined);
     const badgeNav = { setAppBadge, clearAppBadge };
 
@@ -355,7 +363,7 @@ describe("syncMailAppBadge", () => {
   });
 
   it("no-ops inside the desktop app or when the badging API is missing", () => {
-    const setAppBadge = vi.fn(async () => undefined);
+    const setAppBadge = vi.fn<(count?: number) => Promise<void>>(async () => undefined);
     const clearAppBadge = vi.fn(async () => undefined);
 
     expect(
@@ -367,7 +375,7 @@ describe("syncMailAppBadge", () => {
   });
 
   it("swallows rejected badging calls cleanly", async () => {
-    const setAppBadge = vi.fn(async () => {
+    const setAppBadge = vi.fn<(count?: number) => Promise<void>>(async () => {
       throw new Error("not installed");
     });
     const clearAppBadge = vi.fn(async () => {

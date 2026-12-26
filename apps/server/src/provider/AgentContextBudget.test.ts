@@ -28,6 +28,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Identity from "../identity/index.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
@@ -229,6 +230,7 @@ const layerSecrets = Layer.mergeAll(
 
 const layerIdentityAndStores = Layer.mergeAll(
   ServerEnvironment.layer,
+  Identity.layer,
   AssetSigner.layer,
   AnalyticsService.layer,
   DocumentText.layer,

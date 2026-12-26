@@ -55,7 +55,7 @@ const origin = {
 const makeSummary = (id: MailId, title: string, status: MailSummary["status"]): MailSummary => ({
   id,
   revision: 1,
-  kind: "question",
+  kind: "decision",
   title,
   origin,
   sentAt: AT,
@@ -211,7 +211,7 @@ function DelayMenuProbe(props: { readonly awayReason?: string | null }) {
       {delay.menus.map((menu) => (
         <div key={menu.title} data-menu={menu.title}>
           {menu.items.map((item) => (
-            <button key={item.id} disabled={item.disabled}>
+            <button key={item.id} disabled={"disabled" in item ? item.disabled === true : false}>
               {item.title}
             </button>
           ))}

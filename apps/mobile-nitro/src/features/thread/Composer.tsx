@@ -25,6 +25,11 @@ import type {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
+  extractPastedSignedQuotes,
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
   pastedTextDisposition,
   replaceTextSelection,
   wouldTextPasteExceedLimit,
@@ -122,6 +127,7 @@ import {
 } from "../../state/composerAttachments.ts";
 import { discardAttachmentFiles } from "../../state/attachmentCache.ts";
 import {
+  addComposerDraftRecords,
   clearComposerDraft,
   composerDraftContext,
   freshSessionAtom,
@@ -145,6 +151,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/server.ts";
+import { useOffersSignedMessages, useSignedMessagesOnly } from "../../state/signedMessages.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
@@ -1031,9 +1038,12 @@ export const Composer = memo(function Composer(props: {
     attachments.length > 0 ||
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
+  const offersSignedMessages = useOffersSignedMessages(environmentId);
+  const signedMessagesOnly = useSignedMessagesOnly(environmentId);
   const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
   const sendOpen =
     !workspaceBlocked &&
+    !signedMessagesOnly &&
     !importsPending &&
     attachmentBlock === null &&
     !operateDenied &&
@@ -1086,6 +1096,8 @@ export const Composer = memo(function Composer(props: {
   });
   const failureText = (cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause);
+    const rejection = extractSignedOnlyRejection(error);
+    if (rejection) return m(signedOnlyRejectionMessage(rejection, { isMobile: true }));
     if (isQuickActionStale(error)) return errorDisplayMessage(error, m) ?? error.message;
     return Cause.pretty(cause).split("\n")[0] ?? null;
   };
@@ -1432,6 +1444,23 @@ export const Composer = memo(function Composer(props: {
   const pasteText = async (text: string, state: ComposerEditorState) => {
     if (!editable) return;
     const range = { start: state.selectionStart, end: state.selectionEnd };
+    const pastedSigned = offersSignedMessages
+      ? extractPastedSignedQuotes({
+          text,
+          fragment: null,
+          plainTextOnly: false,
+          makeContextId: () => `quote-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        })
+      : { text, records: [], matched: false };
+    if (pastedSigned.matched && addComposerDraftRecords(draftKey, pastedSigned.records)) {
+      const insertion = replaceTextSelection({
+        value: state.text,
+        selection: range,
+        text: pastedSigned.text,
+      });
+      replaceDraft(insertion.value, insertion.cursor);
+      return;
+    }
     const insert = () => {
       const insertion = replaceTextSelection({ value: state.text, selection: range, text });
       replaceDraft(insertion.value, insertion.cursor);
@@ -1561,6 +1590,18 @@ export const Composer = memo(function Composer(props: {
         title: record.title,
         subtitle: "",
       });
+      return;
+    }
+    if (record?.kind === "quote") {
+      const quote = record.quote;
+      if (quote?.found === "not_found") {
+        void showAlert(
+          record.label,
+          quote.reason === "timeout"
+            ? m(msg("Could not reach the other machine in time to check this quote."))
+            : m(msg("Quote cannot be found.")),
+        );
+      }
       return;
     }
     const token = reference ? undefined : collectComposerInlineTokens(`${source} `)[0];
@@ -1791,6 +1832,12 @@ export const Composer = memo(function Composer(props: {
         />
       )}
       <ComposerFeedback composerKey={composerKey} />
+      {signedMessagesOnly ? (
+        <ComposerNotice
+          icon="key"
+          text={m(msg("This server only accepts signed messages. Send from the Mac app to sign."))}
+        />
+      ) : null}
       {dictation.state.error !== null ? (
         dictation.state.errorCode === "no-speech" ? (
           <ComposerNotice icon="mic" text={dictation.state.error} />

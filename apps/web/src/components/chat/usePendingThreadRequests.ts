@@ -1,5 +1,6 @@
 import { useMessages, msg } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { isMessageSigningFailedError } from "@t3tools/client-runtime/operations";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -68,6 +69,7 @@ import {
   type PendingUserInput,
 } from "../../session-logic";
 import { readEnvironmentScope } from "../../state/session";
+import { setComposerSigningNotice } from "../../state/signedMessages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
@@ -415,6 +417,7 @@ export function usePendingThreadRequests(input: {
     if (pendingApproval?.responseCapability !== "live") return;
 
     clearSigningFailure(requestId);
+    setComposerSigningNotice(scopedThreadKey({ environmentId, threadId: activeThreadId }), null);
     setRespondingRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
@@ -461,7 +464,7 @@ export function usePendingThreadRequests(input: {
             requestId,
             decision,
             hasFeedback: feedback !== undefined,
-            message: error.message,
+            message: errorDisplayMessage(error, m) ?? m(msg("Could not sign this message.")),
             canSendUnsigned: !signedMessagesOnly || isPlainStop,
           },
         }));
@@ -490,6 +493,7 @@ export function usePendingThreadRequests(input: {
     if (userInputResponsesInFlight.current.has(responseKey)) return;
     userInputResponsesInFlight.current.add(responseKey);
     clearSigningFailure(requestId);
+    setComposerSigningNotice(scopedThreadKey({ environmentId, threadId: activeThreadId }), null);
     const answerDraftKey = userInputDraftKey(environmentId, activeThreadId, requestId);
     const answerDraftBeforePreparation = usePendingUserInputAnswers.getState()[answerDraftKey];
     setRespondingUserInputRequestIds((existing) =>
@@ -617,7 +621,7 @@ export function usePendingThreadRequests(input: {
             [requestId]: {
               kind: "user_input",
               requestId,
-              message: error.message,
+              message: errorDisplayMessage(error, m) ?? m(msg("Could not sign this message.")),
               canSendUnsigned: !signedMessagesOnly,
             },
           }));

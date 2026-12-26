@@ -8,6 +8,7 @@ import {
   TurnItemId,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { MessageSigningFailedError } from "@t3tools/client-runtime/operations";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
 import * as Cause from "effect/Cause";
@@ -58,6 +59,8 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { threadContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { questionAttachmentDraftId } from "../../questionAttachments";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { composerSigningNoticeAtom, setComposerSigningNotice } from "../../state/signedMessages";
 import { threadEnvironment } from "../../state/threads";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -585,7 +588,12 @@ it("retries and sends unsigned question answers and approval feedback from live 
       if (failUserInputCount > 0) {
         failUserInputCount -= 1;
         return AsyncResult.failure(
-          Cause.fail(new MessageSigningFailedError({ message: "Keychain locked" })),
+          Cause.fail(
+            new MessageSigningFailedError({
+              message: "English fallback",
+              i18nMessage: ["Keychain locked"],
+            }),
+          ),
         );
       }
       return AsyncResult.success(undefined);
@@ -616,7 +624,13 @@ it("retries and sends unsigned question answers and approval feedback from live 
     current: { resetCursorState } as unknown as ChatComposerHandle,
   };
   const threadDraft = { environmentId, threadId };
+  const routeKey = scopedThreadKey(threadDraft);
   try {
+    setComposerSigningNotice(routeKey, {
+      kind: "signing_failed",
+      message: "Stale composer signing failure",
+      canSendUnsigned: true,
+    });
     await using _screen = await render(
       <PendingRequestsProbe
         environmentId={environmentId}
@@ -632,6 +646,7 @@ it("retries and sends unsigned question answers and approval feedback from live 
       await Promise.resolve();
     });
     expect(requests.signingFailures[questionReqId]?.message).toBe("Keychain locked");
+    expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toBeUndefined();
 
     await act(() => requests.onChangeActivePendingUserInputCustomAnswer("q1", "Updated answer"));
     await act(async () => {
@@ -650,11 +665,17 @@ it("retries and sends unsigned question answers and approval feedback from live 
       { answers: { q1: "Final unsigned" }, sendUnsigned: true },
     ]);
 
+    setComposerSigningNotice(routeKey, {
+      kind: "signing_failed",
+      message: "Stale composer signing failure",
+      canSendUnsigned: true,
+    });
     useComposerDraftStore.getState().setPrompt(threadDraft, "Old feedback");
     await act(async () => {
       await requests.onRespondToApproval(approvalReqId, "decline", "Old feedback");
     });
     expect(requests.signingFailures[approvalReqId]?.message).toBe("Keychain locked");
+    expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toBeUndefined();
 
     useComposerDraftStore.getState().setPrompt(threadDraft, "Revised feedback");
     promptRef.current = "Revised feedback";
@@ -672,6 +693,7 @@ it("retries and sends unsigned question answers and approval feedback from live 
     expect(resetCursorState).toHaveBeenCalledTimes(1);
   } finally {
     orchestrationCommandMock.handler = null;
+    setComposerSigningNotice(routeKey, null);
     useComposerDraftStore.getState().clearComposerContent(threadDraft);
   }
 });

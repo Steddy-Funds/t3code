@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isMessageSigningFailedError,
   type UpsertScheduledTaskCommandInput,
@@ -2327,7 +2327,9 @@ function ScheduledTaskEditorForm({
       if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
         if (isMessageSigningFailedError(failure)) {
-          setSigningError(failure.message);
+          setSigningError(
+            errorDisplayMessage(failure, messages) ?? messages(msg("Could not sign this message.")),
+          );
         } else {
           reportFailure(gt`Could not save scheduled task`, failure);
         }

@@ -561,6 +561,33 @@
   "a5d0450a81e31cfa": "Cole o segredo",
   "5b9acf8a434c232e": "Salvo com segurança e mantido privado",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
+  "bd2380a09a89996f": "Não foi possível ler a assinatura.",
+  "5a3199383b33a5d9": "O texto ou a assinatura foi alterado após a assinatura",
+  "76f495b505cb33de": "Assinado para outro tópico ou servidor.",
+  "c09dbc991ae4e506": "Esta assinatura já foi usada em outra mensagem.",
+  "75d3472bbe34c157": "Assinado para uma versão anterior desta mensagem.",
+  "952c4a1c3ffcb56a": "Um arquivo anexado não corresponde ao que foi assinado.",
+  "ae2f0944e9b7cd1d": "O contexto anexado não corresponde ao que foi assinado.",
+  "d1fa5eac69050714": [
+    "Assinado com uma chave de ",
+    ["person"],
+    " removida em ",
+    ["date"],
+    "; esta máquina ainda não tinha verificado antes disso."
+  ],
+  "1acb0fa94526bb56": "Assinado com uma chave removida; esta máquina ainda não tinha verificado antes disso.",
+  "4c7e9a189fd1e093": "A chave de assinatura não corresponde ao signatário informado.",
+  "4155ba9575884394": "Enviado do aplicativo desktop, segundo declaração própria",
+  "24986dcfde6b463a": "Enviado de um navegador, segundo declaração própria",
+  "a48fa2277e0dec6f": "Enviado de um telefone, segundo declaração própria",
+  "eb548b869f6b3192": "Enviado da CLI, segundo declaração própria",
+  "1487e84c43224b5b": "Enviado por um agente, segundo declaração própria",
+  "8229f20f53ade866": "Enviado pelo servidor, segundo declaração própria",
+  "101e6795aaed2724": "Origem desconhecida",
+  "4304f3ced19b36b9": "Este servidor aceita apenas mensagens assinadas. Envie pelo app do Mac para assinar.",
+  "58fa4651274543f5": "Este servidor aceita apenas mensagens assinadas.",
+  "cdc35d2f14abaed2": "Sua chave de assinatura não está fixada neste servidor.",
+  "08d3a1bd16f4c921": "Citação",
   "6e0ac92f285866e9": ["Indisponível neste servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autenticado como ", ["account"]],
@@ -7028,6 +7055,8 @@
   "0a11016604287688": "Localizar na página do navegador",
   "1e4799a24780496c": "Copiar link do prompt",
   "e7c030ee935e6eff": "Copiar link do prompt com repositório e modelo",
+  "34aae43fced759e0": "Copiar apenas o texto",
+  "3cf47cdf06b81012": "Copiar para gpg",
   "646a8bc95b317f8c": "Copiar thread",
   "a9d175e987c826db": "Vincular pull request à thread",
   "521642b9445bb6f1": "Mostrar itens vinculados",
@@ -8885,6 +8914,7 @@
     ]
   ],
   "293377eb25ebdf48": "Anotação da pré-visualização",
+  "f4b3ff285ecb29f8": "Mensagem citada",
   "9ffc2b5860b3aaa4": "falha no upload",
   "5b472f57107b9a40": "anexar novamente",
   "6ab65beb9ec9bbb5": ["Vídeo da pré-visualização anexado, ", ["name"], ", ", ["size"]],
@@ -8894,8 +8924,12 @@
     " não foi salvo com este rascunho. Anexe-o novamente para enviá-lo."
   ],
   "4af0db8c5ca54367": "Recorte anotado da pré-visualização",
+  "db9a35c126498419": [["label"], " · A outra máquina não respondeu a tempo"],
+  "ea0144b23da24828": [["label"], " · Não encontrado"],
   "eae64567c6b7f98a": "Este contexto não está mais disponível. Remova-o ou anexe-o novamente.",
   "2015dc02d7941a79": "Captura de tela indisponível",
+  "c075b4d58d607205": "Não foi possível contatar a outra máquina a tempo para verificar esta citação.",
+  "da75301a6064065e": "Não foi possível encontrar a citação.",
   "2011a2b6ad6ad620": [["label"], ". Mostrar detalhes"],
   "235efc13ab0959f1": ["Abrir ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Imagem anexada, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -9584,6 +9618,8 @@
   "ee22957b5fbb641a": "Esta conexão não pode pesquisar arquivos do host.",
   "41641060bcd240e1": ["A pesquisa é limitada a ", ["count"], " caracteres."],
   "78d84dfb70888176": "A solicitação ao ambiente falhou.",
+  "c2d53897b8160487": "Assinar requer o aplicativo desktop para Mac.",
+  "ae161d3a1c0c4eb4": "Nenhuma chave de assinatura está configurada neste Mac.",
   "aaef714545c093db": "Inicializando o repositório",
   "19002185afc9bed1": "Publicando o repositório",
   "a77f3a8c8a54e566": "Preparando a thread do pull request",
@@ -9828,6 +9864,8 @@
   "62a79f2a27bb1017": ["Respondendo a ", ["titles"]],
   "4735b9b3b4d00deb": "Respondendo a",
   "10f20fe7ed18a8e2": "Cancelar resposta",
+  "8c5911818b76b011": "Substituindo",
+  "46eaadff68236396": "Cancelar substituição",
   "c2ed9fa66ed5d5c6": ["Não foi possível obter o caminho de \"", ["name"], "\""],
   "b5971dabf86941ef": "Digite o caminho da pasta com @.",
   "bbe74fb72b580e54": "Não foi possível adicionar a pasta",
@@ -10514,6 +10552,16 @@
   ],
   "9bbecec926c3b695": "Tentar novamente",
   "de5331276861cb54": "Copiar mensagem",
+  "651fd2e6e106323e": "Falha ao copiar a mensagem.",
+  "6f642c54c3a064a3": "Falha ao copiar o texto da mensagem.",
+  "6a15ab9d4cc9d3ec": "Texto copiado",
+  "c6897ec42f74d0ff": "Não foi possível preparar a mensagem para assinatura.",
+  "78b1d51a9ff5c383": "O servidor retornou uma mensagem diferente da exibida na tela. A assinatura foi cancelada.",
+  "edd7b87a2f992c82": "Não foi possível assinar esta mensagem.",
+  "bf9777ec72358bba": "Não foi possível salvar a assinatura neste servidor.",
+  "6ce23518d5bae6ea": "Mensagem assinada",
+  "239e02315a53e240": "Mensagem",
+  "ea708118b1923131": "Mais ações da mensagem",
   "4e61e6a74e395adc": [
     [
       "count",
@@ -10796,6 +10844,76 @@
   "de5c52c3f47ff209": "Enviado pelo T3 Code",
   "ded43a280aed9f20": "Abrir thread",
   "7635dd64bbbe10ec": "Abrir automação",
+  "08c6b334958f5fd1": ["Palavras de ", ["sender"]],
+  "eadf6d75e8303282": "Palavras citadas",
+  "9cb512caada9db16": "Não é o texto exibido ao assinar",
+  "ffe6de2ae717baeb": "A assinatura não cobre a mensagem respondida",
+  "6e0632cf902a5946": "A assinatura cobre apenas o ID da mensagem respondida",
+  "9b66a74e9fbd7de8": "A assinatura é válida, mas o servidor original não respondeu.",
+  "8fd4791a8f3cecae": "O servidor original não respondeu.",
+  "b9338489cf861ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem posterior sem assinatura lá"],
+        "other": [["count"], " mensagens posteriores sem assinatura lá"]
+      }
+    ]
+  ],
+  "b6667ca49715f99d": [["sender"], " enviou"],
+  "f2a279c40b644218": "Repassado como",
+  "c0fabf2e0712a551": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem posterior lá"],
+        "other": [["count"], " mensagens posteriores lá"]
+      }
+    ],
+    " e ",
+    ["unsigned"],
+    " sem assinatura"
+  ],
+  "6542d9b8225ad818": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem posterior lá"],
+        "other": [["count"], " mensagens posteriores lá"]
+      }
+    ]
+  ],
+  "7e42ba5a68cca2de": "Não encontrado",
+  "920c5e84aca64d97": "Não verificado",
+  "eedb711ecf37c7c8": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Não foi possível encontrar a citação da mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "be0b7e472e26c8ec": "Repassado com outras palavras",
+  "c04a8d8f939da550": "Respondeu a um texto diferente",
+  "ad26a3e4e414c2c8": "Texto respondido não assinado",
+  "99fce061a9dbf708": "Original inacessível",
+  "702a3f52f4206cd8": [
+    "Segundo ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
   "6f0e108a57a89d78": "Pull requests indisponíveis",
   "41a63028636d3638": "Atualize o servidor do T3 Code deste ambiente para navegar pelos pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
@@ -10812,6 +10930,11 @@
   "a5e57fdfde50aade": "Adicionar ao chat",
   "492a438bf9dbd45d": "Este chat paralelo foi excluído.",
   "255a537ab23ddd2d": "Esta thread não está mais disponível.",
+  "0db22157fa1b6642": ["Não foi possível assinar: ", ["detail"]],
+  "9c0782995b0d8fff": "Este servidor aceita apenas mensagens assinadas. Abra o T3 Code no seu Mac para assinar.",
+  "bb08ca42d9d727c3": "Este servidor aceita apenas mensagens assinadas. Configure uma chave de assinatura para enviar.",
+  "a2275bcd62ba9730": "Enviar sem assinatura",
+  "e5a18038a282eb1c": "Configurações de identidade",
   "40e1974e273b1144": ["Skill ", ["label"]],
   "0b63f56d3b1ca80b": "Não há descrição disponível para esta skill.",
   "274e087f814611a7": "Ver instruções",
@@ -10962,6 +11085,9 @@
   ],
   "3ed9c97f8d57c3ee": "Detalhes da thread",
   "43c5fbd02c6f330a": "Mostrar menos",
+  "eb8680ec4663b89c": "Mostrar mensagem inteira",
+  "cd0859404043b65f": "Substituído por",
+  "a42c3f8ae084f3f5": "Comparar",
   "28d123ab4d64cf98": [
     "Mostrar mais ",
     {
@@ -11959,6 +12085,12 @@
   "1bd98f59414358a4": "Atualize este servidor antes de iniciar vários modelos.",
   "98ff6ffef110f33d": "Escolha os modelos e um branch base",
   "7c4076aaba473d60": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha o próprio worktree.",
+  "2cc242e2cf66d78c": "Substituir uma mensagem requer assinatura.",
+  "80edb9efc84a088a": "Substituir uma mensagem requer uma chave de assinatura neste Mac.",
+  "29fabda8baca62d7": "Este servidor não oferece suporte à substituição de mensagens assinadas.",
+  "66df99a91a0f3dc8": "Não foi possível calcular o hash do arquivo para assinatura.",
+  "c07b5f46812340b4": "Não foi possível calcular o hash do contexto da mensagem para assinatura.",
+  "1f6731162ae828aa": "Substituir uma mensagem exige assinatura pelo app do Mac.",
   "84c79b5ed7054100": "Mensagem na fila não atualizada",
   "e18c29458a24c692": "Uma mensagem na fila não pode ir para um chat paralelo. Remova /side ou /btw para salvá-la.",
   "592397da9be96acd": "Inicie uma thread no Codex primeiro",
@@ -11979,6 +12111,7 @@
   "c069c56a37d2e044": "Seu novo rascunho foi mantido.",
   "39ca71ea767d048c": "A API da área de transferência não está disponível ao copiar a mensagem com falha.",
   "9c010b165435c01c": "Falha ao copiar a mensagem com falha para a área de transferência.",
+  "b877ab89854adaac": "O rascunho mudou desde que a assinatura falhou. Revise e envie novamente.",
   "ae723392915714b5": "Falha na tarefa em segundo plano",
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "c88afa0588d3f7a7": "Abrir rascunho",
@@ -12117,6 +12250,7 @@
   "0550e4adbe79adcf": "Não foi possível mover a mensagem da fila para o stash",
   "486d0cee0fb48dda": "A mensagem ainda está na fila.",
   "4b8bc85206949238": ["Uma mensagem pode ter no máximo ", ["max"], " anexos."],
+  "f4429bea2fd5378e": "O rascunho mudou desde que a assinatura falhou. Revise e salve novamente.",
   "e52142cc42fac170": "A edição anterior foi salva. Revise suas alterações mais recentes e salve novamente.",
   "52174c81d384c1b8": "Não foi possível abrir o navegador",
   "8431b608a2a2db79": "O chat paralelo foi criado, mas não chegou a este cliente.",
@@ -13572,6 +13706,7 @@
   "a25aa3b0fd78e5ae": ["Copiar ", ["label"]],
   "af036929f69c9eca": ["Vinculado: ", ["environments"]],
   "9ec433045537acfc": "Verificar novamente",
+  "f977b0ee3045b22e": "Verificar neste Mac",
   "88f60e3d23ebcdd8": "Verificando o T3 Connect…",
   "5492129175e04f8d": "Sua conta do T3 Connect está sem túneis.",
   "303d2bfe3f92dfd1": [
@@ -18718,6 +18853,7 @@
   "91547f3c1c36c209": "Nenhum ícone encontrado.",
   "b20344861a0dcc70": "Impressão digital copiada",
   "b35e5e4fd56aaa31": "Copiar impressão digital",
+  "de7fb1b18c3e3d34": "Não foi possível verificar neste Mac.",
   "748544ea27e89c12": "Chaves indisponíveis",
   "228a1665411a1e85": "Atualizar o T3 Code",
   "11017896a63eeb59": "Sem permissão para fixar",
@@ -18780,6 +18916,40 @@
   "c978eb836bac1834": "Cole o login ou a chave",
   "9a8be057d0a6aea3": "Adicionar valor",
   "b7088cd1c566d9c9": "Substituir",
+  "d106acbd17b045e4": "Retirar",
+  "99f9f0c33c60325e": "Não foi possível assinar a retirada.",
+  "1f27b8e5513403e9": "Não foi possível registrar a retirada neste servidor.",
+  "b8ccf39c273ed873": "Não foi possível carregar os tópicos que citam esta mensagem.",
+  "053d33446d44b43c": "Não foi possível notificar os tópicos selecionados.",
+  "c116553719216b67": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tópico notificado"],
+        "other": [["count"], " tópicos notificados"]
+      }
+    ]
+  ],
+  "3135b7b34fad1de0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notificar ", ["count"], " tópico"],
+        "other": ["Notificar ", ["count"], " tópicos"]
+      }
+    ]
+  ],
+  "75260bc6a18dc3f4": "Retirar mensagem",
+  "080bf44bb8b37df7": "Motivo (opcional)",
+  "87d570d873c66072": "Notificar tópicos sobre a substituição",
+  "e1daf497bc725d8e": "Notificar tópicos sobre a retirada",
+  "e675740e85fc5119": "Nenhum outro tópico cita esta mensagem.",
+  "41ba1b5e8d4c73d6": "Verá se executar novamente",
+  "e74a14ffc15ecb32": "Notificado",
+  "622a159ad0eabdcb": "Em execução",
+  "26ebf66d1cef18d6": "Ocioso",
   "dbb7cfcafb948ebf": "Assinar com",
   "4c86020ced5afd21": [
     "Em ",
@@ -19536,6 +19706,8 @@
   "579a261154e2db62": "Copiar URL do MCP",
   "4a1e6124e121d54f": "Copiar ID de rastreamento",
   "ffd3cdd328e21c9d": "Copiar",
+  "8367a2d30451f9bb": "Copiar apenas texto",
+  "12358e4f078916c5": "Copiar para gpg",
   "8693499e957364d1": "Obter mais túneis",
   "903d91cbbe864b52": "Nenhum ambiente remoto salvo",
   "b7ea7dfbb8ca647c": "Do",
@@ -22046,6 +22218,28 @@
   "e41c3578557b5093": "Agrupada",
   "f8eddc4f38cb578f": "Filtrada",
   "8d2fd603f7b69b7b": "Assinatura inválida",
+  "1d5239e7d4439d16": "Assinado por uma chave desconhecida",
+  "ce72141802188578": "Assinado",
+  "3502ea2e17641d7f": "Sem assinatura",
+  "5b7851c25acdca4e": "Este Mac",
+  "423c216bb326e5db": ["Assinado por ", ["name"]],
+  "f487dd611952dc50": "Assinatura válida",
+  "92fffaf6cb86f59e": "Não conhece esta chave",
+  "ae9b82318bb1a581": "Falha na verificação da assinatura.",
+  "324260c9bbcb6714": "Mensagem assinada",
+  "609195eede9271fb": "Mensagem do agente",
+  "ea96a771a1915984": "Mensagem sem assinatura",
+  "c957f45f0d9005fd": ["Retirado ", ["time"]],
+  "4480ed17d49271bf": "Substituído",
+  "cea22e35db016d77": [
+    "Chave removida",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9fbaaca157bae13f": "Este Mac",
   "dcf7fd3cc178c7d3": "Tarefa pausada",
   "0b4bb4e046d6fc32": "Limite de requisições",
   "422484200eafc3e7": "Antiga demais",
@@ -22593,10 +22787,23 @@
   "d4d3a0eea02ce9a6": "Fixar novamente à mão registra uma quebra de recuperação no registro de chaves de cada máquina.",
   "d35351dea1abeffb": "Adicionar chave de assinatura",
   "7ca9c9a15764489d": "GitHub",
+  "13bf9789a6242ea3": "Enviado",
+  "d5d2b6c41bfcb4d8": "Retirado",
+  "b8ee31bb4f485919": "Motivo",
+  "f3be6c3191bd25e8": "Substituído",
+  "4f8ab75d4e2497ba": "Ver substituição",
+  "29b3bc1646fc09b5": "Substitui",
+  "a6327154f3c52c6d": "Substitui uma mensagem anterior",
+  "01743807a5283fe7": "Responde a",
+  "346ef3d3a7dcf67b": "Não conhece esta chave",
+  "9be203e3bebf0d4a": "Enviado de",
   "04ca49423195a4a9": "Criar chave de assinatura",
   "d01a6f39b25cdca6": "As assinaturas anteriores continuam válidas. As mensagens mostram que a chave foi removida depois.",
   "132b068950b03b2e": "Você terá que fixar uma nova chave manualmente em cada máquina.",
   "4fb1cb70618c4301": "Chave",
+  "2fb1fbc0628c0e4a": "Declara",
+  "bc38d777da3c4b14": "Problema",
+  "bbc376f14711c6fb": "Assinado",
   "8b65e0d56d982c4b": "Usada em",
   "5d14abb3bfd77337": [
     {
@@ -22649,9 +22856,6 @@
   "f82f8b6c8ffba4a2": "Fixe uma chave em uma máquina primeiro",
   "5809edc8b4e7a01e": "Nenhuma chave de assinatura disponível neste Mac",
   "949e0bf3c39b7cbe": "Não foi possível adicionar a pessoa",
-  "1ba4f53544d83671": "Não foi possível carregar a mensagem para assinar",
-  "9c9705e15009a138": "Não foi possível assinar a mensagem",
-  "60b1761eb21f0178": "Não foi possível salvar a assinatura",
   "7f879e9053679146": "Nome (opcional)",
   "46061fcd12852e15": "Copiar chave pública",
   "27d6ed6171b8954e": "Abrir chaves do GitHub",
@@ -25234,6 +25438,10 @@
   "70c0a38e05364eb1": "Go to symbol",
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
+  "57de144a7eacc295": "Não foi possível formatar a assinatura para gpg.",
+  "f22d37309accb39d": "A API da área de transferência está indisponível.",
+  "6fe6ef4cf5279d35": "Falha ao copiar o bloco gpg.",
+  "7e0f2798813119fb": "Copiado para gpg",
   "9c5edc75a1300198": "Show thread images",
   "74f57609aefacf19": "Mostrar os artefatos da thread",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],

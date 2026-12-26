@@ -305,7 +305,11 @@ private final class ComposerTextView: UITextView {
   }
 
   private func shouldInterceptTextPaste(_ text: String) -> Bool {
-    guard textPasteThresholdBytes > 0, !text.isEmpty else { return false }
+    guard !text.isEmpty else { return false }
+    if text.contains("<sig") || text.contains("-----BEGIN PGP SIGNED MESSAGE-----") {
+      return true
+    }
+    guard textPasteThresholdBytes > 0 else { return false }
     let pastedLength = (text as NSString).length
     if pastedLength >= textPasteThresholdBytes || text.utf8.count >= textPasteThresholdBytes {
       return true

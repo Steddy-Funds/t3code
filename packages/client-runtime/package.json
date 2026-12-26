@@ -1100,6 +1100,10 @@
     "./state/pin-chips": {
       "types": "./src/state/pinChips.ts",
       "default": "./src/state/pinChips.ts"
+    },
+    "./signed-message-ui": {
+      "types": "./src/signedMessageUi.ts",
+      "default": "./src/signedMessageUi.ts"
     }
   },
   "scripts": {

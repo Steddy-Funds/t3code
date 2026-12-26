@@ -51,6 +51,8 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import { useSigningComposerBannerItems } from "./chat/SigningComposerBanner";
+import { OverrideNotifyDialog } from "./chat/MessageOverrideDialogs";
 import { useThreadLoadPause } from "./chat/useThreadLoadPause";
 import {
   isThreadEnvironmentLocked,
@@ -3925,6 +3927,22 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const onComposerSendUnsignedStable = useStableCallback(() => {
+    void onSend(undefined, "auto", "foreground", undefined, undefined, undefined, {
+      sendUnsigned: true,
+    });
+  });
+  const signingBannerItems = useSigningComposerBannerItems({
+    environmentId,
+    projectId: activeProject?.id ?? null,
+    routeThreadKey,
+    onRetrySend: () => void onComposerSendStable(),
+    onSendUnsigned: onComposerSendUnsignedStable,
+  });
+  const allComposerBannerItems =
+    signingBannerItems.length === 0
+      ? composerBannerItems
+      : [...composerBannerItems, ...signingBannerItems];
   const sendDisabledReason = !canOperateThread
     ? gt`This connection cannot change threads.`
     : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
@@ -4836,9 +4854,9 @@ export default function ChatView(props: ChatViewProps) {
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
+                                  isDraftHeroState || allComposerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                    : allComposerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -5030,11 +5048,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
+                      {isDraftHeroState && allComposerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
-                          <ComposerBannerStack items={composerBannerItems} detached />
+                          <ComposerBannerStack items={allComposerBannerItems} detached />
                         </div>
                       ) : null}
                     </div>
@@ -5050,6 +5068,7 @@ export default function ChatView(props: ChatViewProps) {
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
             ) : null}
+            <OverrideNotifyDialog />
             {activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
               <ThreadPreviewMiniPlayerHost
                 key={`${activeThreadKey}:${previewMiniPlayerSourceKey(shownPreviewMiniPlayer.source)}`}

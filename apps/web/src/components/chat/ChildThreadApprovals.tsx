@@ -5,6 +5,8 @@ import {
   type RuntimeRequestId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isMessageSigningFailedError } from "@t3tools/client-runtime/operations";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
@@ -15,9 +17,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
+import { setComposerSigningNotice } from "../../state/signedMessages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
@@ -50,6 +53,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
     setResponding(true);
     setError(null);
     setSigningFailure(null);
+    setComposerSigningNotice(scopedThreadKey(entry.thread), null);
     const result = await respond({
       environmentId: entry.thread.environmentId,
       input: {
@@ -82,13 +86,12 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         setSigningFailure({
           requestId,
           decision,
-          message: failure.message,
+          message:
+            errorDisplayMessage(failure, messages) ?? messages(msg("Could not sign this message.")),
           canSendUnsigned: !signedMessagesOnly || isPlainStop,
         });
       } else {
-        setError(
-          failure instanceof Error ? failure.message : gt`Failed to submit approval decision.`,
-        );
+        setError(errorDisplayMessage(failure, messages) ?? gt`Failed to submit approval decision.`);
       }
     }
     setResponding(false);

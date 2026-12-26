@@ -551,6 +551,33 @@
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "5b9acf8a434c232e": "Sparad säkert och hålls privat",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
+  "bd2380a09a89996f": "Signaturen kunde inte läsas.",
+  "5a3199383b33a5d9": "Texten eller signaturen ändrades efter signering",
+  "76f495b505cb33de": "Signerat för en annan tråd eller server.",
+  "c09dbc991ae4e506": "Den här signaturen har redan använts på ett annat meddelande.",
+  "75d3472bbe34c157": "Signerat för en äldre version av det här meddelandet.",
+  "952c4a1c3ffcb56a": "En bifogad fil stämmer inte med det som signerades.",
+  "ae2f0944e9b7cd1d": "Bifogad kontext stämmer inte med det som signerades.",
+  "d1fa5eac69050714": [
+    "Signerat med en av ",
+    ["person"],
+    "s nycklar som togs bort ",
+    ["date"],
+    "; den här datorn hade inte kontrollerat det innan dess."
+  ],
+  "1acb0fa94526bb56": "Signerat med en borttagen nyckel; den här datorn hade inte kontrollerat det innan dess.",
+  "4c7e9a189fd1e093": "Signeringsnyckeln matchar inte den angivna undertecknaren.",
+  "4155ba9575884394": "Skickat från datorappen, enligt egen uppgift",
+  "24986dcfde6b463a": "Skickat från en webbläsare, enligt egen uppgift",
+  "a48fa2277e0dec6f": "Skickat från en telefon, enligt egen uppgift",
+  "eb548b869f6b3192": "Skickat från CLI, enligt egen uppgift",
+  "1487e84c43224b5b": "Skickat från en agent, enligt egen uppgift",
+  "8229f20f53ade866": "Skickat av servern, enligt egen uppgift",
+  "101e6795aaed2724": "Okänt ursprung",
+  "4304f3ced19b36b9": "Den här servern tar bara emot signerade meddelanden. Skicka från Mac-appen för att signera.",
+  "58fa4651274543f5": "Den här servern tar bara emot signerade meddelanden.",
+  "cdc35d2f14abaed2": "Din signeringsnyckel är inte fäst på den här servern.",
+  "08d3a1bd16f4c921": "Citat",
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autentiserad som ", ["account"]],
@@ -6958,6 +6985,8 @@
   "0a11016604287688": "Sök på sidan i webbläsaren",
   "1e4799a24780496c": "Kopiera promptlänk",
   "e7c030ee935e6eff": "Kopiera promptlänk med repo och modell",
+  "34aae43fced759e0": "Kopiera endast text",
+  "3cf47cdf06b81012": "Kopiera för gpg",
   "646a8bc95b317f8c": "Kopiera tråd",
   "a9d175e987c826db": "Länka pull request till tråd",
   "521642b9445bb6f1": "Visa länkade objekt",
@@ -8784,6 +8813,7 @@
     ]
   ],
   "293377eb25ebdf48": "Anteckning i förhandsvisning",
+  "f4b3ff285ecb29f8": "Citerat meddelande",
   "9ffc2b5860b3aaa4": "uppladdningen misslyckades",
   "5b472f57107b9a40": "bifoga igen",
   "6ab65beb9ec9bbb5": ["Videobilaga från förhandsvisning, ", ["name"], ", ", ["size"]],
@@ -8793,8 +8823,12 @@
     " sparades inte med det här utkastet. Bifoga den igen för att skicka den."
   ],
   "4af0db8c5ca54367": "Kommenterat utsnitt av förhandsvisning",
+  "db9a35c126498419": [["label"], " · Den andra datorn svarade inte i tid"],
+  "ea0144b23da24828": [["label"], " · Hittades inte"],
   "eae64567c6b7f98a": "Den här kontexten är inte längre tillgänglig. Ta bort den eller bifoga den igen.",
   "2015dc02d7941a79": "Skärmbilden är inte tillgänglig",
+  "c075b4d58d607205": "Det gick inte att nå den andra datorn i tid för att kontrollera citatet.",
+  "da75301a6064065e": "Citatet kan inte hittas.",
   "2011a2b6ad6ad620": [["label"], ". Visa detaljer"],
   "235efc13ab0959f1": ["Öppna ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Bildbilaga, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -9493,6 +9527,8 @@
   "ee22957b5fbb641a": "Den här anslutningen kan inte söka i värdens filer.",
   "41641060bcd240e1": ["Sökningen är begränsad till ", ["count"], " tecken."],
   "78d84dfb70888176": "Miljöbegäran misslyckades.",
+  "c2d53897b8160487": "Signering kräver datorappen för Mac.",
+  "ae161d3a1c0c4eb4": "Ingen signeringsnyckel är inställd på den här Mac-datorn.",
   "aaef714545c093db": "Initierar repo",
   "19002185afc9bed1": "Publicerar repo",
   "a77f3a8c8a54e566": "Förbereder pull request-tråd",
@@ -9737,6 +9773,8 @@
   "62a79f2a27bb1017": ["Svarar på ", ["titles"]],
   "4735b9b3b4d00deb": "Svarar på",
   "10f20fe7ed18a8e2": "Avbryt svar",
+  "8c5911818b76b011": "Ersätter",
+  "46eaadff68236396": "Avbryt ersättning",
   "c2ed9fa66ed5d5c6": ["Kunde inte hämta sökvägen till ”", ["name"], "”"],
   "b5971dabf86941ef": "Skriv mappens sökväg med @ i stället.",
   "bbe74fb72b580e54": "Det gick inte att lägga till mappen",
@@ -10427,6 +10465,16 @@
   ],
   "9bbecec926c3b695": "Försök igen",
   "de5331276861cb54": "Kopiera meddelande",
+  "651fd2e6e106323e": "Det gick inte att kopiera meddelandet.",
+  "6f642c54c3a064a3": "Det gick inte att kopiera meddelandetexten.",
+  "6a15ab9d4cc9d3ec": "Text kopierad",
+  "c6897ec42f74d0ff": "Det gick inte att förbereda meddelandet för signering.",
+  "78b1d51a9ff5c383": "Servern returnerade ett annat meddelande än det på skärmen. Signeringen avbröts.",
+  "edd7b87a2f992c82": "Det gick inte att signera det här meddelandet.",
+  "bf9777ec72358bba": "Det gick inte att spara signaturen på den här servern.",
+  "6ce23518d5bae6ea": "Meddelande signerat",
+  "239e02315a53e240": "Meddelande",
+  "ea708118b1923131": "Fler meddelandeåtgärder",
   "4e61e6a74e395adc": [
     [
       "count",
@@ -10713,6 +10761,76 @@
   "de5c52c3f47ff209": "Skickat av T3 Code",
   "ded43a280aed9f20": "Öppna tråd",
   "7635dd64bbbe10ec": "Öppna automatisering",
+  "08c6b334958f5fd1": [["sender"], "s ord"],
+  "eadf6d75e8303282": "Citerade ord",
+  "9cb512caada9db16": "Inte texten som visades vid signering",
+  "ffe6de2ae717baeb": "Signaturen omfattar inte det besvarade meddelandet",
+  "6e0632cf902a5946": "Signaturen täcker endast id:t för det besvarade meddelandet",
+  "9b66a74e9fbd7de8": "Signaturen är giltig, men den ursprungliga servern svarade inte.",
+  "8fd4791a8f3cecae": "Den ursprungliga servern svarade inte.",
+  "b9338489cf861ad9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " senare osignerat meddelande där"],
+        "other": [["count"], " senare osignerade meddelanden där"]
+      }
+    ]
+  ],
+  "b6667ca49715f99d": [["sender"], " skickade"],
+  "f2a279c40b644218": "Vidarebefordrat som",
+  "c0fabf2e0712a551": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " senare meddelande där"],
+        "other": [["count"], " senare meddelanden där"]
+      }
+    ],
+    " och ",
+    ["unsigned"],
+    " osignerade"
+  ],
+  "6542d9b8225ad818": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " senare meddelande där"],
+        "other": [["count"], " senare meddelanden där"]
+      }
+    ]
+  ],
+  "7e42ba5a68cca2de": "Hittades inte",
+  "920c5e84aca64d97": "Inte kontrollerad",
+  "eedb711ecf37c7c8": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Citatet kunde inte hittas för meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "be0b7e472e26c8ec": "Vidarebefordrat med andra ord",
+  "c04a8d8f939da550": "Besvarade en annan text",
+  "ad26a3e4e414c2c8": "Besvarad text är inte signerad",
+  "99fce061a9dbf708": "Originalet kan inte nås",
+  "702a3f52f4206cd8": [
+    "Enligt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
   "41a63028636d3638": "Uppdatera den här miljöns T3 Code-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
@@ -10729,6 +10847,11 @@
   "a5e57fdfde50aade": "Lägg till i chatten",
   "492a438bf9dbd45d": "Den här sidochatten togs bort.",
   "255a537ab23ddd2d": "Den här tråden är inte längre tillgänglig.",
+  "0db22157fa1b6642": ["Kunde inte signera: ", ["detail"]],
+  "9c0782995b0d8fff": "Den här servern tar bara emot signerade meddelanden. Öppna T3 Code på din Mac för att signera.",
+  "bb08ca42d9d727c3": "Den här servern tar bara emot signerade meddelanden. Konfigurera en signeringsnyckel för att skicka.",
+  "a2275bcd62ba9730": "Skicka osignerat",
+  "e5a18038a282eb1c": "Identitetsinställningar",
   "40e1974e273b1144": ["Färdighet ", ["label"]],
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
   "274e087f814611a7": "Visa instruktioner",
@@ -10878,6 +11001,9 @@
   ],
   "3ed9c97f8d57c3ee": "Tråddetaljer",
   "43c5fbd02c6f330a": "Visa mindre",
+  "eb8680ec4663b89c": "Visa hela meddelandet",
+  "cd0859404043b65f": "Ersatt av",
+  "a42c3f8ae084f3f5": "Jämför",
   "28d123ab4d64cf98": [
     "Visa ",
     {
@@ -11875,6 +12001,12 @@
   "1bd98f59414358a4": "Uppdatera den här servern innan du startar flera modeller.",
   "98ff6ffef110f33d": "Välj modeller och en basgren",
   "7c4076aaba473d60": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen worktree.",
+  "2cc242e2cf66d78c": "Att ersätta ett meddelande kräver en signatur.",
+  "80edb9efc84a088a": "Att ersätta ett meddelande kräver en signeringsnyckel på den här Mac-datorn.",
+  "29fabda8baca62d7": "Den här servern stöder inte ersättning av signerade meddelanden.",
+  "66df99a91a0f3dc8": "Kunde inte beräkna filhash för signering.",
+  "c07b5f46812340b4": "Kunde inte hasha meddelandekontexten för signering.",
+  "1f6731162ae828aa": "Att ersätta ett meddelande kräver signering från Mac-appen.",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
   "e18c29458a24c692": "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort /side eller /btw för att spara det.",
   "592397da9be96acd": "Starta en Codex-tråd först",
@@ -11895,6 +12027,7 @@
   "c069c56a37d2e044": "Ditt nya utkast behölls.",
   "39ca71ea767d048c": "Urklipps-API:t är inte tillgängligt vid kopiering av det misslyckade meddelandet.",
   "9c010b165435c01c": "Kunde inte kopiera det misslyckade meddelandet till urklipp.",
+  "b877ab89854adaac": "Utkastet har ändrats sedan signeringen misslyckades. Granska och skicka igen.",
   "ae723392915714b5": "Bakgrundsuppgiften misslyckades",
   "170a65c89426fe11": "Kunde inte starta tråden",
   "c88afa0588d3f7a7": "Öppna utkast",
@@ -12025,6 +12158,7 @@
   "0550e4adbe79adcf": "Det gick inte att flytta det köade meddelandet till stashen",
   "486d0cee0fb48dda": "Meddelandet ligger fortfarande i kön.",
   "4b8bc85206949238": ["Ett meddelande kan ha högst ", ["max"], " bilagor."],
+  "f4429bea2fd5378e": "Utkastet har ändrats sedan signeringen misslyckades. Granska och spara igen.",
   "e52142cc42fac170": "Den tidigare ändringen sparades. Granska dina nyare ändringar och spara igen.",
   "52174c81d384c1b8": "Det gick inte att öppna webbläsaren",
   "8431b608a2a2db79": "Sidochatten skapades, men den nådde inte den här klienten.",
@@ -13469,6 +13603,7 @@
   "a25aa3b0fd78e5ae": ["Kopiera ", ["label"]],
   "af036929f69c9eca": ["Länkade: ", ["environments"]],
   "9ec433045537acfc": "Kontrollera igen",
+  "f977b0ee3045b22e": "Kontrollera på den här Mac-datorn",
   "88f60e3d23ebcdd8": "Kontrollerar T3 Connect…",
   "5492129175e04f8d": "Ditt T3 Connect-konto har slut på tunnlar.",
   "303d2bfe3f92dfd1": [
@@ -18568,6 +18703,7 @@
   "91547f3c1c36c209": "Inga ikoner hittades.",
   "b20344861a0dcc70": "Fingeravtryck kopierat",
   "b35e5e4fd56aaa31": "Kopiera fingeravtryck",
+  "de7fb1b18c3e3d34": "Kunde inte kontrollera på den här Mac-datorn.",
   "748544ea27e89c12": "Nycklar ej tillgängliga",
   "228a1665411a1e85": "Uppdatera T3 Code",
   "11017896a63eeb59": "Saknar behörighet att fästa",
@@ -18629,6 +18765,40 @@
   "c978eb836bac1834": "Klistra in inloggningen eller nyckeln",
   "9a8be057d0a6aea3": "Lägg till värde",
   "b7088cd1c566d9c9": "Ersätt",
+  "d106acbd17b045e4": "Dra tillbaka",
+  "99f9f0c33c60325e": "Kunde inte signera tillbakadragandet.",
+  "1f27b8e5513403e9": "Kunde inte registrera tillbakadragandet på den här servern.",
+  "b8ccf39c273ed873": "Kunde inte läsa in trådar som citerar det här meddelandet.",
+  "053d33446d44b43c": "Kunde inte meddela valda trådar.",
+  "c116553719216b67": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Meddelade ", ["count"], " tråd"],
+        "other": ["Meddelade ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "3135b7b34fad1de0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Meddela ", ["count"], " tråd"],
+        "other": ["Meddela ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "75260bc6a18dc3f4": "Dra tillbaka meddelande",
+  "080bf44bb8b37df7": "Orsak (valfritt)",
+  "87d570d873c66072": "Meddela trådar om ersättning",
+  "e1daf497bc725d8e": "Meddela trådar om tillbakadragande",
+  "e675740e85fc5119": "Inga andra trådar citerar det här meddelandet.",
+  "41ba1b5e8d4c73d6": "Ser det om den körs igen",
+  "e74a14ffc15ecb32": "Meddelad",
+  "622a159ad0eabdcb": "Körs",
+  "26ebf66d1cef18d6": "Inaktiv",
   "dbb7cfcafb948ebf": "Signera med",
   "4c86020ced5afd21": [
     "I ",
@@ -19388,6 +19558,8 @@
   "579a261154e2db62": "Kopiera MCP-URL",
   "4a1e6124e121d54f": "Kopiera spårnings-ID",
   "ffd3cdd328e21c9d": "Kopiera",
+  "8367a2d30451f9bb": "Kopiera endast text",
+  "12358e4f078916c5": "Kopiera för gpg",
   "8693499e957364d1": "Skaffa fler tunnlar",
   "903d91cbbe864b52": "Inga sparade fjärrmiljöer",
   "b7ea7dfbb8ca647c": "Sö",
@@ -21900,6 +22072,28 @@
   "e41c3578557b5093": "Sammanslagen",
   "f8eddc4f38cb578f": "Filtrerad",
   "8d2fd603f7b69b7b": "Felaktig signatur",
+  "1d5239e7d4439d16": "Signerat med en okänd nyckel",
+  "ce72141802188578": "Signerad",
+  "3502ea2e17641d7f": "Osignerad",
+  "5b7851c25acdca4e": "Den här Mac-datorn",
+  "423c216bb326e5db": ["Signerat av ", ["name"]],
+  "f487dd611952dc50": "Giltig signatur",
+  "92fffaf6cb86f59e": "Känner inte till den här nyckeln",
+  "ae9b82318bb1a581": "Verifiering av signaturen misslyckades.",
+  "324260c9bbcb6714": "Signerat meddelande",
+  "609195eede9271fb": "Agentmeddelande",
+  "ea96a771a1915984": "Osignerat meddelande",
+  "c957f45f0d9005fd": ["Tillbakadragen ", ["time"]],
+  "4480ed17d49271bf": "Ersatt",
+  "cea22e35db016d77": [
+    "Nyckel borttagen",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9fbaaca157bae13f": "Den här Mac-datorn",
   "dcf7fd3cc178c7d3": "Uppgiften är pausad",
   "0b4bb4e046d6fc32": "Hastighetsbegränsad",
   "422484200eafc3e7": "För gammal",
@@ -22442,10 +22636,23 @@
   "d4d3a0eea02ce9a6": "Att fästa igen manuellt registrerar ett återställningsbrott i varje dators nyckellogg.",
   "d35351dea1abeffb": "Lägg till signeringsnyckel",
   "7ca9c9a15764489d": "GitHub",
+  "13bf9789a6242ea3": "Skickad",
+  "d5d2b6c41bfcb4d8": "Tillbakadragen",
+  "b8ee31bb4f485919": "Orsak",
+  "f3be6c3191bd25e8": "Ersatt",
+  "4f8ab75d4e2497ba": "Visa ersättning",
+  "29b3bc1646fc09b5": "Ersätter",
+  "a6327154f3c52c6d": "Ersätter ett tidigare meddelande",
+  "01743807a5283fe7": "Svarar på",
+  "346ef3d3a7dcf67b": "Känner inte till den här nyckeln",
+  "9be203e3bebf0d4a": "Skickat från",
   "04ca49423195a4a9": "Skapa signeringsnyckel",
   "d01a6f39b25cdca6": "Tidigare signaturer är fortfarande giltiga. Meddelandena visar att nyckeln togs bort senare.",
   "132b068950b03b2e": "Du måste fästa en ny nyckel manuellt på varje dator.",
   "4fb1cb70618c4301": "Nyckel",
+  "2fb1fbc0628c0e4a": "Uppger",
+  "bc38d777da3c4b14": "Problem",
+  "bbc376f14711c6fb": "Signerad",
   "8b65e0d56d982c4b": "Används i",
   "5d14abb3bfd77337": [
     {
@@ -22498,9 +22705,6 @@
   "f82f8b6c8ffba4a2": "Fäst en nyckel på en dator först",
   "5809edc8b4e7a01e": "Ingen signeringsnyckel tillgänglig på den här Macen",
   "949e0bf3c39b7cbe": "Kunde inte lägga till personen",
-  "1ba4f53544d83671": "Kunde inte läsa in meddelandet för signering",
-  "9c9705e15009a138": "Kunde inte signera meddelandet",
-  "60b1761eb21f0178": "Kunde inte spara signaturen",
   "7f879e9053679146": "Namn (valfritt)",
   "46061fcd12852e15": "Kopiera publik nyckel",
   "27d6ed6171b8954e": "Öppna GitHub-nycklar",
@@ -25044,6 +25248,10 @@
   "70c0a38e05364eb1": "Go to symbol",
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
+  "57de144a7eacc295": "Kunde inte formatera signaturen för gpg.",
+  "f22d37309accb39d": "Urklipps-API:t är inte tillgängligt.",
+  "6fe6ef4cf5279d35": "Kunde inte kopiera gpg-blocket.",
+  "7e0f2798813119fb": "Kopierat för gpg",
   "9c5edc75a1300198": "Show thread images",
   "74f57609aefacf19": "Visa trådens artefakter",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],

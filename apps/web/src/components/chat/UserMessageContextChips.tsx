@@ -24,6 +24,7 @@ import {
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
+import { QuoteCard } from "./QuoteCard";
 import { MapPinIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -443,12 +444,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       canRender: (record) => record.kind === "quote",
       render: (record, context) =>
         record.kind === "quote" ? (
-          <span
-            className="inline-flex max-w-full items-center rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground"
-            data-copy-markdown={context.copyMarkdown}
-          >
-            <span className="truncate">{record.label}</span>
-          </span>
+          <QuoteCard record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

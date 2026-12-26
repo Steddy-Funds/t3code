@@ -1,15 +1,18 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  CommandId,
   EnvironmentId,
   ChatAttachmentId,
   ComposerContextId,
   MessageId,
+  OrchestrationV2DispatchCommandError,
   ProviderInstanceId,
   RunId,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -30,6 +33,7 @@ import { threadContextReference } from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { composerSigningNoticeAtom, setComposerSigningNotice } from "../../state/signedMessages";
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
@@ -45,7 +49,12 @@ interface RunStatus {
 const mocks = await vi.hoisted(async () => {
   const { Atom } = await import("effect/reactivity");
   return {
-    editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
+    editQueuedRun: vi.fn<
+      (value: unknown) => Promise<{
+        readonly _tag: "Success" | "Failure";
+        readonly cause?: Cause.Cause<unknown>;
+      }>
+    >(),
     promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
     promoteCommand: {},
     cancelQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
@@ -793,3 +802,51 @@ it.each([false, true])(
       );
   },
 );
+
+it("surfaces signedOnly rejections and edit conflict errors while preserving what the user typed", async () => {
+  const { hook } = setup();
+  const routeKey = scopedThreadKey(THREAD_A);
+  setComposerSigningNotice(routeKey, null);
+  await using _screen = await render(view(THREAD_A, "queued", hook));
+  await beginChangedEdit(hook);
+  const editTarget = requireHook(hook).draftTarget;
+
+  const setThreadError = vi.fn();
+  mocks.editQueuedRun.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("cmd-edit-signed-only"),
+        commandType: "queued-run.edit",
+        message: "Signed only",
+        signedOnly: { reason: "unsigned" },
+      }),
+    ),
+  });
+  await requireHook(hook).saveEdit(savedContent("changed"), setThreadError);
+  expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toEqual({
+    kind: "signed_only",
+    rejection: { reason: "unsigned" },
+  });
+  expect(requireHook(hook).editingRunId).toBe(RUN);
+  expect(useComposerDraftStore.getState().getComposerDraft(editTarget)?.prompt).toBe("changed");
+
+  mocks.editQueuedRun.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("cmd-edit-conflict"),
+        commandType: "queued-run.edit",
+        message: "This message changed while you were editing. Open it again.",
+      }),
+    ),
+  });
+  await requireHook(hook).saveEdit(savedContent("changed"), setThreadError);
+  expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toBeUndefined();
+  expect(setThreadError).toHaveBeenLastCalledWith(
+    THREAD_A.threadId,
+    "This message changed while you were editing. Open it again.",
+  );
+  expect(requireHook(hook).editingRunId).toBe(RUN);
+  expect(useComposerDraftStore.getState().getComposerDraft(editTarget)?.prompt).toBe("changed");
+});

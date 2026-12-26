@@ -217,6 +217,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread keeps to a due date, an amount or both: its agent is warned, it stops with all under it, also on linked machines, and goes on with one click (`t3_thread_budget`; builds on #358)       | #386                                                             | 511abf0 |
 | A phone's chat shows its thread's budget above the composer, a turn's summary leaves out agents a budget stopped, and an agent that reads a stopped thread sees why (builds on #386)             | #392, #393, #394, #396 (#397)                                    | 7d2ddbf |
 | A thread that a budget stopped names all that holds it now, the amount, the due date or both, also after one of them was changed (builds on #396)                                                | #400                                                             | 4a6144a |
+| T3 lists a model as out once its quota is used up on Antigravity: behind a gateway, and on a Google plan, where only the models on that quota wait (builds on #299, #320)                        | #404                                                             | 46d006c |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

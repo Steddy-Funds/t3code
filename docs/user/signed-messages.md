@@ -7,9 +7,9 @@ Sign the messages you send to agents with a key held on your Mac, and choose whi
 Open **Settings → Identity** in the Mac app (or run **Identity settings** from the command palette).
 
 1. **Create a key**: Enter your GitHub username and select **Create signing key**. T3 Code creates a signing key protected by your Mac’s Keychain, copies the public key to your clipboard, and opens GitHub's GPG key page so you can add it. When GitHub serves the key, the row shows **On GitHub**. You can also pin the key and sign messages without adding it to GitHub.
-2. **Pin your machines**: Select **Pin on your machines**, check the key fingerprint and the machines listed, and confirm. Each machine updates only after its server accepts the pin. Approve the pin on your Mac too. If you cancel Touch ID, choose **Try again** to finish on the Mac without pinning the servers twice. Machines that are offline, need an update, lack permission, or are already pinned to another key stay listed in their own rows so you can retry them later.
+2. **Pin your machines**: Select **Pin on N machines**, check the key fingerprint and the machines listed, and confirm. Each machine updates only after its server accepts the pin. Approve the pin on your Mac too. If you cancel Touch ID, choose **Try again** to finish on the Mac without pinning the servers twice. Machines that are offline, need an update, lack permission, or are already pinned to another key stay listed in their own rows so you can retry them later.
 3. **Require signed messages (optional)**: Turn on **Signed only** for any machine that has a pinned key. That machine refuses unsigned messages, including messages sent from a phone or a browser. Agents continue to work.
-4. **Trust other people (optional)**: Under **People**, select **Add person**, enter their GitHub username, and pick their key by fingerprint. Your Mac signs the roster update and offers to apply it to your other pinned machines.
+4. **Trust other people (optional)**: Under **People**, select **Add person**, enter their GitHub username, and pick their key by fingerprint. Your Mac signs the key update and offers to apply it to your other pinned machines.
 
 You can hold one signing key per GitHub account, pick a default under **Sign with**, and set a different key per project.
 
@@ -17,12 +17,12 @@ In a browser, **Settings → Identity** shows your pinned keys, machines, truste
 
 ## What the marks mean
 
-- **Signed**: The message matches a key in the machine's trusted roster and its signature verified.
+- **Signed**: The message matches a key trusted by the machine and its signature verified.
 - **Unsigned**: The message was sent without a signature, such as from a phone, a browser, or before signing was set up. In the Mac app, open **Settings → Identity → Your messages → Unsigned messages** to open a thread or sign an individual message after the fact.
 - **Unknown key**: This machine doesn’t trust the key. That alone doesn’t mean the message changed.
 - **Invalid signature**: The signature doesn’t match the signed content. The message or its attachments may have changed.
 - **Withdrawn or replaced**: The signer later signed a retraction or replacement for that message.
-- **Recovery break**: A key was pinned by hand on a machine that already had a roster. The break stays in the machine's key log.
+- **Recovery break**: A key was pinned by hand on a machine that already had trusted keys. The break stays in the machine's key log.
 
 ## What a signature proves and what it doesn't
 
@@ -35,8 +35,10 @@ A signature does not prove:
 - That an agent followed the instruction.
 - Privacy or encryption: signing proves authorship and integrity, not secrecy.
 
-## If you lose a key
+## If you replace or lose a key
 
-If you still have the old key, remove it on the Mac. Messages it signed stay valid and show when you removed it. Check each machine for pending removals. If another of your keys is still trusted there, it can sign the addition of your next key.
+To rotate a key you still have on your Mac, select **Replace** on its row. Your current key signs the new one in and is then removed, so your machines pick up the new key without pinning by hand. Put the new public key on GitHub the usual way. If a replacement stops halfway, select **Finish replacing** on the same row.
+
+To remove a key without replacing it, select the remove button on the Mac. Messages it signed stay valid and show when you removed it. Check each machine for pending removals. If another of your keys is still trusted there, it can sign the addition of your next key.
 
 On your new Mac, open **Settings → Identity**, create a new signing key, and select **Pin a new key** (or **Pin again** on each machine). Pinning by hand replaces the trust anchor on each selected machine and records a **Recovery break** in its key log so the reset stays visible.

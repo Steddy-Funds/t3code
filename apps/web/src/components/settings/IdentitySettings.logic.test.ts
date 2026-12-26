@@ -17,6 +17,11 @@ import {
   aggregateRosterPeople,
   removeSigningKey,
   addSigningKey,
+  pendingLocalPin,
+  confirmationKey,
+  savePersonChange,
+  savedRemovals,
+  missingSignedEntriesForRoster,
   trustsKey,
   signerForRoster,
   classifyMachinePinState,
@@ -426,6 +431,12 @@ describe("signing key removal", () => {
     signedBy: null,
   } as const;
   const remote = makeRoster({ keys: [pinned], log: [pin] });
+  const samKey = makeLocalKey({
+    fingerprint: FP_SAM,
+    person: "Sam Rivera",
+    github: "sam-dev",
+    publicKey: "sam-pub",
+  });
   const bridge = (initial = makeRoster()) => {
     let local = initial;
     return {
@@ -438,13 +449,16 @@ describe("signing key removal", () => {
               ...input,
               createdAt: input.createdAt ?? removal.createdAt,
               signedBy: signingFingerprint ?? FP_MAYA,
+              armored: `sig:${input.kind}:${signingFingerprint ?? FP_MAYA}:${input.publicKey}`,
             }),
           }) as const,
       ),
       syncLocalRoster: vi.fn(async (entries: readonly RosterEntry[]) => {
         for (const entry of entries) {
           if (!entry.pinned && !trustsKey(local, entry.signedBy)) continue;
-          const target = [key, second].find((candidate) => candidate.publicKey === entry.publicKey);
+          const target = [key, second, samKey].find(
+            (candidate) => candidate.publicKey === entry.publicKey,
+          );
           if (!target || (entry.kind === "key-remove" && !trustsKey(local, target.fingerprint)))
             continue;
           const keys = local.keys.filter((item) => item.fingerprint !== target.fingerprint);
@@ -543,6 +557,174 @@ describe("signing key removal", () => {
       addSigningKey(bridge(), second, key.fingerprint, send, "not saved"),
     ).rejects.toThrow("not saved");
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("recovers only matching acknowledged pins after reopening, never a removed key", () => {
+    expect(pendingLocalPin(makeRoster(), [remote], [key])).toEqual(pin);
+    expect(pendingLocalPin(after, [remote], [key])).toBeNull();
+    expect(pendingLocalPin(makeRoster(), [remote], [second])).toBeNull();
+    expect(
+      pendingLocalPin(makeRoster(), [{ ...remote, log: [{ ...pin, publicKey: "other" }] }], [key]),
+    ).toBeNull();
+  });
+  it("uses only a trusted project signing key, without guessing when the project is unknown", () => {
+    const projectId = ProjectId.make("work");
+    const state = {
+      supported: true,
+      keys: [key, second],
+      defaultFingerprint: key.fingerprint,
+      projectKeyOverrides: { [projectId]: second.fingerprint },
+    };
+    const both = {
+      ...remote,
+      keys: [pinned, { ...pinned, fingerprint: second.fingerprint, publicKey: second.publicKey }],
+    };
+    expect(confirmationKey(state, projectId, both)).toBe(second);
+    expect(confirmationKey(state, undefined, both)).toBeNull();
+    expect(confirmationKey(state, projectId, remote)).toBeNull();
+    expect(confirmationKey(state, ProjectId.make("other"), remote)).toBe(key);
+  });
+  it("saves People adds and tracks a removal by the person's key, not the signer", async () => {
+    const mac = bridge(remote);
+    const person = { ...second, github: ["sam-dev"] };
+    const added = await savePersonChange(
+      mac,
+      person,
+      "key-add",
+      key.fingerprint,
+      remote,
+      "not saved",
+    );
+    const both = await mac.getLocalRoster();
+    expect(both.log).toContainEqual(added);
+    const removed = await savePersonChange(
+      mac,
+      person,
+      "key-remove",
+      key.fingerprint,
+      both,
+      "not saved",
+    );
+    expect(savedRemovals(await mac.getLocalRoster())).toEqual([
+      { entry: removed, fingerprint: second.fingerprint },
+    ]);
+    const refused = bridge(remote);
+    refused.syncLocalRoster.mockRejectedValueOnce(new Error("not saved"));
+    await expect(
+      savePersonChange(refused, person, "key-add", key.fingerprint, remote, "not saved"),
+    ).rejects.toThrow("not saved");
+  });
+  it("imports the signer's pin for a second account and ignores unreachable changes", async () => {
+    const mac = bridge();
+    const send = vi.fn();
+    await addSigningKey(mac, second, key.fingerprint, send, "not saved", remote);
+    expect(send).toHaveBeenCalledOnce();
+    expect(
+      missingSignedEntriesForRoster(remote, [makeSignedEntry({ signedBy: FP_OTHER })]),
+    ).toEqual([]);
+    expect(
+      missingSignedEntriesForRoster(remote, [
+        makeSignedEntry({ createdAt: "2020-01-01T00:00:00.000Z" }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("reuses a matching saved entry on another machine and re-signs when another machine trusts a different signer", async () => {
+    const machineB = makeRoster({
+      keys: [
+        {
+          fingerprint: second.fingerprint,
+          person: second.person,
+          github: [second.github],
+          role: "person",
+          publicKey: second.publicKey,
+          pinnedAt: "2026-12-01T00:00:00.000Z",
+          manuallyPinned: true,
+        },
+      ],
+      log: [
+        {
+          kind: "key-add",
+          pinned: true,
+          person: second.person,
+          github: [second.github],
+          role: "person",
+          publicKey: second.publicKey,
+          signedBy: null,
+          armored: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const person = {
+      person: "Sam Rivera",
+      github: ["sam-dev"],
+      fingerprint: FP_SAM,
+      publicKey: "sam-pub",
+    };
+    const mac = bridge(remote);
+    const addedA = await savePersonChange(mac, person, "key-add", key.fingerprint, remote, "err");
+    expect(mac.signRosterEntry).toHaveBeenCalledTimes(1);
+
+    const reused = await savePersonChange(mac, person, "key-add", key.fingerprint, remote, "err");
+    expect(reused).toEqual(addedA);
+    expect(mac.signRosterEntry).toHaveBeenCalledTimes(1);
+
+    const addedB = await savePersonChange(
+      mac,
+      person,
+      "key-add",
+      second.fingerprint,
+      machineB,
+      "err",
+    );
+    expect(addedB.signedBy).toBe(second.fingerprint);
+    expect(mac.signRosterEntry).toHaveBeenCalledTimes(2);
+
+    const remoteWithSam = {
+      ...remote,
+      keys: [
+        ...remote.keys,
+        {
+          ...person,
+          role: "person" as const,
+          pinnedAt: "2026-12-01T00:05:00.000Z",
+          manuallyPinned: false,
+          signedBy: key.fingerprint,
+        },
+      ],
+    };
+    const machineBWithSam = {
+      ...machineB,
+      keys: [
+        ...machineB.keys,
+        {
+          ...person,
+          role: "person" as const,
+          pinnedAt: "2026-12-01T00:05:00.000Z",
+          manuallyPinned: false,
+          signedBy: second.fingerprint,
+        },
+      ],
+    };
+    const removedA = await savePersonChange(
+      mac,
+      person,
+      "key-remove",
+      key.fingerprint,
+      remoteWithSam,
+      "err",
+    );
+    expect(removedA.signedBy).toBe(key.fingerprint);
+    const removedB = await savePersonChange(
+      mac,
+      person,
+      "key-remove",
+      second.fingerprint,
+      machineBWithSam,
+      "err",
+    );
+    expect(removedB.signedBy).toBe(second.fingerprint);
   });
 
   it("uses the second trusted key for a new key, but requires recovery after the last removal", () => {

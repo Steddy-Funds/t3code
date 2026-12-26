@@ -2,7 +2,6 @@ import {
   type DesktopSigningKeyInfo,
   type EnvironmentId,
   type GitHubGpgKey,
-  type SignedRosterEntry,
 } from "@t3tools/contracts";
 import { T, useGT, Var, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
@@ -42,6 +41,7 @@ import {
   normalizeGitHubUsername,
   type AggregatedRosterPerson,
   type MachinePinState,
+  type RosterPerson,
 } from "./IdentitySettings.logic";
 
 export interface PinMachineCandidate {
@@ -127,7 +127,7 @@ export function PinKeysDialog({
   const machineReason = (state: MachinePinState): string | null => {
     switch (state.kind) {
       case "unavailable":
-        return gt`Roster unavailable`;
+        return gt`Keys unavailable`;
       case "offline":
         return gt`Offline`;
       case "too_old":
@@ -303,7 +303,12 @@ export function AddKeyDialog({
   const fieldError = duplicate ? gt`A key for this GitHub account already exists` : error;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
@@ -496,6 +501,92 @@ export function RemoveKeyDialog({
   );
 }
 
+export function ReplaceKeyDialog({
+  keyInfo,
+  error,
+  submitting,
+  onOpenChange,
+  onConfirm,
+}: {
+  readonly keyInfo: DesktopSigningKeyInfo | null;
+  readonly error: { readonly cancelled: true } | { readonly message: string } | null;
+  readonly submitting: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: (key: DesktopSigningKeyInfo) => void;
+}) {
+  const pending = keyInfo?.replacementPending === true;
+  return (
+    <AlertDialog
+      open={keyInfo !== null}
+      onOpenChange={(open) => {
+        if (!submitting) onOpenChange(open);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {pending ? <T>Finish replacing key</T> : <T>Replace key</T>}
+          </AlertDialogTitle>
+          {keyInfo !== null ? (
+            <AlertDialogDescription>
+              {pending ? (
+                <T>Finish signing the new key in with this key, then remove the old key.</T>
+              ) : (
+                <T>The old key signs the new one in, then is removed.</T>
+              )}
+            </AlertDialogDescription>
+          ) : null}
+        </AlertDialogHeader>
+        {keyInfo !== null ? (
+          <div className="px-6 pb-4">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              <dt className="text-muted-foreground">
+                <T>GitHub</T>
+              </dt>
+              <dd className="text-foreground">{keyInfo.github}</dd>
+              <dt className="text-muted-foreground">
+                <T>Key</T>
+              </dt>
+              <dd className="font-mono text-xs text-foreground">
+                {formatFingerprintShort(keyInfo.fingerprint)}
+              </dd>
+            </dl>
+          </div>
+        ) : null}
+        {error && "cancelled" in error ? (
+          <p role="status" className="px-6 text-sm text-muted-foreground">
+            <T>Touch ID was cancelled. Key kept on this Mac.</T>
+          </p>
+        ) : error ? (
+          <p role="alert" className="px-6 text-sm text-destructive">
+            {error.message}
+          </p>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" disabled={submitting} />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            disabled={keyInfo === null || submitting}
+            onClick={() => {
+              if (keyInfo !== null) onConfirm(keyInfo);
+            }}
+          >
+            {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
+            {error !== null ? (
+              <T>Try again</T>
+            ) : pending ? (
+              <T>Finish replacing</T>
+            ) : (
+              <T>Replace key</T>
+            )}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
 export function RemovePersonDialog({
   person,
   submitting,
@@ -508,7 +599,12 @@ export function RemovePersonDialog({
   readonly onConfirm: (person: AggregatedRosterPerson) => void;
 }) {
   return (
-    <AlertDialog open={person !== null} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={person !== null}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -566,7 +662,7 @@ export function RemovePersonDialog({
 
 export interface AddPersonFollowUp {
   readonly person: string;
-  readonly entry: SignedRosterEntry;
+  readonly entry: RosterPerson;
   readonly otherMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -602,7 +698,7 @@ export function AddPersonDialog({
     | { readonly ok: false; readonly message: string }
   >;
   readonly onApplyToOtherMachines: (
-    entry: SignedRosterEntry,
+    entry: RosterPerson,
     environmentIds: ReadonlyArray<EnvironmentId>,
   ) => Promise<boolean>;
 }) {
@@ -635,6 +731,7 @@ export function AddPersonDialog({
   };
 
   const handleOpenChange = (next: boolean) => {
+    if (submitting) return;
     if (!next) resetState();
     onOpenChange(next);
   };
@@ -665,7 +762,9 @@ export function AddPersonDialog({
       return;
     }
     setFoundKeys(usable);
-    setSelectedFingerprint(usable[0] ? normalizeFingerprint(usable[0].fingerprint) : null);
+    setSelectedFingerprint(
+      usable.length === 1 && usable[0] ? normalizeFingerprint(usable[0].fingerprint) : null,
+    );
     setPersonName((current) => (current.trim().length > 0 ? current : clean));
   };
 
@@ -711,9 +810,9 @@ export function AddPersonDialog({
       return;
     }
     setSubmitting(true);
-    await onApplyToOtherMachines(followUp.entry, chosen);
+    const ok = await onApplyToOtherMachines(followUp.entry, chosen);
     setSubmitting(false);
-    handleOpenChange(false);
+    if (ok) handleOpenChange(false);
   };
 
   return (
@@ -878,7 +977,13 @@ export function AddPersonDialog({
                                     className="mt-1 shrink-0 accent-primary"
                                   />
                                 ) : null}
-                                <span className="min-w-0 font-mono text-xs leading-relaxed text-foreground select-all">
+                                <span
+                                  className={
+                                    foundKeys.length > 1
+                                      ? "min-w-0 font-mono text-xs leading-relaxed text-foreground"
+                                      : "min-w-0 font-mono text-xs leading-relaxed text-foreground select-all"
+                                  }
+                                >
                                   {lines.map((line) => (
                                     <span key={line} className="block">
                                       {line}

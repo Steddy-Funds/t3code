@@ -2,9 +2,11 @@ import {
   isManagedSettingPath,
   type DesktopIdentityBridge,
   type DesktopSigningKeyInfo,
+  type DesktopSigningKeysState,
   type EnvironmentId,
   type IdentityRosterSnapshot,
   type ManagedPolicySummary,
+  type ProjectId,
   type RosterEntry,
   type RosterKey,
   type SignedRosterEntry,
@@ -16,6 +18,10 @@ export const GITHUB_KEYS_URL = "https://github.com/settings/keys";
 
 export function normalizeFingerprint(fingerprint: string): string {
   return fingerprint.replace(/\s+/gu, "").toUpperCase();
+}
+
+function normalizePublicKey(publicKey: string): string {
+  return publicKey.trim().replaceAll("\r", "");
 }
 
 export function formatFingerprintFull(fingerprint: string): string {
@@ -83,43 +89,178 @@ export function signerForRoster(
   return keys.find((key) => trustsKey(roster, key.fingerprint));
 }
 
-export function savedRemovals(roster: IdentityRosterSnapshot) {
-  return roster.log.filter(
-    (entry): entry is SignedRosterEntry =>
-      isSignedRosterEntry(entry) &&
-      entry.kind === "key-remove" &&
-      roster.keys.some(
-        (key) =>
-          key.removedAt === entry.createdAt &&
-          normalizeFingerprint(key.fingerprint) === normalizeFingerprint(entry.signedBy) &&
-          key.publicKey.trim() === entry.publicKey.trim(),
-      ),
+export function confirmationKey(
+  state: DesktopSigningKeysState,
+  projectId: ProjectId | undefined,
+  roster: IdentityRosterSnapshot | null,
+) {
+  if (!projectId && Object.keys(state.projectKeyOverrides).length > 0) return null;
+  const fingerprint =
+    (projectId && state.projectKeyOverrides[projectId]) ??
+    state.defaultFingerprint ??
+    state.keys.find((key) => key.isDefault)?.fingerprint ??
+    null;
+  if (!fingerprint || !trustsKey(roster, fingerprint)) return null;
+  return (
+    state.keys.find(
+      (key) => normalizeFingerprint(key.fingerprint) === normalizeFingerprint(fingerprint),
+    ) ?? null
   );
 }
 
-export async function addSigningKey(
-  bridge: Pick<DesktopIdentityBridge, "signRosterEntry" | "syncLocalRoster">,
-  key: DesktopSigningKeyInfo,
+export function pendingLocalPin(
+  local: IdentityRosterSnapshot | null,
+  machines: readonly (IdentityRosterSnapshot | null)[],
+  keys: readonly DesktopSigningKeyInfo[],
+) {
+  if (!local) return null;
+  for (const key of keys) {
+    if (
+      local.keys.some(
+        (item) => normalizeFingerprint(item.fingerprint) === normalizeFingerprint(key.fingerprint),
+      )
+    )
+      continue;
+    for (const machine of machines) {
+      if (!machine || !trustsKey(machine, key.fingerprint)) continue;
+      const pin = machine.log.findLast(
+        (item) =>
+          item.pinned === true &&
+          normalizePublicKey(item.publicKey) === normalizePublicKey(key.publicKey),
+      );
+      if (pin?.pinned) return pin;
+    }
+  }
+  return null;
+}
+
+export function savedRemovals(roster: IdentityRosterSnapshot) {
+  return roster.keys.flatMap((key) => {
+    if (!key.removedAt) return [];
+    const entry = roster.log.find(
+      (item) =>
+        item.kind === "key-remove" &&
+        item.createdAt === key.removedAt &&
+        normalizePublicKey(item.publicKey) === normalizePublicKey(key.publicKey),
+    );
+    return entry && isSignedRosterEntry(entry) ? [{ entry, fingerprint: key.fingerprint }] : [];
+  });
+}
+
+export type RosterPerson = Pick<RosterKey, "person" | "github" | "publicKey" | "fingerprint">;
+
+function canChainOnSnapshot(
+  entry: SignedRosterEntry,
+  snapshot: IdentityRosterSnapshot | null,
+): boolean {
+  if (snapshot === null) return false;
+  const signer = activeRosterKeys(snapshot).find(
+    (key) => normalizeFingerprint(key.fingerprint) === normalizeFingerprint(entry.signedBy),
+  );
+  if (
+    !signer ||
+    signer.role !== "person" ||
+    Date.parse(signer.pinnedAt) > Date.parse(entry.createdAt)
+  )
+    return false;
+  const target = snapshot.keys.find(
+    (key) => normalizePublicKey(key.publicKey) === normalizePublicKey(entry.publicKey),
+  );
+  if (entry.kind === "key-remove") {
+    return (
+      target !== undefined &&
+      target.removedAt === undefined &&
+      Date.parse(target.pinnedAt) <= Date.parse(entry.createdAt)
+    );
+  }
+  return (
+    target === undefined ||
+    (target.removedAt !== undefined && Date.parse(target.removedAt) < Date.parse(entry.createdAt))
+  );
+}
+
+export async function savePersonChange(
+  bridge: Pick<DesktopIdentityBridge, "signRosterEntry" | "syncLocalRoster" | "getLocalRoster">,
+  person: RosterPerson,
+  kind: "key-add" | "key-remove",
   signingFingerprint: string,
-  deliver: (entry: SignedRosterEntry) => Promise<void>,
+  remote: IdentityRosterSnapshot | null,
   failure: string,
 ) {
+  let local = await bridge.getLocalRoster();
+  const targetFp = normalizeFingerprint(person.fingerprint);
+  const signerFp = normalizeFingerprint(signingFingerprint);
+  const removing = kind === "key-remove";
+  const priorRemoval = savedRemovals(local).find(
+    (change) => normalizeFingerprint(change.fingerprint) === targetFp,
+  );
+  if (removing && priorRemoval && canChainOnSnapshot(priorRemoval.entry, remote)) {
+    return priorRemoval.entry;
+  }
+  if (!removing && trustsKey(local, person.fingerprint)) {
+    const priorAdd = local.log.findLast(
+      (entry): entry is SignedRosterEntry =>
+        isSignedRosterEntry(entry) &&
+        entry.kind === "key-add" &&
+        normalizeFingerprint(entry.signedBy) === signerFp &&
+        normalizePublicKey(entry.publicKey) === normalizePublicKey(person.publicKey) &&
+        entry.person === person.person &&
+        entry.github.length === person.github.length &&
+        entry.github.every((handle, index) => handle === person.github[index]),
+    );
+    if (priorAdd && canChainOnSnapshot(priorAdd, remote)) {
+      return priorAdd;
+    }
+  }
+  if (
+    remote &&
+    (!trustsKey(local, signingFingerprint) ||
+      (removing && !priorRemoval && !trustsKey(local, person.fingerprint)))
+  ) {
+    local = await bridge.syncLocalRoster(remote.log);
+  }
+  if (!trustsKey(local, signingFingerprint)) throw new Error(failure);
   const signed = await bridge.signRosterEntry({
-    kind: "key-add",
-    person: key.person,
-    github: [key.github],
+    kind,
+    person: person.person,
+    github: person.github,
     role: "person",
-    publicKey: key.publicKey,
+    publicKey: person.publicKey,
     signingFingerprint,
   });
   if (signed.is !== "signed") throw new Error(signed.is === "failed" ? signed.message : failure);
   const saved = await bridge.syncLocalRoster([signed.entry]);
-  if (
-    !trustsKey(saved, key.fingerprint) ||
+  if (removing) {
+    if (
+      !savedRemovals(saved).some((change) => normalizeFingerprint(change.fingerprint) === targetFp)
+    )
+      throw new Error(failure);
+  } else if (
+    !trustsKey(saved, person.fingerprint) ||
     !saved.log.some((entry) => entry.armored === signed.entry.armored)
-  )
+  ) {
     throw new Error(failure);
-  await deliver(signed.entry);
+  }
+  return signed.entry;
+}
+
+export async function addSigningKey(
+  bridge: Pick<DesktopIdentityBridge, "signRosterEntry" | "syncLocalRoster" | "getLocalRoster">,
+  key: DesktopSigningKeyInfo,
+  signingFingerprint: string,
+  deliver: (entry: SignedRosterEntry) => Promise<void>,
+  failure: string,
+  remote: IdentityRosterSnapshot | null = null,
+) {
+  const entry = await savePersonChange(
+    bridge,
+    { ...key, github: [key.github] },
+    "key-add",
+    signingFingerprint,
+    remote,
+    failure,
+  );
+  await deliver(entry);
 }
 
 export async function removeSigningKey(
@@ -137,8 +278,10 @@ export async function removeSigningKey(
   const trustedHere = trustsKey(local, key.fingerprint);
   if (trustedHere || remote) {
     let removal = savedRemovals(local).find(
-      (entry) => normalizeFingerprint(entry.signedBy) === normalizeFingerprint(key.fingerprint),
-    );
+      (change) =>
+        normalizeFingerprint(change.fingerprint) === normalizeFingerprint(key.fingerprint) &&
+        normalizeFingerprint(change.entry.signedBy) === normalizeFingerprint(key.fingerprint),
+    )?.entry;
     if (!removal) {
       if (!trustedHere && remote) {
         const imported = await bridge.syncLocalRoster(remote.log);
@@ -156,10 +299,10 @@ export async function removeSigningKey(
         throw new Error(signed.is === "failed" ? signed.message : failure);
       const saved = await bridge.syncLocalRoster([signed.entry]);
       removal = savedRemovals(saved).find(
-        (entry) =>
-          entry.armored === signed.entry.armored &&
-          normalizeFingerprint(entry.signedBy) === normalizeFingerprint(key.fingerprint),
-      );
+        (change) =>
+          change.entry.armored === signed.entry.armored &&
+          normalizeFingerprint(change.fingerprint) === normalizeFingerprint(key.fingerprint),
+      )?.entry;
       if (!removal) throw new Error(failure);
     }
     await deliver(removal);
@@ -192,7 +335,9 @@ export function missingSignedEntriesForRoster(
 ): ReadonlyArray<SignedRosterEntry> {
   if (snapshot === null || activeRosterKeys(snapshot).length === 0) return [];
   const present = new Set(snapshot.log.map(rosterEntryKey));
-  return allSignedEntries.filter((entry) => !present.has(rosterEntryKey(entry)));
+  return allSignedEntries.filter(
+    (entry) => !present.has(rosterEntryKey(entry)) && canChainOnSnapshot(entry, snapshot),
+  );
 }
 
 export type MachinePinState =

@@ -2874,7 +2874,7 @@
     " suivi de l’ID de l’issue et d’une courte description."
   ],
   "4852645639b5285a": "Save instructions",
-  "5db66669281bb645": "Liste des clés indisponible",
+  "748544ea27e89c12": "Clés indisponibles",
   "3fa8f2db539948b2": "Chargement",
   "050c2bdff0e2df26": "Épinglez d’abord une clé ici",
   "4d31937626456359": "Autorisation manquante pour modifier les paramètres",
@@ -7789,6 +7789,7 @@
   "52e0f2acd8eefc92": "Image jointe",
   "a9406cb603a18154": "Images jointes",
   "d18a37db2d462005": ["Fichier : ", ["name"]],
+  "7970f626a3af2a8b": "La clé de signature demandée est introuvable sur ce Mac.",
   "9de35f14a75f98a8": "Vous avez le contrôle",
   "643c9b87c32198a6": "L’agent a le contrôle",
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",

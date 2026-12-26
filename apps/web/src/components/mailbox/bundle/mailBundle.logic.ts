@@ -6,11 +6,13 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isMailReplyEmpty,
+  isUsersTurn,
   type MailMessages,
   newestAgentSeq,
   openMailReply,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
+  type ComposerAction,
   type EnvironmentId,
   type MailAnswer,
   type MailDetail,
@@ -409,6 +411,16 @@ export type BundleReplyBuildResult =
       readonly problem: string;
     };
 
+export function offeredBundleRowActions(
+  mail: Pick<MailDetail, "status">,
+  messages: MailMessages,
+  openQuestions: ReadonlyArray<OpenMailQuestion>,
+): ReadonlyArray<ComposerAction> {
+  if (!isUsersTurn(mail)) return [];
+  if (openQuestions.some((question) => !isPolicyAgentQuestion(question))) return [];
+  return mailOpenAsks(messages).actions;
+}
+
 export function buildBundleReplyEntries(
   rows: ReadonlyArray<BundleRowReplySource>,
   extraAnswersByMailId?: ReadonlyMap<MailId, MailReply["answers"]>,
@@ -431,10 +443,10 @@ export function buildBundleReplyEntries(
     }
     const cleaned = openMailReply(row.draft, row.openQuestions);
     const extra = extraAnswersByMailId?.get(row.mail.id);
-    const { actions } = mailOpenAsks(row.shownMessages);
+    const offeredActions = offeredBundleRowActions(row.mail, row.shownMessages, row.openQuestions);
     const action =
       row.action !== undefined &&
-      actions.some(({ id, label }) => id === row.action?.id && label === row.action.label)
+      offeredActions.some(({ id, label }) => id === row.action?.id && label === row.action.label)
         ? row.action
         : undefined;
     const comments = cleaned.comments

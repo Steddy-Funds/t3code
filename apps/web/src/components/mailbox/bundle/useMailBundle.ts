@@ -9,6 +9,7 @@ import {
   type MailMessages,
   mailTakesDone,
   newestAgentSeq,
+  newestMailSeq,
   openMailReply,
   withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
@@ -21,14 +22,13 @@ import {
   type MailFile,
   type MailId,
   mailIsMoney,
-  mailOpenAsks,
   type MailReply,
   type OpenMailQuestion,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -36,6 +36,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { toastManager } from "../../ui/toast";
 import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
 import {
   finishMailBatch,
@@ -51,6 +52,11 @@ import { useMailboxAway } from "../useMailboxAway";
 import { readMailTurn, useAttachMailFiles, useToastUnclearMailSend } from "../useMailReply";
 import { readBundleRowActions, setBundleRowAction, useBundleRowActions } from "./bundleRowActions";
 import {
+  clearPendingBundleShared,
+  readPendingBundleShared,
+  writeBundleSharedText,
+} from "./bundleSharedDraft";
+import {
   buildBundleReplyEntries,
   type BundleRowReplySource,
   type BundleSendSnapshot,
@@ -60,6 +66,7 @@ import {
   type BundleYesAllPlan,
   captureBundleSendSnapshot,
   composeBundleRowText,
+  offeredBundleRowActions,
   type OpenMailBundleSummary,
   splitBundleDraftTexts,
 } from "./mailBundle.logic";
@@ -109,8 +116,15 @@ export interface BundleUploadEntry {
 export interface BundleBlocker {
   readonly kind: "moved_on" | "refused" | "empty_row" | "action_lost";
   readonly mailId: MailId | null;
+  readonly mailIds: ReadonlyArray<MailId>;
   readonly title: string;
   readonly description: string;
+}
+
+interface LostBundleAction {
+  readonly mailId: MailId;
+  readonly mailTitle: string;
+  readonly actionLabel: string;
 }
 
 type RawBundleBlocker =
@@ -132,9 +146,7 @@ type RawBundleBlocker =
     }
   | {
       readonly kind: "action_lost";
-      readonly mailId: MailId;
-      readonly mailTitle: string;
-      readonly actionLabel: string;
+      readonly items: ReadonlyArray<LostBundleAction>;
     }
   | {
       readonly kind: "refused";
@@ -142,19 +154,6 @@ type RawBundleBlocker =
       readonly title: string;
       readonly description: string;
     };
-
-interface HeldBundleComposer {
-  readonly text: string;
-  readonly baseShared: string;
-  readonly baseMailIds: ReadonlySet<MailId>;
-}
-
-function stripSharedSuffix(text: string, shared: string): string {
-  if (shared === "") return text;
-  if (text === shared) return "";
-  const suffix = `\n\n${shared}`;
-  return text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
-}
 
 export interface BundleRowBridge {
   readonly settleBeforeSend: () => boolean;
@@ -222,7 +221,6 @@ export function useMailBundle(
     readonly shared: string;
   } | null>(null);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  const [heldComposer, setHeldComposer] = useState<HeldBundleComposer | null>(null);
   const [composerLimitError, setComposerLimitError] = useState<string | null>(null);
   const [rowNoteLimitErrors, setRowNoteLimitErrors] = useState<Readonly<Record<string, string>>>(
     {},
@@ -235,15 +233,8 @@ export function useMailBundle(
   const composerLimitRejectedRef = useRef(false);
   const rowBridgesRef = useRef<Map<MailId, BundleRowBridge>>(new Map());
   const mountedRef = useRef(true);
-  const heldComposerRef = useRef<HeldBundleComposer | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes held composer text before unmount cleanup checks for a 2-to-1 collapse
-  useLayoutEffect(() => {
-    heldComposerRef.current = heldComposer;
-  }, [heldComposer]);
 
-  const flushHeldOnCollapse = useStableCallback(() => {
-    const held = heldComposerRef.current;
-    if (held === null) return;
+  const notifyCollapsedPick = useStableCallback(() => {
     const view = Option.getOrNull(
       AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
     );
@@ -257,23 +248,24 @@ export function useMailBundle(
     );
     if (remaining.length !== 1) return;
     const onlyId = remaining[0]!.id;
-    const fresh = readMailDraft({ environmentId, mailId: onlyId }).text;
-    const note = held.baseMailIds.has(onlyId) ? stripSharedSuffix(fresh, held.baseShared) : fresh;
-    const nextText = composeBundleRowText(held.text, note);
-    if (nextText.length > MAIL_REPLY_MAX_CHARS) return;
-    changeMailDraft({ environmentId, mailId: onlyId }, (before) =>
-      before.text === nextText ? before : { ...before, text: nextText },
-    );
+    const stored = readBundleRowActions(environmentId, bundle.id)[onlyId];
+    if (stored === undefined) return;
+    setBundleRowAction(environmentId, bundle.id, onlyId, undefined);
+    toastManager.add({
+      type: "info",
+      title: gt`"${{ action: stored.action.label }}" wasn't kept`,
+      description: gt`Only one mail is left in this bundle. Click the button on this mail to send it.`,
+    });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount state for async dictation sends and flushes held text if the bundle collapses to one mail
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount state for queued dictation sends and notifies if a 2-to-1 collapse drops a picked action
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      flushHeldOnCollapse();
+      notifyCollapsedPick();
     };
-  }, [flushHeldOnCollapse]);
+  }, [notifyCollapsedPick]);
 
   const resumeAll = useStableCallback(() => {
     for (const mailId of mailIds) resumeMailDraft({ environmentId, mailId });
@@ -289,7 +281,6 @@ export function useMailBundle(
   });
 
   const allLoaded = details.every((detail) => detail !== null);
-  if (allLoaded && !hasLoadedOnce) setHasLoadedOnce(true);
 
   const builtRows = bundle.mails.map((summary, index) => {
     const result = detailResults[index];
@@ -326,15 +317,18 @@ export function useMailBundle(
     }
 
     const knownSeq = shownSeqByMail[summary.id];
+    const mailSeq = newestMailSeq(detail.messages);
+    const hasLiveAction =
+      storedAction !== undefined && (storedAction.seq === null || storedAction.seq === mailSeq);
     const turn = readMailTurn(
       detail,
       draft,
       knownSeq ?? newestAgentSeq(detail.messages),
-      isMailReplyEmpty(draft) && storedAction === undefined && uploads.length === 0,
+      isMailReplyEmpty(draft) && !hasLiveAction && uploads.length === 0,
     );
-    const offeredActions = turn.usersTurn ? mailOpenAsks(turn.messages).actions : [];
+    const offeredActions = offeredBundleRowActions(detail, turn.messages, turn.answerableQuestions);
     const action =
-      storedAction !== undefined &&
+      hasLiveAction &&
       offeredActions.some(
         ({ id, label }) => id === storedAction.action.id && label === storedAction.action.label,
       )
@@ -363,6 +357,18 @@ export function useMailBundle(
       } satisfies BundleRowState,
     };
   });
+
+  const anyLoaded = builtRows.some(({ row }) => row.detail !== null);
+  const allSettled = builtRows.every(({ row }) => !row.isLoading);
+  const hasPendingForBundle = builtRows.some(
+    ({ row }) =>
+      row.detail === null &&
+      readPendingBundleShared({ environmentId, mailId: row.summary.id })?.bundleId === bundle.id,
+  );
+  if ((allLoaded || (anyLoaded && allSettled && hasPendingForBundle)) && !hasLoadedOnce) {
+    setHasLoadedOnce(true);
+  }
+
   const editingRow =
     editingRowNote === null
       ? undefined
@@ -373,38 +379,24 @@ export function useMailBundle(
     (commentingMailIds.has(editingRowNote.mailId) ||
       editingRow.draft.text !== editingRowNote.shared);
   const pinnedShared = editingNoteVisible ? editingRowNote.shared : undefined;
-  const splitDrafts = allLoaded
-    ? splitBundleDraftTexts(
-        builtRows.map(({ row }) => row.draft.text),
-        pinnedShared,
-      )
-    : hasLoadedOnce
-      ? (() => {
-          const baseIndices: Array<number> = [];
-          for (let index = 0; index < builtRows.length; index += 1) {
-            const row = builtRows[index]!.row;
-            if (
-              row.detail !== null &&
-              (heldComposer === null || heldComposer.baseMailIds.has(row.summary.id))
-            ) {
-              baseIndices.push(index);
-            }
-          }
-          const baseSplit = splitBundleDraftTexts(
-            baseIndices.map((index) => builtRows[index]!.row.draft.text),
-            heldComposer?.baseShared ?? pinnedShared,
-          );
-          const notes = builtRows.map(({ row }) => (row.detail === null ? "" : row.draft.text));
-          for (let offset = 0; offset < baseIndices.length; offset += 1) {
-            notes[baseIndices[offset]!] = baseSplit.notes[offset] ?? "";
-          }
-          return { shared: baseSplit.shared, notes };
-        })()
-      : { shared: "", notes: builtRows.map(() => "") };
-  const composerText = heldComposer !== null ? heldComposer.text : splitDrafts.shared;
+  const loadedIndices: Array<number> = [];
+  if (hasLoadedOnce) {
+    for (let index = 0; index < builtRows.length; index += 1) {
+      if (builtRows[index]!.row.detail !== null) loadedIndices.push(index);
+    }
+  }
+  const loadedSplit = splitBundleDraftTexts(
+    loadedIndices.map((index) => builtRows[index]!.row.draft.text),
+    pinnedShared,
+  );
+  const rowNotes = builtRows.map(() => "");
+  for (let offset = 0; offset < loadedIndices.length; offset += 1) {
+    rowNotes[loadedIndices[offset]!] = loadedSplit.notes[offset] ?? "";
+  }
+  const composerText = loadedSplit.shared;
   const rows: ReadonlyArray<BundleRowState> = builtRows.map(({ row }, index) => ({
     ...row,
-    note: splitDrafts.notes[index] ?? "",
+    note: rowNotes[index] ?? "",
   }));
   if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
     const nextSeqs: Record<string, number> = { ...shownSeqByMail };
@@ -424,70 +416,78 @@ export function useMailBundle(
     });
   };
 
-  const reconcileRestoredActions = useStableCallback(() => {
+  const reconcileRowActions = useStableCallback(() => {
+    const lost: Array<LostBundleAction> = [];
     for (const row of rows) {
       const stored = storedRowActions[row.summary.id];
-      if (
-        stored?.restoredFromUndo !== true ||
-        row.detail === null ||
-        row.detail.status.state !== "open" ||
-        row.detail.revision < row.summary.revision
-      ) {
+      if (stored === undefined || row.detail === null) continue;
+      const mailSeq = newestMailSeq(row.detail.messages);
+      if (stored.seq !== null) {
+        if (stored.seq !== mailSeq || row.action === undefined) {
+          setBundleRowAction(environmentId, bundle.id, row.summary.id, undefined);
+        }
+        continue;
+      }
+      if (row.detail.status.state !== "open" || row.detail.revision < row.summary.revision) {
         continue;
       }
       if (row.action !== undefined) {
-        setBundleRowAction(environmentId, bundle.id, row.summary.id, row.action);
+        setBundleRowAction(environmentId, bundle.id, row.summary.id, {
+          action: row.action,
+          seq: mailSeq,
+        });
         continue;
       }
       setBundleRowAction(environmentId, bundle.id, row.summary.id, undefined);
       setExpanded(row.summary.id, true);
-      setRawBlocker({
-        kind: "action_lost",
+      lost.push({
         mailId: row.summary.id,
         mailTitle: row.detail.title,
         actionLabel: stored.action.label,
       });
     }
+    if (lost.length > 0) {
+      setRawBlocker((before) => {
+        const existing = before?.kind === "action_lost" ? before.items : [];
+        const seenIds = new Set(existing.map((item) => item.mailId));
+        return {
+          kind: "action_lost",
+          items: [...existing, ...lost.filter((item) => !seenIds.has(item.mailId))],
+        };
+      });
+    }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- validates Undo-restored row actions once each mail detail catches up
-  useEffect(reconcileRestoredActions, [reconcileRestoredActions, storedRowActions, detailResults]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops stale picks when mail state advances and validates Undo-restored picks once each mail catches up
+  useEffect(reconcileRowActions, [reconcileRowActions, storedRowActions, detailResults]);
 
-  const flushHeldComposer = useStableCallback(() => {
-    const held = heldComposer;
-    if (!allLoaded || held === null || !canReply || isAnyMailSending(environmentId, mailIds))
-      return;
-    const freshTexts = rows.map(
-      (row) => readMailDraft({ environmentId, mailId: row.summary.id }, row.detail).text,
-    );
-    const notes = rows.map((row, index) => {
-      const fresh = freshTexts[index] ?? "";
-      return held.baseMailIds.has(row.summary.id)
-        ? stripSharedSuffix(fresh, held.baseShared)
-        : fresh;
-    });
-    const nextTexts = notes.map((note) => composeBundleRowText(held.text, note));
-    const tooLongIndex = nextTexts.findIndex((value) => value.length > MAIL_REPLY_MAX_CHARS);
-    if (tooLongIndex >= 0) {
-      composerLimitRejectedRef.current = true;
-      setComposerLimitError(
-        gt`Too long for one message. Shorten the shared reply or row ${{ row: tooLongIndex + 1 }}'s note.`,
-      );
-      return;
-    }
-    composerLimitRejectedRef.current = false;
-    setComposerLimitError(null);
-    setRowNoteLimitErrors({});
-    setHeldComposer(null);
-    for (let index = 0; index < rows.length; index += 1) {
-      const mailId = rows[index]!.summary.id;
-      const nextRowText = nextTexts[index]!;
+  const applyPendingShared = useStableCallback(() => {
+    if (!canReply || isAnyMailSending(environmentId, mailIds)) return;
+    for (const row of rows) {
+      if (row.detail === null) continue;
+      const mailId = row.summary.id;
+      const pending = readPendingBundleShared({ environmentId, mailId });
+      if (pending === null) continue;
+      clearPendingBundleShared(environmentId, [mailId]);
+      if (pending.bundleId !== bundle.id || pending.text === "") continue;
+      const fresh = readMailDraft({ environmentId, mailId }, row.detail).text;
+      if (fresh === pending.text || fresh.endsWith(`\n\n${pending.text}`)) continue;
+      const nextText = composeBundleRowText(pending.text, fresh);
+      if (nextText.length > MAIL_REPLY_MAX_CHARS) {
+        composerLimitRejectedRef.current = true;
+        setComposerLimitError(
+          gt`Too long for one message. Shorten the shared reply or row ${{ row: row.index + 1 }}'s note.`,
+        );
+        continue;
+      }
+      composerLimitRejectedRef.current = false;
+      setComposerLimitError(null);
       changeMailDraft({ environmentId, mailId }, (before) =>
-        before.text === nextRowText ? before : { ...before, text: nextRowText },
+        before.text === nextText ? before : { ...before, text: nextText },
       );
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes held composer edits or dictation into every row draft once all rows finish loading
-  useEffect(flushHeldComposer, [allLoaded, heldComposer, flushHeldComposer]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies pending shared composer text to a previously unloaded row as soon as its detail loads
+  useLayoutEffect(applyPendingShared, [applyPendingShared, detailResults]);
 
   const sources: ReadonlyArray<BundleRowReplySource> = allLoaded
     ? rows.map((row) => ({
@@ -542,15 +542,52 @@ export function useMailBundle(
   );
   const blocker: BundleBlocker | null = (() => {
     if (rawBlocker === null) return null;
+    if (rawBlocker.kind === "action_lost") {
+      const { items } = rawBlocker;
+      if (items.length === 0) return null;
+      if (items.length === 1) {
+        const only = items[0]!;
+        const rowIndex = rows.findIndex(({ summary }) => summary.id === only.mailId);
+        const rowNumber = rowIndex >= 0 ? rowIndex + 1 : null;
+        return {
+          kind: "action_lost",
+          mailId: only.mailId,
+          mailIds: [only.mailId],
+          title: gt`Couldn't restore "${{ action: only.actionLabel }}" on "${{ mail: only.mailTitle }}"`,
+          description:
+            rowNumber === null
+              ? gt`This action is no longer offered. Pick another option or edit your reply before sending.`
+              : gt`Row ${{ row: rowNumber }} no longer offers this action. Pick another option or edit your reply before sending.`,
+        };
+      }
+      const named = items
+        .map((item) => gt`"${{ action: item.actionLabel }}" on "${{ mail: item.mailTitle }}"`)
+        .join(", ");
+      return {
+        kind: "action_lost",
+        mailId: null,
+        mailIds: items.map(({ mailId }) => mailId),
+        title: gt`Couldn't restore ${plural(
+          { count: items.length },
+          {
+            one: part`${{ count: items.length }} picked action`,
+            other: part`${{ count: items.length }} picked actions`,
+          },
+        )}`,
+        description: gt`${{ items: named }}. Pick other options or edit your reply before sending.`,
+      };
+    }
     const rowIndex =
       rawBlocker.mailId === null
         ? -1
         : rows.findIndex(({ summary }) => summary.id === rawBlocker.mailId);
     const rowNumber = rowIndex >= 0 ? rowIndex + 1 : null;
+    const mailIdsForBlocker = rawBlocker.mailId === null ? [] : [rawBlocker.mailId];
     if (rawBlocker.kind === "moved_on") {
       return {
         kind: "moved_on",
         mailId: rawBlocker.mailId,
+        mailIds: mailIdsForBlocker,
         title:
           rawBlocker.mailTitle === ""
             ? gt`Nothing was sent: a mail in this bundle has a new message`
@@ -565,6 +602,7 @@ export function useMailBundle(
       return {
         kind: "empty_row",
         mailId: rawBlocker.mailId,
+        mailIds: mailIdsForBlocker,
         title:
           rowNumber === null
             ? gt`"${{ mail: rawBlocker.mailTitle }}" has nothing to send`
@@ -576,6 +614,7 @@ export function useMailBundle(
       return {
         kind: "refused",
         mailId: rawBlocker.mailId,
+        mailIds: mailIdsForBlocker,
         title: gt`Nothing was sent: "${{ mail: rawBlocker.mailTitle }}"`,
         description:
           rowNumber === null
@@ -583,23 +622,11 @@ export function useMailBundle(
             : gt`Check your answer on row ${{ row: rowNumber }} and try again.`,
       };
     }
-    if (rawBlocker.kind === "action_lost") {
-      return {
-        kind: "action_lost",
-        mailId: rawBlocker.mailId,
-        title: gt`Couldn't restore "${{ action: rawBlocker.actionLabel }}" on "${{ mail: rawBlocker.mailTitle }}"`,
-        description:
-          rowNumber === null
-            ? gt`This action is no longer offered. Pick another option or edit your reply before sending.`
-            : gt`Row ${{ row: rowNumber }} no longer offers this action. Pick another option or edit your reply before sending.`,
-      };
-    }
-    return rawBlocker;
+    return { ...rawBlocker, mailIds: mailIdsForBlocker };
   })();
 
   const isAllEmpty =
     rows.every((row) => isMailReplyEmpty(row.draft) && row.action === undefined) &&
-    (heldComposer === null || heldComposer.text.trim() === "") &&
     uploads.length === 0;
   const takesDone =
     allLoaded &&
@@ -618,72 +645,43 @@ export function useMailBundle(
   const setComposerText = (text: string) => {
     if (!hasLoadedOnce || !canReply || isAnyMailSending(environmentId, mailIds)) return;
     if (editingRowNote !== null) setEditingRowNote(null);
-    if (!allLoaded) {
-      const tooLongIndex = rows.findIndex(
-        (row) =>
-          row.detail !== null && composeBundleRowText(text, row.note).length > MAIL_REPLY_MAX_CHARS,
-      );
-      if (tooLongIndex >= 0 || text.length > MAIL_REPLY_MAX_CHARS) {
+    const written = writeBundleSharedText({
+      environmentId,
+      bundleId: bundle.id,
+      text,
+      rows: rows.map((row) => ({ mailId: row.summary.id, detail: row.detail })),
+    });
+    if (!written.ok) {
+      if (written.reason === "too_long") {
         composerLimitRejectedRef.current = true;
         setComposerLimitError(
-          gt`Too long for one message. Shorten the shared reply or row ${{ row: (tooLongIndex >= 0 ? tooLongIndex : 0) + 1 }}'s note.`,
+          gt`Too long for one message. Shorten the shared reply or row ${{ row: written.rowIndex + 1 }}'s note.`,
         );
-        return;
       }
-      composerLimitRejectedRef.current = false;
-      setComposerLimitError(null);
-      setRowNoteLimitErrors({});
-      if (rawBlocker?.kind === "empty_row") setRawBlocker(null);
-      setHeldComposer((before) => ({
-        text,
-        baseShared: before?.baseShared ?? splitDrafts.shared,
-        baseMailIds:
-          before?.baseMailIds ??
-          new Set(rows.filter((row) => row.detail !== null).map((row) => row.summary.id)),
-      }));
-      return;
-    }
-    const freshTexts = rows.map(
-      (row) => readMailDraft({ environmentId, mailId: row.summary.id }, row.detail).text,
-    );
-    const notes =
-      heldComposer !== null
-        ? rows.map((row, index) => {
-            const fresh = freshTexts[index] ?? "";
-            return heldComposer.baseMailIds.has(row.summary.id)
-              ? stripSharedSuffix(fresh, heldComposer.baseShared)
-              : fresh;
-          })
-        : splitBundleDraftTexts(freshTexts).notes;
-    const nextTexts = notes.map((note) => composeBundleRowText(text, note));
-    const tooLongIndex = nextTexts.findIndex((value) => value.length > MAIL_REPLY_MAX_CHARS);
-    if (tooLongIndex >= 0) {
-      composerLimitRejectedRef.current = true;
-      setComposerLimitError(
-        gt`Too long for one message. Shorten the shared reply or row ${{ row: tooLongIndex + 1 }}'s note.`,
-      );
       return;
     }
     composerLimitRejectedRef.current = false;
     setComposerLimitError(null);
     setRowNoteLimitErrors({});
-    if (heldComposer !== null) setHeldComposer(null);
     if (rawBlocker?.kind === "empty_row") setRawBlocker(null);
-    for (let index = 0; index < rows.length; index += 1) {
-      const mailId = rows[index]!.summary.id;
-      const nextRowText = nextTexts[index]!;
-      changeMailDraft({ environmentId, mailId }, (before) =>
-        before.text === nextRowText ? before : { ...before, text: nextRowText },
-      );
-    }
+  };
+
+  const clearBlockerForMail = (mailId: MailId) => {
+    setRawBlocker((before) => {
+      if (before === null) return null;
+      if (before.kind === "action_lost") {
+        const remaining = before.items.filter((item) => item.mailId !== mailId);
+        return remaining.length === 0 ? null : { kind: "action_lost", items: remaining };
+      }
+      if (before.mailId === mailId || before.kind === "empty_row") return null;
+      return before;
+    });
   };
 
   const changeRowDraft = (mailId: MailId, update: (reply: MailReply) => MailReply): boolean => {
     if (isAnyMailSending(environmentId, mailIds)) return false;
     changeMailDraft({ environmentId, mailId }, update);
-    if (rawBlocker !== null && (rawBlocker.mailId === mailId || rawBlocker.kind === "empty_row")) {
-      setRawBlocker(null);
-    }
+    clearBlockerForMail(mailId);
     return true;
   };
 
@@ -710,15 +708,17 @@ export function useMailBundle(
 
   const setRowAction = (mailId: MailId, action: MailReply["action"] | undefined) => {
     if (isAnyMailSending(environmentId, mailIds)) return;
-    setBundleRowAction(environmentId, bundle.id, mailId, action);
-    if (
-      rawBlocker !== null &&
-      (rawBlocker.mailId === mailId ||
-        rawBlocker.kind === "empty_row" ||
-        rawBlocker.kind === "action_lost")
-    ) {
-      setRawBlocker(null);
-    }
+    const row = rows.find(({ summary }) => summary.id === mailId);
+    if (action !== undefined && row?.detail == null) return;
+    setBundleRowAction(
+      environmentId,
+      bundle.id,
+      mailId,
+      action === undefined || row?.detail == null
+        ? undefined
+        : { action, seq: newestMailSeq(row.detail.messages) },
+    );
+    clearBlockerForMail(mailId);
   };
 
   const beginRowNoteEdit = (mailId: MailId) => {
@@ -876,7 +876,9 @@ export function useMailBundle(
     const newest = newestAgentSeq(row.detail.messages);
     setShownSeqByMail((before) => ({ ...before, [mailId]: Math.max(before[mailId] ?? 0, newest) }));
     setExpanded(mailId, true);
-    if (rawBlocker?.mailId === mailId) setRawBlocker(null);
+    if (rawBlocker !== null && rawBlocker.kind !== "action_lost" && rawBlocker.mailId === mailId) {
+      setRawBlocker(null);
+    }
   };
 
   const rowInfoOf = (mailId: MailId | null) =>
@@ -966,8 +968,23 @@ export function useMailBundle(
   };
 
   const send = useStableCallback(
-    async (text: string, mode: "normal" | "yes_all" = "normal", snapshot?: BundleSendSnapshot) => {
-      if (!mountedRef.current || !canReply || awayReason !== null || uploads.length > 0) return;
+    async (
+      text: string,
+      mode: "normal" | "yes_all" = "normal",
+      snapshot?: BundleSendSnapshot,
+      offscreenSaved = true,
+    ) => {
+      if (!mountedRef.current) {
+        toastManager.add({
+          type: "info",
+          title: gt`Nothing was sent`,
+          description: offscreenSaved
+            ? gt`You left "${{ bundle: bundle.title }}" before dictation finished. Your words were kept in the draft.`
+            : gt`You left "${{ bundle: bundle.title }}" before dictation finished.`,
+        });
+        return;
+      }
+      if (!canReply || awayReason !== null || uploads.length > 0) return;
       if (snapshot !== undefined) {
         const drift = bundleSnapshotDrift(snapshot, rows);
         if (drift !== null) {
@@ -975,11 +992,13 @@ export function useMailBundle(
           return;
         }
       }
-      if (!allLoaded || heldComposer !== null || composerLimitRejectedRef.current) return;
+      if (!allLoaded || composerLimitRejectedRef.current) return;
       if (!settleRowComments()) return;
       const latestActions = readBundleRowActions(environmentId, bundle.id);
       const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
         const mail = row.detail!;
+        const stored = latestActions[mail.id];
+        const mailSeq = newestMailSeq(mail.messages);
         return {
           mail,
           shownMessages: row.shownMessages,
@@ -988,7 +1007,10 @@ export function useMailBundle(
             readMailDraft({ environmentId, mailId: mail.id }, mail),
             row.openQuestions,
           ),
-          action: row.usersTurn ? latestActions[mail.id]?.action : undefined,
+          action:
+            stored !== undefined && (stored.seq === null || stored.seq === mailSeq)
+              ? stored.action
+              : undefined,
           openQuestions: row.openQuestions,
         };
       });
@@ -1070,7 +1092,6 @@ export function useMailBundle(
     rows,
     allLoaded,
     hasLoadedOnce,
-    hasHeldComposer: heldComposer !== null,
     canReply,
     sending,
     awayReason,

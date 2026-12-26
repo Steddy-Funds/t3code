@@ -175,7 +175,7 @@ export function OpenMailBundle({
                       (row.summary.iconId === undefined ? null : icons[row.summary.iconId])
                     }
                     control={control}
-                    isBlockerRow={control.blocker?.mailId === row.summary.id}
+                    isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
                   />
                 ))}
               </div>

@@ -35,7 +35,8 @@ import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
-import { clearBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
+import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
+import { clearPendingBundleShared } from "./bundle/bundleSharedDraft";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
@@ -506,10 +507,12 @@ export function sendMailBatch({
       }
       clearUnclearSend(key, isSingleMail);
       if (result.state !== "taken") return result;
+      const sentIds = entries.map(({ mail }) => mail.id);
       for (const { mail } of entries) {
         clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
       }
-      if (bundleId !== undefined) clearBundleRowActions(environmentId, bundleId);
+      clearMailBundleRowActions(environmentId, sentIds);
+      clearPendingBundleShared(environmentId, sentIds);
       const first = mails[0]!;
       const firstReply = entries[0]?.reply ?? first.reply;
       const itemsWithStaysOpen = mails.map((each, index) => {
@@ -638,7 +641,9 @@ export function finishMailBatch({
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear", what: "done" };
     if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
-    if (bundleId !== undefined) clearBundleRowActions(environmentId, bundleId);
+    const closedIds = mails.map(({ mailId }) => mailId);
+    clearMailBundleRowActions(environmentId, closedIds);
+    clearPendingBundleShared(environmentId, closedIds);
     hold(
       {
         environmentId,

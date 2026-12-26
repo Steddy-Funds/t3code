@@ -66,7 +66,7 @@ import {
   MailTextCommentViewport,
   useMailTextComments,
 } from "../MailTextComments";
-import { isSingleInlineRowQuestion } from "./mailBundle.logic";
+import { isSingleInlineRowQuestion, offeredBundleRowActions } from "./mailBundle.logic";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 const isPolicyAgentHeading = (header: string, label: string) => {
@@ -113,7 +113,10 @@ export function MailBundleItemRow({
   const complexAgentQuestions = inlineQuestion === null ? agentQuestions : [];
   const openAsks = row.usersTurn ? mailOpenAsks(row.shownMessages) : null;
   const combinedChoices = openAsks?.combined ?? [];
-  const offeredActions = agentQuestions.length === 0 ? (openAsks?.actions ?? []) : [];
+  const offeredActions =
+    row.detail === null
+      ? []
+      : offeredBundleRowActions(row.detail, row.shownMessages, row.openQuestions);
   const linkWaits = mailLinkAccessWaits(row.shownMessages);
 
   const messageForQuestion = (questionId: string): AgentMailMessage | undefined =>

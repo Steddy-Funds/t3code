@@ -5,7 +5,8 @@ export type BundleRowAction = NonNullable<MailReply["action"]>;
 
 export interface StoredBundleRowAction {
   readonly action: BundleRowAction;
-  readonly restoredFromUndo?: boolean;
+  /** `newestMailSeq` when picked; `null` while an Undo-restored pick waits for the reopened mail to load. */
+  readonly seq: number | null;
 }
 
 type BundleActionsByMail = Readonly<Record<string, StoredBundleRowAction>>;
@@ -39,12 +40,12 @@ export function setBundleRowAction(
   environmentId: EnvironmentId,
   bundleId: string,
   mailId: MailId,
-  action: BundleRowAction | undefined,
+  picked: { readonly action: BundleRowAction; readonly seq: number } | undefined,
 ): void {
   const key = bundleActionKey(environmentId, bundleId);
   useBundleRowActionsStore.setState(({ byBundle }) => {
     const current = byBundle[key];
-    if (action === undefined) {
+    if (picked === undefined) {
       if (current === undefined || !(mailId in current)) return { byBundle };
       const nextBundle = { ...current };
       delete nextBundle[mailId];
@@ -58,20 +59,45 @@ export function setBundleRowAction(
         ...byBundle,
         [key]: {
           ...current,
-          [mailId]: { action },
+          [mailId]: { action: picked.action, seq: picked.seq },
         },
       },
     };
   });
 }
 
-export function clearBundleRowActions(environmentId: EnvironmentId, bundleId: string): void {
-  const key = bundleActionKey(environmentId, bundleId);
+export function clearMailBundleRowActions(
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): void {
+  if (mailIds.length === 0) return;
+  const targets = new Set<string>(mailIds);
   useBundleRowActionsStore.setState(({ byBundle }) => {
-    if (!(key in byBundle)) return { byBundle };
-    const nextByBundle = { ...byBundle };
-    delete nextByBundle[key];
-    return { byBundle: nextByBundle };
+    let changed = false;
+    const nextByBundle: Record<string, BundleActionsByMail> = {};
+    for (const [key, current] of Object.entries(byBundle)) {
+      const [storedEnv] = JSON.parse(key) as [EnvironmentId, string];
+      if (storedEnv !== environmentId) {
+        nextByBundle[key] = current;
+        continue;
+      }
+      let bundleChanged = false;
+      const nextBundle: Record<string, StoredBundleRowAction> = {};
+      for (const [mailId, stored] of Object.entries(current)) {
+        if (targets.has(mailId)) {
+          bundleChanged = true;
+          changed = true;
+        } else {
+          nextBundle[mailId] = stored;
+        }
+      }
+      if (!bundleChanged) {
+        nextByBundle[key] = current;
+      } else if (Object.keys(nextBundle).length > 0) {
+        nextByBundle[key] = nextBundle;
+      }
+    }
+    return changed ? { byBundle: nextByBundle } : { byBundle };
   });
 }
 
@@ -83,7 +109,7 @@ export function restoreBundleRowActions(
   const restored: Record<string, StoredBundleRowAction> = {};
   for (const { mailId, reply } of items) {
     if (reply?.action !== undefined) {
-      restored[mailId] = { action: reply.action, restoredFromUndo: true };
+      restored[mailId] = { action: reply.action, seq: null };
     }
   }
   if (Object.keys(restored).length === 0) return;

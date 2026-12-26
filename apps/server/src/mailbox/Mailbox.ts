@@ -64,6 +64,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
+import { stripNotificationMarkdown } from "./mailPushCrypto.ts";
 import {
   admitted,
   agentMessagesOf,
@@ -639,9 +640,9 @@ const make = Effect.gen(function* () {
 
   const write = Effect.fn("Mailbox.write")(function* (record: MailRecord) {
     const { id, envelope } = record;
-    const { kind, title, body, questions } = envelope.draft;
+    const { kind, title, body, questions, cards } = envelope.draft;
     const written = yield* writer
-      .write({ id, kind, title, body, questions: questions.map(withoutPrediction) })
+      .write({ id, kind, title, body, questions: questions.map(withoutPrediction), cards })
       .pipe(Effect.timeoutOption(WRITER_TIME), Effect.map(Option.getOrNull));
     yield* pastWriter(record, written);
   });
@@ -724,11 +725,16 @@ const make = Effect.gen(function* () {
     }).pipe(store.read("mailbox.notify"));
     if (record.standing.state !== "open") return;
     const { kind, title } = record.envelope.draft;
+    const agentMessages = agentMessagesOf(record);
+    const body =
+      agentMessages.length === 1 && record.written !== null
+        ? record.written.message
+        : (agentMessages.at(-1)?.body ?? "");
     const { reached } = yield* push.notify({
       mailId,
       kind,
       title: record.written?.title ?? title,
-      message: agentMessagesOf(record).at(-1)?.body ?? "",
+      message: stripNotificationMarkdown(body),
       openCount,
     });
     if (reached > 0) yield* store.keep("mailbox.notified")(store.event(mailId, "notified", now));

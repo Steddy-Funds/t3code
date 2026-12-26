@@ -85,18 +85,20 @@ const agent = decodeAgentMessage({
       },
     },
   },
+  documents: [{ title: "Rollout plan", file: "rollout.md" }],
   files: [
     { ...file("home.png"), caption: "The home page", mobile: "phone.png" },
     file("phone.png"),
     file("old.md"),
     file("new.md"),
+    { ...file("rollout.md"), mimeType: "text/markdown" },
   ],
 });
 
 const intoThread = (
   fields: object,
   more: object = {},
-  writtenBy: MailReplyMessageInput["writtenBy"] = "agent",
+  inputMore: Partial<MailReplyMessageInput> = {},
 ) => {
   const sentByUser: unknown = {
     by: "user",
@@ -109,13 +111,19 @@ const intoThread = (
     ...more,
   };
   const sent = mailReplyMessage({
-    writtenBy,
+    writtenBy: "agent",
     mailId,
     title: "Ship it?",
     earlier: [agent],
     message: decodeUserMessage(sentByUser),
-    originalPath: (_seq, name) => (name === "home.png" ? "/work/shots/home.png" : undefined),
+    originalPath: (_seq, name) =>
+      name === "home.png"
+        ? "/work/shots/home.png"
+        : name === "rollout.md"
+          ? "/work/docs/rollout.md"
+          : undefined,
     attached: new Map([["marked.png", attachment("marked.png")]]),
+    ...inputMore,
   });
   return {
     ...sent,
@@ -228,6 +236,43 @@ describe("the message a thread gets for a reply", () => {
     expect(read).toContain('caption "The home page", "after" in "The terms"');
   });
 
+  it("names a commented document by its title, path, heading, and quote, outside the user's words", () => {
+    const { text, typedLength, read, records } = intoThread(
+      {
+        text: "Looks good overall.",
+        comments: [
+          {
+            id: "doc-1",
+            text: "Keep a 48h soak before cutover.",
+            seq: 1,
+            on: {
+              what: "text",
+              file: "rollout.md",
+              heading: "Risks",
+              quote: "Cut over directly after 24 hours.",
+              start: 10,
+              end: 43,
+              prefix: "Risks ",
+              suffix: " Rollback",
+            },
+          },
+        ],
+      },
+      {},
+      { firstMessageSummarized: true },
+    );
+    expect(isRecords(records)).toBe(true);
+    expect(read).toContain('a passage of "Rollout plan", under "Risks"');
+    expect(read).not.toContain("T3's summary");
+    expect(read).toContain("/work/docs/rollout.md");
+    expect(read).toContain("Cut over directly after 24 hours.");
+    expect(read).toContain("Keep a 48h soak before cutover.");
+    const words = mailReplyWords(text, typedLength);
+    expect(words.typed).toBe("Looks good overall.");
+    expect(words.typed).not.toContain("Rollout plan");
+    expect(words.typed).not.toContain("Cut over directly");
+  });
+
   it("reads a commented result from the sender's own copy", () => {
     const { read } = intoThread({
       comments: [
@@ -267,6 +312,200 @@ describe("the message a thread gets for a reply", () => {
     expect(intoThread({ text: "Yes" }, { bundle: { mails: 4, row: 2 } }).text).toContain(
       "This reply went to 4 mails at once. Yours is row 2.",
     );
+  });
+
+  it("passes a table-row comment with its header and row to the agent, outside the user's words", () => {
+    const rowQuote = [
+      "| Strategy | P99 enqueue | Rebalance |",
+      "| --- | ---: | --- |",
+      "| **Range by region** | 14 ms | Manual split |",
+    ].join("\n");
+    const { text, typedLength, read, records } = intoThread({
+      text: "See the table comment.",
+      comments: [
+        {
+          id: "row-1",
+          text: "Keep region routing out of Q1.",
+          seq: 1,
+          on: {
+            what: "text",
+            file: null,
+            heading: "2. Benchmark Comparison",
+            quote: rowQuote,
+            start: 40,
+            end: 74,
+            prefix: "Strategy P99 enqueue Rebalance ",
+            suffix: " Keep single queue",
+          },
+        },
+      ],
+    });
+    expect(isRecords(records)).toBe(true);
+    expect(read).toContain('a passage of your message, under "2. Benchmark Comparison"');
+    expect(read).toContain("| Strategy | P99 enqueue | Rebalance |");
+    expect(read).toContain("| **Range by region** | 14 ms | Manual split |");
+    expect(read).toContain("Keep region routing out of Q1.");
+    const words = mailReplyWords(text, typedLength);
+    expect(words.typed).toBe("See the table comment.");
+    expect(words.typed).not.toContain("Range by region");
+    expect(words.typed).not.toContain("Benchmark Comparison");
+  });
+
+  it("keeps the table row when a wide table-row quote has to be shortened", () => {
+    const wideHeader = `| ${Array.from({ length: 80 }, (_, index) => `Column header ${index + 1} with long description`).join(" | ")} |`;
+    const separator = `| ${Array.from({ length: 80 }, () => "---").join(" | ")} |`;
+    const row = "| **Range by region** | 14 ms | Keep this row intact |";
+    const quote = [wideHeader, separator, row].join("\n");
+    expect(quote.length).toBeGreaterThan(2_000);
+
+    const single = intoThread(
+      {
+        comments: [
+          {
+            id: "wide-row",
+            text: "Double-check this row.",
+            seq: 1,
+            on: {
+              what: "text",
+              file: null,
+              heading: "Wide Benchmark",
+              quote,
+              start: 0,
+              end: 50,
+              prefix: "",
+              suffix: "",
+            },
+          },
+        ],
+      },
+      {},
+      { firstMessageSummarized: true },
+    );
+    expect(single.text).toContain(
+      'on a passage from T3\'s summary of your message, under "Wide Benchmark"',
+    );
+    const record = single.records[0];
+    expect(record?.kind).toBe("review-comment");
+    if (record?.kind === "review-comment" && "diff" in record) {
+      expect(record.diff).toContain(row);
+      expect(record.diff.length).toBeLessThanOrEqual(2_000);
+    }
+
+    const many = intoThread({
+      comments: Array.from({ length: 50 }, (_, index) => ({
+        id: `row-${index}`,
+        text: `Check ${index}`,
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          heading: "Wide Benchmark",
+          quote,
+          start: 0,
+          end: 50,
+          prefix: "",
+          suffix: "",
+        },
+      })),
+    });
+    const sharedRecord = many.records[0];
+    expect(sharedRecord?.kind).toBe("review-comment");
+    if (sharedRecord?.kind === "review-comment" && "diff" in sharedRecord) {
+      expect(sharedRecord.diff).toContain(row);
+      expect(sharedRecord.diff.length).toBeLessThanOrEqual(200);
+    }
+    expect(many.read.length).toBeLessThan(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+  });
+
+  it("says when a comment on message 1 quotes T3's summary rather than the agent's own text", () => {
+    const markdownAgent = decodeAgentMessage({
+      ...agent,
+      body: [
+        "Merged **12 PRs** and checked [14 suites](card:checks).",
+        "",
+        "| Strategy | P99 enqueue | Rebalance |",
+        "| --- | ---: | --- |",
+        "| Hash by tenant | 11 ms | Auto |",
+        "| **Range by region** | 14 ms | Manual split |",
+      ].join("\n"),
+    });
+    const followUp = decodeAgentMessage({
+      by: "agent",
+      id: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e41",
+      seq: 3,
+      at,
+      body: "Follow-up details.",
+      files: [],
+    });
+    const commentOn = (seq: number, quote: string, heading?: string) => ({
+      id: `c-${seq}`,
+      text: "Check this",
+      seq,
+      on: {
+        what: "text" as const,
+        file: null,
+        ...(heading ? { heading } : {}),
+        quote,
+        start: 0,
+        end: quote.length,
+        prefix: "",
+        suffix: "",
+      },
+    });
+
+    const onSummary = intoThread(
+      { comments: [commentOn(1, "Ships offline drafts", "Highlights")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: true },
+    );
+    expect(onSummary.text).toContain(
+      'on a passage from T3\'s summary of your message, under "Highlights"',
+    );
+    expect(onSummary.records[0]?.label).toBe("passage from T3's summary of your message");
+
+    const onOriginalRendered = intoThread(
+      { comments: [commentOn(1, "Merged 12 PRs and checked 14 suites.")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: true },
+    );
+    expect(onOriginalRendered.text).toContain("on a passage of your message");
+    expect(onOriginalRendered.text).not.toContain("T3's summary");
+
+    const onOriginalTableRow = intoThread(
+      {
+        comments: [
+          commentOn(
+            1,
+            [
+              "| Strategy | P99 enqueue | Rebalance |",
+              "| --- | ---: | --- |",
+              "| **Range by region** | 14 ms | Manual split |",
+            ].join("\n"),
+            "Benchmarks",
+          ),
+        ],
+      },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: true },
+    );
+    expect(onOriginalTableRow.text).toContain('on a passage of your message, under "Benchmarks"');
+    expect(onOriginalTableRow.text).not.toContain("T3's summary");
+
+    const withoutSummary = intoThread(
+      { comments: [commentOn(1, "Ships offline drafts")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: false },
+    );
+    expect(withoutSummary.text).toContain("on a passage of your message");
+    expect(withoutSummary.text).not.toContain("T3's summary");
+
+    const onLaterMessage = intoThread(
+      { comments: [commentOn(3, "Words not in follow-up")] },
+      { seq: 4, lastSeen: 3 },
+      { earlier: [markdownAgent, followUp], firstMessageSummarized: true },
+    );
+    expect(onLaterMessage.text).toContain("on a passage of your message");
+    expect(onLaterMessage.text).not.toContain("T3's summary");
   });
 
   it("fits a turn at the most a reply may hold", () => {

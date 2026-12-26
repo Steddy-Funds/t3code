@@ -93,6 +93,7 @@ const AskedMailRow = Schema.Struct({
   id: MailId,
   keyHash: Schema.String,
   standing: Schema.fromJsonString(StoredStanding),
+  summarized: Schema.BooleanFromBit,
   after: Schema.Int,
   closedAt: Schema.NullOr(IsoDateTime),
   askedHash: Schema.String,
@@ -668,6 +669,7 @@ const make = Effect.gen(function* () {
       const asked = yield* jsonOf.asks(asks);
       const mails = yield* sql`
         SELECT mail.mail_id AS "id", mail.key_hash AS "keyHash", mail.standing_json AS "standing",
+          mail.written_json IS NOT NULL AS "summarized",
           json_extract(ask.value, '$.after') AS "after",
           json_extract(ask.value, '$.closedAt') AS "closedAt",
           json_extract(ask.value, '$.keyHash') AS "askedHash"
@@ -694,13 +696,20 @@ const make = Effect.gen(function* () {
       const knownIds = new Set(known.map(({ id }) => id));
       return {
         notFound: [...new Set(asks.map(({ mailId }) => mailId))].filter((id) => !knownIds.has(id)),
-        mails: known.flatMap(({ id, standing, closedAt }) => {
+        mails: known.flatMap(({ id, standing, summarized, closedAt }) => {
           const news = messages.filter(({ mailId }) => mailId === id);
           const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
           const ready = (held === -1 ? news : news.slice(0, held)).map(({ message }) => message);
           const closing = closingKnownToSender(settledAt(standing, now));
           return ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
-            ? [{ mailId: id, messages: ready, closing }]
+            ? [
+                {
+                  mailId: id,
+                  messages: ready,
+                  closing,
+                  ...(summarized ? { summarized: true } : {}),
+                },
+              ]
             : [];
         }),
       };

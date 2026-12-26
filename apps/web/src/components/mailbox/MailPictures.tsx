@@ -19,13 +19,22 @@ import { Skeleton } from "../ui/skeleton";
 import type { MailRef } from "./mailDraft";
 import { MailPinCount, useMailPins } from "./MailPins";
 
-function useMailFileUrl(file: MailFileView, wanted: boolean): string | "refused" | null {
+function useMailFileUrl(
+  file: MailFileView,
+  wanted: boolean,
+  thumbnail: boolean,
+): string | "refused" | null {
   const {
     mailRef: { environmentId, mailId },
   } = useMailPins();
   const resource =
     wanted && file.state === "here"
-      ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
+      ? ({
+          _tag: "mail-file",
+          mailId,
+          sha256: file.sha256,
+          ...(thumbnail ? { variant: "thumbnail" as const } : {}),
+        } as const)
       : null;
   const url = useShownImageAssetUrlState(
     environmentId,
@@ -70,9 +79,10 @@ function MailPicture({
   const { open } = useMailPins();
   const [near, setNear] = useState(false);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
-  const url = useMailFileUrl(file, near);
+  const kind = mailFileShows(file);
+  const isVideo = kind === "video";
+  const url = useMailFileUrl(file, near, fit === "tile" && kind === "image");
   const isBroken = url !== null && (url === "refused" || url === brokenUrl);
-  const isVideo = mailFileShows(file) === "video";
   const name = file.caption ?? file.name;
   const loadOnceNear = (element: HTMLButtonElement | null) =>
     element === null || near

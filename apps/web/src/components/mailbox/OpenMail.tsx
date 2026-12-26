@@ -4,7 +4,7 @@ import {
   mailMachine,
   mailToOpenNext,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
+import type { EnvironmentId, MailDetail, MailId, MailReply, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PencilLineIcon, WifiOffIcon } from "lucide-react";
@@ -42,6 +42,7 @@ import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
 import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
+import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
@@ -170,6 +171,7 @@ function MailPage({
   const isSidebarVisible = useSidebarVisibility();
   const { isMobile } = useSidebarMobile();
   const [isDropping, setIsDropping] = useState(false);
+  const [mailViewport, setMailViewport] = useState<HTMLDivElement | null>(null);
   const goOn = useGoOn(mail, queue);
   const mailRef = { environmentId, mailId: mail.id };
   const control = useMailReply(mailRef, mail, {
@@ -180,6 +182,12 @@ function MailPage({
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
+  const canComment = control.canReply && !control.sending;
+  const changeCommentDraft = (update: (reply: MailReply) => MailReply) => {
+    if (isMailSending(mailRef)) return false;
+    changeMailDraft(mailRef, update);
+    return true;
+  };
   const takesDrop = (event: DragEvent) =>
     control.canReply && event.dataTransfer.types.includes("Files");
   return (
@@ -197,80 +205,90 @@ function MailPage({
         machine={machine}
         messages={mail.messages}
         comments={control.reply.comments}
-        canComment={control.canReply && !control.sending}
-        onChange={(update) => {
-          if (isMailSending(mailRef)) return false;
-          changeMailDraft(mailRef, update);
-          return true;
-        }}
+        canComment={canComment}
+        onChange={changeCommentDraft}
       >
-        <div
-          className="@container/mail min-h-0 flex-1"
-          onDragOver={(event) => {
-            if (!takesDrop(event)) return;
-            event.preventDefault();
-            setIsDropping(true);
-          }}
-          onDragLeave={({ currentTarget, relatedTarget }) => {
-            if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
-              setIsDropping(false);
-            }
-          }}
-          onDrop={(event) => {
-            setIsDropping(false);
-            if (!takesDrop(event)) return;
-            event.preventDefault();
-            control.addFiles([...event.dataTransfer.files]);
-          }}
+        <MailTextCommentsProvider
+          environmentId={environmentId}
+          mailId={mail.id}
+          messages={mail.messages}
+          comments={control.reply.comments}
+          canComment={canComment}
+          onChange={changeCommentDraft}
         >
           <div
-            tabIndex={-1}
-            data-workspace-focus-default={isMobile ? "" : undefined}
-            className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
-            style={
-              {
-                "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
-              } as React.CSSProperties
-            }
+            ref={setMailViewport}
+            className="@container/mail min-h-0 flex-1"
+            onDragOver={(event) => {
+              if (!takesDrop(event)) return;
+              event.preventDefault();
+              setIsDropping(true);
+            }}
+            onDragLeave={({ currentTarget, relatedTarget }) => {
+              if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
+                setIsDropping(false);
+              }
+            }}
+            onDrop={(event) => {
+              setIsDropping(false);
+              if (!takesDrop(event)) return;
+              event.preventDefault();
+              control.addFiles([...event.dataTransfer.files]);
+            }}
           >
-            <div
-              tabIndex={-1}
-              className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
-            >
-              <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
-                {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
+            <MailTextCommentViewport viewport={mailViewport}>
+              <div
+                tabIndex={-1}
+                data-workspace-focus-default={isMobile ? "" : undefined}
+                className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+                style={
+                  {
+                    "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
+                  } as React.CSSProperties
+                }
+              >
                 <div
-                  className={cn(
-                    "transition-opacity duration-150 motion-reduce:transition-none",
-                    closed && "opacity-60",
-                  )}
+                  tabIndex={-1}
+                  className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
                 >
-                  <MailBody mail={mail} control={control} machine={machine} />
+                  <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
+                    {closed ? (
+                      <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                    ) : null}
+                    <div
+                      className={cn(
+                        "transition-opacity duration-150 motion-reduce:transition-none",
+                        closed && "opacity-60",
+                      )}
+                    >
+                      <MailBody mail={mail} control={control} machine={machine} />
+                    </div>
+                  </article>
                 </div>
-              </article>
-            </div>
-            <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
-              <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
-              <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
-                <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
-                  <MailConversation control={control} machine={machine} />
-                </div>
+                <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
+                  <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
+                  <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
+                    <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
+                      <MailConversation control={control} machine={machine} />
+                    </div>
+                  </div>
+                  <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
+                    <div
+                      className={cn(
+                        "mx-auto flex w-full max-w-160 flex-col gap-2 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:px-3",
+                        isDropping && "opacity-60",
+                      )}
+                    >
+                      <MailboxAwayNotice />
+                      {isSidebarVisible ? null : <MailUndoNotice />}
+                      <MailComposer control={control} />
+                    </div>
+                  </div>
+                </aside>
               </div>
-              <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
-                <div
-                  className={cn(
-                    "mx-auto flex w-full max-w-160 flex-col gap-2 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:px-3",
-                    isDropping && "opacity-60",
-                  )}
-                >
-                  <MailboxAwayNotice />
-                  {isSidebarVisible ? null : <MailUndoNotice />}
-                  <MailComposer control={control} />
-                </div>
-              </div>
-            </aside>
+            </MailTextCommentViewport>
           </div>
-        </div>
+        </MailTextCommentsProvider>
       </MailPinsProvider>
     </MailboxShell>
   );

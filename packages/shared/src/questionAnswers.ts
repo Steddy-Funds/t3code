@@ -270,11 +270,13 @@ export function computeUserInputAnswerContextSha256(input: {
   const questionOrder = input.questions.map((question) => question.id);
   const seen = new Set(questionOrder);
   const extraIds = [
-    ...Object.keys(unwrapped ?? {}),
-    ...Object.keys(input.attachmentsByQuestionId ?? {}),
+    ...new Set([
+      ...Object.keys(unwrapped ?? {}),
+      ...Object.keys(input.attachmentsByQuestionId ?? {}),
+    ]),
   ]
     .filter((id) => !seen.has(id))
-    .toSorted();
+    .sort();
 
   const normalizedAnswers: Array<readonly [string, unknown]> = [];
   const normalizedFiles: Array<

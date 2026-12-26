@@ -2757,9 +2757,9 @@ export const layer = Layer.effect(
           }),
         )
         .pipe(
-          Effect.catchTag("SqlError", (cause) =>
-            taskError("Could not save schedule task.", { taskId: id, cause }),
-          ),
+          Effect.catchTags({
+            SqlError: (cause) => taskError("Could not save schedule task.", { taskId: id, cause }),
+          }),
         );
       yield* notifyChanged;
       return { task: (yield* findTask(id)) ?? task };

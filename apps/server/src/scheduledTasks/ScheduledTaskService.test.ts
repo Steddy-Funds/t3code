@@ -2104,7 +2104,7 @@ it.effect(
           token: decodeURIComponent(hookToken!),
           method: "POST",
           headers: { "content-type": "application/json" },
-          query: {},
+          query: "",
           body: new TextEncoder().encode(JSON.stringify({ event: "deploy" })),
         });
         assert.equal(webhookResult._tag, "accepted");

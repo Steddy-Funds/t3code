@@ -2192,14 +2192,17 @@ it.effect(
           requestKind: "command" as const,
           title: "Run staging",
           prompt: "pnpm staging",
-          fullAccessOverride: false,
+          fullAccessOverride: "ask_rule" as const,
           options: approvalOptions,
         };
         expect(
           approvalRequestAnswerValue({ ...baseApprovalRich, title: "Run prod" }).sha256,
         ).not.toBe(approvalRequestAnswerValue(baseApprovalRich).sha256);
         expect(
-          approvalRequestAnswerValue({ ...baseApprovalRich, fullAccessOverride: true }).sha256,
+          approvalRequestAnswerValue({
+            ...baseApprovalRich,
+            fullAccessOverride: "provider_check",
+          }).sha256,
         ).not.toBe(approvalRequestAnswerValue(baseApprovalRich).sha256);
 
         const seedCustomQuestions = (

@@ -3555,9 +3555,12 @@
   "071b8c1c6ac06f60": "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken",
   "38a21c63de1daf72": "Zitat konnte nicht hinzugefügt werden",
   "ec3d4812e6db0664": "Durch dieses Zitat würde die Nachricht zu lang zum Senden. Kürze den Entwurf oder wähle weniger Text aus.",
+  "9c90e0aea9fad328": "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um dieses Zitat zu prüfen.",
+  "ec39071d6e97325e": "Zitat nicht gefunden.",
   "63fb55da2b0d1aa9": "Eingereihte Nachricht wird bearbeitet",
   "13f7bdd4cffdd47c": "Modell nicht verfügbar. Modelleinstellungen öffnen.",
   "d718fdf33b5ef28a": "Deine nächste Nachricht startet eine neue Sitzung. Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
+  "4304f3ced19b36b9": "Dieser Server akzeptiert nur signierte Nachrichten. Sende zum Signieren aus der Mac-App.",
   "771962ef67527f6f": "Leertaste zum Übernehmen",
   "59d08d0655f9c685": "Diese Verbindung kann diese Aufgabe nicht steuern. Du kannst deinen Entwurf weiterhin bearbeiten.",
   "0fd616f271df36e3": "offen",
@@ -3690,6 +3693,16 @@
   "a10f79215faceff5": [["preview"], ", deaktiviert"],
   "9fe86c1eda93d28b": ["Bild nicht verfügbar. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Diese Verbindung kann keine Dateien des Hosts lesen. Kopple erneut mit einem neuen Link, um sie anzuzeigen.",
+  "357dba8861447ef5": "Dieser Schlüssel steht nicht auf der Liste dieses Servers.",
+  "8d2fd603f7b69b7b": "Ungültige Signatur",
+  "1d5239e7d4439d16": "Mit einem unbekannten Schlüssel signiert",
+  "324260c9bbcb6714": "Signierte Nachricht",
+  "609195eede9271fb": "Agentennachricht",
+  "125e23451a487f44": "Nicht signiert",
+  "998223e98edc1803": "Schlüssel entfernt",
+  "4480ed17d49271bf": "Ersetzt",
+  "0626108ab74fb9ea": "Zurückgezogen",
+  "9944111b23c3bb0f": "Füge diese Person in den Identitätseinstellungen hinzu, um ihren Schlüssel zu erkennen.",
   "bd07c6957afd1119": "Arbeit des Subagenten konnte nicht geladen werden.",
   "8deda35b623b297e": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
   "660d4592c4e9501d": "Der Anbieter hat keine Aufzeichnung darüber, welche Subagenten dieser Aufruf gestartet hat.",
@@ -3723,6 +3736,46 @@
       {
         "one": [["count"], " eingereiht"],
         "other": [["count"], " eingereiht"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Nicht geprüft",
+  "40c519a1074b55b2": [
+    "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um Nachricht ",
+    ["id"],
+    " zu prüfen"
+  ],
+  "c03213a004ba08db": ["Zitat für Nachricht ", ["id"], " nicht gefunden"],
+  "08c6b334958f5fd1": ["Worte von ", ["sender"]],
+  "eadf6d75e8303282": "Zitierter Text",
+  "3502ea2e17641d7f": "Unsigniert",
+  "f1ef826ffb8e0fc1": ["Laut ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Original nicht erreichbar",
+  "8e6260f07ace2db6": "Ersetzung ansehen",
+  "087b6d49dc1d88a4": "Auf einen anderen Text geantwortet",
+  "b51b19f1bc5c04b5": "Beantworteter Text nicht signiert",
+  "eed60eeb52660882": "Vergleich ausblenden",
+  "ebe2fff8a6e26f9b": "Vergleichen",
+  "5113e1ab4737cc38": "Übernommener Text weicht vom Original ab",
+  "cfbedd2df9a961e4": "Weitergegebener Text war leer.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " spätere Nachricht von dieser Person (keine signiert)"],
+        "other": [["count"], " spätere Nachrichten von dieser Person (keine signiert)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " spätere Nachricht dieser Person"],
+        "other": [["count"], " spätere Nachrichten dieser Person"]
       }
     ]
   ],
@@ -4176,6 +4229,8 @@
   "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
   "817181fac980f349": "Einrichtung abbrechen",
   "4566e8a4ab1dd088": "Lokal arbeiten",
+  "ad8ddeedb4bd1f1c": "Anderer Rechner hat Zeit überschritten",
+  "7e42ba5a68cca2de": "Nicht gefunden",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
@@ -4843,6 +4898,14 @@
   ],
   "a279312cbf1d834e": "Wartet im ursprünglichen Thread",
   "ba8d5d38bac36bdf": "Gesendet",
+  "9af30506fb3e6f7c": "Zeit",
+  "ce72141802188578": "Signiert",
+  "02e8f2a8d8d69274": "Schlüssel-Fingerabdruck",
+  "8add4081e25298b3": "Beantwortet",
+  "b2e0a881f0f5fc98": ["Grund: ", ["reason"]],
+  "c4bc4c81212aa54a": "Ersatznachricht öffnen",
+  "a05453acbf72671d": "Ersetzt eine frühere Nachricht",
+  "d0beeb968023f758": "Nachrichtendetails",
   "d9fb5f81e4193e31": "Nicht gesendet",
   "f41c35d5ff8f3efe": "Ohne Senden geschlossen",
   "d71f604a01deec35": "Fehler",
@@ -5225,6 +5288,32 @@
   "a5d0450a81e31cfa": "Geheimnis einfügen",
   "5b9acf8a434c232e": "Sicher gespeichert und privat gehalten",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
+  "bd2380a09a89996f": "Die Signatur konnte nicht gelesen werden.",
+  "5a3199383b33a5d9": "Der Text oder die Signatur hat sich nach dem Signieren geändert",
+  "76f495b505cb33de": "Für einen anderen Thread oder Server signiert.",
+  "c09dbc991ae4e506": "Diese Signatur wurde bereits für eine andere Nachricht verwendet.",
+  "75d3472bbe34c157": "Für eine ältere Version dieser Nachricht signiert.",
+  "952c4a1c3ffcb56a": "Eine angehängte Datei stimmt nicht mit dem signierten Inhalt überein.",
+  "ae2f0944e9b7cd1d": "Der angehängte Kontext stimmt nicht mit dem signierten Inhalt überein.",
+  "d1fa5eac69050714": [
+    "Mit einem Schlüssel von ",
+    ["person"],
+    " signiert, der am ",
+    ["date"],
+    " entfernt wurde; dieser Rechner hatte es davor noch nicht geprüft."
+  ],
+  "1acb0fa94526bb56": "Mit einem entfernten Schlüssel signiert; dieser Rechner hatte es davor noch nicht geprüft.",
+  "4c7e9a189fd1e093": "Der Signaturschlüssel stimmt nicht mit dem angegebenen Unterzeichner überein.",
+  "4155ba9575884394": "Laut eigener Angabe aus der Desktop-App gesendet",
+  "24986dcfde6b463a": "Laut eigener Angabe aus einem Browser gesendet",
+  "a48fa2277e0dec6f": "Laut eigener Angabe von einem Smartphone gesendet",
+  "eb548b869f6b3192": "Laut eigener Angabe aus der CLI gesendet",
+  "1487e84c43224b5b": "Laut eigener Angabe von einem Agenten gesendet",
+  "8229f20f53ade866": "Laut eigener Angabe vom Server gesendet",
+  "101e6795aaed2724": "Herkunft unbekannt",
+  "58fa4651274543f5": "Dieser Server akzeptiert nur signierte Nachrichten.",
+  "cdc35d2f14abaed2": "Dein Signaturschlüssel ist auf diesem Server nicht angeheftet.",
+  "08d3a1bd16f4c921": "Zitat",
   "6e0ac92f285866e9": ["Auf diesem Server nicht verfügbar: ", ["hint"]],
   "a033a865a7861bfe": ["Authentifiziert als ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifiziert als ", ["account"]],
@@ -7834,6 +7923,11 @@
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
   "8926458a96d123cb": "Diese Schnellaktion wird nicht mehr angeboten. Es wurde nichts gesendet.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
+  "2cc242e2cf66d78c": "Das Ersetzen einer Nachricht erfordert eine Signatur.",
+  "80edb9efc84a088a": "Zum Ersetzen einer Nachricht ist ein Signaturschlüssel auf diesem Mac erforderlich.",
+  "29fabda8baca62d7": "Dieser Server unterstützt das Ersetzen signierter Nachrichten nicht.",
+  "66df99a91a0f3dc8": "Datei-Hash zum Signieren konnte nicht berechnet werden.",
+  "c07b5f46812340b4": "Nachrichtenkontext konnte zum Signieren nicht gehasht werden.",
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Gib den vollständigen Namen im Format Besitzer/Repository ein.",
@@ -11323,6 +11417,7 @@
   "2b4bba10fa47d233": "Pfad",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Rechner",
+  "79fa293db881da1b": "Unterzeichner",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Für diesen Skill ist keine Beschreibung verfügbar.",
   "d42a2b9261acefcf": "Anweisungen anzeigen",
@@ -13619,6 +13714,29 @@
   ],
   "22061afc7cad5f74": "Adresse der Seite, die dein Browser geöffnet hat",
   "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
+  "1bf90546f38b72ed": "Schlüssel-Fingerabdruck kopieren",
+  "423c216bb326e5db": ["Signiert von ", ["name"]],
+  "9217042367bb70ca": "Von einer Person signiert",
+  "340e9ebae502ed50": "Von einem Agenten gesendet",
+  "75d4c94bec6b6d77": "Schlüssel entfernt",
+  "f3be6c3191bd25e8": "Ersetzt",
+  "d5d2b6c41bfcb4d8": "Zurückgezogen",
+  "791aaf8f83555f69": "Füge diese Person in den Identitätseinstellungen hinzu, um ihren Schlüssel zu erkennen.",
+  "13bf9789a6242ea3": "Gesendet",
+  "45fadeb3f2729fc2": "Zeit",
+  "bbc376f14711c6fb": "Signiert",
+  "8196a1ca289c7b30": "Schlüssel-Fingerabdruck",
+  "868cf870dcb75675": "Beantwortet",
+  "1b05b20f77a4479c": [
+    "Grund: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Ersatznachricht öffnen",
+  "a6327154f3c52c6d": "Ersetzt eine frühere Nachricht",
+  "c665c9c42929adc8": "Ungültige Signatur",
   "4740c38b2edd194d": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
   "5a0125dd9241cdec": "Wird geladen…",
   "292cccd1075abd6e": "Der Anbieter hat keine Aufzeichnung darüber, welche Subagenten dieser Aufruf gestartet hat.",
@@ -13739,6 +13857,51 @@
     ". Er läuft eigenständig und kann keine Nachrichten empfangen."
   ],
   "3c7d6219554ab7dc": "Zu viele Anhänge.",
+  "db4c7b81bec277a0": ["Nachweisdetails für Zitat von ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Zitat"],
+        "other": [["count"], " Zitate"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Nicht geprüft",
+  "eedb711ecf37c7c8": [
+    "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um Nachricht ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zu prüfen"
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Zitat für Nachricht ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nicht gefunden"
+  ],
+  "702a3f52f4206cd8": [
+    "Laut ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Original nicht erreichbar",
+  "b07e3314e6b16077": "Ersetzung ansehen",
+  "c04a8d8f939da550": "Auf einen anderen Text geantwortet",
+  "ad26a3e4e414c2c8": "Beantworteter Text nicht signiert",
+  "58a56cb3f0905132": "Mehr anzeigen",
+  "4cab1c7d9a41c2c0": "Vergleich ausblenden",
+  "a42c3f8ae084f3f5": "Vergleichen",
+  "9474c28eba68fc84": "Übernommener Text weicht vom Original ab",
+  "9205df90d294be5b": "Weitergegebener Text war leer.",
   "7a107d22578ec4fd": ["Referenz für ", ["label"], " in ", ["source"]],
   "6de8e51516a62beb": ["Workflow ", ["label"], " wird gestoppt"],
   "008cfd4cecc13fd4": ["Workflow ", ["label"], " stoppen"],
@@ -13833,6 +13996,10 @@
   "c2cd1abeed1da46d": "Kontextkomprimierung",
   "c37f986818531665": "Ausstehende Nachricht bearbeiten",
   "de5331276861cb54": "Nachricht kopieren",
+  "a56dca2ba7e88684": "Signierte Nachricht kopieren",
+  "34aae43fced759e0": "Nur Text kopieren",
+  "3cf47cdf06b81012": "Für gpg kopieren",
+  "57de144a7eacc295": "Signatur konnte nicht für gpg formatiert werden.",
   "afe99176d9110617": "Ab dieser Antwort forken",
   "5280dada1f877583": "Antwort teilen",
   "da64789fe051c23a": "Datei",

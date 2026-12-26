@@ -391,7 +391,6 @@ export const DesktopCheckMessageInput = Schema.Struct({
   statement: SignedStatement,
   armored: TrimmedNonEmptyString,
   text: Schema.String,
-  roster: Schema.optional(IdentityRosterSnapshot),
 });
 export type DesktopCheckMessageInput = typeof DesktopCheckMessageInput.Type;
 

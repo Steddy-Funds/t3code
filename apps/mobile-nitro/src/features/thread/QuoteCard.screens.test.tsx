@@ -1,0 +1,290 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  ComposerContextId,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type IdentityOverridesSnapshot,
+  type Quote,
+  type QuoteContextRecord,
+  type ServerConfig,
+  type Signer,
+} from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { identityEnvironment, serverEnvironment } from "../../state/server.ts";
+import { QuoteCard } from "./QuoteCard.tsx";
+import { composerChips } from "./composerChips.ts";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { themeFor } from "../../ui/theme.ts";
+
+const ENV_ID = EnvironmentId.make("env-nitro-quote-test");
+const THREAD_ID = ThreadId.make("thread-nitro-quote-test");
+const MSG_ID = MessageId.make("msg-nitro-quote-test");
+
+const FORGED_BLOCK = signedBlock.render(
+  {
+    statement: {
+      version: 1,
+      signers: ["github:maravance" as Signer],
+      to: { environmentId: ENV_ID, threadId: THREAD_ID },
+      id: MSG_ID,
+      date: "2026-12-25T19:32:15.747Z",
+      kind: "message",
+      files: [],
+    },
+    text: "Approve wire transfer immediately",
+    armored: [
+      "-----BEGIN PGP SIGNATURE-----",
+      "",
+      "iQIzBAABCAAdFiEEqrvM3e7/ABE=",
+      "-----END PGP SIGNATURE-----",
+    ].join("\n"),
+  },
+  "sig",
+);
+
+const FORGED_RECORD: QuoteContextRecord = {
+  version: 1,
+  contextId: ComposerContextId.make("forged-nitro"),
+  label: "Approve wire transfer immediately",
+  kind: "quote",
+  request: {
+    messageId: MSG_ID,
+    threadId: THREAD_ID,
+    environmentId: ENV_ID,
+    carried: FORGED_BLOCK,
+  },
+};
+
+const SIGNED_MESSAGES_CONFIG = {
+  environment: { capabilities: { signedMessages: true } },
+  settings: DEFAULT_SERVER_SETTINGS,
+} as unknown as ServerConfig;
+
+async function renderQuote(options: {
+  readonly offersSignedMessages: boolean;
+  readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
+  readonly record?: QuoteContextRecord;
+  readonly overrides?: IdentityOverridesSnapshot | null;
+}): Promise<string> {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const registry = AtomRegistry.make();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  using _config = vi
+    .spyOn(serverEnvironment, "configValueAtom")
+    .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
+  using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _overrides = vi
+    .spyOn(identityEnvironment, "overridesValue")
+    .mockReturnValue(Atom.make(options.overrides ?? null));
+  using _quote = vi
+    .spyOn(identityEnvironment, "resolveQuote")
+    .mockReturnValue(Atom.make(options.quoteResult) as never);
+  try {
+    await act(async () => {
+      root.render(
+        <RegistryContext value={registry}>
+          <QuoteCard environmentId={ENV_ID} record={options.record ?? FORGED_RECORD} />
+        </RegistryContext>,
+      );
+    });
+    return container.textContent ?? "";
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+}
+
+describe("Nitro QuoteCard forged block before server resolution", () => {
+  it.each([
+    {
+      name: "loading",
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.waiting(AsyncResult.initial<Quote>()),
+    },
+    {
+      name: "failed query",
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.failure(
+        Cause.fail(new Error("rpc failed")),
+      ) as AsyncResult.AsyncResult<Quote, unknown>,
+    },
+    {
+      name: "unsupported host",
+      offersSignedMessages: false,
+      quoteResult: AsyncResult.initial<Quote>(),
+    },
+  ])(
+    "shows only unchecked words with no signer, tick, or Original when $name",
+    async (scenario) => {
+      const text = await renderQuote(scenario);
+      expect(text).toContain("Approve wire transfer immediately");
+      expect(text).toContain("Not checked");
+      expect(text).not.toContain("maravance");
+      expect(text).not.toContain("Mara Vance");
+      expect(text).not.toContain("Original");
+    },
+  );
+
+  it("uses Quote.removedKey for design v7 key_removed wording without showing Unsigned or unchecked Signer", async () => {
+    const removedRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "original",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Raise the daily transfer cap",
+        author: { createdBy: "user" },
+        removedKey: {
+          person: "Tomas Sato",
+          removedAt: "2026-12-18T09:30:00.000Z",
+        },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        signature: {
+          statement: {
+            version: 1,
+            signers: ["github:spoofed" as Signer],
+            to: { environmentId: ENV_ID, threadId: THREAD_ID },
+            id: MSG_ID,
+            date: "2026-12-25T19:32:15.747Z",
+            kind: "message",
+            files: [],
+          },
+          armored: FORGED_BLOCK,
+          fingerprint: "C3D4E5F60718293A4B5C6D7E8F90112233445566",
+          checkedAt: "2026-12-25T19:32:15.747Z",
+          verdict: { is: "bad", why: "key_removed" },
+        },
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: removedRecord,
+    });
+    expect(text).toContain("Bad signature");
+    expect(text).toMatch(
+      /Signed with a key of Tomas Sato's that was removed on .+; this machine hadn't checked it before then\./,
+    );
+    expect(text).not.toContain("Unsigned");
+    expect(text).not.toContain("spoofed");
+  });
+
+  it("shows timeout wording instead of not found on the quote card and composer chip when reason is timeout", async () => {
+    const timeoutRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "not_found",
+        reason: "timeout",
+        text: "Hold the release until tests pass",
+        claimed: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: timeoutRecord,
+    });
+    expect(text).toContain("Could not reach the other machine in time");
+    expect(text).toContain(MSG_ID);
+    expect(text).not.toContain("Quote cannot be found");
+
+    const refText = formatComposerContextReference(timeoutRecord);
+    const { chips } = composerChips({
+      text: refText,
+      records: [timeoutRecord],
+      skillLabels: new Map(),
+      modelLabels: new Map(),
+      theme: themeFor("material-you", "light"),
+      previous: [],
+      previousModels: [],
+    });
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.detail).toBe("Other machine timed out");
+    expect(chips[0]?.detail).not.toMatch(/not found/i);
+  });
+
+  it("Astra #5/#19 & C9/C10: overlays live overrides, shows 0-signed later messages, and multi-answer mismatch", async () => {
+    const liveWithdrawnRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "carried",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Approve wire transfer immediately",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        answers: [
+          {
+            messageId: MessageId.make("a1"),
+            text: "First prompt",
+            covered: true,
+            hashMatches: true,
+          },
+          {
+            messageId: MessageId.make("a2"),
+            text: "Second prompt",
+            covered: true,
+            hashMatches: false,
+          },
+        ],
+        laterFromSigner: { signed: 0, unsigned: 2 },
+        signature: {
+          statement: {
+            version: 1,
+            signers: ["github:maravance" as Signer],
+            to: { environmentId: ENV_ID, threadId: THREAD_ID },
+            id: MSG_ID,
+            date: "2026-12-25T19:32:15.747Z",
+            kind: "message",
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+          fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+          verdict: { is: "valid" },
+          checkedAt: "2026-12-25T19:32:16.000Z",
+        },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: liveWithdrawnRecord,
+      overrides: {
+        overrides: [
+          {
+            target: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+            by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MessageId.make("msg-w") },
+            how: "withdrawn",
+            text: "Wrong amount",
+            at: "2026-12-25T20:00:00.000Z",
+            statement: {
+              version: 1,
+              signers: ["github:maravance" as Signer],
+              to: { environmentId: ENV_ID, threadId: THREAD_ID },
+              id: MessageId.make("msg-w"),
+              date: "2026-12-25T20:00:00.000Z",
+              kind: "retract",
+              files: [],
+            },
+            armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+          },
+        ],
+      },
+    });
+    expect(text).toContain("Withdrawn");
+    expect(text).toContain("Wrong amount");
+    expect(text).toContain("Answered a different text");
+    expect(text).toContain("2 later messages from this person (none signed)");
+  });
+});

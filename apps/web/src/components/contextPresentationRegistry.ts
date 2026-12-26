@@ -58,7 +58,7 @@ const DEFINITIONS = [
   },
   {
     kind: "quote",
-    capabilities: { details: "none", expanded: "inline-block", defaultDraftView: "compact" },
+    capabilities: { details: "popover", expanded: "inline-block", defaultDraftView: "compact" },
   },
 ] as const satisfies ReadonlyArray<ContextPresentationDefinition>;
 

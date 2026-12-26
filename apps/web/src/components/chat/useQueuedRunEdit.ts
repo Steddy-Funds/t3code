@@ -1,6 +1,11 @@
 import { getMessages, useMessages, msg } from "gt-react";
 import { trimMessageText } from "@t3tools/shared/model";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  extractSignedOnlyRejection,
+  isMessageSigningFailedError,
+} from "@t3tools/client-runtime/signed-message-ui";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -26,6 +31,7 @@ import {
   type ModelSelection,
   type OrchestrationMessageContext,
   type PreviewAnnotationPayload,
+  type QuoteContextRecord,
   type RunId,
   type ScopedThreadRef,
   type Sha256Hex,
@@ -72,6 +78,12 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { readPreparedConnection } from "../../state/session";
 import {
+  setComposerReplacingMessage,
+  setComposerSigningNotice,
+  signedMessagesOnlyAtom,
+  type ComposerSigningNotice,
+} from "../../state/signedMessages";
+import {
   environmentThreadDetails,
   environmentThreadShells,
   threadEnvironment,
@@ -115,6 +127,15 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
   label: "web-queued-run-edits",
 });
 
+export function cancelActiveQueuedRunEdit(threadRef: ScopedThreadRef): void {
+  const editKey = scopedThreadKey(threadRef);
+  const current = queuedRunEdits.get(editKey);
+  if (!current) return;
+  setComposerSigningNotice(editKey, null);
+  discardQueuedEditDraft(queuedRunEditDraftId(threadRef, current.runId));
+  queuedRunEdits.end(editKey);
+}
+
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
@@ -125,11 +146,18 @@ interface QueuedRunEditContent {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly quoteContexts?: ReadonlyArray<QuoteContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" || record.kind === "environment" || record.kind === "quote";
+
+interface SubmitQueuedRunEditResult {
+  readonly ok: boolean;
+  readonly error: string | null;
+  readonly signingNotice: ComposerSigningNotice | null;
+}
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
@@ -140,8 +168,9 @@ async function submitQueuedRunEdit(input: {
   readonly modelSelection?: ModelSelection;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
   readonly answers: ReturnType<typeof captureSignedAnswers>;
+  readonly sendUnsigned?: boolean | undefined;
   readonly draftChanged: () => boolean;
-}): Promise<string | null> {
+}): Promise<SubmitQueuedRunEditResult> {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
   const editText = trimMessageText(content.prompt);
@@ -184,7 +213,11 @@ async function submitQueuedRunEdit(input: {
       uploadFiles,
     });
     if (input.draftChanged())
-      return m(msg("Draft changed while preparing this message. Review it and save again."));
+      return {
+        ok: false,
+        error: m(msg("Draft changed while preparing this message. Review it and save again.")),
+        signingNotice: null,
+      };
     // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
     const editReferencedContextIds = new Set(collectInlineContextIds(editText));
     const keptRecords = (editing.context?.records ?? []).filter(
@@ -203,6 +236,9 @@ async function submitQueuedRunEdit(input: {
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
+        quoteContexts: (content.quoteContexts ?? []).filter((record) =>
+          editReferencedContextIds.has(record.contextId),
+        ),
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
           attachment,
@@ -236,6 +272,7 @@ async function submitQueuedRunEdit(input: {
           ),
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+        ...(input.sendUnsigned ? { sendUnsigned: true } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
@@ -243,9 +280,47 @@ async function submitQueuedRunEdit(input: {
         },
       },
     });
-    return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
+    if (result._tag !== "Failure") {
+      return { ok: true, error: null, signingNotice: null };
+    }
+    const rawError =
+      "cause" in result && result.cause !== undefined ? squashAtomCommandFailure(result) : null;
+    if (rawError !== null && isMessageSigningFailedError(rawError)) {
+      const signedOnly = appAtomRegistry.get(signedMessagesOnlyAtom(environmentId));
+      return {
+        ok: false,
+        error: null,
+        signingNotice: {
+          kind: "signing_failed",
+          message: thrownErrorMessage(rawError, m) ?? m(msg("Could not sign this message.")),
+          canSendUnsigned: !signedOnly,
+        },
+      };
+    }
+    const signedOnlyRejection = rawError !== null ? extractSignedOnlyRejection(rawError) : null;
+    if (signedOnlyRejection) {
+      return {
+        ok: false,
+        error: null,
+        signingNotice: {
+          kind: "signed_only",
+          rejection: signedOnlyRejection,
+        },
+      };
+    }
+    return {
+      ok: false,
+      error:
+        (rawError !== null ? errorDisplayMessage(rawError, m) : null) ??
+        m(msg("Could not save the edited queued message.")),
+      signingNotice: null,
+    };
   } catch (error) {
-    return thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message."));
+    return {
+      ok: false,
+      error: thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message.")),
+      signingNotice: null,
+    };
   }
 }
 
@@ -359,6 +434,7 @@ export function useQueuedRunEdit(input: {
     )
       return;
     if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
+    setComposerReplacingMessage(threadDraftTarget, null);
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
@@ -395,6 +471,10 @@ export function useQueuedRunEdit(input: {
         records.filter(
           (record): record is EnvironmentContextRecord => record.kind === "environment",
         ),
+      );
+      store.setQuoteContexts(
+        target,
+        records.filter((record): record is QuoteContextRecord => record.kind === "quote"),
       );
       if (reply) store.setReplyTo(target, reply);
     }
@@ -534,6 +614,7 @@ export function useQueuedRunEdit(input: {
 
   const cancelEdit = useStableCallback(() => {
     if (editing === null) return;
+    setComposerSigningNotice(editKey, null);
     clearEditDraft(editing.runId);
     queuedRunEdits.end(editKey);
     focusComposerSoon();
@@ -648,9 +729,11 @@ export function useQueuedRunEdit(input: {
       readonly answers?: ReturnType<typeof captureSignedAnswers>;
       readonly dispatchMode: ComposerDispatchMode;
       readonly submissionIntent: ComposerSubmissionIntent;
+      readonly sendUnsigned?: boolean | undefined;
     },
   ) => {
     if (editing === null || isSaving) return;
+    setComposerSigningNotice(editKey, null);
     const newAttachments = [...content.images, ...content.files];
     if (
       editing.existingAttachments.length + newAttachments.length >
@@ -687,7 +770,7 @@ export function useQueuedRunEdit(input: {
         draftBeforeSave,
         useComposerDraftStore.getState().getComposerDraft(draftTarget),
       );
-    const error = await submitQueuedRunEdit({
+    const outcome = await submitQueuedRunEdit({
       environmentId,
       projectId: serverProjection?.thread.projectId,
       answers: submission?.answers ?? captureSignedAnswers(serverProjection?.messages),
@@ -697,18 +780,50 @@ export function useQueuedRunEdit(input: {
       ...(!editing.followsThreadSelection || draftBeforeSave?.modelSelectionExplicit
         ? { modelSelection: content.modelSelection }
         : {}),
+      sendUnsigned: submission?.sendUnsigned,
       editQueuedRun: editQueuedRunCommand,
       draftChanged,
     });
-    const changedAfterSave = error === null && draftChanged();
-    const current = finishSave(error === null && !changedAfterSave);
+    const changedAfterSave = outcome.ok && draftChanged();
+    const current = finishSave(outcome.ok && !changedAfterSave);
     // Once the edit has closed, there are no newer changes left to save again.
+    if (outcome.signingNotice !== null) {
+      if (outcome.signingNotice.kind === "signing_failed") {
+        const retrySave = (sendUnsigned: boolean) => {
+          if (draftChanged()) {
+            setComposerSigningNotice(editKey, null);
+            toastManager.add(
+              stackedThreadToast({
+                type: "info",
+                title: m(msg("Draft changed since signing failed. Review and save again.")),
+              }),
+            );
+            return;
+          }
+          void saveEdit(content, setThreadError, {
+            dispatchMode: submission?.dispatchMode ?? "auto",
+            submissionIntent: submission?.submissionIntent ?? "foreground",
+            ...(submission?.answers ? { answers: submission.answers } : {}),
+            sendUnsigned,
+          });
+        };
+        setComposerSigningNotice(editKey, {
+          ...outcome.signingNotice,
+          onRetry: () => retrySave(false),
+          ...(outcome.signingNotice.canSendUnsigned
+            ? { onSendUnsigned: () => retrySave(true) }
+            : {}),
+        });
+      } else {
+        setComposerSigningNotice(editKey, outcome.signingNotice);
+      }
+    }
     if (current || !changedAfterSave) {
       setThreadError(
         editing.threadId,
         changedAfterSave
           ? m(msg("The earlier edit was saved. Review your newer changes and save again."))
-          : error,
+          : outcome.error,
       );
     }
     if (!current) {
@@ -732,7 +847,7 @@ export function useQueuedRunEdit(input: {
       }
       return;
     }
-    if (error !== null) return;
+    if (!outcome.ok) return;
     if (changedAfterSave) return;
     releaseDraftAttachments(newAttachments);
     clearEditDraft(editing.runId);

@@ -48,6 +48,7 @@ import type {
   PreviewAnnotationPayload,
   ThreadContextRecord,
   EnvironmentContextRecord,
+  QuoteContextRecord,
   ResolvedKeybindingsConfig,
   RuntimeMode,
   RuntimeRequestId,
@@ -260,6 +261,12 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell, useQuietThreadShellSelector } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import {
+  setComposerReplacingMessage,
+  useComposerReplacingMessage,
+  useOffersSignedMessages,
+} from "~/state/signedMessages";
+import { RefreshCwIcon } from "lucide-react";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -489,6 +496,7 @@ export interface ChatComposerHandle {
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
     environmentContexts: EnvironmentContextRecord[];
+    quoteContexts: QuoteContextRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -986,6 +994,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerReviewComments = composerDraft.reviewComments;
   const composerThreadContexts = attachmentDraft.threadContexts;
   const composerEnvironmentContexts = composerDraft.environmentContexts;
+  const composerQuoteContexts = composerDraft.quoteContexts;
+  const replacingMessage = useComposerReplacingMessage(composerDraftTarget);
+  const offersSignedMessages = useOffersSignedMessages(environmentId);
   const {
     pendingSnapShotAnimations,
     pendingSnapShotIds,
@@ -1097,6 +1108,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
+    quoteContexts: composerQuoteContexts,
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
@@ -1719,6 +1731,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
+  const setComposerDraftQuoteContexts = useComposerDraftStore((store) => store.setQuoteContexts);
   const buildContextClipboardFragment = (contextIds: ReadonlyArray<string>): string | null => {
     const wanted = new Set(contextIds);
     const copiedFiles = new Map<string, File>();
@@ -1736,6 +1749,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         .map(terminalContextRecord),
       ...composerThreadContexts.filter((record) => wanted.has(record.contextId)),
       ...composerEnvironmentContexts.filter((record) => wanted.has(record.contextId)),
+      ...composerQuoteContexts.filter((record) => wanted.has(record.contextId)),
       ...composerReviewComments
         .filter((c) => wanted.has(reviewCommentContextId(c.id)))
         .map(reviewCommentContextRecord),
@@ -2152,6 +2166,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       restoredEnvironments.length > 0
     ) {
       setComposerDraftEnvironmentContexts(composerDraftTarget, nextEnvironments);
+    }
+
+    const liveQuoteIds = new Set<string>(composerQuoteContexts.map((record) => record.contextId));
+    const restoredQuotes = [...referenced].flatMap((contextId) => {
+      if (liveQuoteIds.has(contextId)) return [];
+      const record = retained.quotes.get(contextId);
+      return record ? [record] : [];
+    });
+    const nextQuotes = [
+      ...composerQuoteContexts.filter((record) => referenced.has(record.contextId)),
+      ...restoredQuotes,
+    ];
+    for (const record of composerQuoteContexts) {
+      if (!referenced.has(record.contextId)) retained.quotes.set(record.contextId, record);
+    }
+    if (nextQuotes.length !== composerQuoteContexts.length || restoredQuotes.length > 0) {
+      setComposerDraftQuoteContexts(composerDraftTarget, nextQuotes);
     }
 
     for (const comment of composerReviewComments) {
@@ -2987,6 +3018,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       reviewComments: latestDraft.reviewComments,
                       threadContexts: latestDraft.threadContexts,
                       environmentContexts: latestDraft.environmentContexts,
+                      quoteContexts: latestDraft.quoteContexts,
                     }
                   : {}),
                 prompt: transcribedText,
@@ -3454,7 +3486,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0 &&
     composerThreadContexts.length === 0 &&
-    composerEnvironmentContexts.length === 0;
+    composerEnvironmentContexts.length === 0 &&
+    composerQuoteContexts.length === 0;
   const codexFeedbackOffered = selectedProvider === "codex" && multipleModelSelections === null;
   const commandRunsLocally = composerRunsDraftLocally({
     text: prompt,
@@ -3508,12 +3541,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const replaceBannerItems: readonly ComposerBannerStackItem[] = replacingMessage
+    ? [
+        {
+          id: "replacing-message",
+          variant: "default",
+          icon: <RefreshCwIcon />,
+          title: (
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 font-medium">
+                {gt({ context: "banner title; the message being replaced follows" })`Replacing`}
+              </span>
+              <span className="min-w-0 truncate text-muted-foreground">
+                {replacingMessage.preview}
+              </span>
+            </span>
+          ),
+          dismissLabel: gt`Cancel replace`,
+          ...(!speechInput.freezesEditor && {
+            onDismiss: () => setComposerReplacingMessage(composerDraftTarget, null),
+          }),
+        },
+      ]
+    : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...replaceBannerItems]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
+          ...replaceBannerItems,
           {
             id: "managed-runtime-mode",
             variant: "warning",
@@ -4517,7 +4574,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           clipboardData,
           bypassAutoAttachment,
           (plainTextOnly) =>
-            readPastedComposerClipboard(clipboardData, plainTextOnly || isLiteralPendingAnswer),
+            readPastedComposerClipboard(clipboardData, plainTextOnly || isLiteralPendingAnswer, {
+              allowQuotes: offersSignedMessages,
+            }),
           { appendAtEnd: true },
         );
         if (routed.handled) return true;
@@ -4719,6 +4778,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
+        quoteContexts: composerQuoteContexts,
         selectedPromptEffort,
         selectedModelSelection,
         multipleModelSelections:
@@ -5236,6 +5296,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     editorRef={composerEditorRef}
                     richTextEnabled={settings.composerRichTextEnabled}
                     literalText={isLiteralPendingAnswer}
+                    allowSignedQuotes={offersSignedMessages}
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
                     cursor={composerCursor}

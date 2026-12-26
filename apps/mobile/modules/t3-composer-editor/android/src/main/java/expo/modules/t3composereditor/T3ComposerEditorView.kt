@@ -1012,9 +1012,13 @@ internal class SelectionAwareEditText(
     }
   }
 
+  private fun containsSignedBlock(text: String): Boolean =
+    text.contains("<sig") || text.contains("-----BEGIN PGP SIGNED MESSAGE-----")
+
   private fun pasteInterceptedText(clip: ClipData?, foldLargeText: Boolean = true): Boolean {
-    val text = if (textPasteThresholdBytes > 0) clip?.plainText() else null
+    val text = clip?.plainText()
     if (text.isNullOrEmpty()) return false
+    if (textPasteThresholdBytes <= 0 && !(foldLargeText && containsSignedBlock(text))) return false
     return interceptPaste(text, foldLargeText)
   }
 
@@ -1024,7 +1028,8 @@ internal class SelectionAwareEditText(
     start: Int = minOf(selectionStart, selectionEnd).coerceIn(0, length()),
     end: Int = maxOf(selectionStart, selectionEnd).coerceIn(start, length())
   ): Boolean {
-    val exceedsInputLimit = length().toLong() - (end - start) + text.length > maxInputChars
+    val exceedsInputLimit =
+      textPasteThresholdBytes > 0 && length().toLong() - (end - start) + text.length > maxInputChars
     val shouldFold = foldLargeText && shouldFoldText(text)
     val shouldIntercept = exceedsInputLimit || shouldFold
     if (shouldIntercept) {
@@ -1035,8 +1040,10 @@ internal class SelectionAwareEditText(
   }
 
   private fun shouldFoldText(text: String): Boolean =
-    text.length >= textPasteThresholdBytes ||
-      text.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes
+    containsSignedBlock(text) ||
+      (textPasteThresholdBytes > 0 &&
+        (text.length >= textPasteThresholdBytes ||
+          text.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes))
 
   // Match native paste's newlines, including empty items.
   // URI-backed clips stay native: coerceToText can read a provider synchronously.

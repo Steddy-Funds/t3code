@@ -3,8 +3,11 @@ import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   ComposerContextId,
   EnvironmentId,
+  MessageId,
   ThreadId,
+  type Signer,
 } from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -281,5 +284,90 @@ describe("mobile context clipboard imports", () => {
         new AbortController().signal,
       ),
     ).toBeNull();
+  });
+
+  it("Astra #16 & M10: preserves thread links inside signed blocks and skips quote conversion when allowQuotes is false", async () => {
+    const block = signedBlock.render(
+      {
+        statement: {
+          version: 1,
+          signers: ["github:maravance" as Signer],
+          to: {
+            environmentId: EnvironmentId.make("destination"),
+            threadId: ThreadId.make("local-thread"),
+          },
+          id: MessageId.make("msg-link-in-sig"),
+          date: "2026-12-26T00:00:00.000Z",
+          kind: "message",
+          files: [],
+        },
+        text: "See https://app.t3.codes/threads/destination/local-thread for details",
+        armored: "-----BEGIN PGP SIGNATURE-----\n\nZmFrZQ==\n-----END PGP SIGNATURE-----",
+      },
+      "sig",
+    );
+    const inputText = `Check https://app.t3.codes/threads/destination/local-thread and:\n${block}`;
+    const imported = await importComposerContextClipboard(
+      { text: inputText, fragment: "", html: "" },
+      0,
+      new AbortController().signal,
+      0,
+      EnvironmentId.make("destination"),
+    );
+    expect(imported).not.toBeNull();
+    const quoteRecord = imported!.context.records.find((r) => r.kind === "quote");
+    const threadRecord = imported!.context.records.find((r) => r.kind === "thread");
+    expect(quoteRecord).toBeDefined();
+    expect(threadRecord).toBeDefined();
+    if (
+      quoteRecord?.kind === "quote" &&
+      "request" in quoteRecord &&
+      "carried" in quoteRecord.request
+    ) {
+      expect(quoteRecord.request.carried).toBe(block);
+    }
+
+    const disallowedWithLink = await importComposerContextClipboard(
+      { text: block, fragment: "", html: "" },
+      0,
+      new AbortController().signal,
+      0,
+      EnvironmentId.make("destination"),
+      new Map(),
+      new Set(),
+      false,
+    );
+    expect(disallowedWithLink?.context.records.some((r) => r.kind === "quote")).toBe(false);
+
+    const plainBlock = signedBlock.render(
+      {
+        statement: {
+          version: 1,
+          signers: ["github:maravance" as Signer],
+          to: {
+            environmentId: EnvironmentId.make("destination"),
+            threadId: ThreadId.make("local-thread"),
+          },
+          id: MessageId.make("msg-plain-sig"),
+          date: "2026-12-26T00:00:00.000Z",
+          kind: "message",
+          files: [],
+        },
+        text: "Plain signed note",
+        armored: "-----BEGIN PGP SIGNATURE-----\n\nZmFrZQ==\n-----END PGP SIGNATURE-----",
+      },
+      "sig",
+    );
+    const disallowed = await importComposerContextClipboard(
+      { text: plainBlock, fragment: "", html: "" },
+      0,
+      new AbortController().signal,
+      0,
+      EnvironmentId.make("destination"),
+      new Map(),
+      new Set(),
+      false,
+    );
+    expect(disallowed).toBeNull();
   });
 });

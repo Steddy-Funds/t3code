@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { type MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
   type ThreadAutonomy,
@@ -283,6 +283,7 @@ export class MessageSigningFailedError extends Schema.TaggedError<MessageSigning
   {
     cause: Schema.optional(Schema.String),
     message: Schema.String,
+    i18nMessage: Schema.optional(MarkedText),
   },
 ) {}
 
@@ -300,6 +301,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
+  readonly overrides?: import("@t3tools/contracts").MessageRef;
+  readonly signingFingerprint?: string;
   readonly message: {
     readonly messageId: MessageId;
     readonly role: "user";
@@ -1094,17 +1097,51 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
     readonly sendUnsigned?: boolean | undefined;
+    readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
+    readonly signingFingerprint?: string | undefined;
   }) {
     if (input.sendUnsigned === true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires signing.")),
+        );
+      }
       return undefined;
     }
     const signer = yield* MessageSigner.MessageSigner;
-    if (signer === MessageSigner.unavailable) return undefined;
+    if (signer === MessageSigner.unavailable) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
+      return undefined;
+    }
     const config = yield* getInitialServerConfig();
-    if (config.environment.capabilities.signedMessages !== true) return undefined;
-    const keyOptions = input.projectId !== undefined ? { projectId: input.projectId } : undefined;
+    if (config.environment.capabilities.signedMessages !== true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("This server does not support signed message replacement.")),
+        );
+      }
+      return undefined;
+    }
+    const keyOptions =
+      input.projectId !== undefined || input.signingFingerprint !== undefined
+        ? {
+            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+            ...(input.signingFingerprint !== undefined
+              ? { fingerprint: input.signingFingerprint }
+              : {}),
+          }
+        : undefined;
     const activeKey = yield* signer.resolveKey(keyOptions);
     if (activeKey.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
       return undefined;
     }
     if (activeKey.is === "failed") {
@@ -1122,22 +1159,26 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
           attachmentHashes: await input.attachmentHashes?.(),
         }),
       catch: () =>
-        new MessageSigningFailedError({ message: "Could not compute file hash for signing." }),
+        new MessageSigningFailedError(
+          translatableMessage(msg("Could not compute file hash for signing.")),
+        ),
     });
     const signedFiles = buildSignedFiles(input.persistedAttachments, hashMap);
     if (!signedFiles.ok) {
-      return yield* new MessageSigningFailedError({
-        message: "Could not compute file hash for signing.",
-      });
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not compute file hash for signing.")),
+      );
     }
     const digest = yield* Effect.result(
       Effect.try({
         try: () => computeContextSha256(input.context?.records ?? [], hashMap),
-        catch: () => "Could not hash message context for signing.",
+        catch: () => "context-hash-failed",
       }),
     );
     if (Result.isFailure(digest))
-      return yield* new MessageSigningFailedError({ message: digest.failure });
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not hash message context for signing.")),
+      );
     const contextSha256 = digest.success;
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const statement: SignedStatement = {
@@ -1150,15 +1191,21 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       id: input.messageId,
       date: input.date,
       kind: input.kind,
+      ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),
       ...(answers !== undefined && answers.length > 0 ? { answers: [...answers] } : {}),
       files: [...signedFiles.files],
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
     };
     const signed = yield* signer.sign(statement, input.text, {
       ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-      fingerprint: activeKey.fingerprint,
+      fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
     });
     if (signed.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
       return undefined;
     }
     if (signed.is === "failed") {
@@ -1211,6 +1258,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachmentHashes: input.attachmentHashes,
       context,
       sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
+      signingFingerprint: input.signingFingerprint,
     });
     const workspaceStrategy =
       prepareWorktree !== undefined
@@ -1294,6 +1343,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             attachmentHashes: input.attachmentHashes,
             context: resolvedQuickAction.context,
             sendUnsigned: input.sendUnsigned,
+            overrides: input.overrides,
+            signingFingerprint: input.signingFingerprint,
           })
         : undefined;
     input.onDispatch?.();
@@ -1340,6 +1391,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachmentHashes: input.attachmentHashes,
       context,
       sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
+      signingFingerprint: input.signingFingerprint,
     });
     input.onDispatch?.();
     return yield* dispatchMessage(
@@ -1390,6 +1443,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     attachmentHashes: input.attachmentHashes,
     context,
     sendUnsigned: input.sendUnsigned,
+    overrides: input.overrides,
+    signingFingerprint: input.signingFingerprint,
   });
   input.onDispatch?.();
   return yield* dispatchMessage(

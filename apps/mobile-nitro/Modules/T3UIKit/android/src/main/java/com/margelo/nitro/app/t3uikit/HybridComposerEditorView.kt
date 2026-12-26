@@ -645,7 +645,7 @@ class ComposerEditText(context: Context) : EditText(context) {
         if (pasteImages(clip)) return true
         if (hasTextPasteHandler) {
           val pasted = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
-          if (shouldInterceptLargeTextPaste(pasted)) {
+          if (shouldInterceptLargeTextPaste(pasted, foldSignedBlocks = id == android.R.id.paste)) {
             onLargeTextPaste?.invoke(pasted)
             return true
           }
@@ -655,8 +655,17 @@ class ComposerEditText(context: Context) : EditText(context) {
     return super.onTextContextMenuItem(id)
   }
 
-  private fun shouldInterceptLargeTextPaste(pasted: String): Boolean {
+  private fun shouldInterceptLargeTextPaste(
+    pasted: String,
+    foldSignedBlocks: Boolean = true,
+  ): Boolean {
     if (pasted.isEmpty()) return false
+    if (
+      foldSignedBlocks &&
+      (pasted.contains("<sig") || pasted.contains("-----BEGIN PGP SIGNED MESSAGE-----"))
+    ) {
+      return true
+    }
     if (textPasteThresholdBytes > 0 && pasted.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes) {
       return true
     }

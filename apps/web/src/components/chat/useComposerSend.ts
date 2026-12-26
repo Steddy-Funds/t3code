@@ -114,6 +114,24 @@ import {
   responseContextReference,
 } from "../../lib/composerContextRecords";
 import { noteSentToSandbox } from "../../state/compute";
+import {
+  extractSignedOnlyRejection,
+  isMessageSigningFailedError,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
+  activeDesktopSigningKey,
+  getDesktopIdentityBridge,
+  offersSignedMessagesAtom,
+  openOverrideNotifyModal,
+  readComposerReplacingMessage,
+  seededDesktopKeysStateAtom,
+  setComposerReplacingMessage,
+  setComposerSigningNotice,
+  signedMessagesOnlyAtom,
+  waitForRecordedOverride,
+  withStartTurnSigningOptions,
+} from "../../state/signedMessages";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -526,8 +544,10 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
     answers = captureAnswers(),
+    signingOptions?: { readonly sendUnsigned?: boolean },
   ): Promise<ReviewSendOutcome | undefined> => {
     e?.preventDefault();
+    setComposerSigningNotice(routeThreadKey, null);
     const directAnnotation = direct?.kind === "preview-annotation" ? direct : undefined;
     const reviewSend = direct?.kind === "review-comments" ? direct : undefined;
     const quickAction = direct?.kind === "quick-action" ? direct : undefined;
@@ -741,6 +761,7 @@ export function useComposerSend(input: ComposerSendInput) {
           reviewComments: draftAfterHold.reviewComments,
           threadContexts: draftAfterHold.threadContexts,
           environmentContexts: draftAfterHold.environmentContexts,
+          quoteContexts: draftAfterHold.quoteContexts,
         };
       }
     }
@@ -798,7 +819,8 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length +
           sendCtx.reviewComments.length +
           sendCtx.threadContexts.length +
-          sendCtx.environmentContexts.length,
+          sendCtx.environmentContexts.length +
+          sendCtx.quoteContexts.length,
       });
       // An answer's text and attachments live in the question's draft, apart from this one.
       if (
@@ -810,7 +832,8 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length > 0 ||
           sendCtx.reviewComments.length > 0 ||
           sendCtx.threadContexts.length > 0 ||
-          sendCtx.environmentContexts.length > 0)
+          sendCtx.environmentContexts.length > 0 ||
+          sendCtx.quoteContexts.length > 0)
       ) {
         toastManager.add(
           stackedThreadToast({
@@ -986,6 +1009,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      quoteContexts: composerQuoteContexts,
     } = reviewSend ? reviewSendContent(reviewSend.comments, reviewSend.images) : sendCtx;
     const {
       selectedProvider: ctxSelectedProvider,
@@ -1013,7 +1037,45 @@ export function useComposerSend(input: ComposerSendInput) {
     const replyTo = reviewSend
       ? null
       : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
+    const replacingMessage =
+      reviewSend || quickAction ? null : readComposerReplacingMessage(composerDraftTarget);
+    if (replacingMessage) {
+      if (signingOptions?.sendUnsigned) {
+        setComposerSigningNotice(routeThreadKey, {
+          kind: "signing_failed",
+          message: m(msg("Replacing a message requires signing.")),
+          canSendUnsigned: false,
+        });
+        return refuse(m(msg("Replacing a message requires signing.")));
+      }
+      const bridge = getDesktopIdentityBridge();
+      const offersSigned = appAtomRegistry.get(offersSignedMessagesAtom(environmentId));
+      const seededKeys = appAtomRegistry.get(seededDesktopKeysStateAtom);
+      const hasReplacementKey =
+        bridge !== null &&
+        offersSigned &&
+        (seededKeys !== null
+          ? replacingMessage.fingerprint
+            ? seededKeys.keys.some(
+                (k) => k.fingerprint.toUpperCase() === replacingMessage.fingerprint?.toUpperCase(),
+              )
+            : activeDesktopSigningKey(seededKeys, activeProject?.id) !== null
+          : true);
+      if (!hasReplacementKey) {
+        const reason = m(msg("Replacing a message requires signing from the Mac app."));
+        setComposerSigningNotice(routeThreadKey, {
+          kind: "signing_failed",
+          message: reason,
+          canSendUnsigned: false,
+        });
+        return refuse(reason);
+      }
+    }
     const promptForSend = withReplyReference(draftPrompt, replyTo);
+    const referencedQuoteIds = new Set(collectInlineContextIds(draftPrompt));
+    const activeComposerQuoteContexts = composerQuoteContexts.filter((record) =>
+      referencedQuoteIds.has(record.contextId),
+    );
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing && !detachedReview) {
       if (reviewSend || quickAction)
@@ -1044,10 +1106,11 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
+          quoteContexts: activeComposerQuoteContexts,
           replyTo,
         },
         setThreadError,
-        { dispatchMode, submissionIntent, answers },
+        { dispatchMode, submissionIntent, answers, sendUnsigned: signingOptions?.sendUnsigned },
       );
       return;
     }
@@ -1064,7 +1127,8 @@ export function useComposerSend(input: ComposerSendInput) {
         composerPreviewAnnotations.length +
         composerReviewComments.length +
         composerThreadContexts.length +
-        composerEnvironmentContexts.length,
+        composerEnvironmentContexts.length +
+        composerQuoteContexts.length,
     });
     const feedbackCommand =
       !quickAction &&
@@ -1075,7 +1139,8 @@ export function useComposerSend(input: ComposerSendInput) {
       composerPreviewAnnotations.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
-      composerEnvironmentContexts.length === 0
+      composerEnvironmentContexts.length === 0 &&
+      composerQuoteContexts.length === 0
         ? parseCodexFeedbackCommand(trimmed)
         : null;
     if (feedbackCommand && multipleModelSelections === null) {
@@ -1139,6 +1204,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
+      composerQuoteContexts.length === 0 &&
       replyTo === null;
     if (
       freshSessionAvailable &&
@@ -1199,6 +1265,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      quoteContexts: activeComposerQuoteContexts,
       replyTo,
     });
     const {
@@ -1209,6 +1276,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewCommentsSnapshot,
       threadContexts: composerThreadContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
+      quoteContexts: composerQuoteContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
     let projectIsGitRepo = knownIsGitRepo;
@@ -1339,6 +1407,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        quoteContexts: composerQuoteContextsSnapshot,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
@@ -1744,6 +1813,7 @@ export function useComposerSend(input: ComposerSendInput) {
     using hold = holdDraftForDispatch();
     if (!reviewSend) {
       clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: hold.promise });
+      if (replacingMessage) setComposerReplacingMessage(composerDraftTarget, null);
       // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -1889,46 +1959,59 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       const launch = startThreadTurn({
         environmentId,
-        input: {
-          threadId: threadIdForSend,
-          projectId: activeProject.id,
-          answers,
-          onDispatch: hold.resolve,
-          attachmentHashes: () =>
-            computeComposerAttachmentHashes(
-              turnAttachmentsResult.value,
-              composerAttachmentsSnapshot,
-              environmentId,
-            ),
-          message: {
-            messageId: messageIdForSend,
-            role: "user",
-            attachments: turnAttachmentsResult.value,
-            ...withMessageContext({
-              text: quickAction ? messageTextForSend : outgoingMessageText,
-              context: outgoingContextForSend,
-            }),
+        input: withStartTurnSigningOptions(
+          {
+            threadId: threadIdForSend,
+            projectId: activeProject.id,
+            answers,
+            onDispatch: hold.resolve,
+            attachmentHashes: () =>
+              computeComposerAttachmentHashes(
+                turnAttachmentsResult.value,
+                composerAttachmentsSnapshot,
+                environmentId,
+              ),
+            message: {
+              messageId: messageIdForSend,
+              role: "user" as const,
+              attachments: turnAttachmentsResult.value,
+              ...withMessageContext({
+                text: quickAction ? messageTextForSend : outgoingMessageText,
+                context: outgoingContextForSend,
+              }),
+            },
+            modelSelection: ctxSelectedModelSelection,
+            titleSeed: title,
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            dispatchMode: turnDispatchMode,
+            ...(freshArm === undefined ? {} : { freshContext: true }),
+            ...(quickAction
+              ? {
+                  quickAction: {
+                    ...quickAction.reading,
+                    offer: quickAction.offer,
+                    actionId: quickAction.action.id,
+                    typed: messageTextForSend,
+                    clock: quickAction.clock,
+                  },
+                }
+              : {}),
+            ...(bootstrap ? { bootstrap } : {}),
+            createdAt: messageCreatedAt,
           },
-          modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
-          runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
-          dispatchMode: turnDispatchMode,
-          ...(freshArm === undefined ? {} : { freshContext: true }),
-          ...(quickAction
-            ? {
-                quickAction: {
-                  ...quickAction.reading,
-                  offer: quickAction.offer,
-                  actionId: quickAction.action.id,
-                  typed: messageTextForSend,
-                  clock: quickAction.clock,
-                },
-              }
-            : {}),
-          ...(bootstrap ? { bootstrap } : {}),
-          createdAt: messageCreatedAt,
-        },
+          {
+            ...(signingOptions?.sendUnsigned ? { sendUnsigned: true } : {}),
+            ...(replacingMessage
+              ? {
+                  overrides: replacingMessage.target,
+                  ...(replacingMessage.fingerprint
+                    ? { signingFingerprint: replacingMessage.fingerprint }
+                    : {}),
+                }
+              : {}),
+          },
+        ),
       });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
       if (backgroundThreadRef) {
@@ -1959,6 +2042,26 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (replacingMessage && !signingOptions?.sendUnsigned) {
+          const replacementTarget = replacingMessage.target;
+          const replacementBy = {
+            environmentId,
+            threadId: threadIdForSend,
+            messageId: messageIdForSend,
+          };
+          void waitForRecordedOverride({
+            environmentId,
+            target: replacementTarget,
+            by: replacementBy,
+          }).then((recorded) => {
+            if (!recorded) return;
+            openOverrideNotifyModal({
+              environmentId,
+              target: replacementTarget,
+              kind: "replace",
+            });
+          });
+        }
         if (reviewSend && !reviewSend.keepOutOfDraft) {
           const store = useComposerDraftStore.getState();
           for (const comment of reviewSend.comments) {
@@ -2157,6 +2260,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else if (cameFromComposer) {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        if (replacingMessage) setComposerReplacingMessage(composerDraftTarget, replacingMessage);
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerImagesRef.current = retryComposerImages;
@@ -2174,7 +2278,49 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        if (isQuickActionStale(error)) {
+        const signedOnlyRejection = extractSignedOnlyRejection(error);
+        if (isMessageSigningFailedError(error)) {
+          const signedOnly = appAtomRegistry.get(signedMessagesOnlyAtom(environmentId));
+          const canSendUnsigned = !signedOnly && !replacingMessage;
+          const retryFailedSend = (sendUnsigned: boolean) => {
+            if (cameFromComposer) {
+              const currentDraft = useComposerDraftStore
+                .getState()
+                .getComposerDraft(composerDraftTarget);
+              if ((currentDraft?.prompt ?? "") !== sendSnapshot.draftText) {
+                setComposerSigningNotice(routeThreadKey, null);
+                toastManager.add(
+                  stackedThreadToast({
+                    type: "info",
+                    title: m(msg("Draft changed since signing failed. Review and send again.")),
+                  }),
+                );
+                return;
+              }
+            }
+            void onSend(
+              undefined,
+              dispatchMode,
+              submissionIntent,
+              direct,
+              detachedOverride,
+              answers,
+              { sendUnsigned },
+            );
+          };
+          setComposerSigningNotice(routeThreadKey, {
+            kind: "signing_failed",
+            message: thrownErrorMessage(error, m) ?? m(msg("Could not sign this message.")),
+            canSendUnsigned,
+            onRetry: () => retryFailedSend(false),
+            ...(canSendUnsigned ? { onSendUnsigned: () => retryFailedSend(true) } : {}),
+          });
+        } else if (signedOnlyRejection) {
+          setComposerSigningNotice(routeThreadKey, {
+            kind: "signed_only",
+            rejection: signedOnlyRejection,
+          });
+        } else if (isQuickActionStale(error)) {
           toastManager.add({
             type: "info",
             title: thrownErrorMessage(error, m) ?? error.message,
@@ -2196,7 +2342,9 @@ export function useComposerSend(input: ComposerSendInput) {
                 submissionIntent === "background"
                   ? m(msg("Background task failed"))
                   : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              description: signedOnlyRejection
+                ? m(signedOnlyRejectionMessage(signedOnlyRejection))
+                : (thrownErrorMessage(error, m) ?? m(msg("Failed to send message."))),
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {

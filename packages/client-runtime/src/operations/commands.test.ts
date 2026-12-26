@@ -107,8 +107,14 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly quickActions?: OrchestrationV2SendQuickActionInput[];
   readonly advertiseThreadStop?: boolean;
   readonly advertiseSignedMessages?: boolean;
+  readonly recordedOverrides?: Array<Record<string, unknown>>;
 }) {
   const client = {
+    [WS_METHODS.identityRecordOverride]: (overrideInput: Record<string, unknown>) =>
+      Effect.sync(() => {
+        input.recordedOverrides?.push(overrideInput);
+        return overrideInput;
+      }),
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
       Effect.sync(() => {
         input.commands.push(command);
@@ -1621,6 +1627,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           interactionMode: "default",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1667,6 +1674,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           },
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1729,6 +1737,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           interactionMode: "default",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1747,6 +1756,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           createdAt: "2026-12-25T20:00:00.000Z",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1766,6 +1776,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           decision: "send",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
         expect(signedCalls.length).toBe(signedCountBeforeGuest);
@@ -1929,6 +1940,126 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         if (editCmd?.type === "queued-run.edit") {
           expect(editCmd.signature?.statement.date).toBe("2099-12-31T23:59:59.001Z");
         }
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "Item 6: signs replacement overrides with requested fingerprint, relies on server recording (no client identityRecordOverride), and uses translatable signing errors",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const recordedOverrides: Array<Record<string, unknown>> = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+          recordedOverrides,
+        });
+        const targetRef = {
+          environmentId: TARGET.environmentId,
+          threadId: v2ThreadId,
+          messageId: MessageId.make("msg-old"),
+        };
+
+        const unsignedExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unsigned"),
+            threadId: v2ThreadId,
+            sendUnsigned: true,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unsigned"),
+              role: "user",
+              text: "Cannot replace unsigned",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner()),
+          ),
+        );
+        assert(Exit.isFailure(unsignedExit));
+        const unsignedErr = Cause.squash(unsignedExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unsignedErr));
+        expect((unsignedErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+        expect(commands).toHaveLength(0);
+        expect(recordedOverrides).toHaveLength(0);
+
+        const unavailExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unavail"),
+            threadId: v2ThreadId,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unavail"),
+              role: "user",
+              text: "Cannot replace without key",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ result: { is: "unavailable", why: "no_key" } })),
+          ),
+        );
+        assert(Exit.isFailure(unavailExit));
+        const unavailErr = Cause.squash(unavailExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unavailErr));
+        expect((unavailErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+        expect(commands).toHaveLength(0);
+
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const requestedFingerprints: Array<string | undefined> = [];
+        const customSigner = Layer.succeed(
+          MessageSigner.MessageSigner,
+          MessageSigner.MessageSigner.of({
+            resolveKey: (options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              return Effect.succeed({
+                is: "available" as const,
+                signers: ["github:mara-vance" as never],
+                fingerprint: options?.fingerprint ?? "FP-DEFAULT",
+              });
+            },
+            sign: (statement, text, options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              signedCalls.push({ statement, text });
+              return Effect.succeed({
+                is: "signed" as const,
+                armored: "-----BEGIN PGP SIGNATURE-----",
+              });
+            },
+          }),
+        );
+        yield* startThreadTurn({
+          commandId: CommandId.make("replace-signed"),
+          threadId: v2ThreadId,
+          overrides: targetRef,
+          signingFingerprint: "FP-MATCHING-PERSON",
+          message: {
+            messageId: MessageId.make("msg-replace-signed"),
+            role: "user",
+            text: "Use the new threshold instead",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        } as never).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(customSigner),
+        );
+        expect(commands).toHaveLength(1);
+        expect(signedCalls).toHaveLength(1);
+        expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
+        expect(requestedFingerprints).toEqual(["FP-MATCHING-PERSON", "FP-MATCHING-PERSON"]);
+        expect(recordedOverrides).toHaveLength(0);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });

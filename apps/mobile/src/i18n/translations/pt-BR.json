@@ -3578,9 +3578,12 @@
   "071b8c1c6ac06f60": "Envie uma mensagem para recusar e redirecionar o agente",
   "38a21c63de1daf72": "Não foi possível adicionar a citação",
   "ec3d4812e6db0664": "Esta citação deixa a mensagem longa demais para enviar. Encurte o rascunho ou selecione menos texto.",
+  "9c90e0aea9fad328": "Não foi possível contatar a outra máquina a tempo para verificar esta citação.",
+  "ec39071d6e97325e": "Não foi possível encontrar a citação.",
   "63fb55da2b0d1aa9": "Editando mensagem da fila",
   "13f7bdd4cffdd47c": "Modelo indisponível. Abra as configurações de modelo.",
   "d718fdf33b5ef28a": "Sua próxima mensagem inicia uma sessão nova. O agente não verá as mensagens anteriores desta thread.",
+  "4304f3ced19b36b9": "Este servidor aceita apenas mensagens assinadas. Envie pelo app do Mac para assinar.",
   "771962ef67527f6f": "Espaço para usar",
   "59d08d0655f9c685": "Esta conexão não pode controlar esta tarefa. Você ainda pode editar seu rascunho.",
   "0fd616f271df36e3": "aberto",
@@ -3713,6 +3716,16 @@
   "a10f79215faceff5": [["preview"], ", desativado"],
   "9fe86c1eda93d28b": ["Imagem indisponível. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Esta conexão não consegue ler arquivos do host. Pareie novamente com um novo link para vê-lo.",
+  "357dba8861447ef5": "Esta chave não está na lista deste servidor.",
+  "8d2fd603f7b69b7b": "Assinatura inválida",
+  "1d5239e7d4439d16": "Assinado por uma chave desconhecida",
+  "324260c9bbcb6714": "Mensagem assinada",
+  "609195eede9271fb": "Mensagem do agente",
+  "125e23451a487f44": "Não assinado",
+  "998223e98edc1803": "Chave removida",
+  "4480ed17d49271bf": "Substituído",
+  "0626108ab74fb9ea": "Retirado",
+  "9944111b23c3bb0f": "Adicione esta pessoa nas configurações de identidade para reconhecer a chave dela.",
   "bd07c6957afd1119": "Não foi possível carregar o trabalho do subagente.",
   "8deda35b623b297e": "Somente leitura. Estes subagentes não aceitam mensagens.",
   "660d4592c4e9501d": "O provedor não tem registro de quais subagentes esta chamada iniciou.",
@@ -3743,6 +3756,45 @@
       {
         "one": [["count"], " na fila"],
         "other": [["count"], " na fila"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Não verificado",
+  "40c519a1074b55b2": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    ["id"]
+  ],
+  "c03213a004ba08db": ["Não foi possível encontrar a citação da mensagem ", ["id"]],
+  "08c6b334958f5fd1": ["Palavras de ", ["sender"]],
+  "eadf6d75e8303282": "Palavras citadas",
+  "3502ea2e17641d7f": "Sem assinatura",
+  "f1ef826ffb8e0fc1": ["Segundo ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Original inacessível",
+  "8e6260f07ace2db6": "Ver substituição",
+  "087b6d49dc1d88a4": "Respondeu a um texto diferente",
+  "b51b19f1bc5c04b5": "Texto respondido não assinado",
+  "eed60eeb52660882": "Ocultar comparação",
+  "ebe2fff8a6e26f9b": "Comparar",
+  "5113e1ab4737cc38": "O texto repassado difere do original",
+  "cfbedd2df9a961e4": "O texto repassado estava vazio.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem posterior desta pessoa (nenhuma assinada)"],
+        "other": [["count"], " mensagens posteriores desta pessoa (nenhuma assinada)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem posterior desta pessoa"],
+        "other": [["count"], " mensagens posteriores desta pessoa"]
       }
     ]
   ],
@@ -4198,6 +4250,8 @@
   "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
+  "ad8ddeedb4bd1f1c": "A outra máquina não respondeu a tempo",
+  "7e42ba5a68cca2de": "Não encontrado",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
   "04c97ae61f290b83": "Os chats paralelos começam após a primeira mensagem.",
   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
@@ -4851,6 +4905,14 @@
   ],
   "a279312cbf1d834e": "Aguardando na thread original",
   "ba8d5d38bac36bdf": "Enviado",
+  "9af30506fb3e6f7c": "Hora",
+  "ce72141802188578": "Assinado",
+  "02e8f2a8d8d69274": "Impressão digital da chave",
+  "8add4081e25298b3": "Respondeu",
+  "b2e0a881f0f5fc98": ["Motivo: ", ["reason"]],
+  "c4bc4c81212aa54a": "Abrir mensagem substituta",
+  "a05453acbf72671d": "Substitui uma mensagem anterior",
+  "d0beeb968023f758": "Detalhes da mensagem",
   "d9fb5f81e4193e31": "Não enviado",
   "f41c35d5ff8f3efe": "Fechado sem enviar",
   "d71f604a01deec35": "Bug",
@@ -5230,6 +5292,32 @@
   "a5d0450a81e31cfa": "Cole o segredo",
   "5b9acf8a434c232e": "Salvo com segurança e mantido privado",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
+  "bd2380a09a89996f": "Não foi possível ler a assinatura.",
+  "5a3199383b33a5d9": "O texto ou a assinatura foi alterado após a assinatura",
+  "76f495b505cb33de": "Assinado para outro tópico ou servidor.",
+  "c09dbc991ae4e506": "Esta assinatura já foi usada em outra mensagem.",
+  "75d3472bbe34c157": "Assinado para uma versão anterior desta mensagem.",
+  "952c4a1c3ffcb56a": "Um arquivo anexado não corresponde ao que foi assinado.",
+  "ae2f0944e9b7cd1d": "O contexto anexado não corresponde ao que foi assinado.",
+  "d1fa5eac69050714": [
+    "Assinado com uma chave de ",
+    ["person"],
+    " removida em ",
+    ["date"],
+    "; esta máquina ainda não tinha verificado antes disso."
+  ],
+  "1acb0fa94526bb56": "Assinado com uma chave removida; esta máquina ainda não tinha verificado antes disso.",
+  "4c7e9a189fd1e093": "A chave de assinatura não corresponde ao signatário informado.",
+  "4155ba9575884394": "Enviado do aplicativo desktop, segundo declaração própria",
+  "24986dcfde6b463a": "Enviado de um navegador, segundo declaração própria",
+  "a48fa2277e0dec6f": "Enviado de um telefone, segundo declaração própria",
+  "eb548b869f6b3192": "Enviado da CLI, segundo declaração própria",
+  "1487e84c43224b5b": "Enviado por um agente, segundo declaração própria",
+  "8229f20f53ade866": "Enviado pelo servidor, segundo declaração própria",
+  "101e6795aaed2724": "Origem desconhecida",
+  "58fa4651274543f5": "Este servidor aceita apenas mensagens assinadas.",
+  "cdc35d2f14abaed2": "Sua chave de assinatura não está fixada neste servidor.",
+  "08d3a1bd16f4c921": "Citação",
   "6e0ac92f285866e9": ["Indisponível neste servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autenticado como ", ["account"]],
@@ -7816,6 +7904,11 @@
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "8926458a96d123cb": "Essa ação rápida não está mais disponível. Nada foi enviado.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
+  "2cc242e2cf66d78c": "Substituir uma mensagem requer assinatura.",
+  "80edb9efc84a088a": "Substituir uma mensagem requer uma chave de assinatura neste Mac.",
+  "29fabda8baca62d7": "Este servidor não oferece suporte à substituição de mensagens assinadas.",
+  "66df99a91a0f3dc8": "Não foi possível calcular o hash do arquivo para assinatura.",
+  "c07b5f46812340b4": "Não foi possível calcular o hash do contexto da mensagem para assinatura.",
   "43f8b64a91308514": "URL do Git",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Digite o nome completo no formato proprietário/repositório.",
@@ -11271,6 +11364,7 @@
   "2b4bba10fa47d233": "Caminho",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Máquina",
+  "79fa293db881da1b": "Signatário",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Não há descrição disponível para esta skill.",
   "d42a2b9261acefcf": "Ver instruções",
@@ -13564,6 +13658,29 @@
   ],
   "22061afc7cad5f74": "Endereço da página que o navegador abriu",
   "8aecbd38f1facf71": "Aprove o acesso no navegador. Depois ele abre uma página que pode não carregar: copie o endereço dessa página e cole aqui.",
+  "1bf90546f38b72ed": "Copiar impressão digital da chave",
+  "423c216bb326e5db": ["Assinado por ", ["name"]],
+  "9217042367bb70ca": "Assinado por uma pessoa",
+  "340e9ebae502ed50": "Enviado por um agente",
+  "75d4c94bec6b6d77": "Chave removida",
+  "f3be6c3191bd25e8": "Substituído",
+  "d5d2b6c41bfcb4d8": "Retirado",
+  "791aaf8f83555f69": "Adicione esta pessoa nas configurações de identidade para reconhecer a chave dela.",
+  "13bf9789a6242ea3": "Enviado",
+  "45fadeb3f2729fc2": "Hora",
+  "bbc376f14711c6fb": "Assinado",
+  "8196a1ca289c7b30": "Impressão digital da chave",
+  "868cf870dcb75675": "Respondeu",
+  "1b05b20f77a4479c": [
+    "Motivo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Abrir mensagem substituta",
+  "a6327154f3c52c6d": "Substitui uma mensagem anterior",
+  "c665c9c42929adc8": "Assinatura inválida",
   "4740c38b2edd194d": "Somente leitura. Estes subagentes não aceitam mensagens.",
   "5a0125dd9241cdec": "Carregando…",
   "292cccd1075abd6e": "O provedor não tem registro de quais subagentes esta chamada iniciou.",
@@ -13685,6 +13802,49 @@
     ". Ele roda por conta própria e não aceita mensagens."
   ],
   "3c7d6219554ab7dc": "Anexos demais.",
+  "db4c7b81bec277a0": ["Detalhes da prova da citação de ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " citação"],
+        "other": [["count"], " citações"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Não verificado",
+  "eedb711ecf37c7c8": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Não foi possível encontrar a citação da mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "Segundo ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Original inacessível",
+  "b07e3314e6b16077": "Ver substituição",
+  "c04a8d8f939da550": "Respondeu a um texto diferente",
+  "ad26a3e4e414c2c8": "Texto respondido não assinado",
+  "58a56cb3f0905132": "Mostrar mais",
+  "4cab1c7d9a41c2c0": "Ocultar comparação",
+  "a42c3f8ae084f3f5": "Comparar",
+  "9474c28eba68fc84": "O texto repassado difere do original",
+  "9205df90d294be5b": "O texto repassado estava vazio.",
   "7a107d22578ec4fd": ["Referência de ", ["label"], " em ", ["source"]],
   "6de8e51516a62beb": ["Parando o workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Parar o workflow ", ["label"]],
@@ -13771,6 +13931,10 @@
   "c2cd1abeed1da46d": "Compactação do contexto",
   "c37f986818531665": "Editar mensagem pendente",
   "de5331276861cb54": "Copiar mensagem",
+  "a56dca2ba7e88684": "Copiar mensagem assinada",
+  "34aae43fced759e0": "Copiar apenas o texto",
+  "3cf47cdf06b81012": "Copiar para gpg",
+  "57de144a7eacc295": "Não foi possível formatar a assinatura para gpg.",
   "afe99176d9110617": "Criar fork a partir desta resposta",
   "5280dada1f877583": "Compartilhar resposta",
   "da64789fe051c23a": "Arquivo",

@@ -7,9 +7,7 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
-  IsoDateTime,
   resolveEnvironmentMachineKind,
-  Signer,
   type DesktopIdentityBridge,
   type DesktopSigningKeyInfo,
   type DesktopSigningKeysState,
@@ -19,7 +17,6 @@ import {
   type ProjectId,
   type PinnedRosterEntry,
   type SignedRosterEntry,
-  type SignedStatement,
   type UnsignedMessageSummary,
   type UnsignedMessagesPage,
 } from "@t3tools/contracts";
@@ -110,6 +107,7 @@ import {
   type MachinePinState,
   type SignedOnlyLockReason,
 } from "./IdentitySettings.logic";
+import { confirmAndSignMessage, setDesktopSigningKeysState } from "~/state/signedMessages";
 import { IdentityUnsignedMessagesView } from "./IdentityUnsignedMessagesSection";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
@@ -467,8 +465,10 @@ export function IdentitySettingsView({
       if (!active) return;
       if (result.ok) {
         setKeysState(result.value);
+        setDesktopSigningKeysState(result.value);
       } else {
         setKeysState(UNSUPPORTED_KEYS_STATE);
+        setDesktopSigningKeysState(UNSUPPORTED_KEYS_STATE);
       }
       setKeysLoaded(true);
     });
@@ -723,6 +723,7 @@ export function IdentitySettingsView({
     const result = await safeBridgeCall(() => bridge.getKeysState());
     if (result.ok) {
       setKeysState(result.value);
+      setDesktopSigningKeysState(result.value);
     }
   };
 
@@ -923,6 +924,7 @@ export function IdentitySettingsView({
         : current,
     );
     setKeysState(deleted.value);
+    setDesktopSigningKeysState(deleted.value);
   };
 
   const handleReplaceKey = async (key: DesktopSigningKeyInfo) => {
@@ -950,6 +952,7 @@ export function IdentitySettingsView({
         : current,
     );
     setKeysState(replaced.value);
+    setDesktopSigningKeysState(replaced.value);
     await refreshLocalRoster(bridge);
   };
 
@@ -959,6 +962,7 @@ export function IdentitySettingsView({
     const updated = await safeBridgeCall(() => bridge.setDefaultKey(fingerprint));
     if (updated.ok) {
       setKeysState(updated.value);
+      setDesktopSigningKeysState(updated.value);
     }
   };
 
@@ -968,6 +972,7 @@ export function IdentitySettingsView({
     const updated = await safeBridgeCall(() => bridge.setProjectKey({ projectId, fingerprint }));
     if (updated.ok) {
       setKeysState(updated.value);
+      setDesktopSigningKeysState(updated.value);
     }
   };
 
@@ -1283,66 +1288,18 @@ export function IdentitySettingsView({
       rosterByEnvironmentId.get(item.environmentId)?.snapshot ?? null,
     );
     if (!key || key.fingerprint !== selected.fingerprint) return;
-    const payloadResult = await getConfirmPayloadCmd({
+    const result = await confirmAndSignMessage({
       environmentId: item.environmentId,
-      input: { threadId: item.threadId, messageId: item.messageId },
+      threadId: item.threadId,
+      messageId: item.messageId,
+      text: item.text,
+      sentAt: item.sentAt,
+      attachmentCount: item.attachmentCount,
+      fingerprint: key.fingerprint,
+      getConfirmPayload: getConfirmPayloadCmd,
+      confirmMessage: confirmMessageCmd,
     });
-    if (payloadResult._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not load message for signing`,
-      });
-      return;
-    }
-    const payload = payloadResult.value;
-    if (
-      payload.environmentId !== item.environmentId ||
-      payload.threadId !== item.threadId ||
-      payload.messageId !== item.messageId ||
-      payload.sentAt !== item.sentAt ||
-      payload.files.length !== item.attachmentCount ||
-      payload.text !== item.text
-    ) {
-      toastManager.add({ type: "error", title: gt`Could not load message for signing` });
-      return;
-    }
-    const statement: SignedStatement = {
-      version: 1,
-      signers: [Signer.make(`github:${key.github}`)],
-      to: {
-        environmentId: payload.environmentId,
-        threadId: payload.threadId,
-      },
-      id: payload.messageId,
-      date: IsoDateTime.make(new Date().toISOString()),
-      kind: "confirm",
-      sent: payload.sentAt,
-      files: payload.files,
-      ...(payload.contextSha256 !== undefined ? { contextSha256: payload.contextSha256 } : {}),
-    };
-    const signed = await safeBridgeCall(() =>
-      bridge.signMessage({
-        statement,
-        text: payload.text,
-        fingerprint: key.fingerprint,
-      }),
-    );
-    if (!signed.ok || signed.value.is !== "signed") {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not sign message`,
-      });
-      return;
-    }
-    const confirmed = await confirmMessageCmd({
-      environmentId: item.environmentId,
-      input: {
-        statement,
-        armored: signed.value.armored,
-        text: payload.text,
-      },
-    });
-    if (confirmed._tag === "Success") {
+    if (result.ok) {
       setOlderPages((current) => {
         const page = current.get(item.environmentId);
         if (!page) return current;
@@ -1353,10 +1310,10 @@ export function IdentitySettingsView({
           ),
         });
       });
-    } else if (!isAtomCommandInterrupted(confirmed)) {
+    } else if (!result.interrupted) {
       toastManager.add({
         type: "error",
-        title: gt`Could not save signature`,
+        title: result.message,
       });
     }
   };

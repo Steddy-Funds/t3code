@@ -900,6 +900,21 @@ it.live(
         NodeChildProcess.execFileSync("git", ["init", "-q", "--initial-branch=main"], {
           cwd: workspaceRoot,
         });
+        NodeChildProcess.execFileSync(
+          "git",
+          [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+          ],
+          { cwd: workspaceRoot },
+        );
         const instanceId = "scenario-offering-agent";
         const modelSelection = { instanceId, model: "default" };
         const providerInstances: Record<string, unknown> = Object.fromEntries(
@@ -1391,6 +1406,229 @@ it.live(
           expect(acceptedQuoted?.text).toBe(quotedText);
           expect(acceptedQuoted?.context?.records[0]?.quote?.found).toBe("original");
           expect(acceptedQuoted?.context?.records[0]?.quote?.text).toBe(validText);
+
+          const signReplacement = async (
+            threadId: string,
+            messageId: string,
+            text: string,
+            date: string,
+            targetMessageId: string,
+          ) => {
+            const statement = {
+              version: 1 as const,
+              signers: ["github:alice" as never],
+              to: { environmentId: environmentId as never, threadId: threadId as never },
+              id: messageId as never,
+              date: date as never,
+              kind: "message" as const,
+              overrides: {
+                environmentId: environmentId as never,
+                threadId: validThread as never,
+                messageId: targetMessageId as never,
+              },
+              files: [] as const,
+            };
+            const armored = (
+              await signBytesWithOpenPgp(
+                buildSignedBytes(statement, text),
+                keypair.privateKey,
+                statement.date,
+              )
+            ).trim();
+            return { statement, armored };
+          };
+          const getOverrides = async (targetMessageId: string) => {
+            const res = (await call("identity.getOverrides", {
+              refs: [
+                {
+                  environmentId,
+                  threadId: validThread,
+                  messageId: targetMessageId,
+                },
+              ],
+            })) as {
+              overrides: ReadonlyArray<{ how: string; by: { messageId: string }; text: string }>;
+            };
+            return res.overrides;
+          };
+
+          const queueReplaceSig = await signReplacement(
+            validThread,
+            "replace-queue",
+            "Queued replacement",
+            "2026-01-05T12:10:00.000Z",
+            validMessageId,
+          );
+          await call("orchestration.dispatchCommand", {
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "ws-replace-queue",
+            threadId: validThread,
+            messageId: "replace-queue",
+            text: "Queued replacement",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            signature: queueReplaceSig,
+          });
+          const afterQueue = await getOverrides(validMessageId);
+          expect(
+            afterQueue.some((o) => o.how === "replaced" && o.by.messageId === "replace-queue"),
+          ).toBe(true);
+
+          const startReplaceSig = await signReplacement(
+            validThread,
+            "replace-start",
+            "Start replacement",
+            "2026-01-05T12:11:00.000Z",
+            validMessageId,
+          );
+          await call("orchestration.dispatchCommand", {
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "ws-replace-start",
+            threadId: validThread,
+            messageId: "replace-start",
+            text: "Start replacement",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            signature: startReplaceSig,
+          });
+          const afterStart = await getOverrides(validMessageId);
+          expect(
+            afterStart.some((o) => o.how === "replaced" && o.by.messageId === "replace-start"),
+          ).toBe(true);
+
+          const quickOfferThread = "thread:ws-replace-quick-offer";
+          const quickSeedText = 'Check first [offer [{"label":"Go ahead"}]]';
+          const quickSeedSig = {
+            statement: {
+              version: 1 as const,
+              signers: ["github:alice" as never],
+              to: { environmentId: environmentId as never, threadId: quickOfferThread as never },
+              id: "quick-offer-seed" as never,
+              date: "2026-01-05T12:11:30.000Z" as never,
+              kind: "message" as const,
+              files: [] as const,
+            },
+            armored: "",
+          };
+          quickSeedSig.armored = (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(quickSeedSig.statement, quickSeedText),
+              keypair.privateKey,
+              quickSeedSig.statement.date,
+            )
+          ).trim();
+          await call("orchestration.launchThread", {
+            ...base,
+            threadId: quickOfferThread,
+            commandId: "ws-quick-offer-launch",
+            creationSource: "web",
+            workspaceStrategy: { type: "root" },
+            initialMessage: {
+              messageId: "quick-offer-seed",
+              text: quickSeedText,
+              attachments: [],
+              signature: quickSeedSig,
+            },
+          });
+          let freshOfferSource = await read(quickOfferThread);
+          if (!freshOfferSource.thread.quickActions) {
+            const subId = String(++req);
+            const gotOffer = Promise.withResolvers<void>();
+            waiting.set(subId, (exit) => {
+              gotOffer.reject(new Error(`subscribeThread exited early: ${JSON.stringify(exit)}`));
+            });
+            onChunk.set(subId, (values) => {
+              socket!.send(JSON.stringify({ _tag: "Ack", requestId: subId }));
+              for (const item of values) {
+                const record = item as {
+                  kind?: string;
+                  event?: { type?: string; payload?: { quickActions?: unknown } };
+                  projection?: { thread?: { quickActions?: unknown } };
+                };
+                if (
+                  record.projection?.thread?.quickActions ||
+                  (record.kind === "event" &&
+                    record.event?.type === "thread.metadata-updated" &&
+                    record.event.payload?.quickActions)
+                ) {
+                  gotOffer.resolve();
+                }
+              }
+            });
+            socket.send(
+              JSON.stringify({
+                _tag: "Request",
+                id: subId,
+                tag: "orchestration.subscribeThread",
+                payload: { threadId: quickOfferThread },
+                headers: [],
+              }),
+            );
+            await gotOffer.promise;
+            waiting.delete(subId);
+            onChunk.delete(subId);
+            socket.send(JSON.stringify({ _tag: "Interrupt", requestId: subId }));
+            freshOfferSource = await read(quickOfferThread);
+          }
+          const freshOffer = freshOfferSource.thread.quickActions;
+          expect(freshOffer).toBeDefined();
+          const quickReplaceText = "Go ahead\n\nQuick replacement";
+          const quickReplaceSig = await signReplacement(
+            quickOfferThread,
+            "replace-quick",
+            quickReplaceText,
+            "2026-01-05T12:12:00.000Z",
+            validMessageId,
+          );
+          const quickRes = (await call("orchestration.sendQuickAction", {
+            threadId: quickOfferThread,
+            commandId: "ws-replace-quick",
+            messageId: "replace-quick",
+            offer: freshOffer,
+            actionId: freshOffer!.actions[0]!.id,
+            typed: "Quick replacement",
+            attachments: [],
+            creationSource: "web",
+            dispatchMode: { type: "queue_after_active" },
+            signature: quickReplaceSig,
+          })) as { type?: string };
+          expect(quickRes.type).toBe("sent");
+          const afterQuick = await getOverrides(validMessageId);
+          expect(
+            afterQuick.some((o) => o.how === "replaced" && o.by.messageId === "replace-quick"),
+          ).toBe(true);
+
+          const worktreeThread = "thread:ws-replace-worktree";
+          const worktreeReplaceSig = await signReplacement(
+            worktreeThread,
+            "replace-worktree",
+            "Worktree launch replacement",
+            "2026-01-05T12:13:00.000Z",
+            validMessageId,
+          );
+          await call("orchestration.launchThread", {
+            ...base,
+            threadId: worktreeThread,
+            commandId: "ws-replace-worktree",
+            creationSource: "web",
+            workspaceStrategy: { type: "worktree", baseRef: "main" },
+            initialMessage: {
+              messageId: "replace-worktree",
+              text: "Worktree launch replacement",
+              attachments: [],
+              signature: worktreeReplaceSig,
+            },
+          });
+          const afterWorktree = await getOverrides(validMessageId);
+          expect(
+            afterWorktree.some(
+              (o) => o.how === "replaced" && o.by.messageId === "replace-worktree",
+            ),
+          ).toBe(true);
         } finally {
           socket?.close();
           child.kill("SIGTERM");

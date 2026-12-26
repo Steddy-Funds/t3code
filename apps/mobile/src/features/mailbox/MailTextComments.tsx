@@ -14,7 +14,6 @@ import {
   mailTextSourceKey,
   type MailTextTarget,
   withMailTextComment,
-  withMailTextCommentsBack,
   withoutMailTextComments,
   withUpdatedMailTextComment,
 } from "@t3tools/client-runtime/state/mailTextComments";
@@ -151,15 +150,7 @@ export interface MailTextCommentsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly activeCommentId: string | null;
-  readonly saveNew: (
-    target: MailTextTarget,
-    anchor: MailTextAnchor,
-    text: string,
-    id?: string,
-  ) => boolean;
-  readonly update: (id: string, text: string) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
-  readonly putBack: (removed: ReadonlyArray<MailComment>) => boolean;
   readonly startNew: (target: MailTextTarget, anchor: MailTextAnchor) => void;
   readonly startPassageSelection: (
     target: MailTextTarget,
@@ -422,23 +413,8 @@ export function MailTextCommentsProvider(props: {
   const writeRemove = (ids: ReadonlyArray<string>): boolean =>
     !sending && onChange((reply) => withoutMailTextComments(reply, ids));
 
-  const saveNew = (
-    target: MailTextTarget,
-    anchor: MailTextAnchor,
-    text: string,
-    id = uuidv4(),
-  ): boolean => (canComment && !sending ? writeNew(target, anchor, text, id) : false);
-
-  const update = (id: string, text: string): boolean =>
-    canComment && !sending ? writeUpdate(id, text) : false;
-
   const remove = (ids: ReadonlyArray<string>): boolean =>
     canComment && !sending ? writeRemove(ids) : false;
-
-  const putBack = (removed: ReadonlyArray<MailComment>): boolean => {
-    if (!canComment || sending) return false;
-    return onChange((reply) => withMailTextCommentsBack(reply, removed));
-  };
 
   const commentEditor = useAutosavedCommentEditor({
     mailId,
@@ -625,10 +601,7 @@ export function MailTextCommentsProvider(props: {
     comments,
     canComment,
     activeCommentId,
-    saveNew,
-    update,
     remove,
-    putBack,
     startNew,
     startPassageSelection,
     openEdit,

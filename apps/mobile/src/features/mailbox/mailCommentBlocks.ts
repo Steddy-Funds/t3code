@@ -1055,6 +1055,10 @@ export function resolveMobileTextComments(
   const tables = doc.blocks.filter(
     (block): block is MailCommentTableBlock => block.kind === "table",
   );
+  const emptyHeadings = doc.blocks.filter(
+    (block): block is MailCommentHeadingBlock =>
+      block.kind === "heading" && block.plainEnd === block.plainStart,
+  );
   const allRows = tables.flatMap((table) => table.rows);
 
   for (const entry of entries) {
@@ -1095,6 +1099,32 @@ export function resolveMobileTextComments(
       }
     }
 
+    const matchEmptyHeading = (requireZeroLength: boolean): MailCommentHeadingBlock | null => {
+      if (emptyHeadings.length === 0) return null;
+      if (requireZeroLength && on.start !== on.end) return null;
+      const wantQuote = normalizeSpace(on.quote);
+      const wantHeading = normalizeSpace(on.heading ?? "");
+      const emptyHeadingMatches = emptyHeadings.filter((block) => {
+        const candidates = [block.anchor.quote, block.displayText, block.markdown]
+          .map(normalizeSpace)
+          .filter((value) => value.length > 0);
+        if (requireZeroLength && wantHeading.length > 0 && !candidates.includes(wantHeading)) {
+          return false;
+        }
+        return (
+          (wantQuote.length > 0 && candidates.includes(wantQuote)) ||
+          (wantHeading.length > 0 && candidates.includes(wantHeading))
+        );
+      });
+      return disambiguateAnchorCandidates(emptyHeadingMatches, on);
+    };
+
+    const matchedEmptyHeading = matchEmptyHeading(true);
+    if (matchedEmptyHeading !== null) {
+      pushTo(headingComments, matchedEmptyHeading.id, entry);
+      continue;
+    }
+
     const found = findAssistantCitationText(doc.fullPlainText, {
       text: on.quote,
       start: on.start,
@@ -1103,21 +1133,9 @@ export function resolveMobileTextComments(
       suffix: on.suffix,
     });
     if (found === null) {
-      const wantQuote = normalizeSpace(on.quote);
-      const wantHeading = normalizeSpace(on.heading ?? "");
-      const emptyHeadingMatches = doc.blocks.filter((block): block is MailCommentHeadingBlock => {
-        if (block.kind !== "heading" || block.plainEnd > block.plainStart) return false;
-        const candidates = [block.anchor.quote, block.displayText, block.markdown]
-          .map(normalizeSpace)
-          .filter((value) => value.length > 0);
-        return (
-          (wantQuote.length > 0 && candidates.includes(wantQuote)) ||
-          (wantHeading.length > 0 && candidates.includes(wantHeading))
-        );
-      });
-      const matchedHeading = disambiguateAnchorCandidates(emptyHeadingMatches, on);
-      if (matchedHeading !== null) {
-        pushTo(headingComments, matchedHeading.id, entry);
+      const fallbackHeading = matchEmptyHeading(false);
+      if (fallbackHeading !== null) {
+        pushTo(headingComments, fallbackHeading.id, entry);
       } else {
         unresolved.push(entry);
       }

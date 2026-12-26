@@ -12,6 +12,7 @@ import {
   filePreviewRestoreScrollMessage,
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
+  HTML_RENDER_COLUMN_WIDTH,
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
@@ -42,15 +43,19 @@ import {
 } from "react";
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
+import { FramedPage } from "./FramedPage";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
 import type { PdfViewState } from "./PdfViewer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
+import { useFramedPage } from "~/hooks/useFramedPage";
+import { useHtmlRenderStill } from "~/hooks/useHtmlRenderStill";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { ruleCanMatch, shortcutConflictKey } from "~/keybindings";
 import { NO_FOCUS_SCOPES } from "~/lib/focusScopes";
+import { observeResize } from "~/lib/observeResize";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -188,13 +193,7 @@ export function BrowserDocumentFrame(props: {
       actions={props.pdfActions}
     />
   ) : props.htmlRender ? (
-    <HtmlRenderDocument
-      key={key}
-      src={props.src}
-      title={props.title}
-      threadRef={props.threadRef}
-      className="min-h-0 flex-1"
-    />
+    <FramedHtmlRender key={key} src={props.src} title={props.title} threadRef={props.threadRef} />
   ) : (
     <FileDocument
       key={props.documentId ?? key}
@@ -343,6 +342,35 @@ function FileDocument(props: {
           />
         ),
       )}
+    </div>
+  );
+}
+
+function FramedHtmlRender(props: {
+  readonly src: string;
+  readonly title: string;
+  readonly threadRef: ScopedThreadRef | undefined;
+}) {
+  const page = useFramedPage();
+  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const observeBox = (box: HTMLDivElement) => {
+    setWidth(box.clientWidth);
+    return observeResize(box, ([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+  };
+  const still = useHtmlRenderStill(props.src, props.src, width);
+  return (
+    <div ref={observeBox} className="flex min-h-0 flex-1">
+      <FramedPage page={page} title={props.title} still={still} className="min-w-0 flex-1">
+        <HtmlRenderDocument
+          frameRef={page.frameRef}
+          src={props.src}
+          title={props.title}
+          threadRef={props.threadRef}
+          className="block size-full"
+        />
+      </FramedPage>
     </div>
   );
 }
@@ -527,7 +555,6 @@ export function HtmlRenderDocument(props: {
         sandbox="allow-scripts allow-forms"
         // Lets a page's video or image viewer take the screen.
         allow="fullscreen"
-        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
         onLoad={(event) => {
           setLoaded(true);
           const frame = event.currentTarget;

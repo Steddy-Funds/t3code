@@ -150,6 +150,7 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
+import * as StillCopies from "./htmlRender/StillCopies.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
 import * as GatewayBudgetClient from "./gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnection.ts";
@@ -1175,7 +1176,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(
-    Layer.mergeAll(AssetSigner.layer, EnvironmentKeys.layer, WorkspacePreviewRevisions.layer),
+    Layer.mergeAll(
+      AssetSigner.layer,
+      EnvironmentKeys.layer,
+      WorkspacePreviewRevisions.layer,
+      StillCopies.layer.pipe(Layer.provide(PreviewBrowser.layer)),
+    ),
   ),
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(

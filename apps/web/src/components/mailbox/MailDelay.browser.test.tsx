@@ -1,5 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, type MailId, MailNotYourTurnError } from "@t3tools/contracts";
+import {
+  AuthOrchestrationReadScope,
+  MailFile,
+  type MailId,
+  MailMessageId,
+  MailNotYourTurnError,
+} from "@t3tools/contracts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -475,5 +481,155 @@ describe("putting mail off", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Snooze", exact: true }));
     await expect(pending).resolves.toEqual({ snoozedUntil: "2026-12-25T14:00:00.000Z" });
     await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps text and document comments across a delay and its Undo", async () => {
+    await using _desktop = await desktopViewport();
+    vi.setSystemTime(new Date(now));
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    const commented = mail("00000000-0000-4000-8000-000000000033", "Cutover plan", {
+      state: "open",
+    });
+    const commentedDelayed = {
+      ...commented,
+      revision: 2,
+      status: { state: "delayed", until },
+    } as const;
+    const docHash = MailFile.fields.sha256.make("a".repeat(64));
+    const docUrl = "/api/assets/test-docs/rollout.md";
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(docUrl)) {
+        return Promise.resolve(
+          new Response("## Cutover Steps\n\nRun a shadow consumer before cutover.", {
+            status: 200,
+          }),
+        );
+      }
+      return realFetch(input, init);
+    });
+
+    using harness = createMailboxHarness(
+      { mails: [commented, second], counts: { open: 2, incoming: 0 } },
+      [],
+      {
+        assetUrls: { [docHash]: docUrl },
+        messages: {
+          [commented.id]: [
+            {
+              by: "agent",
+              id: MailMessageId.make("00000000-0000-4000-8000-000000000093"),
+              seq: 1,
+              at: commented.sentAt,
+              body: "## Summary\n\nCheck the release notes before cutover.",
+              documents: [{ title: "Rollout plan", file: "rollout.md" }],
+              files: [
+                {
+                  sha256: docHash,
+                  name: "rollout.md",
+                  mimeType: "text/markdown",
+                  bytes: 128,
+                  state: "here",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    );
+    await using screen = await render(
+      createMailboxApp(harness, `/mailbox/${commented.id}`).element,
+      { router: false },
+    );
+
+    await expect.element(screen.getByText("Check the release notes before cutover.")).toBeVisible();
+    await expect.element(screen.getByText("Run a shadow consumer before cutover.")).toBeVisible();
+
+    const addSectionComment = async (needle: string, commentText: string) => {
+      const paragraph = Array.from(document.querySelectorAll("p")).find((element) =>
+        element.textContent?.includes(needle),
+      ) as HTMLParagraphElement;
+      expect(paragraph).toBeDefined();
+      const rect = paragraph.getBoundingClientRect();
+      paragraph.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: rect.left + 16,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      const trigger = page.getByRole("button", { name: "Comment on section" });
+      await expect.element(trigger).toBeVisible();
+      await trigger.click();
+      const editor = page.elementLocator(
+        document.querySelector("[data-mail-text-comment-editor] textarea") as HTMLElement,
+      );
+      await expect.element(editor).toBeVisible();
+      await editor.fill(commentText);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect
+        .element(page.getByRole("button", { name: "Save", exact: true }))
+        .not.toBeInTheDocument();
+    };
+
+    await addSectionComment("Check the release notes before cutover.", "Confirm backup checksum");
+    await addSectionComment("Run a shadow consumer before cutover.", "Keep shadow for 48 hours");
+
+    const toc = screen.getByRole("navigation", { name: "Contents" });
+    await expect.element(screen.getByText("2 comments ready")).toBeVisible();
+    await expect.element(toc.getByRole("img", { name: "1 comment" })).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Put off" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /37 minutes/ }));
+    await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    harness.pushSnapshot({ mails: [commentedDelayed, second], counts: { open: 1, incoming: 0 } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    harness.pushSnapshot({ mails: [commented, second], counts: { open: 2, incoming: 0 } });
+    const article = screen.getByRole("article");
+    const aside = screen.getByRole("complementary");
+    await expect.element(screen.getByRole("heading", { name: "Cutover plan" })).toBeVisible();
+    await expect.element(screen.getByText("2 comments ready")).toBeVisible();
+    await expect
+      .element(article.getByRole("button", { name: /Confirm backup checksum/ }))
+      .toBeVisible();
+    await expect
+      .element(aside.getByRole("button", { name: /Confirm backup checksum/ }))
+      .toBeVisible();
+    await expect
+      .element(article.getByRole("button", { name: /Keep shadow for 48 hours/ }))
+      .toBeVisible();
+    await expect
+      .element(aside.getByRole("button", { name: /Rollout plan.*Keep shadow for 48 hours/ }))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("navigation", { name: "Contents" })
+          .getByRole("img", { name: "1 comment" }),
+      )
+      .toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Put off" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /37 minutes/ }));
+    harness.pushSnapshot({ mails: [commentedDelayed, second], counts: { open: 1, incoming: 0 } });
+    await userEvent.click(screen.getByRole("button", { name: /Delayed\s*1/ }));
+    await userEvent.click(screen.getByRole("link", { name: /Cutover plan/ }));
+    await expect.element(screen.getByText(/Put off until/)).toBeVisible();
+    await expect.element(screen.getByText("2 comments ready")).toBeVisible();
+    await expect
+      .element(article.getByRole("button", { name: /Confirm backup checksum/ }))
+      .toBeVisible();
+    await expect
+      .element(aside.getByRole("button", { name: /Confirm backup checksum/ }))
+      .toBeVisible();
+    await expect
+      .element(article.getByRole("button", { name: /Keep shadow for 48 hours/ }))
+      .toBeVisible();
+    await expect
+      .element(aside.getByRole("button", { name: /Rollout plan.*Keep shadow for 48 hours/ }))
+      .toBeVisible();
   });
 });

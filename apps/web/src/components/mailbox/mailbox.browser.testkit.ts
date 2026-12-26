@@ -13,8 +13,10 @@ import {
   type RpcSession,
   type WsRpcProtocolClient,
 } from "@t3tools/client-runtime/rpc";
+import { AssetUrlMinter } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import {
+  type AssetCreateUrlInput,
   AuthStandardClientScopes,
   EnvironmentId,
   type MailboxError,
@@ -24,8 +26,11 @@ import {
   type MailHeldResult,
   type MailInput,
   MailMessageId,
+  type MailMessageView,
   type MailNotFoundError,
   type MailNotYourTurnError,
+  type MailReplyDraft,
+  type MailSaveDraftInput,
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
@@ -118,6 +123,10 @@ export interface MailboxHarnessOptions {
   readonly mailboxDelay?: boolean;
   readonly scopes?: ReadonlyArray<string>;
   readonly onDelay?: (input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>;
+  readonly messages?: Readonly<
+    Record<string, readonly [MailMessageView, ...Array<MailMessageView>]>
+  >;
+  readonly assetUrls?: Readonly<Record<string, string>>;
 }
 
 export function createMailboxHarness(
@@ -156,13 +165,26 @@ export function createMailboxHarness(
     );
 
   const delays: Array<MailDelayInput> = [];
+  const savedDrafts = new Map<string, MailReplyDraft>();
   let delayAnswer = Promise.resolve();
   let nextDelayEffect:
     | ((input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>)
     | null = options.onDelay ?? null;
   const client = {
+    [WS_METHODS.assetsCreateUrl]: ({ resource }: AssetCreateUrlInput) =>
+      Effect.sync(() => ({
+        relativeUrl:
+          resource._tag === "mail-file"
+            ? (options.assetUrls?.[resource.sha256] ?? "/api/assets/test/missing")
+            : "/api/assets/test/other",
+        expiresAt: 4_000_000_000_000,
+      })),
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
+    [WS_METHODS.mailboxSaveDraft]: ({ mailId, reply }: MailSaveDraftInput) =>
+      Effect.sync(() => {
+        savedDrafts.set(mailId, { reply, savedAt: currentSnapshot.now });
+      }),
     [WS_METHODS.mailboxDone]: (_input: MailDoneInput) =>
       Effect.sync(
         () =>
@@ -187,10 +209,10 @@ export function createMailboxHarness(
           actions: [],
           panel: null,
           predictions: {},
-          draft: null,
+          draft: savedDrafts.get(mailId) ?? null,
           about: [],
           closing: null,
-          messages: [
+          messages: options.messages?.[mailId] ?? [
             {
               by: "agent",
               id: MailMessageId.make("00000000-0000-4000-8000-000000000091"),
@@ -296,7 +318,7 @@ export function createMailboxHarness(
     }),
   );
   const testLayer = EnvironmentServers.layer({}).pipe(
-    Layer.provideMerge(Layer.mergeAll(layerRegistry, layerCache)),
+    Layer.provideMerge(Layer.mergeAll(layerRegistry, layerCache, AssetUrlMinter.layer)),
     Layer.provideMerge(Layer.merge(Runtime.layer, http)),
   );
 

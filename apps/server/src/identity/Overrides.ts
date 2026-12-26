@@ -8,6 +8,7 @@ import {
   OrchestrationV2ConversationMessageJson,
   SignedStatement,
   ThreadId,
+  isProviderNativeSubagentThread,
   type IdentityNotifyOverrideResult,
   type IdentityOverridesSnapshot,
   type IdentityRecordOverrideInput,
@@ -31,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -161,7 +163,7 @@ function rosterFingerprintTag(roster: IdentityRosterSnapshot): string {
   return roster.keys
     .map(
       (key) =>
-        `${normalizeFingerprint(key.fingerprint)}:${key.person}:${key.role}:${key.removedAt ?? ""}`,
+        `${normalizeFingerprint(key.fingerprint)}:${key.person}:${key.role}:${key.removedAt ?? ""}:${key.github.join(",")}`,
     )
     .toSorted()
     .join("|");
@@ -186,6 +188,38 @@ function isSettledOrArchived(shell: OrchestrationV2ThreadShell): boolean {
   return (
     shell.archivedAt !== null || shell.settledOverride === "settled" || shell.settledAt !== null
   );
+}
+
+function isPermanentNonDeliverable(shell: OrchestrationV2ThreadShell): boolean {
+  return (
+    isProviderNativeSubagentThread(shell) ||
+    shell.handoff?.state === "departing" ||
+    shell.handoff?.state === "departed"
+  );
+}
+
+function computePendingCandidateHash(sigHash: string, statementJson: string, text: string): string {
+  return sha256Hex(`${sigHash}\0${statementJson}\0${text}`);
+}
+
+interface StoredPendingRow {
+  readonly candidateHash: string;
+  readonly sigHash: string;
+  readonly targetEnvironmentId: EnvironmentId;
+  readonly targetThreadId: ThreadId;
+  readonly targetMessageId: MessageId;
+  readonly byEnvironmentId: EnvironmentId;
+  readonly byThreadId: ThreadId;
+  readonly byMessageId: MessageId;
+  readonly how: OverrideHow;
+  readonly signedAt: IsoDateTime;
+  readonly firstSeenAt: IsoDateTime;
+  readonly effectiveAt: IsoDateTime;
+  readonly signerFingerprint: string;
+  readonly text: string;
+  readonly statementJson: string;
+  readonly armored: string;
+  readonly createdAt: IsoDateTime;
 }
 
 const isIdentityError = Schema.is(IdentityError);
@@ -324,6 +358,112 @@ const make = Effect.gen(function* () {
     CREATE INDEX IF NOT EXISTS overrides_by_idx
     ON overrides (by_environment_id, by_thread_id, by_message_id)
   `;
+
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS override_pending_keys (
+      candidate_hash TEXT PRIMARY KEY,
+      sig_hash TEXT NOT NULL,
+      target_environment_id TEXT NOT NULL,
+      target_thread_id TEXT NOT NULL,
+      target_message_id TEXT NOT NULL,
+      by_environment_id TEXT NOT NULL,
+      by_thread_id TEXT NOT NULL,
+      by_message_id TEXT NOT NULL,
+      how TEXT NOT NULL CHECK (how IN ('withdrawn', 'replaced')),
+      signed_at TEXT NOT NULL,
+      first_seen_at TEXT NOT NULL,
+      effective_at TEXT NOT NULL,
+      signer_fingerprint TEXT NOT NULL,
+      text TEXT NOT NULL,
+      statement_json TEXT NOT NULL,
+      armored TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS override_pending_keys_sig_hash_idx
+    ON override_pending_keys (sig_hash)
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS override_pending_keys_created_at_idx
+    ON override_pending_keys (created_at ASC, candidate_hash ASC)
+  `;
+
+  const legacyPendingRows = yield* sql<StoredOverrideRow>`
+    SELECT
+      sig_hash AS "sigHash",
+      target_environment_id AS "targetEnvironmentId",
+      target_thread_id AS "targetThreadId",
+      target_message_id AS "targetMessageId",
+      by_environment_id AS "byEnvironmentId",
+      by_thread_id AS "byThreadId",
+      by_message_id AS "byMessageId",
+      how,
+      signed_at AS "signedAt",
+      first_seen_at AS "firstSeenAt",
+      effective_at AS "effectiveAt",
+      signer_fingerprint AS "signerFingerprint",
+      signer_person AS "signerPerson",
+      text,
+      statement_json AS "statementJson",
+      armored,
+      status
+    FROM overrides
+    WHERE status = 'pending_key'
+  `;
+  if (legacyPendingRows.length > 0) {
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        for (const row of legacyPendingRows) {
+          const candidateHash = computePendingCandidateHash(
+            row.sigHash,
+            row.statementJson,
+            row.text,
+          );
+          yield* sql`
+            INSERT OR IGNORE INTO override_pending_keys (
+              candidate_hash,
+              sig_hash,
+              target_environment_id,
+              target_thread_id,
+              target_message_id,
+              by_environment_id,
+              by_thread_id,
+              by_message_id,
+              how,
+              signed_at,
+              first_seen_at,
+              effective_at,
+              signer_fingerprint,
+              text,
+              statement_json,
+              armored,
+              created_at
+            ) VALUES (
+              ${candidateHash},
+              ${row.sigHash},
+              ${row.targetEnvironmentId},
+              ${row.targetThreadId},
+              ${row.targetMessageId},
+              ${row.byEnvironmentId},
+              ${row.byThreadId},
+              ${row.byMessageId},
+              ${row.how},
+              ${row.signedAt},
+              ${row.firstSeenAt},
+              ${row.effectiveAt},
+              ${row.signerFingerprint},
+              ${row.text},
+              ${row.statementJson},
+              ${row.armored},
+              ${row.firstSeenAt}
+            )
+          `;
+        }
+        yield* sql`DELETE FROM overrides WHERE status = 'pending_key'`;
+      }),
+    );
+  }
 
   yield* sql`
     CREATE TABLE IF NOT EXISTS override_quote_holders (
@@ -722,9 +862,184 @@ const make = Effect.gen(function* () {
     overrides: initialRecords,
   });
 
+  const snapshotLock = Semaphore.makeUnsafe(1);
+  const pendingRecheckLock = Semaphore.makeUnsafe(1);
+
+  const nextNotifyCommandId = Effect.fnUntraced(function* (shortHash: string, threadId: ThreadId) {
+    const rows = yield* sql<{ readonly value: string }>`
+      INSERT INTO overrides_meta (key, value)
+      VALUES ('notify_attempt_seq', '1')
+      ON CONFLICT (key) DO UPDATE SET
+        value = CAST(CAST(overrides_meta.value AS INTEGER) + 1 AS TEXT)
+      RETURNING value
+    `;
+    const seq = rows[0]?.value ?? "1";
+    return CommandId.make(`server:override-notify:${shortHash}:${threadId}:${seq}`);
+  });
+
   const publishSnapshot = Effect.fnUntraced(function* () {
-    const records = yield* loadSnapshotRecords();
-    yield* SubscriptionRef.set(snapshotRef, { overrides: records });
+    yield* snapshotLock.withPermits(1)(
+      Effect.gen(function* () {
+        const records = yield* loadSnapshotRecords();
+        yield* SubscriptionRef.set(snapshotRef, { overrides: records });
+      }),
+    );
+  });
+
+  const parkPendingCandidate = Effect.fnUntraced(function* (input: {
+    readonly sigHash: string;
+    readonly target: MessageRef;
+    readonly by: MessageRef;
+    readonly how: OverrideHow;
+    readonly signedAt: IsoDateTime;
+    readonly firstSeenAt: IsoDateTime;
+    readonly effectiveAt: IsoDateTime;
+    readonly signerFingerprint: string;
+    readonly text: string;
+    readonly statementJson: string;
+    readonly armored: string;
+    readonly createdAt: IsoDateTime;
+  }) {
+    const candidateHash = computePendingCandidateHash(
+      input.sigHash,
+      input.statementJson,
+      input.text,
+    );
+    const countRows = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count FROM override_pending_keys
+    `;
+    const currentCount = countRows[0]?.count ?? 0;
+    if (currentCount >= MAX_PENDING_OVERRIDES) {
+      const toEvict = currentCount - MAX_PENDING_OVERRIDES + 1;
+      yield* sql`
+        DELETE FROM override_pending_keys
+        WHERE candidate_hash IN (
+          SELECT candidate_hash
+          FROM override_pending_keys
+          ORDER BY created_at ASC, candidate_hash ASC
+          LIMIT ${toEvict}
+        )
+      `;
+    }
+    yield* sql`
+      INSERT OR IGNORE INTO override_pending_keys (
+        candidate_hash,
+        sig_hash,
+        target_environment_id,
+        target_thread_id,
+        target_message_id,
+        by_environment_id,
+        by_thread_id,
+        by_message_id,
+        how,
+        signed_at,
+        first_seen_at,
+        effective_at,
+        signer_fingerprint,
+        text,
+        statement_json,
+        armored,
+        created_at
+      ) VALUES (
+        ${candidateHash},
+        ${input.sigHash},
+        ${input.target.environmentId},
+        ${input.target.threadId},
+        ${input.target.messageId},
+        ${input.by.environmentId},
+        ${input.by.threadId},
+        ${input.by.messageId},
+        ${input.how},
+        ${input.signedAt},
+        ${input.firstSeenAt},
+        ${input.effectiveAt},
+        ${input.signerFingerprint},
+        ${input.text},
+        ${input.statementJson},
+        ${input.armored},
+        ${input.createdAt}
+      )
+    `;
+  });
+
+  const upsertVerifiedOverride = Effect.fnUntraced(function* (input: {
+    readonly sigHash: string;
+    readonly target: MessageRef;
+    readonly by: MessageRef;
+    readonly how: OverrideHow;
+    readonly signedAt: IsoDateTime;
+    readonly firstSeenAt: IsoDateTime;
+    readonly effectiveAt: IsoDateTime;
+    readonly signerFingerprint: string;
+    readonly signerPerson: string;
+    readonly text: string;
+    readonly statementJson: string;
+    readonly armored: string;
+    readonly status: "active" | "unverified_target";
+  }) {
+    const inserted = yield* sql<{ readonly sigHash: string }>`
+      INSERT INTO overrides (
+        sig_hash,
+        target_environment_id,
+        target_thread_id,
+        target_message_id,
+        by_environment_id,
+        by_thread_id,
+        by_message_id,
+        how,
+        signed_at,
+        first_seen_at,
+        effective_at,
+        signer_fingerprint,
+        signer_person,
+        text,
+        statement_json,
+        armored,
+        status
+      ) VALUES (
+        ${input.sigHash},
+        ${input.target.environmentId},
+        ${input.target.threadId},
+        ${input.target.messageId},
+        ${input.by.environmentId},
+        ${input.by.threadId},
+        ${input.by.messageId},
+        ${input.how},
+        ${input.signedAt},
+        ${input.firstSeenAt},
+        ${input.effectiveAt},
+        ${input.signerFingerprint},
+        ${input.signerPerson},
+        ${input.text},
+        ${input.statementJson},
+        ${input.armored},
+        ${input.status}
+      )
+      ON CONFLICT (sig_hash) DO UPDATE SET
+        target_environment_id = excluded.target_environment_id,
+        target_thread_id = excluded.target_thread_id,
+        target_message_id = excluded.target_message_id,
+        by_environment_id = excluded.by_environment_id,
+        by_thread_id = excluded.by_thread_id,
+        by_message_id = excluded.by_message_id,
+        how = excluded.how,
+        signed_at = excluded.signed_at,
+        effective_at = excluded.effective_at,
+        signer_fingerprint = excluded.signer_fingerprint,
+        signer_person = excluded.signer_person,
+        text = excluded.text,
+        statement_json = excluded.statement_json,
+        armored = excluded.armored,
+        status = CASE
+          WHEN overrides.status = 'active' THEN 'active'
+          ELSE excluded.status
+        END
+      WHERE overrides.status = 'pending_key'
+        OR (overrides.status = 'unverified_target' AND excluded.status = 'active')
+      RETURNING sig_hash AS "sigHash"
+    `;
+    yield* sql`DELETE FROM override_pending_keys WHERE sig_hash = ${input.sigHash}`;
+    return inserted.length > 0;
   });
 
   const verifyTargetOwnership = Effect.fnUntraced(function* (
@@ -769,6 +1084,9 @@ const make = Effect.gen(function* () {
           message: "Only a signed message written by the same person can be taken back.",
         };
       }
+      if (message.signature.verdict.is === "unknown_key") {
+        return { status: "pending_target" as const };
+      }
       if (message.signature.verdict.is !== "valid") {
         return {
           status: "rejected" as const,
@@ -802,7 +1120,10 @@ const make = Effect.gen(function* () {
         AND h.target_thread_id = ${target.threadId}
         AND h.target_message_id = ${target.messageId}
         AND t.deleted_at IS NULL
-      LIMIT 50
+      ORDER BY
+        CASE WHEN m.payload_json LIKE '%"signature"%' THEN 1 ELSE 0 END DESC,
+        m.created_at DESC
+      LIMIT 200
     `;
     let sawVerifiedMatch = false;
     for (const quotedRow of quotedRows) {
@@ -888,6 +1209,12 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.result);
     if (checked._tag === "Failure") {
+      if (checked.failure.code === "storage_error" || checked.failure.code === "not_available") {
+        return {
+          status: "retryable_error" as const,
+          message: checked.failure.message,
+        };
+      }
       return {
         status: "rejected" as const,
         code: "verification_failed" as const,
@@ -940,6 +1267,16 @@ const make = Effect.gen(function* () {
     }
 
     const ownership = yield* verifyTargetOwnership(target, signerKey, roster);
+    if (ownership.status === "pending_target") {
+      return {
+        status: "pending_target" as const,
+        sigHash,
+        target,
+        by,
+        how,
+        fingerprint: normalizeFingerprint(signerKey.fingerprint),
+      };
+    }
     if (ownership.status === "rejected") {
       return {
         status: "rejected" as const,
@@ -998,13 +1335,41 @@ const make = Effect.gen(function* () {
       checkedTargetKeys.add(key);
 
       const signerKey = findRosterKey(roster, row.signerFingerprint);
-      if (signerKey === undefined || signerKey.role !== "person") {
+      if (signerKey === undefined) {
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        yield* parkPendingCandidate({
+          sigHash: row.sigHash,
+          target: rowTarget,
+          by: {
+            environmentId: row.byEnvironmentId,
+            threadId: row.byThreadId,
+            messageId: row.byMessageId,
+          },
+          how: row.how,
+          signedAt: row.signedAt,
+          firstSeenAt: row.firstSeenAt,
+          effectiveAt: row.effectiveAt,
+          signerFingerprint: row.signerFingerprint,
+          text: row.text,
+          statementJson: row.statementJson,
+          armored: row.armored,
+          createdAt: nowIso,
+        });
+        yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
+        changed = true;
+        continue;
+      }
+      if (signerKey.role !== "person") {
         yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
         changed = true;
         continue;
       }
 
       const ownership = yield* verifyTargetOwnership(rowTarget, signerKey, roster);
+      if (ownership.status === "pending_target") {
+        stillUnverifiedTargets.add(key);
+        continue;
+      }
       if (ownership.status === "rejected") {
         yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
         changed = true;
@@ -1039,60 +1404,118 @@ const make = Effect.gen(function* () {
 
   let lastPendingRosterTag = "";
 
-  const recheckPendingWithRoster = Effect.fnUntraced(function* (roster: IdentityRosterSnapshot) {
-    const tag = rosterFingerprintTag(roster);
-    const pendingRows = yield* sql<StoredOverrideRow>`
-      SELECT ${overrideColumns}
-      FROM overrides
-      WHERE status = 'pending_key'
-    `;
-    lastPendingRosterTag = tag;
+  const recheckPendingWithRoster = Effect.fnUntraced(function* (
+    roster: IdentityRosterSnapshot,
+    options?: { readonly force?: boolean },
+  ) {
+    return yield* pendingRecheckLock.withPermits(1)(
+      Effect.gen(function* () {
+        const tag = rosterFingerprintTag(roster);
+        if (options?.force !== true && tag === lastPendingRosterTag) {
+          const pendingCount = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM override_pending_keys
+          `;
+          if ((pendingCount[0]?.count ?? 0) === 0) {
+            return yield* recheckUnverifiedTargets(roster);
+          }
+        }
+        const pendingRows = yield* sql<StoredPendingRow>`
+          SELECT
+            candidate_hash AS "candidateHash",
+            sig_hash AS "sigHash",
+            target_environment_id AS "targetEnvironmentId",
+            target_thread_id AS "targetThreadId",
+            target_message_id AS "targetMessageId",
+            by_environment_id AS "byEnvironmentId",
+            by_thread_id AS "byThreadId",
+            by_message_id AS "byMessageId",
+            how,
+            signed_at AS "signedAt",
+            first_seen_at AS "firstSeenAt",
+            effective_at AS "effectiveAt",
+            signer_fingerprint AS "signerFingerprint",
+            text,
+            statement_json AS "statementJson",
+            armored,
+            created_at AS "createdAt"
+          FROM override_pending_keys
+          ORDER BY created_at ASC, candidate_hash ASC
+        `;
 
-    let changed = false;
-    for (const row of pendingRows) {
-      const statementResult = yield* decodeStoredStatement(row.statementJson).pipe(Effect.result);
-      if (statementResult._tag === "Failure") {
-        yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
-        continue;
-      }
-      const outcome = yield* validateCandidate(
-        { statement: statementResult.success, armored: row.armored, text: row.text },
-        roster,
-      );
-      if (outcome.status === "pending_key") continue;
-      if (outcome.status === "rejected") {
-        yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
-        continue;
-      }
-      yield* sql`
-        UPDATE overrides
-        SET status = ${outcome.status},
-          signer_fingerprint = ${outcome.fingerprint},
-          signer_person = ${outcome.signerKey.person}
-        WHERE sig_hash = ${row.sigHash} AND status = 'pending_key'
-      `;
-      if (outcome.status === "unverified_target") {
-        unverifiedTargets.add(refKey(outcome.target));
-      }
-      changed = true;
-    }
+        let changed = false;
+        let hadRetryableError = false;
+        for (const row of pendingRows) {
+          const statementResult = yield* decodeStoredStatement(row.statementJson).pipe(
+            Effect.result,
+          );
+          if (statementResult._tag === "Failure") {
+            yield* sql`DELETE FROM override_pending_keys WHERE candidate_hash = ${row.candidateHash}`;
+            continue;
+          }
+          const outcome = yield* validateCandidate(
+            { statement: statementResult.success, armored: row.armored, text: row.text },
+            roster,
+          );
+          if (outcome.status === "retryable_error") {
+            hadRetryableError = true;
+            continue;
+          }
+          if (outcome.status === "pending_key" || outcome.status === "pending_target") {
+            continue;
+          }
+          if (outcome.status === "rejected") {
+            yield* sql`DELETE FROM override_pending_keys WHERE candidate_hash = ${row.candidateHash}`;
+            continue;
+          }
+          const promoted = yield* upsertVerifiedOverride({
+            sigHash: outcome.sigHash,
+            target: outcome.target,
+            by: outcome.by,
+            how: outcome.how,
+            signedAt: row.signedAt,
+            firstSeenAt: row.firstSeenAt,
+            effectiveAt: row.effectiveAt,
+            signerFingerprint: outcome.fingerprint,
+            signerPerson: outcome.signerKey.person,
+            text: row.text,
+            statementJson: row.statementJson,
+            armored: row.armored,
+            status: outcome.status,
+          });
+          if (outcome.status === "unverified_target") {
+            unverifiedTargets.add(refKey(outcome.target));
+          }
+          if (promoted) {
+            changed = true;
+          }
+        }
 
-    const unverifiedChanged = yield* recheckUnverifiedTargets(roster);
-    if (changed && !unverifiedChanged) {
-      yield* publishSnapshot();
-    }
-    return changed || unverifiedChanged;
+        const unverifiedChanged = yield* recheckUnverifiedTargets(roster);
+        if (!hadRetryableError) {
+          lastPendingRosterTag = tag;
+        }
+        if (changed && !unverifiedChanged) {
+          yield* publishSnapshot();
+        }
+        return changed || unverifiedChanged;
+      }),
+    );
   });
 
-  const ensurePendingRechecked = Effect.fnUntraced(function* (target?: MessageRef) {
-    const pendingCount = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count FROM overrides WHERE status = 'pending_key'
-    `;
+  const ensurePendingRechecked = Effect.fnUntraced(function* (
+    target?: MessageRef,
+    options?: { readonly skipPendingCheck?: boolean },
+  ) {
     let roster: IdentityRosterSnapshot | undefined;
-    if ((pendingCount[0]?.count ?? 0) > 0) {
-      roster = yield* rosterService.current;
-      if (rosterFingerprintTag(roster) !== lastPendingRosterTag) {
-        yield* recheckPendingWithRoster(roster);
+    if (options?.skipPendingCheck !== true) {
+      const pendingCount = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM override_pending_keys
+      `;
+      if ((pendingCount[0]?.count ?? 0) > 0) {
+        roster = yield* rosterService.current;
+        if (rosterFingerprintTag(roster) !== lastPendingRosterTag) {
+          yield* recheckPendingWithRoster(roster);
+        }
       }
     }
     if (target !== undefined && unverifiedTargets.has(refKey(target))) {
@@ -1248,7 +1671,7 @@ const make = Effect.gen(function* () {
       const shell = yield* orchestrator
         .getThreadShell(row.threadId)
         .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null || shell.deletedAt !== null) {
+      if (shell === null || shell.deletedAt !== null || isPermanentNonDeliverable(shell)) {
         yield* sql`
           DELETE FROM override_notifications
           WHERE override_sig_hash = ${row.overrideSigHash}
@@ -1257,7 +1680,7 @@ const make = Effect.gen(function* () {
         `;
         continue;
       }
-      if (shell.archivedAt !== null) {
+      if (isSettledOrArchived(shell)) {
         yield* sql`
           UPDATE override_notifications
           SET state = 'waiting_next_turn'
@@ -1284,6 +1707,36 @@ const make = Effect.gen(function* () {
             AND thread_id = ${row.threadId}
             AND state = 'claiming'
         `;
+      } else {
+        const currentShell = yield* orchestrator
+          .getThreadShell(row.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (
+          currentShell !== null &&
+          currentShell.deletedAt === null &&
+          !isPermanentNonDeliverable(currentShell) &&
+          isSettledOrArchived(currentShell)
+        ) {
+          const freshCommandId = yield* nextNotifyCommandId(
+            row.overrideSigHash.slice(0, 24),
+            row.threadId,
+          );
+          yield* sql`
+            UPDATE override_notifications
+            SET state = 'waiting_next_turn', command_id = ${freshCommandId}, dispatched_at = NULL
+            WHERE override_sig_hash = ${row.overrideSigHash}
+              AND thread_id = ${row.threadId}
+              AND state = 'claiming'
+          `;
+          waitingThreads.add(row.threadId);
+        } else {
+          yield* sql`
+            DELETE FROM override_notifications
+            WHERE override_sig_hash = ${row.overrideSigHash}
+              AND thread_id = ${row.threadId}
+              AND state = 'claiming'
+          `;
+        }
       }
     }
   });
@@ -1295,7 +1748,7 @@ const make = Effect.gen(function* () {
       const shell = yield* orchestrator
         .getThreadShell(threadId)
         .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null || shell.deletedAt !== null) {
+      if (shell === null || shell.deletedAt !== null || isPermanentNonDeliverable(shell)) {
         waitingThreads.delete(threadId);
         yield* sql`
           DELETE FROM override_notifications
@@ -1324,51 +1777,59 @@ const make = Effect.gen(function* () {
       }
 
       for (const row of rows) {
-        const claimed = yield* sql<{ readonly overrideSigHash: string }>`
-          UPDATE override_notifications
-          SET state = 'claiming'
-          WHERE override_sig_hash = ${row.overrideSigHash}
-            AND thread_id = ${threadId}
-            AND state = 'waiting_next_turn'
-          RETURNING override_sig_hash AS "overrideSigHash"
-        `;
-        if (claimed.length === 0) continue;
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const claimed = yield* sql<{ readonly overrideSigHash: string }>`
+              UPDATE override_notifications
+              SET state = 'claiming'
+              WHERE override_sig_hash = ${row.overrideSigHash}
+                AND thread_id = ${threadId}
+                AND state = 'waiting_next_turn'
+              RETURNING override_sig_hash AS "overrideSigHash"
+            `;
+            if (claimed.length === 0) return;
 
-        const entry = yield* loadEntryBySigHash(row.overrideSigHash, ["active"]);
-        if (entry === null) {
-          yield* sql`
-            DELETE FROM override_notifications
-            WHERE override_sig_hash = ${row.overrideSigHash}
-              AND thread_id = ${threadId}
-              AND state = 'claiming'
-          `;
-          continue;
-        }
+            const entry = yield* loadEntryBySigHash(row.overrideSigHash, ["active"]);
+            if (entry === null) {
+              yield* sql`
+                DELETE FROM override_notifications
+                WHERE override_sig_hash = ${row.overrideSigHash}
+                  AND thread_id = ${threadId}
+                  AND state = 'claiming'
+              `;
+              return;
+            }
 
-        const dispatched = yield* dispatchOverrideNotice(
-          entry,
-          threadId,
-          row.commandId,
-          row.messageId,
-        ).pipe(Effect.result);
-        if (dispatched._tag === "Success") {
-          const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
-          yield* sql`
-            UPDATE override_notifications
-            SET state = 'dispatched', dispatched_at = ${dispatchedAt}
-            WHERE override_sig_hash = ${row.overrideSigHash}
-              AND thread_id = ${threadId}
-              AND state = 'claiming'
-          `;
-        } else {
-          yield* sql`
-            UPDATE override_notifications
-            SET state = 'waiting_next_turn', dispatched_at = NULL
-            WHERE override_sig_hash = ${row.overrideSigHash}
-              AND thread_id = ${threadId}
-              AND state = 'claiming'
-          `;
-        }
+            const dispatched = yield* dispatchOverrideNotice(
+              entry,
+              threadId,
+              row.commandId,
+              row.messageId,
+            ).pipe(Effect.result);
+            if (dispatched._tag === "Success") {
+              const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
+              yield* sql`
+                UPDATE override_notifications
+                SET state = 'dispatched', dispatched_at = ${dispatchedAt}
+                WHERE override_sig_hash = ${row.overrideSigHash}
+                  AND thread_id = ${threadId}
+                  AND state = 'claiming'
+              `;
+            } else {
+              const freshCommandId = yield* nextNotifyCommandId(
+                row.overrideSigHash.slice(0, 24),
+                threadId,
+              );
+              yield* sql`
+                UPDATE override_notifications
+                SET state = 'waiting_next_turn', command_id = ${freshCommandId}, dispatched_at = NULL
+                WHERE override_sig_hash = ${row.overrideSigHash}
+                  AND thread_id = ${threadId}
+                  AND state = 'claiming'
+              `;
+            }
+          }),
+        );
       }
 
       const remaining = yield* sql<{ readonly count: number }>`
@@ -1392,6 +1853,13 @@ const make = Effect.gen(function* () {
 
   yield* orchestrator.streamDomainEvents.pipe(
     Stream.runForEach((event) => {
+      if (event.type === "message.signature-attached") {
+        return rosterService.current.pipe(
+          Effect.flatMap((roster) => recheckPendingWithRoster(roster, { force: true })),
+          Effect.ignoreCause({ log: true }),
+        );
+      }
+
       if (event.type === "message.updated" && unverifiedTargets.size > 0) {
         const matchingTargets: MessageRef[] = [];
         for (const record of event.payload.context?.records ?? []) {
@@ -1455,6 +1923,18 @@ const make = Effect.gen(function* () {
           message: "Override signing key is not in the roster.",
         });
       }
+      if (result.status === "pending_target") {
+        return yield* new IdentityError({
+          code: "verification_failed",
+          message: "Target message signature is still waiting for its signing key.",
+        });
+      }
+      if (result.status === "retryable_error") {
+        return yield* new IdentityError({
+          code: "storage_error",
+          message: result.message,
+        });
+      }
       if (result.status === "rejected") {
         return yield* new IdentityError({
           code: result.code,
@@ -1468,53 +1948,21 @@ const make = Effect.gen(function* () {
         Effect.mapError(mapStorageError("Overrides.record")),
       );
 
-      yield* sql`
-        INSERT INTO overrides (
-          sig_hash,
-          target_environment_id,
-          target_thread_id,
-          target_message_id,
-          by_environment_id,
-          by_thread_id,
-          by_message_id,
-          how,
-          signed_at,
-          first_seen_at,
-          effective_at,
-          signer_fingerprint,
-          signer_person,
-          text,
-          statement_json,
-          armored,
-          status
-        ) VALUES (
-          ${result.sigHash},
-          ${result.target.environmentId},
-          ${result.target.threadId},
-          ${result.target.messageId},
-          ${result.by.environmentId},
-          ${result.by.threadId},
-          ${result.by.messageId},
-          ${result.how},
-          ${input.statement.date},
-          ${nowIso},
-          ${effectiveAt},
-          ${result.fingerprint},
-          ${result.signerKey.person},
-          ${input.text},
-          ${statementJson},
-          ${input.armored},
-          ${result.status}
-        )
-        ON CONFLICT (sig_hash) DO UPDATE SET
-          status = CASE
-            WHEN overrides.status = 'active' THEN 'active'
-            ELSE excluded.status
-          END,
-          signer_fingerprint = excluded.signer_fingerprint,
-          signer_person = excluded.signer_person
-        WHERE overrides.status IN ('pending_key', 'unverified_target')
-      `.pipe(Effect.mapError(mapStorageError("Overrides.record")));
+      yield* upsertVerifiedOverride({
+        sigHash: result.sigHash,
+        target: result.target,
+        by: result.by,
+        how: result.how,
+        signedAt: input.statement.date,
+        firstSeenAt: nowIso,
+        effectiveAt,
+        signerFingerprint: result.fingerprint,
+        signerPerson: result.signerKey.person,
+        text: input.text,
+        statementJson,
+        armored: input.armored,
+        status: result.status,
+      }).pipe(Effect.mapError(mapStorageError("Overrides.record")));
 
       if (result.status === "unverified_target") {
         unverifiedTargets.add(refKey(result.target));
@@ -1566,10 +2014,11 @@ const make = Effect.gen(function* () {
           seenRequests.add(key);
           uniqueItems.push({ ref, targetSigner });
         }
+        yield* ensurePendingRechecked();
         const results: OverrideRecord[] = [];
         const seenSigHashes = new Set<string>();
         for (const item of uniqueItems) {
-          yield* ensurePendingRechecked(item.ref);
+          yield* ensurePendingRechecked(item.ref, { skipPendingCheck: true });
           const entry = yield* loadWinningEntryForTarget(item.ref, item.targetSigner);
           if (entry !== null && !seenSigHashes.has(entry.sigHash)) {
             seenSigHashes.add(entry.sigHash);
@@ -1701,110 +2150,115 @@ const make = Effect.gen(function* () {
         const shell = yield* orchestrator
           .getThreadShell(threadId)
           .pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-        if (shell === null || shell.deletedAt !== null) {
+        if (shell === null || shell.deletedAt !== null || isPermanentNonDeliverable(shell)) {
           skipped.push(threadId);
           continue;
         }
 
-        const commandId = CommandId.make(`server:override-notify:${shortHash}:${threadId}`);
-        const messageId = MessageId.make(
-          `${OVERRIDE_NOTIFY_MESSAGE_PREFIX}${shortHash}:${threadId}`,
+        const outcome = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const commandId = yield* nextNotifyCommandId(shortHash, threadId).pipe(
+              Effect.mapError(mapStorageError("Overrides.notify")),
+            );
+            const messageId = MessageId.make(
+              `${OVERRIDE_NOTIFY_MESSAGE_PREFIX}${shortHash}:${threadId}`,
+            );
+            const nowIso = DateTime.formatIso(yield* DateTime.now);
+            const settled = isSettledOrArchived(shell);
+            const initialState = settled ? "waiting_next_turn" : "claiming";
+
+            const claimed = yield* sql<{ readonly threadId: ThreadId }>`
+              INSERT OR IGNORE INTO override_notifications (
+                override_sig_hash,
+                thread_id,
+                target_environment_id,
+                target_thread_id,
+                target_message_id,
+                state,
+                command_id,
+                message_id,
+                created_at
+              ) VALUES (
+                ${winner.sigHash},
+                ${threadId},
+                ${winner.record.target.environmentId},
+                ${winner.record.target.threadId},
+                ${winner.record.target.messageId},
+                ${initialState},
+                ${commandId},
+                ${messageId},
+                ${nowIso}
+              )
+              RETURNING thread_id AS "threadId"
+            `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
+
+            if (claimed.length === 0) {
+              return "alreadyNotified" as const;
+            }
+
+            if (settled) {
+              waitingThreads.add(threadId);
+              return "notified" as const;
+            }
+
+            const dispatchResult = yield* dispatchOverrideNotice(
+              winner,
+              threadId,
+              commandId,
+              messageId,
+            ).pipe(Effect.result);
+
+            if (dispatchResult._tag === "Success") {
+              const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
+              yield* sql`
+                UPDATE override_notifications
+                SET state = 'dispatched', dispatched_at = ${dispatchedAt}
+                WHERE override_sig_hash = ${winner.sigHash}
+                  AND thread_id = ${threadId}
+              `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
+              return "notified" as const;
+            }
+
+            const currentShell = yield* orchestrator
+              .getThreadShell(threadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            if (
+              currentShell !== null &&
+              currentShell.deletedAt === null &&
+              !isPermanentNonDeliverable(currentShell) &&
+              isSettledOrArchived(currentShell)
+            ) {
+              const freshCommandId = yield* nextNotifyCommandId(shortHash, threadId).pipe(
+                Effect.mapError(mapStorageError("Overrides.notify")),
+              );
+              yield* sql`
+                UPDATE override_notifications
+                SET state = 'waiting_next_turn', command_id = ${freshCommandId}, dispatched_at = NULL
+                WHERE override_sig_hash = ${winner.sigHash}
+                  AND thread_id = ${threadId}
+              `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
+              waitingThreads.add(threadId);
+              return "notified" as const;
+            }
+
+            yield* sql`
+              DELETE FROM override_notifications
+              WHERE override_sig_hash = ${winner.sigHash}
+                AND thread_id = ${threadId}
+                AND state = 'claiming'
+            `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
+
+            return "skipped" as const;
+          }),
         );
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
-        const settled = isSettledOrArchived(shell);
-        const initialState = settled ? "waiting_next_turn" : "claiming";
 
-        const claimed = yield* sql<{ readonly threadId: ThreadId }>`
-          INSERT OR IGNORE INTO override_notifications (
-            override_sig_hash,
-            thread_id,
-            target_environment_id,
-            target_thread_id,
-            target_message_id,
-            state,
-            command_id,
-            message_id,
-            created_at
-          ) VALUES (
-            ${winner.sigHash},
-            ${threadId},
-            ${winner.record.target.environmentId},
-            ${winner.record.target.threadId},
-            ${winner.record.target.messageId},
-            ${initialState},
-            ${commandId},
-            ${messageId},
-            ${nowIso}
-          )
-          RETURNING thread_id AS "threadId"
-        `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-
-        if (claimed.length === 0) {
+        if (outcome === "notified") {
+          notified.push(threadId);
+        } else if (outcome === "alreadyNotified") {
           alreadyNotified.push(threadId);
-          continue;
-        }
-
-        if (settled) {
-          waitingThreads.add(threadId);
-          notified.push(threadId);
-          continue;
-        }
-
-        const dispatchResult = yield* dispatchOverrideNotice(
-          winner,
-          threadId,
-          commandId,
-          messageId,
-        ).pipe(Effect.result);
-
-        if (dispatchResult._tag === "Success") {
-          const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
-          yield* sql`
-            UPDATE override_notifications
-            SET state = 'dispatched', dispatched_at = ${dispatchedAt}
-            WHERE override_sig_hash = ${winner.sigHash}
-              AND thread_id = ${threadId}
-          `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-          notified.push(threadId);
-          continue;
-        }
-
-        const currentShell = yield* orchestrator
-          .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
-        if (
-          currentShell !== null &&
-          currentShell.deletedAt === null &&
-          isSettledOrArchived(currentShell)
-        ) {
-          yield* sql`
-            UPDATE override_notifications
-            SET state = 'waiting_next_turn'
-            WHERE override_sig_hash = ${winner.sigHash}
-              AND thread_id = ${threadId}
-          `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-          waitingThreads.add(threadId);
-          notified.push(threadId);
-          continue;
-        }
-
-        yield* sql`
-          DELETE FROM override_notifications
-          WHERE override_sig_hash = ${winner.sigHash}
-            AND thread_id = ${threadId}
-            AND state = 'claiming'
-        `.pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-
-        if (currentShell === null || currentShell.deletedAt !== null) {
+        } else {
           skipped.push(threadId);
-          continue;
         }
-
-        return yield* new IdentityError({
-          code: "storage_error",
-          message: `Failed to deliver override notice to thread ${threadId}.`,
-          cause: dispatchResult.failure,
-        });
       }
 
       return { notified, alreadyNotified, skipped };
@@ -1844,6 +2298,10 @@ const make = Effect.gen(function* () {
           rejected += 1;
           continue;
         }
+        if (result.status === "retryable_error") {
+          rejected += 1;
+          continue;
+        }
 
         const nowIso = DateTime.formatIso(yield* DateTime.now);
         const effectiveAt = minIsoDate(incoming.statement.date, nowIso);
@@ -1851,111 +2309,45 @@ const make = Effect.gen(function* () {
           Effect.mapError(mapStorageError("Overrides.sync")),
         );
 
-        if (result.status === "pending_key") {
-          const pendingCount = yield* sql<{ readonly count: number }>`
-            SELECT COUNT(*) AS count FROM overrides WHERE status = 'pending_key'
-          `.pipe(Effect.mapError(mapStorageError("Overrides.sync")));
-          if ((pendingCount[0]?.count ?? 0) >= MAX_PENDING_OVERRIDES) {
-            rejected += 1;
-            continue;
-          }
-          yield* sql`
-            INSERT OR IGNORE INTO overrides (
-              sig_hash,
-              target_environment_id,
-              target_thread_id,
-              target_message_id,
-              by_environment_id,
-              by_thread_id,
-              by_message_id,
-              how,
-              signed_at,
-              first_seen_at,
-              effective_at,
-              signer_fingerprint,
-              signer_person,
-              text,
-              statement_json,
-              armored,
-              status
-            ) VALUES (
-              ${result.sigHash},
-              ${result.target.environmentId},
-              ${result.target.threadId},
-              ${result.target.messageId},
-              ${result.by.environmentId},
-              ${result.by.threadId},
-              ${result.by.messageId},
-              ${result.how},
-              ${incoming.statement.date},
-              ${nowIso},
-              ${effectiveAt},
-              ${result.fingerprint},
-              ${null},
-              ${incoming.text},
-              ${statementJson},
-              ${incoming.armored},
-              'pending_key'
-            )
-          `.pipe(Effect.mapError(mapStorageError("Overrides.sync")));
+        if (result.status === "pending_key" || result.status === "pending_target") {
+          yield* parkPendingCandidate({
+            sigHash: result.sigHash,
+            target: result.target,
+            by: result.by,
+            how: result.how,
+            signedAt: incoming.statement.date,
+            firstSeenAt: nowIso,
+            effectiveAt,
+            signerFingerprint: result.fingerprint,
+            text: incoming.text,
+            statementJson,
+            armored: incoming.armored,
+            createdAt: nowIso,
+          }).pipe(Effect.mapError(mapStorageError("Overrides.sync")));
           continue;
         }
 
-        const inserted = yield* sql<{ readonly sigHash: string }>`
-          INSERT INTO overrides (
-            sig_hash,
-            target_environment_id,
-            target_thread_id,
-            target_message_id,
-            by_environment_id,
-            by_thread_id,
-            by_message_id,
-            how,
-            signed_at,
-            first_seen_at,
-            effective_at,
-            signer_fingerprint,
-            signer_person,
-            text,
-            statement_json,
-            armored,
-            status
-          ) VALUES (
-            ${result.sigHash},
-            ${result.target.environmentId},
-            ${result.target.threadId},
-            ${result.target.messageId},
-            ${result.by.environmentId},
-            ${result.by.threadId},
-            ${result.by.messageId},
-            ${result.how},
-            ${incoming.statement.date},
-            ${nowIso},
-            ${effectiveAt},
-            ${result.fingerprint},
-            ${result.signerKey.person},
-            ${incoming.text},
-            ${statementJson},
-            ${incoming.armored},
-            ${result.status}
-          )
-          ON CONFLICT (sig_hash) DO UPDATE SET
-            status = CASE
-              WHEN overrides.status = 'active' THEN 'active'
-              ELSE excluded.status
-            END,
-            signer_fingerprint = excluded.signer_fingerprint,
-            signer_person = excluded.signer_person
-          WHERE overrides.status = 'pending_key'
-            OR (overrides.status = 'unverified_target' AND excluded.status = 'active')
-          RETURNING sig_hash AS "sigHash"
-        `.pipe(Effect.mapError(mapStorageError("Overrides.sync")));
+        const inserted = yield* upsertVerifiedOverride({
+          sigHash: result.sigHash,
+          target: result.target,
+          by: result.by,
+          how: result.how,
+          signedAt: incoming.statement.date,
+          firstSeenAt: nowIso,
+          effectiveAt,
+          signerFingerprint: result.fingerprint,
+          signerPerson: result.signerKey.person,
+          text: incoming.text,
+          statementJson,
+          armored: incoming.armored,
+          status: result.status,
+        }).pipe(Effect.mapError(mapStorageError("Overrides.sync")));
 
         if (result.status === "unverified_target") {
           unverifiedTargets.add(refKey(result.target));
         }
 
-        if (inserted.length > 0) {
+        if (inserted) {
           added += 1;
           snapshotChanged = true;
         }
@@ -1973,3 +2365,34 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(Overrides, make);
+
+const notAvailable = (operation: string) =>
+  new IdentityError({
+    code: "not_available",
+    message: `${operation} is not available yet.`,
+  });
+
+export const layerStub = Layer.succeed(
+  Overrides,
+  Overrides.of({
+    record: Effect.fn("Overrides.record")(function* () {
+      return yield* notAvailable("Overrides.record");
+    }),
+    of: Effect.fn("Overrides.of")(function* () {
+      return yield* Effect.succeed(null);
+    }),
+    ofMany: Effect.fn("Overrides.ofMany")(function* () {
+      return yield* Effect.succeed([]);
+    }),
+    holders: Effect.fn("Overrides.holders")(function* () {
+      return yield* Effect.succeed([]);
+    }),
+    notify: Effect.fn("Overrides.notify")(function* () {
+      return yield* notAvailable("Overrides.notify");
+    }),
+    sync: Effect.fn("Overrides.sync")(function* () {
+      return yield* notAvailable("Overrides.sync");
+    }),
+    changes: Stream.make({ overrides: [] }),
+  }),
+);

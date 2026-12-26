@@ -74,7 +74,7 @@ const testLayer = Identity.layer.pipe(
 
 describe("identity empty wiring and seams (A2, A3, A8)", () => {
   it.effect(
-    "answers empty collections with an empty roster, validates inputs, and keeps unbuilt piece seams typed not_available",
+    "answers empty collections with an empty roster, validates roster/GitHub/override/back-signing inputs, and keeps unbuilt piece seams typed not_available",
     () =>
       Effect.gen(function* () {
         const handlers = yield* Identity.identityHandlers;

@@ -30488,5 +30488,14 @@
   "c7ef6e2f465cc849": "Sprawdza nową pocztę według Twoich zasad, zanim do Ciebie trafi.",
   "5aab6ca9e6fb8c2e": "Nie udało się zmienić, kto wstępnie sprawdza pocztę",
   "fac64c9c5fd171df": "poczta skrzynka agent zasad przesiewanie wątek zasady reguły",
-  "57290c1c3d7b91ee": "poczta skrzynka push powiadomienia iphone ekran główny alert"
+  "57290c1c3d7b91ee": "poczta skrzynka push powiadomienia iphone ekran główny alert",
+  "8e3e28d6ce0e1d95": ["Notatka agenta: „", ["reason"], "”"],
+  "4d8d489c65a0bca6": [
+    "Twoja odpowiedź dla agenta zasad czeka: połączenie z ",
+    ["machine"],
+    " ją odrzuciło"
+  ],
+  "240310f26ae3b334": "Twoja odpowiedź dla agenta zasad czeka: połączenie innej maszyny ją odrzuciło",
+  "13ff0625bd8c7b27": ["Oczekuje: połączenie z ", ["machine"], " odrzuciło tę odpowiedź"],
+  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź"
 }

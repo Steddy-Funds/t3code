@@ -8,6 +8,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
@@ -56,7 +57,6 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
@@ -67,8 +67,10 @@ import { MailboxPage } from "./MailboxPage";
 import { clearHeldMails, getHeldMailIds } from "./mailSend";
 
 const ENV_ID = EnvironmentId.make("mailbox-policy-question-test-env");
+const OTHER_ENV_ID = EnvironmentId.make("mailbox-policy-question-other-env");
 const BASE_TIME = "2026-12-25T20:00:00.000Z";
 const UNDO_TIME = "2026-12-25T20:00:10.000Z";
+const FUTURE_TIME = "2099-01-01T00:00:00.000Z";
 const MOVED_THREAD_ID = ThreadId.make("thread-policy-moved");
 
 const AUTH = {
@@ -297,7 +299,7 @@ function createController() {
         publish();
         return { now: BASE_TIME, undoUntil: UNDO_TIME };
       }),
-    [WS_METHODS.mailboxSaveDraft]: () => Effect.void,
+    [WS_METHODS.mailboxSaveDraft]: () => Effect.succeed({ outcome: "saved" as const, draft: null }),
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
     [WS_METHODS.mailboxGuidelines]: () =>
@@ -365,12 +367,21 @@ function createController() {
   );
 
   const sessionsLayer = EnvironmentSessions.layer.pipe(Layer.provide(registryLayer));
+  const cachedServerConfigs = new Map<EnvironmentId, ServerConfig>();
+  const cacheLayer = Layer.succeed(Persistence.EnvironmentCacheStore, {
+    loadServerConfig: (environmentId: EnvironmentId) =>
+      Effect.sync(() => Option.fromUndefinedOr(cachedServerConfigs.get(environmentId))),
+    saveServerConfig: (environmentId: EnvironmentId, config: ServerConfig) =>
+      Effect.sync(() => {
+        cachedServerConfigs.set(environmentId, config);
+      }),
+  } as unknown as Persistence.EnvironmentCacheStore["Service"]);
   const layer = Layer.mergeAll(
     Runtime.layer,
-    ConnectionStorage.layer,
+    cacheLayer,
     sessionsLayer,
-    EnvironmentServers.layer().pipe(
-      Layer.provide(Layer.mergeAll(registryLayer, ConnectionStorage.layer, sessionsLayer)),
+    EnvironmentServers.layer({}).pipe(
+      Layer.provide(Layer.mergeAll(registryLayer, cacheLayer, sessionsLayer)),
     ),
     registryLayer,
   );
@@ -481,10 +492,16 @@ function makeMailboxRouter(initialPath: string) {
     path: "/$environmentId/$threadId",
     component: () => <div>Thread</div>,
   });
+  const connectionsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/connections",
+    component: () => <div>Connections</div>,
+  });
   return createRouter({
     routeTree: rootRoute.addChildren([
       chatRoute.addChildren([mailboxIndexRoute, mailRoute]),
       threadRoute,
+      connectionsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
@@ -853,5 +870,168 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     expect(
       mixedPolicyOnlyNobody.getByText("This reached nobody: its thread was deleted").query(),
     ).toBeNull();
+  });
+
+  it("shows a withdrawal reason attributed to the agent and omits it when absent", async () => {
+    const withReasonId = MailId.make("00000000-0000-4000-8000-000000000607");
+    const withoutReasonId = MailId.make("00000000-0000-4000-8000-000000000608");
+    const withReason = makeMail(withReasonId, {
+      status: { state: "closed", outcome: "withdrawn", closedAt: BASE_TIME },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: BASE_TIME,
+        reason: "CI check failed on commit a4f91c",
+      },
+    });
+    const withoutReason = makeMail(withoutReasonId, {
+      status: { state: "closed", outcome: "withdrawn", closedAt: BASE_TIME },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: BASE_TIME,
+      },
+    });
+
+    using _run = controller.start([withReason, withoutReason]);
+
+    {
+      await using view = await openMail(withReasonId);
+      const alert = view.screen.getByRole("alert");
+      await expect.element(alert).toBeVisible();
+      await expect.element(alert.getByText(/Withdrawn by meridian-audit/u)).toBeVisible();
+      await expect
+        .element(alert.getByText('Agent\'s note: "CI check failed on commit a4f91c"'))
+        .toBeVisible();
+    }
+
+    {
+      await using view = await openMail(withoutReasonId);
+      const alert = view.screen.getByRole("alert");
+      await expect.element(alert).toBeVisible();
+      await expect.element(alert.getByText(/Withdrawn by meridian-audit/u)).toBeVisible();
+      expect(alert.getByText(/Agent's note:/u).query()).toBeNull();
+    }
+  });
+
+  it("shows link-access waits immediately with thread and Connections links", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000609");
+    const policyQ = {
+      id: "rule-wait",
+      header: "Rule",
+      question: "Allow next time?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      askedBy: "policy_agent" as const,
+    };
+    const detail = makeMail(mailId, {
+      status: { state: "closed", outcome: "answered", closedAt: FUTURE_TIME },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000631"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Waiting on link access.",
+          questions: [policyQ],
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000632"),
+          seq: 2,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "First reply" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "link_access",
+              thread: { environmentId: ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000633"),
+          seq: 3,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Second reply" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "link_access",
+              thread: { environmentId: OTHER_ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000634"),
+          seq: 4,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: { [policyQ.id]: { picked: ["Yes"] } },
+          },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "link_access",
+              thread: { environmentId: ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+          policyAnswer: { reached: "not_yet" },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000635"),
+          seq: 5,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Plain pending reply" },
+          delivery: { reached: "not_yet" },
+        },
+      ],
+    });
+
+    using _run = controller.start([detail]);
+    await using view = await openMail(mailId);
+
+    const items = view.screen.getByRole("list", { name: "Conversation" }).getByRole("listitem");
+
+    const knownMachineWait = items.nth(0);
+    await expect
+      .element(knownMachineWait.getByText(/Waiting: the link to Office refused this answer/u))
+      .toBeVisible();
+    await expect.element(knownMachineWait.getByRole("link", { name: "Thread" })).toBeVisible();
+    await expect.element(knownMachineWait.getByRole("link", { name: "Connections" })).toBeVisible();
+
+    const unknownMachineWait = items.nth(1);
+    await expect
+      .element(unknownMachineWait.getByText(/Waiting: another machine's link refused this answer/u))
+      .toBeVisible();
+    expect(unknownMachineWait.getByRole("link", { name: "Thread" }).query()).toBeNull();
+    await expect
+      .element(unknownMachineWait.getByRole("link", { name: "Connections" }))
+      .toBeVisible();
+
+    const policyOnlyWait = items.nth(2);
+    await expect
+      .element(
+        policyOnlyWait.getByText(
+          /Your answer to the policy agent waits: the link to Office refused it/u,
+        ),
+      )
+      .toBeVisible();
+    await expect.element(policyOnlyWait.getByRole("link", { name: "Thread" })).toBeVisible();
+    await expect.element(policyOnlyWait.getByRole("link", { name: "Connections" })).toBeVisible();
+
+    const plainPending = items.nth(3);
+    await expect.element(plainPending.getByText("Plain pending reply")).toBeVisible();
+    expect(plainPending.getByText(/Goes to Office when it's back/u).query()).toBeNull();
   });
 });

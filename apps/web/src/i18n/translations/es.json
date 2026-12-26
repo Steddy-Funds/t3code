@@ -28508,5 +28508,14 @@
   "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
   "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",
   "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas",
-  "57290c1c3d7b91ee": "correo buzón push notificaciones iphone pantalla de inicio alerta"
+  "57290c1c3d7b91ee": "correo buzón push notificaciones iphone pantalla de inicio alerta",
+  "8e3e28d6ce0e1d95": ["Nota del agente: «", ["reason"], "»"],
+  "4d8d489c65a0bca6": [
+    "Tu respuesta al agente de políticas espera: el enlace con ",
+    ["machine"],
+    " la rechazó"
+  ],
+  "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
+  "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta"
 }

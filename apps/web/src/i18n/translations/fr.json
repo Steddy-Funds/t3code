@@ -28654,5 +28654,14 @@
   "c7ef6e2f465cc849": "Vérifie les nouveaux courriers selon vos règles avant qu’ils ne vous parviennent.",
   "5aab6ca9e6fb8c2e": "Impossible de modifier qui filtre le courrier",
   "fac64c9c5fd171df": "courrier boîte aux lettres agent de règles filtre fil règles",
-  "57290c1c3d7b91ee": "courrier boîte aux lettres push notifications iphone écran d'accueil alerte"
+  "57290c1c3d7b91ee": "courrier boîte aux lettres push notifications iphone écran d'accueil alerte",
+  "8e3e28d6ce0e1d95": ["Note de l'agent : « ", ["reason"], " »"],
+  "4d8d489c65a0bca6": [
+    "Votre réponse à l'agent de règles attend : le lien vers ",
+    ["machine"],
+    " l'a refusée"
+  ],
+  "240310f26ae3b334": "Votre réponse à l'agent de règles attend : le lien d'une autre machine l'a refusée",
+  "13ff0625bd8c7b27": ["En attente : le lien vers ", ["machine"], " a refusé cette réponse"],
+  "431f1273698d7f82": "En attente : le lien d'une autre machine a refusé cette réponse"
 }

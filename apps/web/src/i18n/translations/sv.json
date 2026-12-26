@@ -28240,5 +28240,14 @@
   "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
   "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
   "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler",
-  "57290c1c3d7b91ee": "post brevlåda push aviseringar iphone hemskärm notis"
+  "57290c1c3d7b91ee": "post brevlåda push aviseringar iphone hemskärm notis",
+  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Ditt svar till policyagenten väntar: länken till ",
+    ["machine"],
+    " nekade det"
+  ],
+  "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
+  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret"
 }

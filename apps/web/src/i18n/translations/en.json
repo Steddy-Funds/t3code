@@ -28010,5 +28010,14 @@
   "c7ef6e2f465cc849": "Checks new mail against your rules before it reaches you.",
   "5aab6ca9e6fb8c2e": "Could not change who screens mail",
   "fac64c9c5fd171df": "mail mailbox policy agent screener thread rules",
-  "57290c1c3d7b91ee": "mail mailbox push notifications iphone home screen alert"
+  "57290c1c3d7b91ee": "mail mailbox push notifications iphone home screen alert",
+  "8e3e28d6ce0e1d95": ["Agent's note: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Your answer to the policy agent waits: the link to ",
+    ["machine"],
+    " refused it"
+  ],
+  "240310f26ae3b334": "Your answer to the policy agent waits: another machine's link refused it",
+  "13ff0625bd8c7b27": ["Waiting: the link to ", ["machine"], " refused this answer"],
+  "431f1273698d7f82": "Waiting: another machine's link refused this answer"
 }

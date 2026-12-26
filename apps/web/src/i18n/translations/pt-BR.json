@@ -28488,5 +28488,14 @@
   "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
   "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",
   "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras",
-  "57290c1c3d7b91ee": "mensagens caixa de mensagens push notificações iphone tela de início alerta"
+  "57290c1c3d7b91ee": "mensagens caixa de mensagens push notificações iphone tela de início alerta",
+  "8e3e28d6ce0e1d95": ["Nota do agente: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Sua resposta ao agente de regras aguarda: o vínculo com ",
+    ["machine"],
+    " a recusou"
+  ],
+  "240310f26ae3b334": "Sua resposta ao agente de regras aguarda: o vínculo de outra máquina a recusou",
+  "13ff0625bd8c7b27": ["Aguardando: o vínculo com ", ["machine"], " recusou esta resposta"],
+  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta"
 }

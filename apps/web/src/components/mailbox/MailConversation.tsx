@@ -10,13 +10,15 @@ import type {
   MailMessages,
   UserMailMessage,
 } from "@t3tools/client-runtime/state/mailReply";
-import type { MailDelivery, MailFile, OpenMailQuestion } from "@t3tools/contracts";
+import type { MailDelivery, MailFile, MailWait, OpenMailQuestion } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useEnvironment } from "~/state/environments";
 import { markdownProseDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
@@ -24,7 +26,7 @@ import { Button } from "../ui/button";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
 import { MailText } from "./MailText";
-import { MailThreadLink } from "./MailThreadLink";
+import { MailThreadLink, useMailThread } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
 import { SentMailComments } from "./SentMailComments";
 import { useUndoMail } from "./useUndoMail";
@@ -235,9 +237,16 @@ function WhereItWent({
   agent: string;
 }) {
   if (isPolicyOnlyReply(messages, message.reply)) {
-    return (
-      <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer ?? message.delivery} />
-    );
+    const policyDelivery =
+      message.policyAnswer === undefined
+        ? message.delivery
+        : message.policyAnswer.reached === "not_yet" &&
+            message.policyAnswer.waits === undefined &&
+            message.delivery.reached === "not_yet" &&
+            message.delivery.waits !== undefined
+          ? message.delivery
+          : message.policyAnswer;
+    return <PolicyDeliveryLine at={message.at} delivery={policyDelivery} />;
   }
   return (
     <>
@@ -251,6 +260,49 @@ function WhereItWent({
         <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer} quietWhileWaiting />
       )}
     </>
+  );
+}
+
+function LinkAccessWaitLine({
+  wait,
+  forPolicyAgent = false,
+}: {
+  wait: MailWait;
+  forPolicyAgent?: boolean;
+}) {
+  const gt = useGT();
+  const targetMachine = useEnvironment(wait.thread.environmentId)?.label ?? null;
+  const { title: threadTitle, isInThisApp } = useMailThread(wait.thread);
+  const message = forPolicyAgent
+    ? targetMachine !== null
+      ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
+      : gt`Your answer to the policy agent waits: another machine's link refused it`
+    : targetMachine !== null
+      ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
+      : gt`Waiting: another machine's link refused this answer`;
+  return (
+    <DeliveryLine>
+      {message}
+      {isInThisApp ? (
+        <>
+          {" · "}
+          <MailThreadLink
+            thread={wait.thread}
+            className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+          >
+            {threadTitle}
+            <ExternalLinkIcon aria-hidden className="size-3" />
+          </MailThreadLink>
+        </>
+      ) : null}
+      {" · "}
+      <Link
+        to="/settings/connections"
+        className="underline underline-offset-2 hover:text-foreground"
+      >
+        {gt`Connections`}
+      </Link>
+    </DeliveryLine>
   );
 }
 
@@ -271,6 +323,9 @@ function AgentDeliveryLine({
     case "thread":
       return null;
     case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return <LinkAccessWaitLine wait={delivery.waits} />;
+      }
       return now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
         <DeliveryLine>{gt`Goes to ${{ machine }} when it's back`}</DeliveryLine>
       );
@@ -312,6 +367,9 @@ function PolicyDeliveryLine({
     case "thread":
       return null;
     case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return <LinkAccessWaitLine wait={delivery.waits} forPolicyAgent />;
+      }
       return quietWhileWaiting || now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
         <DeliveryLine>{gt`Waiting for the policy thread`}</DeliveryLine>
       );

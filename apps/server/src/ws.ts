@@ -3362,7 +3362,6 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const intakeContext = yield* Effect.context<
         | IdentityRoster.IdentityRoster
         | Identity.SignatureCheck.SignatureCheck
-        | Identity.QuoteResolver.QuoteResolver
         | Identity.Overrides.Overrides
         | Digest.Digest
         | ServerEnvironment.ServerEnvironmentIdentity

@@ -38,7 +38,6 @@ import type {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   ScheduledTask,
-  ScheduledTaskId,
   ScheduledTaskThreadMode,
   ScheduledTaskSendMode,
   ScheduledTaskWebhookDeliverySummary,
@@ -82,6 +81,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ProviderInstanceId,
+  ScheduledTaskId,
   reportedScheduledRunStatus,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
@@ -112,6 +112,7 @@ import {
 } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
+import { randomUUID } from "../../lib/utils";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
@@ -2287,9 +2288,7 @@ function ScheduledTaskEditorForm({
       trimmedPrompt === liveTask.prompt;
     const createId =
       draft.editingId === null
-        ? (pendingCreateIdRef.current ??= ScheduledTaskId.make(
-            `scheduled-task:${crypto.randomUUID()}`,
-          ))
+        ? (pendingCreateIdRef.current ??= ScheduledTaskId.make(`scheduled-task:${randomUUID()}`))
         : null;
     const input: UpsertScheduledTaskCommandInput = {
       ...(draft.editingId

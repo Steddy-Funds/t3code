@@ -30,7 +30,7 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
         if (orchestrationCommandMock.handler !== null) {
           return (await orchestrationCommandMock.handler(command, value)) as never;
         }
-        return real(value);
+        return real(value as never);
       };
     },
   };
@@ -125,7 +125,7 @@ interface ProbeProps {
   loading?: boolean;
   draftTarget?: DraftId;
   promptRef?: { current: string };
-  composerHandle?: Pick<ChatComposerHandle, "resetCursorState"> | null;
+  composerRef?: { current: ChatComposerHandle | null };
 }
 
 function useProbeRequests({
@@ -134,14 +134,12 @@ function useProbeRequests({
   loading = false,
   draftTarget,
   promptRef: externalPromptRef,
-  composerHandle,
+  composerRef: externalComposerRef,
 }: ProbeProps) {
   const internalPromptRef = useRef("");
   const promptRef = externalPromptRef ?? internalPromptRef;
-  const composerRef = useRef<ChatComposerHandle | null>(
-    (composerHandle as ChatComposerHandle | null | undefined) ?? null,
-  );
-  composerRef.current = (composerHandle as ChatComposerHandle | null | undefined) ?? null;
+  const internalComposerRef = useRef<ChatComposerHandle | null>(null);
+  const composerRef = externalComposerRef ?? internalComposerRef;
   const requests = usePendingThreadRequests({
     environmentId,
     activeThreadId: projection.thread.id,
@@ -614,6 +612,9 @@ it("retries and sends unsigned question answers and approval feedback from live 
 
   const promptRef = { current: "Old feedback" };
   const resetCursorState = vi.fn();
+  const composerRef = {
+    current: { resetCursorState } as unknown as ChatComposerHandle,
+  };
   const threadDraft = { environmentId, threadId };
   try {
     await using _screen = await render(
@@ -621,13 +622,14 @@ it("retries and sends unsigned question answers and approval feedback from live 
         environmentId={environmentId}
         projection={projection}
         promptRef={promptRef}
-        composerHandle={{ resetCursorState }}
+        composerRef={composerRef}
       />,
     );
 
     await act(() => requests.onChangeActivePendingUserInputCustomAnswer("q1", "First answer"));
     await act(async () => {
-      await requests.onRespondToUserInput(questionReqId, { q1: "First answer" });
+      requests.onAdvanceActivePendingUserInput();
+      await Promise.resolve();
     });
     expect(requests.signingFailures[questionReqId]?.message).toBe("Keychain locked");
 

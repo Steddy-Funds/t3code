@@ -70,6 +70,7 @@ export function OpenMail({
   onBack,
   onAfterSend,
   onScopeChanged,
+  onUndone,
 }: {
   environmentId: EnvironmentId;
   mailId: MailId;
@@ -78,6 +79,7 @@ export function OpenMail({
   onBack?: (() => void) | undefined;
   onAfterSend?: (() => void) | undefined;
   onScopeChanged?: ((scope: MailScope) => void) | undefined;
+  onUndone?: ((mailId: MailId) => void) | undefined;
 }) {
   const { data, error, failure, refresh } = useEnvironmentQuery(
     mailboxEnvironment.mail({ environmentId, input: { mailId } }),
@@ -93,6 +95,7 @@ export function OpenMail({
         onBack={onBack}
         onAfterSend={onAfterSend}
         onScopeChanged={onScopeChanged}
+        onUndone={onUndone}
       />
     );
   }
@@ -281,6 +284,7 @@ function MailPage({
   onBack,
   onAfterSend,
   onScopeChanged,
+  onUndone,
 }: {
   environmentId: EnvironmentId;
   mail: MailDetail;
@@ -290,6 +294,7 @@ function MailPage({
   onBack?: (() => void) | undefined;
   onAfterSend?: (() => void) | undefined;
   onScopeChanged?: ((scope: MailScope) => void) | undefined;
+  onUndone?: ((mailId: MailId) => void) | undefined;
 }) {
   const dockWidth = useComposerDockWidthStore(({ width }) => width);
   const isSidebarVisible = useSidebarVisibility();
@@ -416,7 +421,7 @@ function MailPage({
             <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
             <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
               <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
-                <MailConversation control={control} machine={machine} />
+                <MailConversation control={control} machine={machine} onUndone={onUndone} />
               </div>
             </div>
             <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
@@ -427,7 +432,7 @@ function MailPage({
                 )}
               >
                 <MailboxAwayNotice />
-                {embedded || !isSidebarVisible ? <MailUndoNotice /> : null}
+                {embedded || !isSidebarVisible ? <MailUndoNotice onUndone={onUndone} /> : null}
                 <MailComposer control={control} />
               </div>
             </div>

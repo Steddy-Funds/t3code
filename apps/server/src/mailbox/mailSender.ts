@@ -3,6 +3,7 @@ import {
   type MailProjectIcon,
   type MailSender,
   type MailThreadRef,
+  nextMailboxParentThreadId,
   type Project,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -78,43 +79,15 @@ export const resolveRootThread = Effect.fn("mailSender.resolveRootThread")(funct
   const visited = new Set<ThreadId>();
   let currentId: ThreadId | null = threadId;
   let resolved: MailThreadRef = { environmentId, threadId };
-  let fallbackRootId: ThreadId | null = null;
 
   while (currentId !== null && !visited.has(currentId)) {
     visited.add(currentId);
     const shell: Effect.Success<ReturnType<typeof threads.getThreadShell>> = yield* threads
       .getThreadShell(currentId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (shell === null) {
-      if (fallbackRootId !== null && !visited.has(fallbackRootId)) {
-        currentId = fallbackRootId;
-        fallbackRootId = null;
-        continue;
-      }
-      break;
-    }
+    if (shell === null || shell.deletedAt != null) break;
     resolved = { environmentId, threadId: shell.id, title: shell.title };
-    const parentId: ThreadId | null = shell.lineage?.parentThreadId ?? null;
-    const declaredRootId: ThreadId | null = shell.lineage?.rootThreadId ?? null;
-    if (parentId !== null && !visited.has(parentId)) {
-      fallbackRootId =
-        declaredRootId !== null && declaredRootId !== parentId && !visited.has(declaredRootId)
-          ? declaredRootId
-          : null;
-      currentId = parentId;
-      continue;
-    }
-    if (
-      parentId === null &&
-      declaredRootId !== null &&
-      declaredRootId !== shell.id &&
-      !visited.has(declaredRootId)
-    ) {
-      currentId = declaredRootId;
-      fallbackRootId = null;
-      continue;
-    }
-    break;
+    currentId = nextMailboxParentThreadId(shell.lineage);
   }
 
   return resolved;
@@ -128,43 +101,22 @@ export const isThreadAncestor = Effect.fn("mailSender.isThreadAncestor")(functio
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const visited = new Set<ThreadId>();
   let currentId: ThreadId | null = descendantId;
-  let fallbackRootId: ThreadId | null = null;
 
   while (currentId !== null && !visited.has(currentId)) {
     visited.add(currentId);
     const shell: Effect.Success<ReturnType<typeof threads.getThreadShell>> = yield* threads
       .getThreadShell(currentId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (shell === null) {
-      if (fallbackRootId !== null && !visited.has(fallbackRootId)) {
-        currentId = fallbackRootId;
-        fallbackRootId = null;
-        continue;
-      }
-      break;
+    if (shell === null || shell.deletedAt != null) break;
+    const parentId = nextMailboxParentThreadId(shell.lineage);
+    if (parentId === null) break;
+    if (parentId === ancestorId) {
+      const ancestorShell = yield* threads
+        .getThreadShell(ancestorId)
+        .pipe(Effect.orElseSucceed(() => null));
+      return ancestorShell !== null && ancestorShell.deletedAt == null;
     }
-    const parentId: ThreadId | null = shell.lineage?.parentThreadId ?? null;
-    const declaredRootId: ThreadId | null = shell.lineage?.rootThreadId ?? null;
-    if (parentId === ancestorId || declaredRootId === ancestorId) return true;
-    if (parentId !== null && !visited.has(parentId)) {
-      fallbackRootId =
-        declaredRootId !== null && declaredRootId !== parentId && !visited.has(declaredRootId)
-          ? declaredRootId
-          : null;
-      currentId = parentId;
-      continue;
-    }
-    if (
-      parentId === null &&
-      declaredRootId !== null &&
-      declaredRootId !== shell.id &&
-      !visited.has(declaredRootId)
-    ) {
-      currentId = declaredRootId;
-      fallbackRootId = null;
-      continue;
-    }
-    break;
+    currentId = parentId;
   }
 
   return false;

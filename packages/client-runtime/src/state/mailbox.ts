@@ -185,6 +185,7 @@ export interface RootThreadMailboxSummary {
   readonly openCount: number;
   readonly incomingCount: number;
   readonly latestAt: string;
+  readonly latestMailId: MailId;
 }
 
 export function rootThreadsWithPendingMail(
@@ -197,6 +198,7 @@ export function rootThreadsWithPendingMail(
       openCount: number;
       incomingCount: number;
       latestAt: string;
+      latestMailId: MailId;
     }
   >();
   for (const mail of threadMails) {
@@ -212,6 +214,7 @@ export function rootThreadsWithPendingMail(
         openCount: mail.status.state === "open" ? 1 : 0,
         incomingCount: mail.status.state === "incoming" ? 1 : 0,
         latestAt: time,
+        latestMailId: mail.id,
       });
       continue;
     }
@@ -220,7 +223,10 @@ export function rootThreadsWithPendingMail(
     }
     if (mail.status.state === "open") existing.openCount += 1;
     else existing.incomingCount += 1;
-    if (time.localeCompare(existing.latestAt) > 0) existing.latestAt = time;
+    if (time.localeCompare(existing.latestAt) > 0) {
+      existing.latestAt = time;
+      existing.latestMailId = mail.id;
+    }
   }
   return [...groups.values()].sort((left, right) => right.latestAt.localeCompare(left.latestAt));
 }

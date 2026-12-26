@@ -33,8 +33,8 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects, useThreadShell } from "../../state/entities";
-import { useThreadWaitingMailCount } from "../../state/mailbox";
+import { useProjects } from "../../state/entities";
+import { useMailboxRootThreadRef, useThreadWaitingMailCount } from "../../state/mailbox";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { threadEnvironment } from "../../state/threads";
@@ -515,11 +515,8 @@ export const ChatHeader = memo(function ChatHeader({
 
 function ThreadMailboxHeaderButton({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
-  const shell = useThreadShell(threadRef);
-  const isRoot =
-    shell === null ||
-    shell.lineage.parentThreadId === null ||
-    shell.lineage.rootThreadId === threadRef.threadId;
+  const rootRef = useMailboxRootThreadRef(threadRef);
+  const isRoot = rootRef.threadId === threadRef.threadId;
   const waitingCount = useThreadWaitingMailCount(isRoot ? threadRef : null);
   const threadKey = scopedThreadKey(threadRef);
   const isMailboxActive = useRightPanelStore((state) => {

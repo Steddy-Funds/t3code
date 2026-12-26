@@ -13,7 +13,8 @@ export function useMailThread({ environmentId, threadId, title }: MailThreadRef)
   const ref = scopeThreadRef(environmentId, threadId);
   const shell = useThreadShell(ref);
   const isInThisApp = useEnvironment(environmentId) !== null;
-  return { ref, title: shell?.title ?? title ?? gt`Thread`, isInThisApp };
+  const isLiveThread = isInThisApp && shell !== null && shell.deletedAt == null;
+  return { ref, title: shell?.title ?? title ?? gt`Thread`, isInThisApp, isLiveThread };
 }
 
 export function MailThreadLink({

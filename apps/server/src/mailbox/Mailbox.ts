@@ -332,6 +332,12 @@ const make = Effect.gen(function* () {
         now,
       );
       yield* store.event(mailId, "escalated", now);
+      yield* outbox.updateScope({
+        mailId,
+        scope: "global",
+        escalation,
+        escalationDeliveredAt: now,
+      });
       return { scope: "global" as const, changed: true, escalation };
     }
     if (record.rootThread === null) {
@@ -342,6 +348,12 @@ const make = Effect.gen(function* () {
     }
     yield* store.update(record, { scope: "thread", escalation: null }, now);
     yield* store.event(mailId, "demoted", now);
+    yield* outbox.updateScope({
+      mailId,
+      scope: "thread",
+      escalation: null,
+      escalationDeliveredAt: null,
+    });
     return { scope: "thread" as const, changed: true, escalation: null };
   }, store.change("mailbox.setScope"));
 

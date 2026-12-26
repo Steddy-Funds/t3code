@@ -173,26 +173,28 @@ function ThreadMailboxesSection({
 function ThreadMailboxJumpRow({ entry }: { entry: RootThreadMailboxSummary }) {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const { title, isInThisApp } = useMailThread(entry.rootThread);
+  const { title, isLiveThread } = useMailThread(entry.rootThread);
   const count = entry.openCount + entry.incomingCount;
   const rootRef = scopeThreadRef(entry.rootThread.environmentId, entry.rootThread.threadId);
   return (
     <button
       type="button"
-      disabled={!isInThisApp}
       onClick={() => {
-        if (!isInThisApp) return;
-        useRightPanelStore.getState().open(rootRef, "mailbox");
         if (isMobile) setOpenMobile(false);
+        if (isLiveThread) {
+          useRightPanelStore.getState().open(rootRef, "mailbox");
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(rootRef),
+          });
+          return;
+        }
         void navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(rootRef),
+          to: "/mailbox/$mailId",
+          params: { mailId: entry.latestMailId },
         });
       }}
-      className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
-        isInThisApp ? "cursor-pointer hover:bg-sidebar-row-hover" : "cursor-default opacity-60",
-      )}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
     >
       <InboxIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground/90">{title}</span>

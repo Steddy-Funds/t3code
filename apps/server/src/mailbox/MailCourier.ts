@@ -141,6 +141,58 @@ const make = Effect.gen(function* () {
           if (went !== "next_message") break;
         }
       }
+      const pendingEscalations = yield* store
+        .escalationsToSend(mailbox)
+        .pipe(store.read("courier.escalationsToSend"));
+      for (const mail of pendingEscalations) {
+        const went = yield* Effect.gen(function* () {
+          const current = yield* store.mail(mail.id).pipe(store.read("courier.escalationMail"));
+          if (
+            current === null ||
+            current.lostAt !== null ||
+            current.closing !== null ||
+            current.deliveredAt === null ||
+            current.scope !== "global" ||
+            current.escalation === null ||
+            current.escalationDeliveredAt !== null
+          ) {
+            return "next" as const;
+          }
+          const result = yield* carrier.escalate({
+            mailId: current.id,
+            key: current.key,
+            ...(current.escalation.reason === undefined
+              ? {}
+              : { reason: current.escalation.reason }),
+          });
+          yield* store
+            .escalationDelivered(current.id, result.escalation ?? current.escalation, yield* nowIso)
+            .pipe(store.change("courier.escalationDelivered"));
+          return "next" as const;
+        }).pipe(
+          Effect.catchTags({
+            MailRefusedError: ({ refused }) => {
+              switch (refused) {
+                case "mail_not_found":
+                  return lost(mailbox, [mail.id]).pipe(Effect.as("next" as const));
+                case "mail_closed":
+                  return Effect.flatMap(nowIso, (closedAt) =>
+                    store
+                      .escalationDelivered(mail.id, mail.escalation, closedAt)
+                      .pipe(store.change("courier.escalationClosed"), Effect.as("next" as const)),
+                  );
+                default:
+                  return Effect.logWarning("the mailbox can't take this escalation", {
+                    mailId: mail.id,
+                    refused,
+                  }).pipe(Effect.as("too_old" as const));
+              }
+            },
+          }),
+          (escalating) => store.alone(mail.id, escalating),
+        );
+        if (went === "too_old") isTooOld = true;
+      }
       const arrivals = yield* store.arrivals(mailbox).pipe(store.read("courier.arrivals"));
       for (const some of Arr.chunksOf(arrivals, ASKS_PER_REQUEST)) {
         yield* carrier.answers({ asks: [], arrivals: some, waitSeconds: 0 });

@@ -1,3 +1,4 @@
+import type { MailId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { Undo2Icon } from "lucide-react";
 
@@ -5,10 +6,14 @@ import { Button } from "../ui/button";
 import { useNewestHeldMail } from "./mailSend";
 import { useUndoMail } from "./useUndoMail";
 
-export function MailUndoNotice() {
+export function MailUndoNotice({
+  onUndone,
+}: {
+  onUndone?: ((mailId: MailId) => void) | undefined;
+}) {
   const gt = useGT();
   const held = useNewestHeldMail();
-  const { undoing, undo } = useUndoMail();
+  const { undoing, undo } = useUndoMail({ onUndone });
   if (held === null) return null;
   const said = held.reply?.action?.label ?? held.reply?.text.trim();
   return (

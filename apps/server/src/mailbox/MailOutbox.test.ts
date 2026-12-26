@@ -498,6 +498,9 @@ describe("root-thread mailbox lineage and escalation", () => {
   const rootId = ThreadId.make("thread-root");
   const childId = ThreadId.make("thread-child");
   const grandchildId = ThreadId.make("thread-grandchild");
+  const forkId = ThreadId.make("thread-fork");
+  const forkChildId = ThreadId.make("thread-fork-child");
+  const forkSideChatId = ThreadId.make("thread-fork-side-chat");
   const unrelatedId = ThreadId.make("thread-unrelated");
   const missingParentId = ThreadId.make("thread-missing-parent");
   const cycleA = ThreadId.make("thread-cycle-a");
@@ -508,18 +511,29 @@ describe("root-thread mailbox lineage and escalation", () => {
     title: string,
     parentThreadId: ThreadId | null,
     rootThreadId: ThreadId,
+    options?: {
+      readonly relationshipToParent?: "subagent" | "fork" | null;
+      readonly sideChat?: true;
+      readonly deletedAt?: string | null;
+    },
   ) => ({
     id,
     title,
     projectId: ProjectId.make("project-1"),
     modelSelection: { model: "claude-opus-5-6" },
-    deletedAt: null,
+    deletedAt: options?.deletedAt ?? null,
     archivedAt: null,
     pendingRuntimeRequest: null,
     lineage: {
       rootThreadId,
       parentThreadId,
-      relationshipToParent: parentThreadId === null ? null : ("subagent" as const),
+      relationshipToParent:
+        options?.relationshipToParent !== undefined
+          ? options.relationshipToParent
+          : parentThreadId === null
+            ? null
+            : ("subagent" as const),
+      ...(options?.sideChat === true ? { sideChat: true as const } : {}),
     },
   });
 
@@ -528,6 +542,15 @@ describe("root-thread mailbox lineage and escalation", () => {
       [rootId, shellOf(rootId, "Checkout refactor", null, rootId)],
       [childId, shellOf(childId, "Worker coordinator", rootId, rootId)],
       [grandchildId, shellOf(grandchildId, "Parser subagent", childId, rootId)],
+      [forkId, shellOf(forkId, "Checkout fork", rootId, rootId, { relationshipToParent: "fork" })],
+      [forkChildId, shellOf(forkChildId, "Fork subagent", forkId, rootId)],
+      [
+        forkSideChatId,
+        shellOf(forkSideChatId, "Fork side chat", forkId, rootId, {
+          relationshipToParent: "fork",
+          sideChat: true,
+        }),
+      ],
       [unrelatedId, shellOf(unrelatedId, "Unrelated thread", null, unrelatedId)],
       [cycleA, shellOf(cycleA, "Cycle A", cycleB, cycleA)],
       [cycleB, shellOf(cycleB, "Cycle B", cycleA, cycleA)],
@@ -626,8 +649,8 @@ describe("root-thread mailbox lineage and escalation", () => {
           caller: { origin: "internal", threadId: orphanChildId },
           draft: { ...picksAColour, scope: "thread" },
         });
-        assert.strictEqual(fallbackSent.rootThread?.threadId, rootId);
-        assert.strictEqual(fallbackSent.rootThread?.title, "Checkout refactor");
+        assert.strictEqual(fallbackSent.rootThread?.threadId, orphanChildId);
+        assert.strictEqual(fallbackSent.rootThread?.title, "Orphan child");
 
         const cycleSent = yield* outbox.send({
           caller: { origin: "internal", threadId: cycleA },
@@ -689,13 +712,166 @@ describe("root-thread mailbox lineage and escalation", () => {
         assert.strictEqual(escalated.escalated, true);
         assert.strictEqual(escalated.mail.scope, "global");
 
+        yield* until(
+          Effect.sync(() => store.stuckReason(environmentId)),
+          (reason) => reason !== null,
+        );
         laptop.wire.state = "up";
         yield* setTime("12:00:00");
+        yield* TestClock.adjust("2 seconds");
         yield* until(outbox.read({ caller: grandchild, mailId: sent.id }), isState("open"));
         const snap = yield* untilMailIs(desk.mailbox, "open", sent.id);
         assert.strictEqual(snap.mails.length, 1);
         assert.strictEqual(snap.mails[0]?.escalation?.reason, "Urgent update");
         assert.deepStrictEqual(snap.threadMails, []);
+      }),
+    ),
+  );
+
+  it.effect(
+    "treats a non-side-chat fork as its own mailbox root and blocks the source thread from escalating its mail",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { threads } = makeLineageThreads();
+          const here = yield* senderMachine({ threads });
+          const { outbox, mailbox, until } = yield* here.start;
+          const root = { origin: "internal", threadId: rootId } as const;
+          const fork = { origin: "internal", threadId: forkId } as const;
+          const forkChild = { origin: "internal", threadId: forkChildId } as const;
+          const forkSideChat = { origin: "internal", threadId: forkSideChatId } as const;
+
+          const fromFork = yield* outbox.send({
+            caller: fork,
+            draft: { ...picksAColour, scope: "thread", title: "Fork direct question" },
+          });
+          assert.strictEqual(fromFork.rootThread?.threadId, forkId);
+          assert.strictEqual(fromFork.rootThread?.title, "Checkout fork");
+
+          const fromForkChild = yield* outbox.send({
+            caller: forkChild,
+            draft: { ...picksAColour, scope: "thread", title: "Fork child question" },
+          });
+          assert.strictEqual(fromForkChild.rootThread?.threadId, forkId);
+
+          const fromForkSideChat = yield* outbox.send({
+            caller: forkSideChat,
+            draft: { ...picksAColour, scope: "thread", title: "Fork side chat question" },
+          });
+          assert.strictEqual(fromForkSideChat.rootThread?.threadId, forkId);
+
+          yield* until(
+            outbox.read({ caller: forkChild, mailId: fromForkChild.id }),
+            isState("open"),
+          );
+
+          const sourceEscalateFork = yield* outbox
+            .escalate({ caller: root, mailId: fromFork.id, reason: "Source takeover" })
+            .pipe(Effect.flip);
+          assert.strictEqual(sourceEscalateFork._tag, "MailNotFoundError");
+
+          const sourceEscalateChild = yield* outbox
+            .escalate({ caller: root, mailId: fromForkChild.id, reason: "Source takeover" })
+            .pipe(Effect.flip);
+          assert.strictEqual(sourceEscalateChild._tag, "MailNotFoundError");
+
+          const forkEscalateChild = yield* outbox.escalate({
+            caller: fork,
+            mailId: fromForkChild.id,
+            reason: "Fork owns child",
+          });
+          assert.strictEqual(forkEscalateChild.escalated, true);
+          assert.strictEqual(forkEscalateChild.mail.scope, "global");
+          const snap = yield* untilMailIs(mailbox, "open", fromForkChild.id);
+          assert.strictEqual(snap.mails[0]?.rootThread?.threadId, forkId);
+        }),
+      ),
+  );
+
+  it.effect(
+    "queues escalation for an already-delivered mail while the linked mailbox is offline and delivers it on reconnect",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const desk = yield* serveMailbox();
+          const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+          const { threads } = makeLineageThreads();
+          const laptop = yield* senderMachine({ mailboxIs: environmentId, threads });
+          yield* linkTo(laptop.links, desk.peer);
+          const { outbox, store, until } = yield* laptop.start;
+          const grandchild = { origin: "internal", threadId: grandchildId } as const;
+
+          const sent = yield* outbox.send({
+            caller: grandchild,
+            draft: { ...picksAColour, scope: "thread", title: "Offline escalate me" },
+          });
+          yield* until(outbox.read({ caller: grandchild, mailId: sent.id }), isState("open"));
+          yield* snapshotWhere(desk.mailbox, ({ threadMails }) =>
+            (threadMails ?? []).some((mail) => mail.id === sent.id && mail.status.state === "open"),
+          );
+
+          laptop.wire.state = "down";
+          const escalated = yield* outbox.escalate({
+            caller: grandchild,
+            mailId: sent.id,
+            reason: "Blocks deploy",
+          });
+          assert.strictEqual(escalated.escalated, true);
+          assert.strictEqual(escalated.mail.scope, "global");
+          assert.strictEqual(escalated.mail.escalation?.reason, "Blocks deploy");
+
+          yield* until(store.stuck.pipe(store.read("test")), (all) =>
+            all.some((entry) => entry.mailbox === environmentId && entry.count > 0),
+          );
+
+          laptop.wire.state = "up";
+          yield* TestClock.adjust("2 seconds");
+          const globalSnap = yield* untilMailIs(desk.mailbox, "open", sent.id);
+          assert.strictEqual(globalSnap.mails.length, 1);
+          assert.deepStrictEqual(globalSnap.counts, { open: 1, incoming: 0 });
+          assert.deepStrictEqual(globalSnap.threadMails, []);
+          assert.strictEqual(globalSnap.mails[0]?.escalation?.reason, "Blocks deploy");
+          yield* until(
+            Effect.sync(() => store.stuckReason(environmentId)),
+            (reason) => reason === null,
+          );
+        }),
+      ),
+  );
+
+  it.effect("syncs single-machine user setScope changes back to the sender outbox", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { threads } = makeLineageThreads();
+        const here = yield* senderMachine({ threads });
+        const { outbox, mailbox, until } = yield* here.start;
+        const grandchild = { origin: "internal", threadId: grandchildId } as const;
+
+        const sent = yield* outbox.send({
+          caller: grandchild,
+          draft: { ...picksAColour, scope: "thread", title: "User scope sync" },
+        });
+        yield* until(outbox.read({ caller: grandchild, mailId: sent.id }), isState("open"));
+        yield* snapshotWhere(mailbox, ({ threadMails }) =>
+          (threadMails ?? []).some((mail) => mail.id === sent.id && mail.status.state === "open"),
+        );
+
+        yield* mailbox.setScope({
+          mailId: sent.id,
+          scope: "global",
+          reason: "Handle in main queue",
+        });
+        const promotedRead = yield* outbox.read({ caller: grandchild, mailId: sent.id });
+        assert.strictEqual(promotedRead.scope, "global");
+        assert.strictEqual(promotedRead.escalation?.by, "user");
+        assert.strictEqual(promotedRead.escalation?.reason, "Handle in main queue");
+        const promotedList = yield* outbox.list({ caller: grandchild });
+        assert.strictEqual(promotedList.find(({ id }) => id === sent.id)?.scope, "global");
+
+        yield* mailbox.setScope({ mailId: sent.id, scope: "thread" });
+        const demotedRead = yield* outbox.read({ caller: grandchild, mailId: sent.id });
+        assert.strictEqual(demotedRead.scope, "thread");
+        assert.isUndefined(demotedRead.escalation);
       }),
     ),
   );

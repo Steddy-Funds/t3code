@@ -192,6 +192,7 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  onAddMailbox?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -204,6 +205,7 @@ export interface RightPanelTabsProps {
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
+  mailboxAvailable?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -232,6 +234,7 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   subagents: msg("This thread has no subagents yet."),
   sideChat: msg("Side chats start after the first message."),
+  mailbox: msg("Available from a thread."),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -259,6 +262,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   device: msg("Available from a thread."),
   subagents: msg("No subagents in this thread yet."),
   sideChat: msg("Available after the first message."),
+  mailbox: msg("Available from a thread."),
 } as const;
 
 type TabContextMenuAction =
@@ -386,6 +390,7 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  onAddMailbox?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -396,6 +401,7 @@ function RightPanelEmptyState(props: {
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  mailboxAvailable: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -488,6 +494,18 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
+    ...(props.onAddMailbox
+      ? [
+          {
+            label: msg({ context: "mailbox" })`Mail`,
+            icon: InboxIcon,
+            shortcut: "I",
+            available: props.mailboxAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.mailbox),
+            onClick: props.onAddMailbox,
+          },
+        ]
+      : []),
   ] as const;
 
   type SurfaceAction = (typeof actions)[number];
@@ -577,7 +595,7 @@ function RightPanelEmptyState(props: {
           {actions.map((action) =>
             action.available ? (
               <div
-                key={action.label}
+                key={action.shortcut}
                 className="group relative"
                 onMouseEnter={() => setHighlight(availableActions.indexOf(action))}
                 onMouseLeave={() =>
@@ -639,7 +657,7 @@ function RightPanelEmptyState(props: {
               </div>
             ) : (
               <DisabledReasonTooltip
-                key={action.label}
+                key={action.shortcut}
                 reason={action.disabledReason}
                 trigger={
                   <div
@@ -1481,6 +1499,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddMailbox
+      ? [
+          {
+            label: msg({ context: "mailbox" })`Mail`,
+            icon: InboxIcon,
+            shortcut: "I",
+            available: props.mailboxAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.mailbox),
+            onClick: props.onAddMailbox,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1935,7 +1965,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       }
                       return (
                         <SurfaceMenuItem
-                          key={action.label}
+                          key={action.shortcut}
                           available={action.available}
                           disabledReason={action.disabledReason}
                           shortcut={action.shortcut}
@@ -2027,6 +2057,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
+            onAddMailbox={props.onAddMailbox}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -2037,6 +2068,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            mailboxAvailable={props.mailboxAvailable === true}
           />
         ) : (
           props.children

@@ -7,7 +7,7 @@ import { CornerLeftUpIcon, InboxIcon, PauseIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useThreadWaitingMailCount } from "../../state/mailbox";
+import { useMailboxRootThreadRef, useThreadWaitingMailCount } from "../../state/mailbox";
 import { useThreadLiveSiteLines } from "../../state/servedSites";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import type { SidebarThreadSummary } from "../../types";
@@ -71,8 +71,9 @@ const ThreadMailboxMark: RowMark = ({ thread }) => {
   const gt = useGT();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isRoot = thread.lineage.parentThreadId === null;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const rootRef = useMailboxRootThreadRef(threadRef);
+  const isRoot = rootRef.threadId === thread.id;
   const waiting = useThreadWaitingMailCount(isRoot ? threadRef : null);
   if (!isRoot || waiting === 0) return null;
   return (

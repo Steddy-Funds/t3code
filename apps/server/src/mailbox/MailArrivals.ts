@@ -155,9 +155,10 @@ const make = Effect.gen(function* () {
         existing.standing.state !== "held" &&
         existing.standing.state !== "closed" &&
         existing.scope === "thread" &&
-        (draft.scope ?? "global") === "global"
+        (draft.scope ?? "global") === "global" &&
+        envelope.escalation !== undefined
       ) {
-        const escalation = envelope.escalation ?? { at: now, by: "agent" as const };
+        const escalation = envelope.escalation;
         const nextQueuedAt = existing.standing.state === "open" ? now : existing.queuedAt;
         yield* store.update(
           existing,

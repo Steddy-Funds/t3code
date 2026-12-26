@@ -1,12 +1,17 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
+import { mailQueue, threadMailQueue, threadMailsOf } from "@t3tools/client-runtime/state/mailbox";
 import type { MailId } from "@t3tools/contracts";
 import { Navigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
 
 import { environmentCatalog } from "~/connection/catalog";
-import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
+import {
+  mailboxEnvironment,
+  type MailboxState,
+  useMailboxState,
+  useRootThreadsWithPendingMail,
+} from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import {
@@ -28,6 +33,7 @@ import { OpenMail } from "./OpenMail";
 
 export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
+  const rootThreads = useRootThreadsWithPendingMail();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
   const showingAnswered = useShowingAnsweredMail();
@@ -41,17 +47,29 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   }
   const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
+    const threadMails = threadMailsOf(mailbox.view);
+    const matchedThreadMail = threadMails.find(({ id }) => id === mailId);
+    const activeQueue =
+      matchedThreadMail?.rootThread !== undefined
+        ? threadMailQueue(threadMails, matchedThreadMail.rootThread)
+        : queue;
     return (
-      <OpenMail key={mailId} environmentId={mailbox.environmentId} mailId={mailId} queue={queue} />
+      <OpenMail
+        key={mailId}
+        environmentId={mailbox.environmentId}
+        mailId={mailId}
+        queue={activeQueue}
+      />
     );
   }
   const newest = queue.find(({ id }) => !held.has(id));
   if (newest !== undefined && !isMobile) {
     return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
   }
+  const hasThreadMail = rootThreads.length > 0;
   return (
     <MailboxShell>
-      {newest === undefined && (isSidebarVisible || !showingAnswered) ? (
+      {newest === undefined && (isSidebarVisible || (!showingAnswered && !hasThreadMail)) ? (
         <NoMail showAnswered={!isSidebarVisible} />
       ) : (
         <MailQueue />

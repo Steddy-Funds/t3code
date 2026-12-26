@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   chosenMailbox,
   createMailboxEnvironmentAtoms,
@@ -12,7 +16,12 @@ import {
   threadMailsOf,
   threadWaitingMailCount,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId, MailSummary, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type MailSummary,
+  resolveMailboxRootFromLookup,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 
@@ -20,6 +29,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentPresentations } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
+import { environmentThreadShells } from "./threads";
 
 export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRuntime);
 
@@ -155,6 +165,23 @@ const ZERO_COUNT_ATOM = Atom.make<number>(0).pipe(
   Atom.withLabel("web-mailbox:thread-waiting:zero"),
 );
 
+const mailboxRootThreadRefAtomFamily = Atom.family((threadKey: string) => {
+  const ref = parseScopedThreadKey(threadKey);
+  return Atom.make((get): ScopedThreadRef | null => {
+    if (ref === null) return null;
+    const resolved = resolveMailboxRootFromLookup(ref.threadId, (id) =>
+      get(environmentThreadShells.quietThreadShellAtom(scopeThreadRef(ref.environmentId, id))),
+    );
+    return scopeThreadRef(ref.environmentId, resolved?.id ?? ref.threadId);
+  }).pipe(
+    Atom.withEquality<ScopedThreadRef | null>(
+      (left, right) =>
+        left?.environmentId === right?.environmentId && left?.threadId === right?.threadId,
+    ),
+    Atom.withLabel(`web-mailbox:root-thread-ref:${threadKey}`),
+  );
+});
+
 const rootThreadsWithPendingMailAtom = Atom.make((get): ReadonlyArray<RootThreadMailboxSummary> => {
   const mailbox = get(mailboxStateAtom);
   if (mailbox.state !== "ready") return NO_ROOT_THREADS_WITH_MAIL;
@@ -162,6 +189,9 @@ const rootThreadsWithPendingMailAtom = Atom.make((get): ReadonlyArray<RootThread
 }).pipe(Atom.withLabel("web-mailbox:root-threads-with-mail"));
 
 export const useMailboxState = () => useAtomValue(mailboxStateAtom);
+
+export const useMailboxRootThreadRef = (threadRef: ScopedThreadRef): ScopedThreadRef =>
+  useAtomValue(mailboxRootThreadRefAtomFamily(scopedThreadKey(threadRef))) ?? threadRef;
 
 export const useWaitingMailCount = () => useAtomValue(waitingMailCountAtom);
 

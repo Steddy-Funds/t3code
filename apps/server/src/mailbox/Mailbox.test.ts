@@ -753,4 +753,37 @@ describe("root-thread mailbox scope and escalation", () => {
       assert.strictEqual(closedScope._tag, "MailAlreadyClosedError");
     }).pipe(Effect.provide(layerMachine)),
   );
+
+  it.effect(
+    "does not re-escalate a user-demoted global mail when its original delivery envelope is redelivered",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* started;
+        const demotedId = mailIdOf("user-demoted-global");
+        const originalEnvelope: MailEnvelope = {
+          ...envelopeOf(demotedId, { title: "Originally global mail", questions: [colour] }),
+          from: {
+            environmentId: rootEnvId,
+            machine: "Workstation",
+            origin: "internal",
+            thread: childThread,
+          },
+          rootThread,
+        };
+        yield* arrivals.deliver({ envelope: originalEnvelope, key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", demotedId);
+
+        const demoted = yield* mailbox.setScope({ mailId: demotedId, scope: "thread" });
+        assert.strictEqual(demoted.changed, true);
+        yield* untilThreadMailIs(mailbox, "open", demotedId);
+
+        yield* arrivals.deliver({ envelope: originalEnvelope, key, arrivedOver: overLink });
+        const detail = yield* mailbox.get({ mailId: demotedId });
+        assert.strictEqual(detail.scope, "thread");
+        assert.isUndefined(detail.escalation);
+        const snap = yield* untilThreadMailIs(mailbox, "open", demotedId);
+        assert.deepStrictEqual(snap.counts, { open: 0, incoming: 0 });
+        assert.deepStrictEqual(snap.mails, []);
+      }).pipe(Effect.provide(layerMachine)),
+  );
 });

@@ -499,7 +499,13 @@ const make = Effect.gen(function* () {
         escalation,
       };
       yield* store
-        .updateScope({ mailId, scope: "global", escalation, envelope })
+        .updateScope({
+          mailId,
+          scope: "global",
+          escalation,
+          escalationDeliveredAt: null,
+          envelope,
+        })
         .pipe(store.change("outbox.escalate"));
       return { scope: "global" as const, escalated: true, escalation };
     });
@@ -527,10 +533,8 @@ const make = Effect.gen(function* () {
               }
               return Effect.fail(new MailboxUnreachableError({ environmentId: mailbox }));
             },
-            MailboxAwayError: (cause) =>
-              deliveredAt === null
-                ? escalateLocal(mail).pipe(Effect.map((local) => ({ ...local, persisted: true })))
-                : Effect.fail(new MailboxUnreachableError({ environmentId: mailbox, cause })),
+            MailboxAwayError: () =>
+              escalateLocal(mail).pipe(Effect.map((local) => ({ ...local, persisted: true }))),
           }),
         );
     });
@@ -545,8 +549,14 @@ const make = Effect.gen(function* () {
       }
       const result = yield* atMailbox(mail);
       if (!("persisted" in result)) {
+        const now = yield* nowIso;
         yield* store
-          .updateScope({ mailId, scope: result.scope, escalation: result.escalation })
+          .updateScope({
+            mailId,
+            scope: result.scope,
+            escalation: result.escalation,
+            escalationDeliveredAt: result.escalation === null ? null : now,
+          })
           .pipe(store.change("outbox.escalate"));
       }
       return result.escalated;

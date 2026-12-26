@@ -192,6 +192,39 @@ describe("add surface launcher", () => {
     });
     await expect.element(menu).not.toBeInTheDocument();
   });
+
+  it("offers Mail in the right-panel Add menu and empty launcher with shortcut I", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onAddMailbox = vi.fn();
+    await using screen = await render(
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        onAddMailbox={onAddMailbox}
+        mailboxAvailable
+        open
+        surfaces={[]}
+        activeSurfaceId={null}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+
+    const launcherButton = screen.getByRole("button", { name: /^Mail\b/u });
+    await expect.element(launcherButton).toBeVisible();
+    await launcherButton.click();
+    expect(onAddMailbox).toHaveBeenCalledTimes(1);
+
+    expect(await pressModT()).toBe(true);
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    await expect.element(menu.getByRole("menuitem", { name: /^Mail\b/u })).toBeVisible();
+    await userEvent.keyboard("i");
+    await vi.waitFor(() => {
+      expect(onAddMailbox).toHaveBeenCalledTimes(2);
+    });
+    await expect.element(menu).not.toBeInTheDocument();
+  });
 });
 
 describe("preview file tab context menu", () => {

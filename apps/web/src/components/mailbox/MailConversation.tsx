@@ -2,7 +2,7 @@ import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-r
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { MailFile } from "@t3tools/contracts";
+import type { MailFile, MailId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -31,9 +31,11 @@ export const showNewestMailMessage = () =>
 export function MailConversation({
   control,
   machine,
+  onUndone,
 }: {
   control: MailReplyControl;
   machine: string;
+  onUndone?: ((mailId: MailId) => void) | undefined;
 }) {
   const gt = useGT();
   const [, ...later] = control.messages;
@@ -55,6 +57,7 @@ export function MailConversation({
               message={message}
               machine={machine}
               canUndo={message === newestOfUser}
+              onUndone={onUndone}
             />
           )}
         </li>
@@ -88,14 +91,16 @@ function UserMessage({
   message,
   machine,
   canUndo,
+  onUndone,
 }: {
   control: MailReplyControl;
   message: UserMailMessage;
   machine: string;
   canUndo: boolean;
+  onUndone?: ((mailId: MailId) => void) | undefined;
 }) {
   const gt = useGT();
-  const { undoing, undo } = useUndoMail();
+  const { undoing, undo } = useUndoMail({ onUndone });
   const { mailRef, messages } = control;
   const { action, answers, comments, text } = message.reply;
   const files = filesWithoutMarkedCopies(message.reply);

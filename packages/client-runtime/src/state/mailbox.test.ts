@@ -182,8 +182,20 @@ describe("root-thread mailbox selectors", () => {
     expect(isEscalatedMail(threadOpenA)).toBe(false);
 
     expect(rootThreadsWithPendingMail([threadIncomingA, threadOpenA, threadOpenB])).toEqual([
-      { rootThread: rootB, openCount: 1, incomingCount: 0, latestAt: "2026-12-25T11:40:00.000Z" },
-      { rootThread: rootA, openCount: 1, incomingCount: 1, latestAt: "2026-12-25T11:20:00.000Z" },
+      {
+        rootThread: rootB,
+        openCount: 1,
+        incomingCount: 0,
+        latestAt: "2026-12-25T11:40:00.000Z",
+        latestMailId: threadOpenB.id,
+      },
+      {
+        rootThread: rootA,
+        openCount: 1,
+        incomingCount: 1,
+        latestAt: "2026-12-25T11:20:00.000Z",
+        latestMailId: threadIncomingA.id,
+      },
     ]);
   });
 

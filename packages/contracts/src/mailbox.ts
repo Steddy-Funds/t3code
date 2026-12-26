@@ -1254,3 +1254,44 @@ export const MailRouteRefusal = Schema.Struct({
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;
+
+interface MailboxLineageLike {
+  readonly parentThreadId: ThreadId | null;
+  readonly relationshipToParent?: "subagent" | "fork" | null | undefined;
+  readonly sideChat?: boolean | undefined;
+}
+
+interface MailboxLineageThread {
+  readonly id: ThreadId;
+  readonly title?: string | undefined;
+  readonly deletedAt?: unknown | null | undefined;
+  readonly lineage?: MailboxLineageLike | null | undefined;
+}
+
+const isMailboxRootLineage = (lineage: MailboxLineageLike | null | undefined): boolean =>
+  lineage == null ||
+  lineage.parentThreadId === null ||
+  (lineage.relationshipToParent !== "subagent" && lineage.sideChat !== true);
+
+export const nextMailboxParentThreadId = (
+  lineage: MailboxLineageLike | null | undefined,
+): ThreadId | null => (isMailboxRootLineage(lineage) ? null : (lineage?.parentThreadId ?? null));
+
+export function resolveMailboxRootFromLookup<T extends MailboxLineageThread>(
+  threadId: ThreadId,
+  lookup: (id: ThreadId) => T | null,
+): T | null {
+  const visited = new Set<ThreadId>();
+  let currentId: ThreadId | null = threadId;
+  let resolved: T | null = null;
+
+  while (currentId !== null && !visited.has(currentId)) {
+    visited.add(currentId);
+    const thread = lookup(currentId);
+    if (thread === null || thread.deletedAt != null) break;
+    resolved = thread;
+    currentId = nextMailboxParentThreadId(thread.lineage);
+  }
+
+  return resolved;
+}

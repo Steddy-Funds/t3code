@@ -1,14 +1,25 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type MailIcons, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  type MailboxView,
+  type MailIcons,
+  mailToOpenNext,
+  mergeClosedMailPages,
+} from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailId, MailSummary, ScopedThreadRef } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, CircleCheckIcon } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
-import { useThreadShell } from "~/state/entities";
-import { mailboxEnvironment, useMailboxState, useThreadMailQueue } from "~/state/mailbox";
-import { useEnvironmentQuery } from "~/state/query";
+import {
+  mailboxEnvironment,
+  useMailboxRootThreadRef,
+  useMailboxState,
+  useThreadMailQueue,
+} from "~/state/mailbox";
 
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
@@ -20,12 +31,37 @@ import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail } from "./OpenMail";
 
-export function ThreadMailboxPanel({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const shell = useThreadShell(threadRef);
-  const rootThreadRef = scopeThreadRef(
-    threadRef.environmentId,
-    shell?.lineage.rootThreadId ?? threadRef.threadId,
+const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
+
+const threadClosedPageAtom = (
+  environmentId: EnvironmentId,
+  rootThread: ScopedThreadRef,
+  cursor: string | undefined,
+) =>
+  mailboxEnvironment.closed({
+    environmentId,
+    input:
+      cursor === undefined
+        ? { scope: "thread", rootThread }
+        : { scope: "thread", rootThread, cursor },
+  });
+
+const threadClosedMailPagesAtom = Atom.family((pagesKey: string) => {
+  const [environmentId, rootThread, cursors] = JSON.parse(pagesKey) as [
+    EnvironmentId,
+    ScopedThreadRef,
+    Array<string | null>,
+  ];
+  const pageAtoms = cursors.map((cursor) =>
+    threadClosedPageAtom(environmentId, rootThread, cursor ?? undefined),
   );
+  return Atom.make((get) => pageAtoms.map((atom) => get(atom))).pipe(
+    Atom.withLabel(`web-mailbox:thread-closed-pages:${pagesKey}`),
+  );
+});
+
+export function ThreadMailboxPanel({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const rootThreadRef = useMailboxRootThreadRef(threadRef);
   const rootKey = scopedThreadKey(rootThreadRef);
   const mailbox = useMailboxState();
   const queue = useThreadMailQueue(rootThreadRef);
@@ -82,6 +118,7 @@ export function ThreadMailboxPanel({ threadRef }: { threadRef: ScopedThreadRef }
         onBack={() => setSelectedMailId(null)}
         onAfterSend={advance}
         onScopeChanged={advance}
+        onUndone={setSelectedMailId}
       />
     );
   }
@@ -96,6 +133,7 @@ export function ThreadMailboxPanel({ threadRef }: { threadRef: ScopedThreadRef }
           {showingAnswered ? (
             <ThreadAnsweredList
               environmentId={mailbox.environmentId}
+              view={mailbox.view}
               rootThread={rootThreadRef}
               liveQueue={queue}
               onSelect={setSelectedMailId}
@@ -113,7 +151,7 @@ export function ThreadMailboxPanel({ threadRef }: { threadRef: ScopedThreadRef }
       </ScrollArea>
       <div className="flex shrink-0 flex-col gap-2 px-3 pb-3 empty:hidden">
         <MailboxAwayNotice />
-        <MailUndoNotice />
+        <MailUndoNotice onUndone={setSelectedMailId} />
       </div>
     </div>
   );
@@ -165,26 +203,73 @@ function ThreadWaitingList({
 
 function ThreadAnsweredList({
   environmentId,
+  view,
   rootThread,
   liveQueue,
   onSelect,
   onBack,
 }: {
   environmentId: EnvironmentId;
+  view: MailboxView;
   rootThread: ScopedThreadRef;
   liveQueue: ReadonlyArray<MailSummary>;
   onSelect: (mailId: MailId) => void;
   onBack: () => void;
 }) {
   const gt = useGT();
-  const { data, error, refresh } = useEnvironmentQuery(
-    mailboxEnvironment.closed({
-      environmentId,
-      input: { scope: "thread", rootThread },
-    }),
+  const registry = useContext(RegistryContext);
+  const pageKey = `${environmentId}:${scopedThreadKey(rootThread)}:${view.closedRevision}`;
+  const [pagination, setPagination] = useState<{
+    readonly key: string;
+    readonly cursors: ReadonlyArray<string | undefined>;
+  }>({ key: pageKey, cursors: INITIAL_CURSORS });
+  const cursors = pagination.key === pageKey ? pagination.cursors : INITIAL_CURSORS;
+  const results = useAtomValue(
+    threadClosedMailPagesAtom(
+      JSON.stringify([
+        environmentId,
+        { environmentId: rootThread.environmentId, threadId: rootThread.threadId },
+        cursors.map((cursor) => cursor ?? null),
+      ]),
+    ),
   );
+  const values = results.flatMap((result) => {
+    const page = AsyncResult.getOrElse(result, () => null);
+    return page === null ? [] : [page];
+  });
+  const merged = mergeClosedMailPages(values);
   const liveIds = new Set(liveQueue.map(({ id }) => id));
-  const mails = (data?.mails ?? []).filter(({ id }) => !liveIds.has(id));
+  const mails = merged.mails.filter(({ id }) => !liveIds.has(id));
+  const failedIndex = results.findIndex((result) => result._tag === "Failure" && !result.waiting);
+  const hasError = failedIndex !== -1;
+  const isWaiting = results.some((result) => result.waiting);
+  const last = results.at(-1);
+  const isLoadingFirst =
+    (values.length === 0 && !hasError && results.length > 0) ||
+    (mails.length === 0 && isWaiting && !hasError);
+  const isLoadingMore = results.length > 1 && last !== undefined && last.waiting;
+  const hasMore =
+    !hasError &&
+    values.length === results.length &&
+    values.length > 0 &&
+    merged.nextCursor !== null;
+
+  const loadNext = () => {
+    if (!hasMore || isLoadingMore || merged.nextCursor === null) return;
+    const nextCursor = merged.nextCursor;
+    setPagination((current) => {
+      const existing = current.key === pageKey ? current.cursors : INITIAL_CURSORS;
+      return existing.includes(nextCursor)
+        ? current
+        : { key: pageKey, cursors: [...existing, nextCursor] };
+    });
+  };
+
+  const retry = () => {
+    if (failedIndex === -1) return;
+    registry.refresh(threadClosedPageAtom(environmentId, rootThread, cursors[failedIndex]));
+  };
+
   return (
     <>
       <div className="mb-1 border-b border-border/60 pb-1">
@@ -198,13 +283,8 @@ function ThreadAnsweredList({
           <T>Back</T>
         </Button>
       </div>
-      {data === null && error === null ? (
-        <LoadingRows />
-      ) : error !== null ? (
-        <MailboxProblem title={<T>Answered mail unavailable</T>} onRetry={refresh}>
-          <T>The mailbox didn't answer.</T>
-        </MailboxProblem>
-      ) : mails.length === 0 ? (
+      {isLoadingFirst ? <LoadingRows /> : null}
+      {!isLoadingFirst && mails.length === 0 && !hasError ? (
         <Empty size="compact">
           <EmptyHeader>
             <EmptyTitle>
@@ -212,20 +292,45 @@ function ThreadAnsweredList({
             </EmptyTitle>
           </EmptyHeader>
         </Empty>
-      ) : (
+      ) : null}
+      {mails.length > 0 ? (
         <ul aria-label={gt`Answered thread mail`}>
           {mails.map((mail) => (
             <li key={mail.id}>
               <MailRow
                 mail={mail}
-                icon={mail.iconId === undefined ? null : data?.icons[mail.iconId]}
+                icon={
+                  mail.iconId === undefined
+                    ? null
+                    : (merged.icons[mail.iconId] ?? view.icons[mail.iconId])
+                }
                 isOpen={false}
                 onSelect={() => onSelect(mail.id)}
               />
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
+      {isLoadingMore ? <LoadingRows /> : null}
+      {hasError ? (
+        <Alert variant="error" size="compact" className="mt-1">
+          <AlertDescription>
+            <T>Answered mail couldn't be loaded.</T>
+          </AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={retry}>
+              <T>Retry</T>
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
+      {hasMore ? (
+        <div className="mt-1">
+          <Button size="compact" variant="ghost-muted" className="w-full" onClick={loadNext}>
+            <T>Show more</T>
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 }

@@ -44,6 +44,7 @@ const MailRow = Schema.Struct({
   scope: MailScope,
   rootThread: Schema.NullOr(Schema.fromJsonString(MailThreadRef)),
   escalation: Schema.NullOr(Schema.fromJsonString(MailEscalation)),
+  escalationDeliveredAt: Schema.NullOr(IsoDateTime),
   threadId: Schema.NullOr(ThreadId),
   sessionId: Schema.NullOr(AuthSessionId),
   client: Schema.NullOr(Schema.String),
@@ -169,8 +170,15 @@ export class OutboxStore extends Context.Service<
       readonly mailId: MailId;
       readonly scope: MailScope;
       readonly escalation: MailEscalation | null;
+      readonly escalationDeliveredAt?: IsoDateTime | null;
       readonly envelope?: MailEnvelope;
     }) => Rows<void>;
+    readonly escalationsToSend: (mailbox: EnvironmentId) => Rows<ReadonlyArray<OutgoingMail>>;
+    readonly escalationDelivered: (
+      mailId: MailId,
+      escalation: MailEscalation | null,
+      now: IsoDateTime,
+    ) => Rows<void>;
 
     readonly mailboxes: Rows<ReadonlyArray<EnvironmentId>>;
     readonly toSay: (mailbox: EnvironmentId) => Rows<ReadonlyArray<OutgoingSaid>>;
@@ -242,7 +250,8 @@ const make = Effect.gen(function* () {
       scope TEXT NOT NULL DEFAULT 'global',
       root_thread_id TEXT,
       root_thread_json TEXT,
-      escalation_json TEXT
+      escalation_json TEXT,
+      escalation_delivered_at TEXT
     )
   `;
   const outboxColumns = new Set(
@@ -261,6 +270,9 @@ const make = Effect.gen(function* () {
   }
   if (!outboxColumns.has("escalation_json")) {
     yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN escalation_json TEXT`;
+  }
+  if (!outboxColumns.has("escalation_delivered_at")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN escalation_delivered_at TEXT`;
   }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_caller ON mailbox_outbox (caller, sent_at)`;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_moved ON mailbox_outbox (mailbox, moved_at)`;
@@ -321,6 +333,7 @@ const make = Effect.gen(function* () {
   const mailColumns = sql.literal(`
     mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName",
     scope AS "scope", root_thread_json AS "rootThread", escalation_json AS "escalation",
+    escalation_delivered_at AS "escalationDeliveredAt",
     thread_id AS "threadId",
     session_id AS "sessionId", client AS "client", envelope_json AS "envelope", mail_key AS "key",
     attempted_at AS "attemptedAt", delivered_at AS "deliveredAt", lost_at AS "lostAt",
@@ -456,10 +469,11 @@ const make = Effect.gen(function* () {
       mailId,
       scope,
       escalation,
+      escalationDeliveredAt,
       envelope,
     }) {
       const escalationJson = escalation === null ? null : yield* jsonOf.escalation(escalation);
-      if (envelope === undefined) {
+      if (envelope === undefined && escalationDeliveredAt === undefined) {
         yield* sql`
           UPDATE mailbox_outbox
           SET scope = ${scope}, escalation_json = ${escalationJson}
@@ -467,13 +481,53 @@ const make = Effect.gen(function* () {
         `;
         return;
       }
+      if (envelope === undefined) {
+        yield* sql`
+          UPDATE mailbox_outbox
+          SET scope = ${scope}, escalation_json = ${escalationJson},
+            escalation_delivered_at = ${escalationDeliveredAt ?? null}
+          WHERE mail_id = ${mailId}
+        `;
+        return;
+      }
+      if (escalationDeliveredAt === undefined) {
+        yield* sql`
+          UPDATE mailbox_outbox
+          SET scope = ${scope}, escalation_json = ${escalationJson},
+            envelope_json = ${yield* jsonOf.envelope(envelope)}
+          WHERE mail_id = ${mailId}
+        `;
+        return;
+      }
       yield* sql`
         UPDATE mailbox_outbox
         SET scope = ${scope}, escalation_json = ${escalationJson},
+          escalation_delivered_at = ${escalationDeliveredAt},
           envelope_json = ${yield* jsonOf.envelope(envelope)}
         WHERE mail_id = ${mailId}
       `;
     }),
+    escalationsToSend: Effect.fn("OutboxStore.escalationsToSend")(function* (mailbox) {
+      return yield* sql`
+        SELECT ${mailColumns} FROM mailbox_outbox
+        WHERE mailbox = ${mailbox} AND delivered_at IS NOT NULL AND lost_at IS NULL
+          AND closing_json IS NULL AND scope = 'global'
+          AND escalation_json IS NOT NULL AND escalation_delivered_at IS NULL
+        ORDER BY moved_at, sent_at
+      `.pipe(Effect.flatMap(decodeMails));
+    }),
+    escalationDelivered: Effect.fn("OutboxStore.escalationDelivered")(
+      function* (mailId, escalation, now) {
+        const escalationJson = escalation === null ? null : yield* jsonOf.escalation(escalation);
+        yield* sql`
+        UPDATE mailbox_outbox
+        SET escalation_json = COALESCE(${escalationJson}, escalation_json),
+          escalation_delivered_at = ${now},
+          moved_at = ${now}
+        WHERE mail_id = ${mailId}
+      `;
+      },
+    ),
 
     mailboxes: sql`SELECT DISTINCT mailbox AS "mailbox" FROM mailbox_outbox`.pipe(
       Effect.flatMap(decodeMailboxes),
@@ -504,7 +558,12 @@ const make = Effect.gen(function* () {
         WHERE message_id = ${messageId}
       `;
       yield* sql`
-        UPDATE mailbox_outbox SET delivered_at = ${now}
+        UPDATE mailbox_outbox
+        SET delivered_at = ${now},
+          escalation_delivered_at = CASE
+            WHEN escalation_json IS NOT NULL THEN COALESCE(escalation_delivered_at, ${now})
+            ELSE escalation_delivered_at
+          END
         WHERE delivered_at IS NULL
           AND mail_id = (SELECT mail_id FROM mailbox_outbox_message WHERE message_id = ${messageId})
       `;
@@ -637,13 +696,22 @@ const make = Effect.gen(function* () {
       }>`
         SELECT mail.mailbox AS "mailbox", MAX(mail.mailbox_name) AS "mailboxName",
           COUNT(DISTINCT mail.mail_id) AS "count",
-          MIN(COALESCE(mail.lost_at, json_extract(said.message_json, '$.at'))) AS "since",
+          MIN(
+            COALESCE(
+              mail.lost_at,
+              json_extract(said.message_json, '$.at'),
+              json_extract(mail.escalation_json, '$.at')
+            )
+          ) AS "since",
           mail.lost_at IS NOT NULL AS "lost"
         FROM mailbox_outbox mail
         LEFT JOIN mailbox_outbox_message said ON said.mail_id = mail.mail_id AND ${unsaid}
         WHERE mail.lost_at IS NOT NULL
           OR (said.message_id IS NOT NULL
             AND (mail.delivered_at IS NOT NULL OR mail.closing_json IS NULL))
+          OR (mail.delivered_at IS NOT NULL AND mail.closing_json IS NULL
+            AND mail.scope = 'global' AND mail.escalation_json IS NOT NULL
+            AND mail.escalation_delivered_at IS NULL)
         GROUP BY mail.mailbox, mail.lost_at IS NOT NULL
       `;
       return rows.flatMap(({ mailbox, mailboxName, count, since, lost }): Array<MailStuck> => {

@@ -590,11 +590,14 @@ import {
   MailAddFileInput,
   MailAlreadyClosedError,
   MailAttachmentNotFoundError,
+  MailCannotScopeError,
   MailClosedInput,
   MailClosedPage,
   MailDelayInput,
   MailDetail,
   MailDoneInput,
+  MailForThreadInput,
+  MailForThreadResult,
   MailGuidelines,
   MailHasQuestionsError,
   MailHeldResult,
@@ -610,6 +613,8 @@ import {
   MailReplyRefusedError,
   MailSaveDraftInput,
   MailSeenInput,
+  MailSetScopeInput,
+  MailSetScopeResult,
   MailUndoInput,
   MailUndoNotNewestError,
   MailUndoTooLateError,
@@ -800,6 +805,8 @@ export const WS_METHODS = {
   mailboxSubscribe: "mailbox.subscribe",
   mailboxGet: "mailbox.get",
   mailboxClosed: "mailbox.closed",
+  mailboxForThread: "mailbox.forThread",
+  mailboxSetScope: "mailbox.setScope",
   mailboxDone: "mailbox.done",
   mailboxReply: "mailbox.reply",
   mailboxSaveDraft: "mailbox.saveDraft",
@@ -2708,6 +2715,24 @@ const WsMailboxClosedRpc = Rpc.make(WS_METHODS.mailboxClosed, {
   error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
 });
 
+const WsMailboxForThreadRpc = Rpc.make(WS_METHODS.mailboxForThread, {
+  payload: MailForThreadInput,
+  success: MailForThreadResult,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxSetScopeRpc = Rpc.make(WS_METHODS.mailboxSetScope, {
+  payload: MailSetScopeInput,
+  success: MailSetScopeResult,
+  error: Schema.Union([
+    MailNotFoundError,
+    MailAlreadyClosedError,
+    MailCannotScopeError,
+    MailboxError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsMailboxDoneRpc = Rpc.make(WS_METHODS.mailboxDone, {
   payload: MailDoneInput,
   success: MailHeldResult,
@@ -3664,6 +3689,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxSubscribeRpc,
   WsMailboxGetRpc,
   WsMailboxClosedRpc,
+  WsMailboxForThreadRpc,
+  WsMailboxSetScopeRpc,
   WsMailboxDoneRpc,
   WsMailboxReplyRpc,
   WsMailboxSaveDraftRpc,

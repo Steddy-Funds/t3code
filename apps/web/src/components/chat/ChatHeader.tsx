@@ -6,7 +6,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, PauseIcon } from "lucide-react";
+import { ChevronDownIcon, InboxIcon, PauseIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -33,8 +33,10 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects } from "../../state/entities";
+import { useProjects, useThreadShell } from "../../state/entities";
+import { useThreadWaitingMailCount } from "../../state/mailbox";
 import { useProjectIconFallbacks } from "../../state/projects";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -505,10 +507,47 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread ? <ThreadMailboxHeaderButton threadRef={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
 });
+
+function ThreadMailboxHeaderButton({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const shell = useThreadShell(threadRef);
+  const isRoot =
+    shell === null ||
+    shell.lineage.parentThreadId === null ||
+    shell.lineage.rootThreadId === threadRef.threadId;
+  const waitingCount = useThreadWaitingMailCount(isRoot ? threadRef : null);
+  const threadKey = scopedThreadKey(threadRef);
+  const isMailboxActive = useRightPanelStore((state) => {
+    const panel = state.byThreadKey[threadKey];
+    return panel?.isOpen === true && panel.activeSurfaceId === "mailbox";
+  });
+  if (!isRoot || waitingCount === 0) return null;
+  return (
+    <SharedTooltipTrigger
+      label={gt`Thread mailbox`}
+      render={
+        <button
+          type="button"
+          data-thread-mailbox-trigger=""
+          aria-label={gt`Thread mailbox, ${{ count: waitingCount }} waiting`}
+          onClick={() => useRightPanelStore.getState().open(threadRef, "mailbox")}
+          className={cn(
+            "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-muted/50 px-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
+            isMailboxActive && "border-primary/40 bg-primary/10 text-foreground",
+          )}
+        />
+      }
+    >
+      <InboxIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="tabular-nums">{waitingCount}</span>
+    </SharedTooltipTrigger>
+  );
+}
 
 function LoadPauseBadge(props: {
   environmentId: EnvironmentId;

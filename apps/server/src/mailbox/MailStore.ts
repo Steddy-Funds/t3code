@@ -4,6 +4,7 @@ import {
   type MailAnswersResponse,
   MailArrival,
   MailEnvelope,
+  MailEscalation,
   type MailEventType,
   MailFile,
   MailId,
@@ -14,10 +15,13 @@ import {
   MailProjectIcon,
   MailReply,
   type MailReplyDraft,
+  MailScope,
   type MailSummary,
   type MailSurface,
+  MailThreadRef,
   MailUserMessage,
   MailWritten,
+  type ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -52,6 +56,9 @@ const MailRow = Schema.Struct({
   id: MailId,
   keyHash: Schema.String,
   revision: Schema.Int,
+  scope: MailScope,
+  rootThread: Schema.NullOr(Schema.fromJsonString(MailThreadRef)),
+  escalation: Schema.NullOr(Schema.fromJsonString(MailEscalation)),
   standing: Schema.fromJsonString(StoredStanding),
   visible: Schema.BooleanFromBit,
   arrivedAt: IsoDateTime,
@@ -79,6 +86,9 @@ const SaidRow = Schema.Union([
 const ListRow = Schema.Struct({
   id: MailId,
   revision: Schema.Int,
+  scope: MailScope,
+  rootThread: Schema.NullOr(Schema.fromJsonString(MailThreadRef)),
+  escalation: Schema.NullOr(Schema.fromJsonString(MailEscalation)),
   standing: Schema.fromJsonString(StoredStanding),
   queuedAt: Schema.NullOr(IsoDateTime),
   closedAt: Schema.NullOr(IsoDateTime),
@@ -116,6 +126,8 @@ const jsonOf = {
   summary: Schema.encodeEffect(Schema.fromJsonString(MailRowSummary)),
   origin: Schema.encodeEffect(Schema.fromJsonString(MailOrigin)),
   envelope: Schema.encodeEffect(Schema.fromJsonString(MailEnvelope)),
+  rootThread: Schema.encodeEffect(Schema.fromJsonString(MailThreadRef)),
+  escalation: Schema.encodeEffect(Schema.fromJsonString(MailEscalation)),
   written: Schema.encodeEffect(Schema.fromJsonString(MailWritten)),
   agentMessage: Schema.encodeEffect(Schema.fromJsonString(MailAgentMessage)),
   userMessage: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
@@ -135,6 +147,7 @@ export interface MailAsk {
 
 interface MailRows {
   readonly mails: ReadonlyArray<MailSummary>;
+  readonly threadMails: ReadonlyArray<MailSummary>;
   readonly closedRevision: number;
 }
 
@@ -145,7 +158,15 @@ interface ClosedRows {
 
 type Changeable = Pick<
   MailRecord,
-  "standing" | "queuedAt" | "opened" | "bundle" | "written" | "screenerThreadId"
+  | "scope"
+  | "rootThread"
+  | "escalation"
+  | "standing"
+  | "queuedAt"
+  | "opened"
+  | "bundle"
+  | "written"
+  | "screenerThreadId"
 >;
 
 interface EventDetail {
@@ -209,9 +230,12 @@ export class MailStore extends Context.Service<
     }) => Rows<void>;
 
     readonly inQueue: Rows<MailRows>;
+    readonly forThread: (rootThread: ScopedThreadRef) => Rows<ReadonlyArray<MailSummary>>;
     readonly closedPage: (input: {
       readonly cursor: string | undefined;
       readonly limit: number;
+      readonly scope?: MailScope;
+      readonly rootThread?: ScopedThreadRef;
     }) => Rows<ClosedRows>;
     readonly icons: (
       iconIds: ReadonlyArray<string>,
@@ -263,10 +287,39 @@ const make = Effect.gen(function* () {
       written_json TEXT,
       screener_thread_id TEXT,
       icon_id TEXT,
-      envelope_json TEXT NOT NULL
+      envelope_json TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'global',
+      root_thread_env_id TEXT,
+      root_thread_id TEXT,
+      root_thread_json TEXT,
+      escalation_json TEXT
     )
   `;
+  const mailTableColumns = new Set(
+    (yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_mail)`).map(
+      ({ name }) => name,
+    ),
+  );
+  if (!mailTableColumns.has("scope")) {
+    yield* sql`ALTER TABLE mailbox_mail ADD COLUMN scope TEXT NOT NULL DEFAULT 'global'`;
+  }
+  if (!mailTableColumns.has("root_thread_env_id")) {
+    yield* sql`ALTER TABLE mailbox_mail ADD COLUMN root_thread_env_id TEXT`;
+  }
+  if (!mailTableColumns.has("root_thread_id")) {
+    yield* sql`ALTER TABLE mailbox_mail ADD COLUMN root_thread_id TEXT`;
+  }
+  if (!mailTableColumns.has("root_thread_json")) {
+    yield* sql`ALTER TABLE mailbox_mail ADD COLUMN root_thread_json TEXT`;
+  }
+  if (!mailTableColumns.has("escalation_json")) {
+    yield* sql`ALTER TABLE mailbox_mail ADD COLUMN escalation_json TEXT`;
+  }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_mail_state ON mailbox_mail (state, closed_at)`;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS mailbox_mail_scope
+    ON mailbox_mail (scope, root_thread_env_id, root_thread_id, state)
+  `;
   yield* sql`
     CREATE INDEX IF NOT EXISTS mailbox_mail_wake ON mailbox_mail (wake_at) WHERE wake_at IS NOT NULL
   `;
@@ -342,6 +395,7 @@ const make = Effect.gen(function* () {
   const load = Effect.fn("MailStore.load")(function* (mailId: MailId, now: IsoDateTime) {
     const [row] = yield* sql`
       SELECT mail_id AS "id", key_hash AS "keyHash", revision AS "revision",
+        scope AS "scope", root_thread_json AS "rootThread", escalation_json AS "escalation",
         standing_json AS "standing", visible AS "visible", arrived_at AS "arrivedAt",
         queued_at AS "queuedAt", opened AS "opened", origin_json AS "origin",
         envelope_json AS "envelope", summary_json AS "summary", written_json AS "written",
@@ -382,6 +436,11 @@ const make = Effect.gen(function* () {
     yield* sql`
       UPDATE mailbox_mail SET
         revision = ${next.revision},
+        scope = ${next.scope},
+        root_thread_env_id = ${next.rootThread?.environmentId ?? null},
+        root_thread_id = ${next.rootThread?.threadId ?? null},
+        root_thread_json = ${next.rootThread === null ? null : yield* jsonOf.rootThread(next.rootThread)},
+        escalation_json = ${next.escalation === null ? null : yield* jsonOf.escalation(next.escalation)},
         state = ${standing.state},
         standing_json = ${yield* jsonOf.standing(standing)},
         visible = ${next.visible ? 1 : 0},
@@ -440,14 +499,35 @@ const make = Effect.gen(function* () {
       draft.deliverAt !== undefined && draft.deliverAt > now
         ? { state: "not_due", deliverAt: draft.deliverAt }
         : { state: "incoming", waitsFor: "writer", until: null };
+    const scope: MailScope = draft.scope ?? "global";
+    const rootThread =
+      envelope.rootThread ??
+      (from.origin === "internal" && from.thread !== undefined
+        ? { environmentId: from.environmentId, ...from.thread }
+        : null);
+    const escalation = envelope.escalation ?? null;
     const said: AgentSaid = { by: "agent", message: first };
-    const summary = rowSummaryOf({ envelope, written: null, bundle: null, iconId, said: [said] });
+    const summary = rowSummaryOf({
+      envelope,
+      scope,
+      rootThread,
+      escalation,
+      written: null,
+      bundle: null,
+      iconId,
+      said: [said],
+    });
     yield* sql`
       INSERT INTO mailbox_mail (
-        mail_id, key_hash, revision, state, standing_json, visible, wake_at, waits_for, sent_at,
+        mail_id, key_hash, revision, scope, root_thread_env_id, root_thread_id, root_thread_json,
+        escalation_json, state, standing_json, visible, wake_at, waits_for, sent_at,
         arrived_at, origin_json, summary_json, icon_id, envelope_json
       ) VALUES (
-        ${envelope.id}, ${keyHash}, 1, ${standing.state}, ${yield* jsonOf.standing(standing)},
+        ${envelope.id}, ${keyHash}, 1, ${scope}, ${rootThread?.environmentId ?? null},
+        ${rootThread?.threadId ?? null},
+        ${rootThread === null ? null : yield* jsonOf.rootThread(rootThread)},
+        ${escalation === null ? null : yield* jsonOf.escalation(escalation)},
+        ${standing.state}, ${yield* jsonOf.standing(standing)},
         ${standing.state === "not_due" ? 0 : 1}, ${wakesAt(standing)},
         ${incomingOf(standing)?.waitsFor ?? null}, ${sentAt}, ${now},
         ${yield* jsonOf.origin(origin)}, ${yield* jsonOf.summary(summary)}, ${iconId},
@@ -460,7 +540,9 @@ const make = Effect.gen(function* () {
   });
 
   const listColumns = sql.literal(`
-    mail_id AS "id", revision AS "revision", standing_json AS "standing",
+    mail_id AS "id", revision AS "revision", scope AS "scope",
+    root_thread_json AS "rootThread", escalation_json AS "escalation",
+    standing_json AS "standing",
     queued_at AS "queuedAt", closed_at AS "closedAt", opened AS "opened",
     origin_json AS "origin", sent_at AS "sentAt", summary_json AS "summary"
   `);
@@ -588,17 +670,41 @@ const make = Effect.gen(function* () {
       const [closed] = yield* sql<{ readonly revision: number | null }>`
         SELECT MAX(closed_change) AS "revision" FROM mailbox_mail
       `;
-      return { mails: summariesOf(rows), closedRevision: closed?.revision ?? 0 };
+      const summaries = summariesOf(rows);
+      return {
+        mails: summaries.filter(({ scope }) => (scope ?? "global") === "global"),
+        threadMails: summaries.filter(({ scope }) => scope === "thread"),
+        closedRevision: closed?.revision ?? 0,
+      };
     }).pipe(Effect.withSpan("MailStore.inQueue")),
-    closedPage: Effect.fn("MailStore.closedPage")(function* ({ cursor, limit }) {
-      const [closedAt, mailId] = cursor?.split(" ") ?? [];
+    forThread: Effect.fn("MailStore.forThread")(function* (rootThread) {
       const rows = yield* sql`
         SELECT ${listColumns} FROM mailbox_mail
-        WHERE state = 'closed' AND visible = 1 AND ${
-          closedAt === undefined || mailId === undefined
-            ? sql`TRUE`
-            : sql`(closed_at, mail_id) < (${closedAt}, ${mailId})`
-        }
+        WHERE scope = 'thread'
+          AND root_thread_env_id = ${rootThread.environmentId}
+          AND root_thread_id = ${rootThread.threadId}
+          AND state IN ('incoming', 'open', 'held')
+        ORDER BY COALESCE(queued_at, arrived_at) DESC
+      `.pipe(Effect.flatMap(decodeListRows));
+      return summariesOf(rows);
+    }),
+    closedPage: Effect.fn("MailStore.closedPage")(function* ({ cursor, limit, scope, rootThread }) {
+      const [closedAt, mailId] = cursor?.split(" ") ?? [];
+      const effectiveScope: MailScope = scope ?? (rootThread === undefined ? "global" : "thread");
+      const rows = yield* sql`
+        SELECT ${listColumns} FROM mailbox_mail
+        WHERE state = 'closed' AND visible = 1
+          AND scope = ${effectiveScope}
+          AND ${
+            rootThread === undefined
+              ? sql`TRUE`
+              : sql`root_thread_env_id = ${rootThread.environmentId} AND root_thread_id = ${rootThread.threadId}`
+          }
+          AND ${
+            closedAt === undefined || mailId === undefined
+              ? sql`TRUE`
+              : sql`(closed_at, mail_id) < (${closedAt}, ${mailId})`
+          }
         ORDER BY closed_at DESC, mail_id DESC
         LIMIT ${limit + 1}
       `.pipe(Effect.flatMap(decodeListRows));

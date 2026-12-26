@@ -69,6 +69,7 @@ const make = Effect.gen(function* () {
         asCarried,
         Effect.map((outcome) => ({ outcome })),
       ),
+    escalate: (request) => arrivals.escalate(request).pipe(asCarried),
   };
 
   return MailCarriers.of({

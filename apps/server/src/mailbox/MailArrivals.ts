@@ -8,6 +8,8 @@ import {
   type MailboxStorageError,
   type MailDeliverRequest,
   type MailDeliverResponse,
+  type MailEscalateRequest,
+  type MailEscalateResponse,
   type MailFileHash,
   type MailFileProgress,
   type MailId,
@@ -54,7 +56,10 @@ export class MailArrivals extends Context.Service<
   {
     readonly deliver: (
       input: MailDeliverRequest & { readonly arrivedOver: MailOrigin["arrivedOver"] },
-    ) => Effect.Effect<MailDeliverResponse, MailMessageIdReusedError | Refused>;
+    ) => Effect.Effect<
+      MailDeliverResponse,
+      MailMessageIdReusedError | MailReplyRefusedError | Refused
+    >;
     readonly writeBack: (
       input: MailWriteBackRequest,
     ) => Effect.Effect<
@@ -65,6 +70,9 @@ export class MailArrivals extends Context.Service<
       input: MailAnswersRequest,
     ) => Effect.Effect<MailAnswersResponse, MailboxStorageError>;
     readonly withdraw: (input: MailWithdrawRequest) => Effect.Effect<MailOutcome, Refused>;
+    readonly escalate: (
+      input: MailEscalateRequest,
+    ) => Effect.Effect<MailEscalateResponse, MailAlreadyClosedError | Refused>;
     readonly receiveFile: (input: {
       readonly mailId: MailId;
       readonly key: MailKey;
@@ -116,7 +124,18 @@ const make = Effect.gen(function* () {
     arrivedOver,
   }) {
     const envelope = { ...sent, from: withoutFalseIcon(sent.from) };
-    const { id: mailId, from } = envelope;
+    const { id: mailId, from, draft } = envelope;
+    const rootThread =
+      envelope.rootThread ??
+      (from.origin === "internal" && from.thread !== undefined
+        ? { environmentId: from.environmentId, ...from.thread }
+        : null);
+    if (draft.scope === "thread" && rootThread === null) {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "Thread mailbox scope requires a root thread.",
+      });
+    }
     const keyHash = yield* hashOf(key);
     const { project, ...sender } = from;
     const claimed = {
@@ -131,7 +150,27 @@ const make = Effect.gen(function* () {
         return yield* store.insert({ envelope, keyHash, origin, now });
       }
       if (holder !== mailId) return yield* new MailNotFoundError({ mailId });
-      yield* loadWithKey(mailId, keyHash, now);
+      const existing = yield* loadWithKey(mailId, keyHash, now);
+      if (
+        existing.standing.state !== "held" &&
+        existing.standing.state !== "closed" &&
+        existing.scope === "thread" &&
+        (draft.scope ?? "global") === "global"
+      ) {
+        const escalation = envelope.escalation ?? { at: now, by: "agent" as const };
+        const nextQueuedAt = existing.standing.state === "open" ? now : existing.queuedAt;
+        yield* store.update(
+          existing,
+          {
+            scope: "global",
+            escalation,
+            opened: false,
+            ...(nextQueuedAt === null ? {} : { queuedAt: nextQueuedAt }),
+          },
+          now,
+        );
+        yield* store.event(mailId, "escalated", now);
+      }
     }).pipe(store.change("mailbox.deliver"));
     return { files: yield* files.progressOf(mailId, envelope.files) };
   });
@@ -285,6 +324,52 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const escalate: MailArrivals["Service"]["escalate"] = Effect.fn("MailArrivals.escalate")(
+    function* ({ mailId, key, reason }) {
+      const keyHash = yield* hashOf(key);
+      const now = yield* nowIso;
+      return yield* Effect.gen(function* () {
+        const record = yield* loadWithKey(mailId, keyHash, now);
+        const { standing } = record;
+        if (standing.state === "held" || standing.state === "closed") {
+          return yield* new MailAlreadyClosedError({ mailId, outcome: standing.outcome });
+        }
+        if (record.scope === "global") {
+          return {
+            scope: "global" as const,
+            escalated: false,
+            escalation: record.escalation,
+          };
+        }
+        const escalation = {
+          at: now,
+          by: "agent" as const,
+          ...(reason === undefined ? {} : { reason }),
+        };
+        const nextQueuedAt = standing.state === "open" ? now : record.queuedAt;
+        yield* store.update(
+          record,
+          {
+            scope: "global",
+            escalation,
+            opened: false,
+            ...(nextQueuedAt === null ? {} : { queuedAt: nextQueuedAt }),
+          },
+          now,
+        );
+        yield* store.event(mailId, "escalated", now);
+        if (standing.state === "open" && nextQueuedAt === record.queuedAt) {
+          yield* store.event(mailId, "queued", now);
+        }
+        return {
+          scope: "global" as const,
+          escalated: true,
+          escalation,
+        };
+      }).pipe(store.change("mailbox.escalate"));
+    },
+  );
+
   const agentFileOf = Effect.fn("MailArrivals.agentFileOf")(function* ({
     mailId,
     key,
@@ -352,6 +437,7 @@ const make = Effect.gen(function* () {
     writeBack,
     answers,
     withdraw,
+    escalate,
     receiveFile,
     adoptFile,
     userFile,

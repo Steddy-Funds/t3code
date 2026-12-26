@@ -295,6 +295,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.mailboxSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.mailboxGet]: AuthOrchestrationReadScope,
   [WS_METHODS.mailboxClosed]: AuthOrchestrationReadScope,
+  [WS_METHODS.mailboxForThread]: AuthOrchestrationReadScope,
   [WS_METHODS.mailboxGuidelines]: AuthOrchestrationReadScope,
   [WS_METHODS.mailboxPushKey]: AuthOrchestrationReadScope,
   [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,

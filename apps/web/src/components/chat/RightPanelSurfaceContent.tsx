@@ -55,6 +55,11 @@ const ThreadArtifactsPanel = lazy(() =>
     default: module.ThreadArtifactsPanel,
   })),
 );
+const ThreadMailboxPanel = lazy(() =>
+  import("../mailbox/ThreadMailboxPanel").then((module) => ({
+    default: module.ThreadMailboxPanel,
+  })),
+);
 const TaskManagerView = lazy(() =>
   import("../nodeResources/TaskManagerView").then((module) => ({
     default: module.TaskManagerView,
@@ -347,6 +352,12 @@ export function RightPanelSurfaceContent(props: {
       return (
         <Suspense fallback={null}>
           <ThreadArtifactsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "mailbox":
+      return (
+        <Suspense fallback={null}>
+          <ThreadMailboxPanel threadRef={threadRef} />
         </Suspense>
       );
     case "machine":

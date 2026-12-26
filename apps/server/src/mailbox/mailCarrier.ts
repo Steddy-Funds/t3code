@@ -4,6 +4,8 @@ import {
   type MailAnswersResponse,
   type MailDeliverRequest,
   type MailDeliverResponse,
+  type MailEscalateRequest,
+  type MailEscalateResponse,
   type MailFileHash,
   MailFileProgress,
   type MailId,
@@ -62,4 +64,7 @@ export interface MailCarrier {
   readonly withdraw: (
     input: MailWithdrawRequest,
   ) => Effect.Effect<MailWithdrawResponse, MailCarrierError>;
+  readonly escalate: (
+    input: MailEscalateRequest,
+  ) => Effect.Effect<MailEscalateResponse, MailCarrierError>;
 }

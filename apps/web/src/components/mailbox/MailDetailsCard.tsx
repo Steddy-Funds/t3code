@@ -2,6 +2,7 @@ import { mailAgentName, mailMachine, mailThreads } from "@t3tools/client-runtime
 import type { MailDetail, MailThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
+  ArrowUpRightIcon,
   BotIcon,
   ExternalLinkIcon,
   FolderIcon,
@@ -85,6 +86,14 @@ function MailDetails({ mail }: { mail: MailDetail }) {
             <DetailRow icon={ShieldIcon} what={gt`Risk`}>
               <span className="shrink-0">{gt`Risk`}</span>
               <RiskValue risk={mail.risk} />
+            </DetailRow>
+          )}
+          {mail.escalation === undefined ? null : (
+            <DetailRow icon={ArrowUpRightIcon} what={gt`Escalation`}>
+              <span className="min-w-0 wrap-anywhere">
+                {mail.escalation.by === "agent" ? gt`Escalated by agent` : gt`Escalated by you`}
+                {mail.escalation.reason ? ` · ${mail.escalation.reason}` : ""}
+              </span>
             </DetailRow>
           )}
         </div>

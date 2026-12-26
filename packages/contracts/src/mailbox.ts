@@ -59,6 +59,19 @@ export const MailKind = Schema.Literals([
 ]);
 export type MailKind = typeof MailKind.Type;
 
+export const MailScope = Schema.Literals(["global", "thread"]);
+export type MailScope = typeof MailScope.Type;
+
+export const MailEscalatedBy = Schema.Literals(["agent", "user"]);
+export type MailEscalatedBy = typeof MailEscalatedBy.Type;
+
+export const MailEscalation = Schema.Struct({
+  at: IsoDateTime,
+  by: MailEscalatedBy,
+  reason: Schema.optionalKey(ShortText),
+});
+export type MailEscalation = typeof MailEscalation.Type;
+
 export const MailSurface = Schema.Literals(["web", "desktop", "mobile"]);
 export type MailSurface = typeof MailSurface.Type;
 
@@ -174,6 +187,7 @@ const mailContentFields = {
   title: ShortText,
   body: MailBody,
   kind: MailKind,
+  scope: Schema.optionalKey(MailScope),
   questions: Schema.Array(MailQuestion),
   combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
   about: Schema.optionalKey(Schema.Array(MailThreadRef)),
@@ -484,6 +498,8 @@ export const MailEnvelope = Schema.Struct({
   draft: MailContent,
   files: Schema.Array(MailFile),
   from: MailSender,
+  rootThread: Schema.optionalKey(MailThreadRef),
+  escalation: Schema.optionalKey(MailEscalation),
 });
 export type MailEnvelope = typeof MailEnvelope.Type;
 
@@ -727,6 +743,9 @@ const mailSummaryFields = {
   id: MailId,
   revision: NonNegativeInt,
   kind: MailKind,
+  scope: Schema.optionalKey(MailScope),
+  rootThread: Schema.optionalKey(MailThreadRef),
+  escalation: Schema.optionalKey(MailEscalation),
   title: Schema.String,
   origin: MailOrigin,
   sentAt: IsoDateTime,
@@ -819,6 +838,7 @@ export type MailStuck = typeof MailStuck.Type;
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,
   mails: Schema.Array(MailSummary),
+  threadMails: Schema.optionalKey(Schema.Array(MailSummary)),
   newIcons: MailIcons,
   counts: Schema.Struct({ open: NonNegativeInt, incoming: NonNegativeInt }),
   closedRevision: NonNegativeInt,
@@ -844,6 +864,8 @@ export const MailEventType = Schema.Literals([
   "withdrawn",
   "returned",
   "delivered",
+  "escalated",
+  "demoted",
 ]);
 export type MailEventType = typeof MailEventType.Type;
 
@@ -855,6 +877,8 @@ export const MailClosedInput = Schema.Struct({
   limit: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAIL_BATCH_MAX })),
   ),
+  scope: Schema.optionalKey(MailScope),
+  rootThread: Schema.optionalKey(ScopedThreadRef),
 });
 export type MailClosedInput = typeof MailClosedInput.Type;
 
@@ -864,6 +888,31 @@ export const MailClosedPage = Schema.Struct({
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type MailClosedPage = typeof MailClosedPage.Type;
+
+export const MailForThreadInput = Schema.Struct({
+  rootThread: ScopedThreadRef,
+});
+export type MailForThreadInput = typeof MailForThreadInput.Type;
+
+export const MailForThreadResult = Schema.Struct({
+  mails: Schema.Array(MailSummary),
+  icons: MailIcons,
+});
+export type MailForThreadResult = typeof MailForThreadResult.Type;
+
+export const MailSetScopeInput = Schema.Struct({
+  mailId: MailId,
+  scope: MailScope,
+  reason: Schema.optionalKey(ShortText),
+});
+export type MailSetScopeInput = typeof MailSetScopeInput.Type;
+
+export const MailSetScopeResult = Schema.Struct({
+  scope: MailScope,
+  changed: Schema.Boolean,
+  escalation: Schema.NullOr(MailEscalation),
+});
+export type MailSetScopeResult = typeof MailSetScopeResult.Type;
 
 const oneBatch = <Item extends Schema.Top>(item: Item) =>
   Schema.NonEmptyArray(item).check(Schema.isMaxLength(MAIL_BATCH_MAX));
@@ -1039,6 +1088,15 @@ export class MailHasQuestionsError extends Schema.TaggedError<MailHasQuestionsEr
   }
 }
 
+export class MailCannotScopeError extends Schema.TaggedError<MailCannotScopeError>()(
+  "MailCannotScopeError",
+  { mailId: MailId, problem: Schema.String },
+) {
+  override get message() {
+    return this.problem;
+  }
+}
+
 export class MailboxUnreachableError extends Schema.TaggedError<MailboxUnreachableError>()(
   "MailboxUnreachableError",
   { environmentId: EnvironmentId, cause: Schema.optionalKey(Schema.Defect()) },
@@ -1079,6 +1137,7 @@ export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
+export const PEER_LINK_MAIL_ESCALATE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/escalate`;
 export const PEER_LINK_MAIL_KEY_HEADER = "x-t3-mail-key";
 
 export const MailKey = Schema.RedactedFromValue(
@@ -1165,6 +1224,19 @@ export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
+
+export const MailEscalateRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  reason: Schema.optionalKey(ShortText),
+});
+export type MailEscalateRequest = typeof MailEscalateRequest.Type;
+
+export const MailEscalateResponse = Schema.Struct({
+  scope: MailScope,
+  escalated: Schema.Boolean,
+  escalation: Schema.NullOr(MailEscalation),
+});
+export type MailEscalateResponse = typeof MailEscalateResponse.Type;
 
 export const MailRouteRefusal = Schema.Struct({
   refused: Schema.Literals([

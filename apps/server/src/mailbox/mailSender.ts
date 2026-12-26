@@ -4,6 +4,7 @@ import {
   type MailSender,
   type MailThreadRef,
   type Project,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -66,6 +67,107 @@ export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: MailCal
       ? {}
       : { project: { title: project.title, ...(icon === null ? {} : { icon }) } }),
   } satisfies MailSender;
+});
+
+export const resolveRootThread = Effect.fn("mailSender.resolveRootThread")(function* (
+  threadId: ThreadId,
+) {
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const environmentId = yield* environment.getEnvironmentId;
+  const visited = new Set<ThreadId>();
+  let currentId: ThreadId | null = threadId;
+  let resolved: MailThreadRef = { environmentId, threadId };
+  let fallbackRootId: ThreadId | null = null;
+
+  while (currentId !== null && !visited.has(currentId)) {
+    visited.add(currentId);
+    const shell: Effect.Success<ReturnType<typeof threads.getThreadShell>> = yield* threads
+      .getThreadShell(currentId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) {
+      if (fallbackRootId !== null && !visited.has(fallbackRootId)) {
+        currentId = fallbackRootId;
+        fallbackRootId = null;
+        continue;
+      }
+      break;
+    }
+    resolved = { environmentId, threadId: shell.id, title: shell.title };
+    const parentId: ThreadId | null = shell.lineage?.parentThreadId ?? null;
+    const declaredRootId: ThreadId | null = shell.lineage?.rootThreadId ?? null;
+    if (parentId !== null && !visited.has(parentId)) {
+      fallbackRootId =
+        declaredRootId !== null && declaredRootId !== parentId && !visited.has(declaredRootId)
+          ? declaredRootId
+          : null;
+      currentId = parentId;
+      continue;
+    }
+    if (
+      parentId === null &&
+      declaredRootId !== null &&
+      declaredRootId !== shell.id &&
+      !visited.has(declaredRootId)
+    ) {
+      currentId = declaredRootId;
+      fallbackRootId = null;
+      continue;
+    }
+    break;
+  }
+
+  return resolved;
+});
+
+export const isThreadAncestor = Effect.fn("mailSender.isThreadAncestor")(function* (
+  ancestorId: ThreadId,
+  descendantId: ThreadId,
+) {
+  if (ancestorId === descendantId) return true;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const visited = new Set<ThreadId>();
+  let currentId: ThreadId | null = descendantId;
+  let fallbackRootId: ThreadId | null = null;
+
+  while (currentId !== null && !visited.has(currentId)) {
+    visited.add(currentId);
+    const shell: Effect.Success<ReturnType<typeof threads.getThreadShell>> = yield* threads
+      .getThreadShell(currentId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) {
+      if (fallbackRootId !== null && !visited.has(fallbackRootId)) {
+        currentId = fallbackRootId;
+        fallbackRootId = null;
+        continue;
+      }
+      break;
+    }
+    const parentId: ThreadId | null = shell.lineage?.parentThreadId ?? null;
+    const declaredRootId: ThreadId | null = shell.lineage?.rootThreadId ?? null;
+    if (parentId === ancestorId || declaredRootId === ancestorId) return true;
+    if (parentId !== null && !visited.has(parentId)) {
+      fallbackRootId =
+        declaredRootId !== null && declaredRootId !== parentId && !visited.has(declaredRootId)
+          ? declaredRootId
+          : null;
+      currentId = parentId;
+      continue;
+    }
+    if (
+      parentId === null &&
+      declaredRootId !== null &&
+      declaredRootId !== shell.id &&
+      !visited.has(declaredRootId)
+    ) {
+      currentId = declaredRootId;
+      fallbackRootId = null;
+      continue;
+    }
+    break;
+  }
+
+  return false;
 });
 
 export const withTheirTitles = Effect.fn("mailSender.withTheirTitles")(function* <

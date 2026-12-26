@@ -5,12 +5,16 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   EnvironmentId,
   type MailFile,
   MailFileHash,
   MailFileName,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
+  PEER_LINK_MAIL_ESCALATE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
+  ProjectId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -485,6 +489,213 @@ describe("what an agent sends", () => {
         );
         assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
         assert.deepStrictEqual(here.wire.calls, []);
+      }),
+    ),
+  );
+});
+
+describe("root-thread mailbox lineage and escalation", () => {
+  const rootId = ThreadId.make("thread-root");
+  const childId = ThreadId.make("thread-child");
+  const grandchildId = ThreadId.make("thread-grandchild");
+  const unrelatedId = ThreadId.make("thread-unrelated");
+  const missingParentId = ThreadId.make("thread-missing-parent");
+  const cycleA = ThreadId.make("thread-cycle-a");
+  const cycleB = ThreadId.make("thread-cycle-b");
+
+  const shellOf = (
+    id: ThreadId,
+    title: string,
+    parentThreadId: ThreadId | null,
+    rootThreadId: ThreadId,
+  ) => ({
+    id,
+    title,
+    projectId: ProjectId.make("project-1"),
+    modelSelection: { model: "claude-opus-5-6" },
+    deletedAt: null,
+    archivedAt: null,
+    pendingRuntimeRequest: null,
+    lineage: {
+      rootThreadId,
+      parentThreadId,
+      relationshipToParent: parentThreadId === null ? null : ("subagent" as const),
+    },
+  });
+
+  const makeLineageThreads = () => {
+    const shells = new Map<ThreadId, ReturnType<typeof shellOf>>([
+      [rootId, shellOf(rootId, "Checkout refactor", null, rootId)],
+      [childId, shellOf(childId, "Worker coordinator", rootId, rootId)],
+      [grandchildId, shellOf(grandchildId, "Parser subagent", childId, rootId)],
+      [unrelatedId, shellOf(unrelatedId, "Unrelated thread", null, unrelatedId)],
+      [cycleA, shellOf(cycleA, "Cycle A", cycleB, cycleA)],
+      [cycleB, shellOf(cycleB, "Cycle B", cycleA, cycleA)],
+    ]);
+    return {
+      shells,
+      threads: {
+        getThreadShell: (id: ThreadId) => Effect.succeed(shells.get(id) ?? null),
+        dispatch: () => Effect.succeed({ storedEvents: [] }),
+      } as unknown as NonNullable<NonNullable<Parameters<typeof senderMachine>[0]>["threads"]>,
+    };
+  };
+
+  it.effect(
+    "resolves multi-level rootThread while preserving child sender and escalating over peer link",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const desk = yield* serveMailbox();
+          const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+          const { threads } = makeLineageThreads();
+          const laptop = yield* senderMachine({ mailboxIs: environmentId, threads });
+          yield* linkTo(laptop.links, desk.peer);
+          const { outbox, until } = yield* laptop.start;
+
+          const grandchild = { origin: "internal", threadId: grandchildId } as const;
+          const root = { origin: "internal", threadId: rootId } as const;
+          const unrelated = { origin: "internal", threadId: unrelatedId } as const;
+
+          const sent = yield* outbox.send({
+            caller: grandchild,
+            draft: { ...picksAColour, scope: "thread", title: "Keep fallback parser?" },
+          });
+          assert.strictEqual(sent.scope, "thread");
+          assert.deepStrictEqual(sent.rootThread, {
+            environmentId: EnvironmentId.make("environment-laptop"),
+            threadId: rootId,
+            title: "Checkout refactor",
+          });
+
+          yield* until(outbox.read({ caller: grandchild, mailId: sent.id }), isState("open"));
+          const threadSnap = yield* snapshotWhere(desk.mailbox, ({ threadMails }) =>
+            (threadMails ?? []).some((mail) => mail.id === sent.id && mail.status.state === "open"),
+          );
+          assert.deepStrictEqual(threadSnap.mails, []);
+          assert.deepStrictEqual(threadSnap.counts, { open: 0, incoming: 0 });
+          assert.strictEqual(
+            threadSnap.threadMails?.[0]?.origin.claimed.thread?.threadId,
+            grandchildId,
+          );
+          assert.deepStrictEqual(threadSnap.threadMails?.[0]?.rootThread, sent.rootThread);
+
+          const outsider = yield* outbox
+            .escalate({ caller: unrelated, mailId: sent.id, reason: "Unauthorized" })
+            .pipe(Effect.flip);
+          assert.strictEqual(outsider._tag, "MailNotFoundError");
+
+          const escalated = yield* outbox.escalate({
+            caller: root,
+            mailId: sent.id,
+            reason: "Blocks rollout",
+          });
+          assert.strictEqual(escalated.escalated, true);
+          assert.strictEqual(escalated.mail.scope, "global");
+          assert.strictEqual(escalated.mail.escalation?.by, "agent");
+          assert.strictEqual(escalated.mail.escalation?.reason, "Blocks rollout");
+          assert.include(laptop.wire.calls, `POST ${PEER_LINK_MAIL_ESCALATE_ROUTE}`);
+
+          const globalSnap = yield* untilMailIs(desk.mailbox, "open", sent.id);
+          assert.strictEqual(globalSnap.mails.length, 1);
+          assert.deepStrictEqual(globalSnap.counts, { open: 1, incoming: 0 });
+          assert.deepStrictEqual(globalSnap.threadMails, []);
+          assert.strictEqual(globalSnap.mails[0]?.origin.claimed.thread?.threadId, grandchildId);
+
+          const repeat = yield* outbox.escalate({
+            caller: grandchild,
+            mailId: sent.id,
+            reason: "Again",
+          });
+          assert.strictEqual(repeat.escalated, false);
+          assert.strictEqual(repeat.mail.escalation?.reason, "Blocks rollout");
+        }),
+      ),
+  );
+
+  it.effect("handles missing parents, cycles, external rejection, and default global scope", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { shells, threads } = makeLineageThreads();
+        const orphanChildId = ThreadId.make("thread-orphan-child");
+        shells.set(orphanChildId, shellOf(orphanChildId, "Orphan child", missingParentId, rootId));
+        const here = yield* senderMachine({ threads });
+        const { outbox } = yield* here.start;
+
+        const fallbackSent = yield* outbox.send({
+          caller: { origin: "internal", threadId: orphanChildId },
+          draft: { ...picksAColour, scope: "thread" },
+        });
+        assert.strictEqual(fallbackSent.rootThread?.threadId, rootId);
+        assert.strictEqual(fallbackSent.rootThread?.title, "Checkout refactor");
+
+        const cycleSent = yield* outbox.send({
+          caller: { origin: "internal", threadId: cycleA },
+          draft: { ...picksAColour, scope: "thread" },
+        });
+        assert.strictEqual(cycleSent.scope, "thread");
+        assert.include([cycleA, cycleB], cycleSent.rootThread?.threadId);
+
+        const defaultGlobal = yield* outbox.send({
+          caller: { origin: "internal", threadId: grandchildId },
+          draft: picksAColour,
+        });
+        assert.strictEqual(defaultGlobal.scope, "global");
+        assert.strictEqual(defaultGlobal.rootThread?.threadId, rootId);
+
+        const externalRefused = yield* outbox
+          .send({
+            caller: {
+              origin: "external",
+              sessionId: AuthSessionId.make("session-ext"),
+              client: "External script",
+            },
+            draft: { ...picksAColour, scope: "thread" },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(externalRefused._tag, "MailDraftRefusedError");
+      }),
+    ),
+  );
+
+  it.effect("escalates an unsent thread mail locally before delivery reaches the mailbox", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const desk = yield* serveMailbox();
+        const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+        const { threads } = makeLineageThreads();
+        const laptop = yield* senderMachine({ mailboxIs: environmentId, threads });
+        yield* linkTo(laptop.links, desk.peer);
+        laptop.wire.state = "down";
+        const { outbox, store, until } = yield* laptop.start;
+        const grandchild = { origin: "internal", threadId: grandchildId } as const;
+
+        const sent = yield* outbox.send({
+          caller: grandchild,
+          draft: {
+            ...picksAColour,
+            scope: "thread",
+            deliverAt: at("12:00:00"),
+          },
+        });
+        const storedBefore = yield* store.mail(sent.id).pipe(store.read("test"));
+        assert.strictEqual(storedBefore?.scope, "thread");
+
+        const escalated = yield* outbox.escalate({
+          caller: grandchild,
+          mailId: sent.id,
+          reason: "Urgent update",
+        });
+        assert.strictEqual(escalated.escalated, true);
+        assert.strictEqual(escalated.mail.scope, "global");
+
+        laptop.wire.state = "up";
+        yield* setTime("12:00:00");
+        yield* until(outbox.read({ caller: grandchild, mailId: sent.id }), isState("open"));
+        const snap = yield* untilMailIs(desk.mailbox, "open", sent.id);
+        assert.strictEqual(snap.mails.length, 1);
+        assert.strictEqual(snap.mails[0]?.escalation?.reason, "Urgent update");
+        assert.deepStrictEqual(snap.threadMails, []);
       }),
     ),
   );

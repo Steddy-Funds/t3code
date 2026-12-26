@@ -1,12 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   chosenMailbox,
   createMailboxEnvironmentAtoms,
   type MailboxMachine,
   type MailboxView,
+  type RootThreadMailboxSummary,
+  rootThreadsWithPendingMail,
   type StuckMail,
+  threadMailQueue,
+  threadMailsOf,
+  threadWaitingMailCount,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, MailSummary, ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 
@@ -120,9 +126,60 @@ const waitingMailCountAtom = Atom.make((get) => {
   return mailbox.state === "ready" ? mailbox.view.counts.open : 0;
 }).pipe(Atom.withLabel("web-mailbox:waiting-count"));
 
+const NO_THREAD_MAILS: ReadonlyArray<MailSummary> = [];
+const NO_ROOT_THREADS_WITH_MAIL: ReadonlyArray<RootThreadMailboxSummary> = [];
+
+const threadMailQueueAtomFamily = Atom.family((threadKey: string) => {
+  const ref = parseScopedThreadKey(threadKey);
+  return Atom.make((get): ReadonlyArray<MailSummary> => {
+    const mailbox = get(mailboxStateAtom);
+    if (mailbox.state !== "ready" || ref === null) return NO_THREAD_MAILS;
+    return threadMailQueue(threadMailsOf(mailbox.view), ref);
+  }).pipe(Atom.withLabel(`web-mailbox:thread-queue:${threadKey}`));
+});
+
+const EMPTY_THREAD_QUEUE_ATOM = Atom.make<ReadonlyArray<MailSummary>>(NO_THREAD_MAILS).pipe(
+  Atom.withLabel("web-mailbox:thread-queue:empty"),
+);
+
+const threadWaitingMailCountAtomFamily = Atom.family((threadKey: string) => {
+  const ref = parseScopedThreadKey(threadKey);
+  return Atom.make((get): number => {
+    const mailbox = get(mailboxStateAtom);
+    if (mailbox.state !== "ready" || ref === null) return 0;
+    return threadWaitingMailCount(threadMailsOf(mailbox.view), ref);
+  }).pipe(Atom.withLabel(`web-mailbox:thread-waiting-count:${threadKey}`));
+});
+
+const ZERO_COUNT_ATOM = Atom.make<number>(0).pipe(
+  Atom.withLabel("web-mailbox:thread-waiting:zero"),
+);
+
+const rootThreadsWithPendingMailAtom = Atom.make((get): ReadonlyArray<RootThreadMailboxSummary> => {
+  const mailbox = get(mailboxStateAtom);
+  if (mailbox.state !== "ready") return NO_ROOT_THREADS_WITH_MAIL;
+  return rootThreadsWithPendingMail(threadMailsOf(mailbox.view));
+}).pipe(Atom.withLabel("web-mailbox:root-threads-with-mail"));
+
 export const useMailboxState = () => useAtomValue(mailboxStateAtom);
 
 export const useWaitingMailCount = () => useAtomValue(waitingMailCountAtom);
+
+export const useThreadMailQueue = (rootThread: ScopedThreadRef | null) =>
+  useAtomValue(
+    rootThread === null
+      ? EMPTY_THREAD_QUEUE_ATOM
+      : threadMailQueueAtomFamily(scopedThreadKey(rootThread)),
+  );
+
+export const useThreadWaitingMailCount = (rootThread: ScopedThreadRef | null) =>
+  useAtomValue(
+    rootThread === null
+      ? ZERO_COUNT_ATOM
+      : threadWaitingMailCountAtomFamily(scopedThreadKey(rootThread)),
+  );
+
+export const useRootThreadsWithPendingMail = () => useAtomValue(rootThreadsWithPendingMailAtom);
 
 export const useMailboxMachines = () => useAtomValue(mailboxMachinesAtom);
 

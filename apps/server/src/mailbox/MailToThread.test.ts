@@ -47,7 +47,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
-import { colour, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
+import { colour, says, setTime, snapshotWhere, untilMailIs, words } from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
 
 const layerDatabase = SqlitePersistence.layerMemory;
@@ -164,6 +164,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
   const looks = yield* Queue.unbounded<void>();
   const calls: Array<PeerCall> = [];
   const sent: Array<string> = [];
+  const childParents = new Map<ThreadId, { readonly parent: ThreadId; readonly root: ThreadId }>();
   const next: {
     is: (command: MessageCommand) => MessageCommand;
     movedIs: "open" | "archived" | "gone";
@@ -175,7 +176,21 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
   const laptop = yield* senderMachine({
     threads: {
       getThreadShell: (id) =>
-        Effect.tap(orchestrator.getThreadShell(id), () => Queue.offer(looks, undefined)),
+        Effect.tap(
+          Effect.map(orchestrator.getThreadShell(id), (shell) => {
+            const relation = childParents.get(id);
+            if (shell === null || relation === undefined) return shell;
+            return {
+              ...shell,
+              lineage: {
+                rootThreadId: relation.root,
+                parentThreadId: relation.parent,
+                relationshipToParent: "subagent" as const,
+              },
+            };
+          }),
+          () => Queue.offer(looks, undefined),
+        ),
       dispatch: (command) => {
         if (command.type !== "message.dispatch") return orchestrator.dispatch(command);
         sent.push(command.commandId);
@@ -299,8 +314,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     return publish({ ...payload, status: "resolved", resolvedAt: now });
   });
 
-  const inThread = Effect.gen(function* () {
-    const { messages, runs, turnItems } = yield* orchestrator.getThreadProjection(threadId);
+  const inThreadOf = Effect.fnUntraced(function* (targetThreadId: ThreadId) {
+    const { messages, runs, turnItems } = yield* orchestrator.getThreadProjection(targetThreadId);
     return messages.flatMap((message) => {
       if (!message.id.startsWith("mail-reply:")) return [];
       const run = runs.find((each) => each.userMessageId === message.id);
@@ -321,6 +336,31 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
                 : run?.status,
         },
       ];
+    });
+  });
+
+  const inThread = inThreadOf(threadId);
+
+  const createChildThread = Effect.fnUntraced(function* (
+    childThreadId: ThreadId,
+    title: string,
+    parentThreadId: ThreadId = threadId,
+    rootThreadId: ThreadId = threadId,
+  ) {
+    childParents.set(childThreadId, { parent: parentThreadId, root: rootThreadId });
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: commandId(),
+      threadId: childThreadId,
+      projectId: ProjectId.make("project-1"),
+      title,
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "agent",
+      creationSource: "web",
     });
   });
 
@@ -361,11 +401,13 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     orchestrator,
     start,
     command,
+    createChildThread,
     move,
     moveAway,
     startTurn,
     openRequest,
     inThread,
+    inThreadOf,
     next,
     calls,
     sent,
@@ -687,5 +729,81 @@ describe("each message once and in order", () => {
         assert.strictEqual(opened, path);
       }),
     ),
+  );
+});
+
+describe("scoped and escalated child-thread mail replies", () => {
+  it.effect("delivers a thread-mailbox answer once to the original child sender thread", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const childThreadId = ThreadId.make("thread-child-scoped");
+        yield* world.createChildThread(childThreadId, "Parser subagent");
+        const { outbox, mailbox, reply, arrived, until } = yield* world.start;
+        const childCaller: MailCaller = { origin: "internal", threadId: childThreadId };
+
+        const { id } = yield* outbox.send({
+          caller: childCaller,
+          draft: { ...inADraft, scope: "thread" },
+        });
+        yield* until(
+          outbox.read({ caller: childCaller, mailId: id }),
+          ({ status }) => status.state === "open",
+        );
+        yield* snapshotWhere(mailbox, ({ threadMails }) =>
+          (threadMails ?? []).some((mail) => mail.id === id && mail.status.state === "open"),
+        );
+
+        yield* reply(id, "child-answer", blue("Keep the parser flag."));
+        const [arrival] = yield* arrived(id);
+        assert.strictEqual(arrival?.reached, "thread");
+
+        const childMessages = yield* world.inThreadOf(childThreadId);
+        const rootMessages = yield* world.inThreadOf(threadId);
+        assert.strictEqual(childMessages.length, 1);
+        assert.include(childMessages[0]!.text, "Keep the parser flag.");
+        assert.deepStrictEqual(rootMessages, []);
+      }),
+    ),
+  );
+
+  it.effect(
+    "delivers an escalated mail answer once to the original child thread, never duplicated",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const childThreadId = ThreadId.make("thread-child-escalated");
+          yield* world.createChildThread(childThreadId, "Migration worker");
+          const { outbox, mailbox, reply, arrived, until } = yield* world.start;
+          const childCaller: MailCaller = { origin: "internal", threadId: childThreadId };
+
+          const { id } = yield* outbox.send({
+            caller: childCaller,
+            draft: { ...inADraft, scope: "thread" },
+          });
+          yield* until(
+            outbox.read({ caller: childCaller, mailId: id }),
+            ({ status }) => status.state === "open",
+          );
+
+          const escalated = yield* outbox.escalate({
+            caller: agent,
+            mailId: id,
+            reason: "Blocks cutover",
+          });
+          assert.strictEqual(escalated.escalated, true);
+          assert.strictEqual(escalated.mail.id, id);
+          yield* untilMailIs(mailbox, "open", id);
+
+          yield* reply(id, "escalated-answer", blue("Proceed with cutover."));
+          const [arrival] = yield* arrived(id);
+          assert.strictEqual(arrival?.reached, "thread");
+
+          const childMessages = yield* world.inThreadOf(childThreadId);
+          const rootMessages = yield* world.inThreadOf(threadId);
+          assert.strictEqual(childMessages.length, 1);
+          assert.include(childMessages[0]!.text, "Proceed with cutover.");
+          assert.deepStrictEqual(rootMessages, []);
+        }),
+      ),
   );
 });

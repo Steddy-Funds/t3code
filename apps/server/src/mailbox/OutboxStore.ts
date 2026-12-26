@@ -8,11 +8,14 @@ import {
   MailArrival,
   MailClosing,
   MailEnvelope,
+  MailEscalation,
   MailFileHash,
   MailId,
   MailKey,
   MailMessageId,
+  MailScope,
   type MailStuck,
+  MailThreadRef,
   MailUserMessage,
   NonNegativeInt,
   ThreadId,
@@ -38,6 +41,9 @@ const MailRow = Schema.Struct({
   id: MailId,
   mailbox: EnvironmentId,
   mailboxName: Schema.String,
+  scope: MailScope,
+  rootThread: Schema.NullOr(Schema.fromJsonString(MailThreadRef)),
+  escalation: Schema.NullOr(Schema.fromJsonString(MailEscalation)),
   threadId: Schema.NullOr(ThreadId),
   sessionId: Schema.NullOr(AuthSessionId),
   client: Schema.NullOr(Schema.String),
@@ -108,6 +114,8 @@ const decodeMailboxes = Schema.decodeUnknownEffect(
 
 const jsonOf = {
   envelope: Schema.encodeEffect(Schema.fromJsonString(MailEnvelope)),
+  rootThread: Schema.encodeEffect(Schema.fromJsonString(MailThreadRef)),
+  escalation: Schema.encodeEffect(Schema.fromJsonString(MailEscalation)),
   outgoing: Schema.encodeEffect(Schema.fromJsonString(OutgoingMessage)),
   received: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
   closing: Schema.encodeEffect(Schema.fromJsonString(MailClosing)),
@@ -157,6 +165,12 @@ export class OutboxStore extends Context.Service<
     readonly said: (mailId: MailId) => Rows<ReadonlyArray<OutboxSaid>>;
     readonly originalPaths: (mailId: MailId) => Rows<ReadonlyMap<string, string>>;
     readonly close: (mailId: MailId, closing: MailClosing) => Rows<void>;
+    readonly updateScope: (input: {
+      readonly mailId: MailId;
+      readonly scope: MailScope;
+      readonly escalation: MailEscalation | null;
+      readonly envelope?: MailEnvelope;
+    }) => Rows<void>;
 
     readonly mailboxes: Rows<ReadonlyArray<EnvironmentId>>;
     readonly toSay: (mailbox: EnvironmentId) => Rows<ReadonlyArray<OutgoingSaid>>;
@@ -224,9 +238,30 @@ const make = Effect.gen(function* () {
       attempted_at TEXT,
       delivered_at TEXT,
       lost_at TEXT,
-      closing_json TEXT
+      closing_json TEXT,
+      scope TEXT NOT NULL DEFAULT 'global',
+      root_thread_id TEXT,
+      root_thread_json TEXT,
+      escalation_json TEXT
     )
   `;
+  const outboxColumns = new Set(
+    (yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_outbox)`).map(
+      ({ name }) => name,
+    ),
+  );
+  if (!outboxColumns.has("scope")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN scope TEXT NOT NULL DEFAULT 'global'`;
+  }
+  if (!outboxColumns.has("root_thread_id")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN root_thread_id TEXT`;
+  }
+  if (!outboxColumns.has("root_thread_json")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN root_thread_json TEXT`;
+  }
+  if (!outboxColumns.has("escalation_json")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN escalation_json TEXT`;
+  }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_caller ON mailbox_outbox (caller, sent_at)`;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_moved ON mailbox_outbox (mailbox, moved_at)`;
   yield* sql`
@@ -284,7 +319,9 @@ const make = Effect.gen(function* () {
   `;
 
   const mailColumns = sql.literal(`
-    mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName", thread_id AS "threadId",
+    mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName",
+    scope AS "scope", root_thread_json AS "rootThread", escalation_json AS "escalation",
+    thread_id AS "threadId",
     session_id AS "sessionId", client AS "client", envelope_json AS "envelope", mail_key AS "key",
     attempted_at AS "attemptedAt", delivered_at AS "deliveredAt", lost_at AS "lostAt",
     closing_json AS "closing"
@@ -340,17 +377,21 @@ const make = Effect.gen(function* () {
       paths,
       request,
     }) {
-      const { id: mailId, sentAt, from } = envelope;
+      const { id: mailId, sentAt, from, draft, rootThread, escalation } = envelope;
       const isInternal = caller.origin === "internal";
+      const scope: MailScope = draft.scope ?? "global";
       yield* sql`
         INSERT INTO mailbox_outbox (
           mail_id, mailbox, mailbox_name, origin, caller, thread_id, session_id, client, mail_key,
-          envelope_json, sent_at, moved_at
+          envelope_json, sent_at, moved_at, scope, root_thread_id, root_thread_json, escalation_json
         ) VALUES (
           ${mailId}, ${mailbox.environmentId}, ${mailbox.name}, ${from.origin},
           ${callerKeyOf(caller)}, ${isInternal ? caller.threadId : null},
           ${isInternal ? null : caller.sessionId}, ${isInternal ? null : caller.client},
-          ${yield* encodeKey(key)}, ${yield* jsonOf.envelope(envelope)}, ${sentAt}, ${sentAt}
+          ${yield* encodeKey(key)}, ${yield* jsonOf.envelope(envelope)}, ${sentAt}, ${sentAt},
+          ${scope}, ${rootThread?.threadId ?? null},
+          ${rootThread === undefined ? null : yield* jsonOf.rootThread(rootThread)},
+          ${escalation === undefined ? null : yield* jsonOf.escalation(escalation)}
         )
       `;
       const { seq, ...message } = firstMessageOf(envelope);
@@ -408,6 +449,28 @@ const make = Effect.gen(function* () {
     close: Effect.fn("OutboxStore.close")(function* (mailId, closing) {
       yield* sql`
         UPDATE mailbox_outbox SET closing_json = ${yield* jsonOf.closing(closing)}
+        WHERE mail_id = ${mailId}
+      `;
+    }),
+    updateScope: Effect.fn("OutboxStore.updateScope")(function* ({
+      mailId,
+      scope,
+      escalation,
+      envelope,
+    }) {
+      const escalationJson = escalation === null ? null : yield* jsonOf.escalation(escalation);
+      if (envelope === undefined) {
+        yield* sql`
+          UPDATE mailbox_outbox
+          SET scope = ${scope}, escalation_json = ${escalationJson}
+          WHERE mail_id = ${mailId}
+        `;
+        return;
+      }
+      yield* sql`
+        UPDATE mailbox_outbox
+        SET scope = ${scope}, escalation_json = ${escalationJson},
+          envelope_json = ${yield* jsonOf.envelope(envelope)}
         WHERE mail_id = ${mailId}
       `;
     }),

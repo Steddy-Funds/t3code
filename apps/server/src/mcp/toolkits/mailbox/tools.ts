@@ -7,12 +7,15 @@ import {
   MailCombinedAnswer,
   MailDelivery,
   MailDraft,
+  MailEscalation,
   MailFile,
   MailId,
   MailKind,
   MailQuestion,
   MailReply,
+  MailScope,
   MailStuck,
+  MailThreadRef,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
   ThreadId,
@@ -104,6 +107,10 @@ const MailSendParameters = Schema.Struct({
   title: draftFields.title,
   body,
   kind: draftFields.kind,
+  scope: Schema.optional(MailScope).annotate({
+    description:
+      "Omit for the global mailbox. Pass `thread` to keep lower-priority items in this root thread's mailbox.",
+  }),
   ...saidParameters,
   about: Schema.optional(Schema.Array(MailThread)).annotate({
     description: "Other threads it is about.",
@@ -139,6 +146,9 @@ const SentMail = Schema.Struct({
   mailId: MailId,
   title: Schema.String,
   kind: MailKind,
+  scope: MailScope,
+  rootThread: Schema.optionalKey(MailThreadRef),
+  escalation: Schema.optionalKey(MailEscalation),
   sentAt: IsoDateTime,
   status: SentMailState,
 });
@@ -184,11 +194,14 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user. escalate: promote an unanswered thread-scoped mail into the global mailbox (optional `reason`).",
   parameters: Schema.Struct({
-    action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
+    action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw", "escalate"]),
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
+    reason: Schema.optional(MailEscalation.fields.reason.schema).annotate({
+      description: "Why this mail is being escalated to the global mailbox.",
+    }),
     ...saidParameters,
   }),
   success: Schema.Union([

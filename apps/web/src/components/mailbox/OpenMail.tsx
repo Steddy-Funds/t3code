@@ -4,10 +4,23 @@ import {
   mailMachine,
   mailToOpenNext,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  MailDetail,
+  MailId,
+  MailScope,
+  MailSummary,
+  MailThreadRef,
+} from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, PencilLineIcon, WifiOffIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronLeftIcon,
+  InboxIcon,
+  PencilLineIcon,
+  WifiOffIcon,
+} from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -28,6 +41,7 @@ import {
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
@@ -39,49 +53,90 @@ import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
+import { MailProvenanceChip } from "./MailProvenanceChip";
 import { MailQuestions } from "./MailQuestions";
 import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
+import { useMailThread } from "./MailThreadLink";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
+import { useMailScopeAction } from "./useMailScopeAction";
 
 export function OpenMail({
   environmentId,
   mailId,
   queue,
+  embedded = false,
+  onBack,
+  onAfterSend,
+  onScopeChanged,
 }: {
   environmentId: EnvironmentId;
   mailId: MailId;
   queue: ReadonlyArray<MailSummary>;
+  embedded?: boolean;
+  onBack?: (() => void) | undefined;
+  onAfterSend?: (() => void) | undefined;
+  onScopeChanged?: ((scope: MailScope) => void) | undefined;
 }) {
   const { data, error, failure, refresh } = useEnvironmentQuery(
     mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
   if (data !== null) {
-    return <MailPage environmentId={environmentId} mail={data} queue={queue} refresh={refresh} />;
+    return (
+      <MailPage
+        environmentId={environmentId}
+        mail={data}
+        queue={queue}
+        refresh={refresh}
+        embedded={embedded}
+        onBack={onBack}
+        onAfterSend={onAfterSend}
+        onScopeChanged={onScopeChanged}
+      />
+    );
   }
   const title = queue.find(({ id }) => id === mailId)?.title;
+  const header =
+    title === undefined && !embedded ? undefined : (
+      <MailHeader title={title ?? ""} embedded={embedded} onBack={onBack} />
+    );
+  const body =
+    error === null ? (
+      <LoadingMail />
+    ) : failure !== null && isGone(failure) ? (
+      <Empty size="compact">
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>This mail isn't in the mailbox any more</T>
+          </EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    ) : (
+      <MailboxProblem title={<T>This mail couldn't be opened</T>} onRetry={refresh}>
+        <T>The mailbox didn't answer.</T>
+      </MailboxProblem>
+    );
+  if (embedded) {
+    return <EmbeddedMailShell header={header}>{body}</EmbeddedMailShell>;
+  }
   return (
-    <MailboxShell
-      header={title === undefined ? undefined : <MailHeader title={title} />}
-      isLoading={error === null}
-    >
-      {error === null ? (
-        <LoadingMail />
-      ) : failure !== null && isGone(failure) ? (
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyTitle>
-              <T>This mail isn't in the mailbox any more</T>
-            </EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <MailboxProblem title={<T>This mail couldn't be opened</T>} onRetry={refresh}>
-          <T>The mailbox didn't answer.</T>
-        </MailboxProblem>
-      )}
+    <MailboxShell header={header} isLoading={error === null}>
+      {body}
     </MailboxShell>
+  );
+}
+
+function EmbeddedMailShell({ header, children }: { header?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {header ? (
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+          {header}
+        </div>
+      ) : null}
+      {children}
+    </div>
   );
 }
 
@@ -92,16 +147,44 @@ function MailHeader({
   title,
   icon,
   actions,
+  embedded = false,
+  onBack,
 }: {
   title: string;
   icon?: ReactNode;
   actions?: ReactNode;
+  embedded?: boolean;
+  onBack?: (() => void) | undefined;
 }) {
   const { isMobile } = useSidebarMobile();
+  if (embedded) {
+    return (
+      <>
+        {onBack ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="-ms-1.5 shrink-0 whitespace-nowrap"
+            onClick={onBack}
+          >
+            <ChevronLeftIcon aria-hidden className="size-3.5" />
+            <T>Back</T>
+          </Button>
+        ) : null}
+        <span className="min-w-0 flex-1" />
+        {actions}
+      </>
+    );
+  }
   return (
     <>
       {isMobile ? (
-        <Button size="sm" variant="ghost" className="-ms-2" render={<Link to="/mailbox" />}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-ms-2 shrink-0 whitespace-nowrap"
+          render={<Link to="/mailbox" />}
+        >
           <ChevronLeftIcon />
           <T context="mailbox">Mail</T>
         </Button>
@@ -118,6 +201,40 @@ function MailHeader({
       )}
       {actions}
     </>
+  );
+}
+
+function DemoteToThreadButton({
+  rootThread,
+  disabled,
+  onDemote,
+}: {
+  rootThread: MailThreadRef;
+  disabled: boolean;
+  onDemote: () => void;
+}) {
+  const gt = useGT();
+  const { title } = useMailThread(rootThread);
+  return (
+    <SharedTooltipTrigger
+      label={gt`Move to ${{ thread: title }} mailbox`}
+      render={
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={disabled}
+          data-mail-demote=""
+          aria-label={gt`Move to ${{ thread: title }} mailbox`}
+          className="shrink-0 whitespace-nowrap [-webkit-app-region:no-drag]"
+          onClick={onDemote}
+        />
+      }
+    >
+      <InboxIcon aria-hidden className="size-3.5" />
+      <span className="max-sm:hidden">
+        <T>Move to thread</T>
+      </span>
+    </SharedTooltipTrigger>
   );
 }
 
@@ -160,120 +277,169 @@ function MailPage({
   mail,
   queue,
   refresh,
+  embedded = false,
+  onBack,
+  onAfterSend,
+  onScopeChanged,
 }: {
   environmentId: EnvironmentId;
   mail: MailDetail;
   queue: ReadonlyArray<MailSummary>;
   refresh: () => void;
+  embedded?: boolean;
+  onBack?: (() => void) | undefined;
+  onAfterSend?: (() => void) | undefined;
+  onScopeChanged?: ((scope: MailScope) => void) | undefined;
 }) {
   const dockWidth = useComposerDockWidthStore(({ width }) => width);
   const isSidebarVisible = useSidebarVisibility();
   const { isMobile } = useSidebarMobile();
   const [isDropping, setIsDropping] = useState(false);
-  const goOn = useGoOn(mail, queue);
+  const routeGoOn = useGoOn(mail, queue);
+  const goOn = onAfterSend ?? routeGoOn;
   const mailRef = { environmentId, mailId: mail.id };
   const control = useMailReply(mailRef, mail, {
     refresh,
     onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
   });
+  const { canChangeScope, isChangingScope, escalateToGlobal, demoteToThread } = useMailScopeAction({
+    environmentId,
+    mailId: mail.id,
+    onChanged: (scope) => {
+      if (onScopeChanged !== undefined) onScopeChanged(scope);
+      else goOn();
+    },
+  });
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
+  const scopeAction =
+    canChangeScope && isMailWaiting(mail) ? (
+      mail.scope === "thread" ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={isChangingScope}
+          data-mail-escalate=""
+          className="shrink-0 whitespace-nowrap [-webkit-app-region:no-drag]"
+          onClick={escalateToGlobal}
+        >
+          <ArrowUpRightIcon aria-hidden className="size-3.5" />
+          <T>Escalate to global</T>
+        </Button>
+      ) : mail.rootThread !== undefined ? (
+        <DemoteToThreadButton
+          rootThread={mail.rootThread}
+          disabled={isChangingScope}
+          onDemote={demoteToThread}
+        />
+      ) : null
+    ) : null;
+
+  const header = (
+    <MailHeader
+      title={mail.title}
+      icon={<MailIcon icon={mail.icon} origin={mail.origin} />}
+      embedded={embedded}
+      onBack={onBack}
+      actions={
+        <div className="flex shrink-0 items-center gap-1.5">
+          {scopeAction}
+          <MailDetailsButton mail={mail} />
+        </div>
+      }
+    />
+  );
+
   const takesDrop = (event: DragEvent) =>
     control.canReply && event.dataTransfer.types.includes("Files");
-  return (
-    <MailboxShell
-      header={
-        <MailHeader
-          title={mail.title}
-          icon={<MailIcon icon={mail.icon} origin={mail.origin} />}
-          actions={<MailDetailsButton mail={mail} />}
-        />
-      }
+  const content = (
+    <MailPinsProvider
+      mailRef={mailRef}
+      machine={machine}
+      messages={mail.messages}
+      comments={control.reply.comments}
+      canComment={control.canReply && !control.sending}
+      onChange={(update) => {
+        if (isMailSending(mailRef)) return false;
+        changeMailDraft(mailRef, update);
+        return true;
+      }}
     >
-      <MailPinsProvider
-        mailRef={mailRef}
-        machine={machine}
-        messages={mail.messages}
-        comments={control.reply.comments}
-        canComment={control.canReply && !control.sending}
-        onChange={(update) => {
-          if (isMailSending(mailRef)) return false;
-          changeMailDraft(mailRef, update);
-          return true;
+      <div
+        className="@container/mail min-h-0 flex-1"
+        onDragOver={(event) => {
+          if (!takesDrop(event)) return;
+          event.preventDefault();
+          setIsDropping(true);
+        }}
+        onDragLeave={({ currentTarget, relatedTarget }) => {
+          if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
+            setIsDropping(false);
+          }
+        }}
+        onDrop={(event) => {
+          setIsDropping(false);
+          if (!takesDrop(event)) return;
+          event.preventDefault();
+          control.addFiles([...event.dataTransfer.files]);
         }}
       >
         <div
-          className="@container/mail min-h-0 flex-1"
-          onDragOver={(event) => {
-            if (!takesDrop(event)) return;
-            event.preventDefault();
-            setIsDropping(true);
-          }}
-          onDragLeave={({ currentTarget, relatedTarget }) => {
-            if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
-              setIsDropping(false);
-            }
-          }}
-          onDrop={(event) => {
-            setIsDropping(false);
-            if (!takesDrop(event)) return;
-            event.preventDefault();
-            control.addFiles([...event.dataTransfer.files]);
-          }}
+          tabIndex={-1}
+          data-workspace-focus-default={isMobile && !embedded ? "" : undefined}
+          className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+          style={
+            {
+              "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
+            } as React.CSSProperties
+          }
         >
           <div
             tabIndex={-1}
-            data-workspace-focus-default={isMobile ? "" : undefined}
-            className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
-            style={
-              {
-                "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
-              } as React.CSSProperties
-            }
+            className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
           >
-            <div
-              tabIndex={-1}
-              className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
-            >
-              <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
-                {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
-                <div
-                  className={cn(
-                    "transition-opacity duration-150 motion-reduce:transition-none",
-                    closed && "opacity-60",
-                  )}
-                >
-                  <MailBody mail={mail} control={control} machine={machine} />
-                </div>
-              </article>
-            </div>
-            <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
-              <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
-              <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
-                <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
-                  <MailConversation control={control} machine={machine} />
-                </div>
+            <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
+              {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
+              <div
+                className={cn(
+                  "transition-opacity duration-150 motion-reduce:transition-none",
+                  closed && "opacity-60",
+                )}
+              >
+                <MailBody mail={mail} control={control} machine={machine} />
               </div>
-              <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
-                <div
-                  className={cn(
-                    "mx-auto flex w-full max-w-160 flex-col gap-2 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:px-3",
-                    isDropping && "opacity-60",
-                  )}
-                >
-                  <MailboxAwayNotice />
-                  {isSidebarVisible ? null : <MailUndoNotice />}
-                  <MailComposer control={control} />
-                </div>
-              </div>
-            </aside>
+            </article>
           </div>
+          <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
+            <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
+            <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
+              <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
+                <MailConversation control={control} machine={machine} />
+              </div>
+            </div>
+            <div className="sticky bottom-0 z-10 mt-auto shrink-0 bg-background pt-1 pb-3 @min-[60rem]/mail:static @min-[60rem]/mail:mt-0">
+              <div
+                className={cn(
+                  "mx-auto flex w-full max-w-160 flex-col gap-2 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:px-3",
+                  isDropping && "opacity-60",
+                )}
+              >
+                <MailboxAwayNotice />
+                {embedded || !isSidebarVisible ? <MailUndoNotice /> : null}
+                <MailComposer control={control} />
+              </div>
+            </div>
+          </aside>
         </div>
-      </MailPinsProvider>
-    </MailboxShell>
+      </div>
+    </MailPinsProvider>
   );
+  if (embedded) {
+    return <EmbeddedMailShell header={header}>{content}</EmbeddedMailShell>;
+  }
+  return <MailboxShell header={header}>{content}</MailboxShell>;
 }
 
 function MailBody({
@@ -296,7 +462,7 @@ function MailBody({
       <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(mail.title)}>
         {mail.title}
       </h1>
-      <p className="mt-1.5 flex min-w-0 items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
+      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
         <span className="flex min-w-0">
           <span className="min-w-[3ch] shrink-[9999] truncate">{mailAgentName(mail.origin)}</span>
           <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
@@ -307,12 +473,13 @@ function MailBody({
             ].join(" · ")}
           </span>
         </span>
+        <MailProvenanceChip mail={mail} interactive />
         {mail.origin.claimed.origin === "external" ? (
           <Badge variant="secondary">
             {gt({ context: "mail from an agent outside this app" })`External`}
           </Badge>
         ) : null}
-      </p>
+      </div>
       <div className="pt-4">
         {isBeingWritten ? (
           <QuietLine icon={<PencilLineIcon aria-hidden className="size-3.5 shrink-0" />}>

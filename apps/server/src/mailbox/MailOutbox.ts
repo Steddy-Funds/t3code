@@ -10,13 +10,16 @@ import {
   type MailClosing,
   type MailDelivery,
   MailDraft,
+  type MailEscalation,
   MailId,
   MailKey,
   type MailKind,
   MailMessageId,
   MailNotFoundError,
   MailSaidDraft,
+  type MailScope,
   type MailStuck,
+  type MailThreadRef,
   type MailUserMessage,
   mailWriteBackProblem,
   OrchestratorMcpClientRequestId,
@@ -37,7 +40,12 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import type { Rows } from "./mailDatabase.ts";
 import { MailDraftRefusedError, type MailFileUnreadableError, packDraft } from "./mailPacking.ts";
-import { mailSenderOf, withTheirTitles } from "./mailSender.ts";
+import {
+  isThreadAncestor,
+  mailSenderOf,
+  resolveRootThread,
+  withTheirTitles,
+} from "./mailSender.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
@@ -79,9 +87,17 @@ export interface SentMail {
   readonly id: MailId;
   readonly title: string;
   readonly kind: MailKind;
+  readonly scope: MailScope;
+  readonly rootThread?: MailThreadRef;
+  readonly escalation?: MailEscalation;
   readonly sentAt: IsoDateTime;
   readonly mailbox: EnvironmentId;
   readonly status: SentMailState;
+}
+
+export interface EscalatedMail {
+  readonly mail: SentMail;
+  readonly escalated: boolean;
 }
 
 export interface SentMailDetail extends SentMail {
@@ -121,6 +137,14 @@ export class MailOutbox extends Context.Service<
       readonly mailId: MailId;
     }) => Effect.Effect<
       SentMail,
+      MailNotFoundError | MailAlreadyClosedError | MailboxUnreachableError | OutboxError
+    >;
+    readonly escalate: (input: {
+      readonly caller: MailCaller;
+      readonly mailId: MailId;
+      readonly reason?: string;
+    }) => Effect.Effect<
+      EscalatedMail,
       MailNotFoundError | MailAlreadyClosedError | MailboxUnreachableError | OutboxError
     >;
   }
@@ -174,7 +198,10 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
   const services = yield* Effect.context<
-    Effect.Services<ReturnType<typeof mailSenderOf>> | Effect.Services<ReturnType<typeof packDraft>>
+    | Effect.Services<ReturnType<typeof mailSenderOf>>
+    | Effect.Services<ReturnType<typeof resolveRootThread>>
+    | Effect.Services<ReturnType<typeof isThreadAncestor>>
+    | Effect.Services<ReturnType<typeof packDraft>>
   >();
 
   const mailboxNow = settings.getSettings.pipe(
@@ -193,6 +220,9 @@ const make = Effect.gen(function* () {
       id: mail.id,
       title,
       kind,
+      scope: mail.scope,
+      ...(mail.rootThread === null ? {} : { rootThread: mail.rootThread }),
+      ...(mail.escalation === null ? {} : { escalation: mail.escalation }),
       sentAt: mail.envelope.sentAt,
       mailbox: mail.mailbox,
       status: statusOf(mail, said, store.stuckReason(mail.mailbox), now),
@@ -202,6 +232,24 @@ const make = Effect.gen(function* () {
 
   const own = Effect.fn("MailOutbox.own")(function* (caller: MailCaller, mailId: MailId) {
     return (yield* store.mailOf(caller, mailId)) ?? (yield* new MailNotFoundError({ mailId }));
+  });
+
+  const ownForEscalate = Effect.fn("MailOutbox.ownForEscalate")(function* (
+    caller: MailCaller,
+    mailId: MailId,
+  ) {
+    const mail = yield* store.mail(mailId).pipe(store.read("outbox.escalate.owner"));
+    if (mail === null) return yield* new MailNotFoundError({ mailId });
+    if (caller.origin === "external") {
+      return mail.sessionId === caller.sessionId ? mail : yield* new MailNotFoundError({ mailId });
+    }
+    if (mail.threadId === caller.threadId || mail.rootThread?.threadId === caller.threadId) {
+      return mail;
+    }
+    if (mail.threadId !== null && (yield* isThreadAncestor(caller.threadId, mail.threadId))) {
+      return mail;
+    }
+    return yield* new MailNotFoundError({ mailId });
   });
 
   const sentMail = Effect.fn("MailOutbox.sentMail")(function* (caller: MailCaller, mailId: MailId) {
@@ -261,6 +309,11 @@ const make = Effect.gen(function* () {
     draft,
     clientRequestId,
   }) {
+    if (draft.scope === "thread" && caller.origin !== "internal") {
+      return yield* new MailDraftRefusedError({
+        problem: "Thread mailbox scope is only available to T3 threads.",
+      });
+    }
     const content = { mail: yield* encodeDraft(draft).pipe(refusedDraft) };
     const mailId = yield* once({
       caller,
@@ -273,12 +326,28 @@ const make = Effect.gen(function* () {
         const from = yield* mailSenderOf(caller).pipe(
           Effect.mapError((cause) => new MailboxStorageError({ operation: "outbox.from", cause })),
         );
+        const rootThread =
+          caller.origin === "internal"
+            ? yield* resolveRootThread(caller.threadId).pipe(
+                Effect.mapError(
+                  (cause) => new MailboxStorageError({ operation: "outbox.rootThread", cause }),
+                ),
+              )
+            : undefined;
         const key = yield* random
           .randomBytes(32)
           .pipe(Effect.map(Base64Url.encode), Effect.flatMap(decodeKey), Effect.orDie);
         const id = MailId.make(messageId);
         const titled = yield* withTheirTitles(said);
-        const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: titled, files, from };
+        const envelope = {
+          v: 1 as const,
+          id,
+          sentAt: yield* nowIso,
+          draft: titled,
+          files,
+          from,
+          ...(rootThread === undefined ? {} : { rootThread }),
+        };
         return store
           .addMail({
             caller,
@@ -409,7 +478,89 @@ const make = Effect.gen(function* () {
     return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
   });
 
-  return MailOutbox.of({ send, reply, list, read, withdraw });
+  const escalate: MailOutbox["Service"]["escalate"] = Effect.fn("MailOutbox.escalate")(function* ({
+    caller,
+    mailId,
+    reason,
+  }) {
+    const escalateLocal = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
+      if (mail.scope === "global") {
+        return { scope: "global" as const, escalated: false, escalation: mail.escalation };
+      }
+      const now = yield* nowIso;
+      const escalation: MailEscalation = {
+        at: now,
+        by: "agent",
+        ...(reason === undefined ? {} : { reason }),
+      };
+      const envelope = {
+        ...mail.envelope,
+        draft: { ...mail.envelope.draft, scope: "global" as const },
+        escalation,
+      };
+      yield* store
+        .updateScope({ mailId, scope: "global", escalation, envelope })
+        .pipe(store.change("outbox.escalate"));
+      return { scope: "global" as const, escalated: true, escalation };
+    });
+
+    const atMailbox = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
+      const { mailbox, key, deliveredAt } = mail;
+      return yield* carriers
+        .to(mailbox)
+        .escalate({ mailId, key, ...(reason === undefined ? {} : { reason }) })
+        .pipe(
+          Effect.catchTags({
+            MailRefusedError: ({ refused }) => {
+              if (refused === "mail_not_found" && deliveredAt === null) {
+                return escalateLocal(mail).pipe(
+                  Effect.map((local) => ({ ...local, persisted: true })),
+                );
+              }
+              if (refused === "mail_closed") {
+                return Effect.fail(
+                  new MailAlreadyClosedError({
+                    mailId,
+                    outcome: mail.closing?.outcome ?? "answered",
+                  }),
+                );
+              }
+              return Effect.fail(new MailboxUnreachableError({ environmentId: mailbox }));
+            },
+            MailboxAwayError: (cause) =>
+              deliveredAt === null
+                ? escalateLocal(mail).pipe(Effect.map((local) => ({ ...local, persisted: true })))
+                : Effect.fail(new MailboxUnreachableError({ environmentId: mailbox, cause })),
+          }),
+        );
+    });
+
+    const escalated = yield* Effect.gen(function* () {
+      const mail = yield* ownForEscalate(caller, mailId);
+      if (mail.closing !== null) {
+        return yield* new MailAlreadyClosedError({ mailId, outcome: mail.closing.outcome });
+      }
+      if (mail.attemptedAt === null) {
+        return (yield* escalateLocal(mail)).escalated;
+      }
+      const result = yield* atMailbox(mail);
+      if (!("persisted" in result)) {
+        yield* store
+          .updateScope({ mailId, scope: result.scope, escalation: result.escalation })
+          .pipe(store.change("outbox.escalate"));
+      }
+      return result.escalated;
+    }).pipe((escalating) => store.alone(mailId, escalating));
+
+    const updated = yield* Effect.gen(function* () {
+      const mail = yield* store.mail(mailId);
+      if (mail === null) return yield* new MailNotFoundError({ mailId });
+      return (yield* shown(mail, yield* nowIso)).sent;
+    }).pipe(store.read("outbox.escalate.read"));
+    return { mail: updated, escalated };
+  }, Effect.provide(services));
+
+  return MailOutbox.of({ send, reply, list, read, withdraw, escalate });
 });
 
 export const layer = Layer.effect(MailOutbox, make);

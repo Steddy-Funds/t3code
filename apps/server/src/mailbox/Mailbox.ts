@@ -7,6 +7,7 @@ import {
   MailboxNotAvailableError,
   type MailboxSnapshot,
   MailboxStorageError,
+  MailCannotScopeError,
   type MailClosedInput,
   type MailClosedPage,
   type MailDelayInput,
@@ -14,6 +15,8 @@ import {
   type MailDoneInput,
   type MailFile,
   type MailFileHash,
+  type MailForThreadInput,
+  type MailForThreadResult,
   type MailGuidelines,
   MailHasQuestionsError,
   type MailHeldResult,
@@ -31,6 +34,8 @@ import {
   mailReplyTakesTurn,
   type MailSaveDraftInput,
   type MailSeenInput,
+  type MailSetScopeInput,
+  type MailSetScopeResult,
   type MailUndoInput,
   MailUndoNotNewestError,
   MailUndoTooLateError,
@@ -101,6 +106,15 @@ export class Mailbox extends Context.Service<
     readonly changes: Stream.Stream<MailboxSnapshot, MailboxError>;
     readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
+    readonly forThread: (
+      input: MailForThreadInput,
+    ) => Effect.Effect<MailForThreadResult, MailboxError>;
+    readonly setScope: (
+      input: MailSetScopeInput,
+    ) => Effect.Effect<
+      MailSetScopeResult,
+      MailNotFoundError | MailAlreadyClosedError | MailCannotScopeError | MailboxError
+    >;
     readonly reply: (
       input: MailReplyInput,
     ) => Effect.Effect<
@@ -198,9 +212,11 @@ const make = Effect.gen(function* () {
 
   const snapshotOf = Effect.fn("Mailbox.snapshot")(function* (sentIcons: Set<string>) {
     const now = yield* nowIso;
-    const { mails, closedRevision, newIcons, stuck } = yield* Effect.gen(function* () {
+    const { mails, threadMails, closedRevision, newIcons, stuck } = yield* Effect.gen(function* () {
       const rows = yield* store.inQueue;
-      const wanted = new Set(rows.mails.flatMap(({ iconId }) => iconId ?? []));
+      const wanted = new Set(
+        [...rows.mails, ...rows.threadMails].flatMap(({ iconId }) => iconId ?? []),
+      );
       const missing = [...wanted].filter((iconId) => !sentIcons.has(iconId));
       return {
         ...rows,
@@ -214,6 +230,7 @@ const make = Effect.gen(function* () {
     return {
       now,
       mails,
+      threadMails,
       newIcons,
       counts: { open: counted("open"), incoming: counted("incoming") },
       closedRevision,
@@ -262,12 +279,71 @@ const make = Effect.gen(function* () {
   const closed: Mailbox["Service"]["closed"] = Effect.fn("Mailbox.closed")(function* ({
     cursor,
     limit = CLOSED_PAGE,
+    scope,
+    rootThread,
   }) {
-    const page = yield* store.closedPage({ cursor, limit });
+    const page = yield* store.closedPage({
+      cursor,
+      limit,
+      ...(scope === undefined ? {} : { scope }),
+      ...(rootThread === undefined ? {} : { rootThread }),
+    });
     const wanted = new Set(page.mails.flatMap(({ iconId }) => iconId ?? []));
     const icons: Readonly<Record<string, MailProjectIcon>> = yield* store.icons([...wanted]);
     return { ...page, icons };
   }, store.read("mailbox.closed"));
+
+  const forThread: Mailbox["Service"]["forThread"] = Effect.fn("Mailbox.forThread")(function* ({
+    rootThread,
+  }) {
+    const mails = yield* store.forThread(rootThread);
+    const wanted = new Set(mails.flatMap(({ iconId }) => iconId ?? []));
+    const icons: Readonly<Record<string, MailProjectIcon>> = yield* store.icons([...wanted]);
+    return { mails, icons };
+  }, store.read("mailbox.forThread"));
+
+  const setScope: Mailbox["Service"]["setScope"] = Effect.fn("Mailbox.setScope")(function* ({
+    mailId,
+    scope,
+    reason,
+  }) {
+    const now = yield* nowIso;
+    const record = yield* shown(mailId, now);
+    const { standing } = record;
+    if (standing.state === "held" || standing.state === "closed") {
+      return yield* new MailAlreadyClosedError({ mailId, outcome: standing.outcome });
+    }
+    if (record.scope === scope) {
+      return { scope, changed: false, escalation: record.escalation };
+    }
+    if (scope === "global") {
+      const escalation = {
+        at: now,
+        by: "user" as const,
+        ...(reason === undefined ? {} : { reason }),
+      };
+      yield* store.update(
+        record,
+        {
+          scope: "global",
+          escalation,
+          ...(standing.state === "open" ? { queuedAt: now } : {}),
+        },
+        now,
+      );
+      yield* store.event(mailId, "escalated", now);
+      return { scope: "global" as const, changed: true, escalation };
+    }
+    if (record.rootThread === null) {
+      return yield* new MailCannotScopeError({
+        mailId,
+        problem: "This mail is not tied to a root thread.",
+      });
+    }
+    yield* store.update(record, { scope: "thread", escalation: null }, now);
+    yield* store.event(mailId, "demoted", now);
+    return { scope: "thread" as const, changed: true, escalation: null };
+  }, store.change("mailbox.setScope"));
 
   const takeReply = Effect.fn("Mailbox.takeReply")(function* (
     { mailId, messageId, lastSeen, reply }: MailReplyInput["mails"][number],
@@ -577,7 +653,7 @@ const make = Effect.gen(function* () {
       const current = yield* store.load(id, now);
       if (incomingOf(current.standing)?.waitsFor !== "writer") return;
       const used = written !== null && !(yield* store.wasOpened(id)) ? written : null;
-      const isScreened = screenedKindOf(record) !== null;
+      const isScreened = current.scope === "global" && screenedKindOf(record) !== null;
       yield* store.update(
         current,
         {
@@ -664,7 +740,13 @@ const make = Effect.gen(function* () {
         openCount: mails.filter(({ status }) => status.state === "open").length,
       };
     }).pipe(store.read("mailbox.notify"));
-    if (record.standing.state !== "open") return;
+    if (
+      record.standing.state !== "open" ||
+      record.scope !== "global" ||
+      (record.escalation?.by === "user" && record.queuedAt === record.escalation.at)
+    ) {
+      return;
+    }
     const { kind, title } = record.envelope.draft;
     const { reached } = yield* push.notify({
       mailId,
@@ -732,6 +814,8 @@ const make = Effect.gen(function* () {
     changes,
     get,
     closed,
+    forThread,
+    setScope,
     reply,
     saveDraft,
     delay: Effect.fn("Mailbox.delay")(() =>

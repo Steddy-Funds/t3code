@@ -7,9 +7,11 @@ import {
   type MailId,
   type MailOrigin,
   type MailProjectIcon,
+  type MailScope,
   type MailStuck,
   type MailSummary,
   type MailThreadRef,
+  type ScopedThreadRef,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -81,12 +83,21 @@ export function mailThreads({
   origin: { claimed },
   about,
   userAskedIn,
-}: Pick<MailDetail, "origin" | "about" | "userAskedIn">): ReadonlyArray<MailThreadRef> {
+  rootThread,
+}: Pick<
+  MailDetail,
+  "origin" | "about" | "userAskedIn" | "rootThread"
+>): ReadonlyArray<MailThreadRef> {
   const sender = claimed.thread
     ? [{ ...claimed.thread, environmentId: claimed.environmentId }]
     : [];
   const threads = new Map<string, MailThreadRef>();
-  for (const thread of [...sender, ...about, ...(userAskedIn ? [userAskedIn] : [])]) {
+  for (const thread of [
+    ...sender,
+    ...(rootThread ? [rootThread] : []),
+    ...about,
+    ...(userAskedIn ? [userAskedIn] : []),
+  ]) {
     const key = JSON.stringify([thread.environmentId, thread.threadId]);
     const known = threads.get(key);
     if (known?.title === undefined) threads.set(key, thread);
@@ -124,13 +135,95 @@ export function mergeClosedMailPages(pages: ReadonlyArray<MailClosedPage>): Clos
   };
 }
 
+const mailScopeOf = (mail: Pick<MailSummary, "scope">): MailScope => mail.scope ?? "global";
+
+export const isEscalatedMail = (mail: Pick<MailSummary, "scope" | "escalation">): boolean =>
+  mailScopeOf(mail) === "global" && mail.escalation !== undefined;
+
+export const mailRootThread = (
+  mail: Pick<MailSummary, "rootThread" | "origin">,
+): MailThreadRef | null =>
+  mail.rootThread ??
+  (mail.origin.claimed.origin === "internal" && mail.origin.claimed.thread !== undefined
+    ? { environmentId: mail.origin.claimed.environmentId, ...mail.origin.claimed.thread }
+    : null);
+
+export const threadMailsOf = (
+  view: Pick<MailboxSnapshot, "threadMails">,
+): ReadonlyArray<MailSummary> => view.threadMails ?? [];
+
 export const isMailWaiting = ({ status }: MailSummary): boolean =>
   status.state === "open" || status.state === "incoming";
 
 export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
   mails
-    .filter(isMailWaiting)
+    .filter((mail) => isMailWaiting(mail) && mailScopeOf(mail) === "global")
     .sort((left, right) => mailQueueTime(right).localeCompare(mailQueueTime(left)));
+
+export const threadMailQueue = (
+  threadMails: ReadonlyArray<MailSummary>,
+  rootThread: ScopedThreadRef,
+): ReadonlyArray<MailSummary> =>
+  threadMails
+    .filter(
+      (mail) =>
+        isMailWaiting(mail) &&
+        mailScopeOf(mail) === "thread" &&
+        mail.rootThread?.environmentId === rootThread.environmentId &&
+        mail.rootThread.threadId === rootThread.threadId,
+    )
+    .sort((left, right) => mailQueueTime(right).localeCompare(mailQueueTime(left)));
+
+export const threadWaitingMailCount = (
+  threadMails: ReadonlyArray<MailSummary>,
+  rootThread: ScopedThreadRef,
+): number =>
+  threadMailQueue(threadMails, rootThread).filter(({ status }) => status.state === "open").length;
+
+export interface RootThreadMailboxSummary {
+  readonly rootThread: MailThreadRef;
+  readonly openCount: number;
+  readonly incomingCount: number;
+  readonly latestAt: string;
+}
+
+export function rootThreadsWithPendingMail(
+  threadMails: ReadonlyArray<MailSummary>,
+): ReadonlyArray<RootThreadMailboxSummary> {
+  const groups = new Map<
+    string,
+    {
+      rootThread: MailThreadRef;
+      openCount: number;
+      incomingCount: number;
+      latestAt: string;
+    }
+  >();
+  for (const mail of threadMails) {
+    if (!isMailWaiting(mail) || mailScopeOf(mail) !== "thread" || mail.rootThread === undefined) {
+      continue;
+    }
+    const key = JSON.stringify([mail.rootThread.environmentId, mail.rootThread.threadId]);
+    const time = mailQueueTime(mail);
+    const existing = groups.get(key);
+    if (existing === undefined) {
+      groups.set(key, {
+        rootThread: mail.rootThread,
+        openCount: mail.status.state === "open" ? 1 : 0,
+        incomingCount: mail.status.state === "incoming" ? 1 : 0,
+        latestAt: time,
+      });
+      continue;
+    }
+    if (existing.rootThread.title === undefined && mail.rootThread.title !== undefined) {
+      existing.rootThread = mail.rootThread;
+    }
+    if (mail.status.state === "open") existing.openCount += 1;
+    else existing.incomingCount += 1;
+    if (time.localeCompare(existing.latestAt) > 0) existing.latestAt = time;
+  }
+  return [...groups.values()].sort((left, right) => right.latestAt.localeCompare(left.latestAt));
+}
 
 export function mailToOpenNext(
   queue: ReadonlyArray<MailSummary>,
@@ -217,9 +310,12 @@ export function createMailboxEnvironmentAtoms<R, E>(
     return Atom.make((get) =>
       Option.match(AsyncResult.value(get(mailbox(environmentId))), {
         onNone: () => null,
-        onSome: ({ mails, closedRevision }) => {
-          const revision = mails.find(({ id }) => id === mailId)?.revision;
-          return revision === undefined ? `closed:${closedRevision}` : `open:${revision}`;
+        onSome: ({ mails, threadMails, closedRevision }) => {
+          const all = [...mails, ...(threadMails ?? [])];
+          const match = all.find(({ id }) => id === mailId);
+          return match === undefined
+            ? `closed:${closedRevision}`
+            : `open:${match.scope ?? "global"}:${match.revision}`;
         },
       }),
     ).pipe(Atom.withLabel(`environment-data:mailbox:revision:${key}`));
@@ -238,6 +334,14 @@ export function createMailboxEnvironmentAtoms<R, E>(
       label: "environment-data:mailbox:closed",
       tag: WS_METHODS.mailboxClosed,
       refreshTrigger: ({ environmentId }) => closedRevisionOf(environmentId),
+    }),
+    forThread: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mailbox:for-thread",
+      tag: WS_METHODS.mailboxForThread,
+    }),
+    setScope: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:set-scope",
+      tag: WS_METHODS.mailboxSetScope,
     }),
     mail: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:mailbox:mail",

@@ -206,6 +206,7 @@ describe("RPC authorization scopes", () => {
     );
     expect(forReaders.toSorted()).toEqual([
       WS_METHODS.mailboxClosed,
+      WS_METHODS.mailboxForThread,
       WS_METHODS.mailboxGet,
       WS_METHODS.mailboxGuidelines,
       WS_METHODS.mailboxPushKey,

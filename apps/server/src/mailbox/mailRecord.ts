@@ -7,6 +7,7 @@ import {
   MailBundle,
   type MailDetail,
   type MailEnvelope,
+  MailEscalation,
   type MailFile,
   type MailFileState,
   type MailId,
@@ -17,7 +18,9 @@ import {
   type MailOrigin,
   type MailReply,
   type MailReplyDraft,
+  MailScope,
   type MailSummary,
+  MailThreadRef,
   type MailUserMessage,
   type MailWritten,
   NonNegativeInt,
@@ -48,6 +51,9 @@ export interface MailRecord {
   readonly id: MailId;
   readonly keyHash: string;
   readonly revision: number;
+  readonly scope: MailScope;
+  readonly rootThread: MailThreadRef | null;
+  readonly escalation: MailEscalation | null;
   readonly stored: StoredStanding;
   readonly standing: StoredStanding;
   readonly visible: boolean;
@@ -65,6 +71,9 @@ export interface MailRecord {
 
 export const MailRowSummary = Schema.Struct({
   kind: MailKind,
+  scope: Schema.optionalKey(MailScope),
+  rootThread: Schema.optionalKey(MailThreadRef),
+  escalation: Schema.optionalKey(MailEscalation),
   title: Schema.String,
   questionCount: NonNegativeInt,
   fileCount: NonNegativeInt,
@@ -125,11 +134,17 @@ export const draftWithoutClick = (
 };
 
 export const rowSummaryOf = (
-  record: Pick<MailRecord, "envelope" | "written" | "bundle" | "iconId" | "said">,
+  record: Pick<
+    MailRecord,
+    "envelope" | "scope" | "rootThread" | "escalation" | "written" | "bundle" | "iconId" | "said"
+  >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
   return {
     kind,
+    scope: record.scope,
+    ...(record.rootThread === null ? {} : { rootThread: record.rootThread }),
+    ...(record.escalation === null ? {} : { escalation: record.escalation }),
     title: record.written?.title ?? title,
     questionCount: mailOpenAsks(messagesOf(record)).questions.length,
     fileCount: agentMessagesOf(record).reduce((count, { files }) => {
@@ -146,13 +161,27 @@ export const rowSummaryOf = (
 export const mailSummaryOf = ({
   id,
   revision,
+  scope,
+  rootThread,
+  escalation,
   standing,
   queuedAt,
   opened,
   origin,
   sentAt,
   summary,
-}: Pick<MailRecord, "id" | "revision" | "standing" | "queuedAt" | "opened" | "origin"> & {
+}: Pick<
+  MailRecord,
+  | "id"
+  | "revision"
+  | "scope"
+  | "rootThread"
+  | "escalation"
+  | "standing"
+  | "queuedAt"
+  | "opened"
+  | "origin"
+> & {
   readonly sentAt: IsoDateTime;
   readonly summary: typeof MailRowSummary.Type;
 }): MailSummary | null => {
@@ -165,6 +194,9 @@ export const mailSummaryOf = ({
     sentAt,
     opened,
     ...summary,
+    scope,
+    ...(rootThread === null ? {} : { rootThread }),
+    ...(escalation === null ? {} : { escalation }),
     status,
     ...(queuedAt === null ? {} : { queuedAt }),
   };

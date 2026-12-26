@@ -35,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "machine",
   "images",
   "artifacts",
+  "mailbox",
   "workflow-run",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -66,6 +67,7 @@ export type RightPanelSurface =
   /** The thread's images that carry pinned comments. */
   | { id: "images"; kind: "images" }
   | { id: "artifacts"; kind: "artifacts" }
+  | { id: "mailbox"; kind: "mailbox" }
   | {
       id: "files";
       kind: "files";
@@ -393,6 +395,8 @@ const singletonSurface = (
       return { id: "images", kind };
     case "artifacts":
       return { id: "artifacts", kind };
+    case "mailbox":
+      return { id: "mailbox", kind };
   }
 };
 

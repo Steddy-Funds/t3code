@@ -10775,6 +10775,8 @@
   "5ccdfad88d67abce": "Ścieżka nawigacyjna wątku",
   "e250dd3ecc9f364a": ["Otwórz nadrzędny wątek: ", ["title"]],
   "8db02b98d4297404": ["Działania wątku dla ", ["title"]],
+  "e0d8ed4ddbbb82fd": "Skrzynka wątku",
+  "897068fc8e0958a1": ["Skrzynka wątku, oczekujące: ", ["count"]],
   "6776c8c65bce6d94": [
     "Nowy wątek w ",
     {
@@ -14368,6 +14370,9 @@
   "7f8c6929439f7ed5": "Zewnętrzny",
   "98c079c44da88468": ["przedstawia się jako ", ["name"]],
   "71afb70242b2766b": "Ryzyko",
+  "532dfad3c4d694b6": "Eskalacja",
+  "6615735ef419800a": "Eskalowane przez agenta",
+  "b252fb6bb36857b5": "Eskalowane przez Ciebie",
   "a4a08b77eb4a1229": "Zasady wydatków",
   "cf75cef28f6e1670": "W drodze",
   "bc4dbb36f324bf16": ["Nadal na ", ["machine"], ": tu brak miejsca"],
@@ -14420,6 +14425,7 @@
   "c004c3f562f4b092": "Wpisz odpowiedź…",
   "75231e5de78863d0": [["count"], " od ", ["agent"]],
   "dc39128e395b598d": "Poczta czekająca na ciebie",
+  "45a9a675798a4f31": "Skrzynki wątków",
   "877ca58843c48db2": [
     [
       "count",
@@ -14446,6 +14452,7 @@
       " oczekuje"
     ]
   },
+  "b0da08060aa8865d": "Skrzynki wątków",
   "d3cefa3c951eb2b9": "Trwa pisanie…",
   "2d975d1454c5c380": "Wysłano",
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
@@ -14487,6 +14494,7 @@
   "ac4af68920aaa994": "Brak wiadomości z odpowiedzią.",
   "7733b97bac87289a": "Nie udało się wczytać wiadomości z odpowiedzią.",
   "46dd1c4eaaa202a0": "Otwórz ustawienia",
+  "336f4328f14e9b2e": ["Przenieś do skrzynki wątku ", ["thread"]],
   "95c13ce1ac77056b": [
     ["machine"],
     " jest nieosiągalny. Otrzyma twoją odpowiedź, gdy znów będzie dostępny."
@@ -14494,6 +14502,8 @@
   "3436a02646a56762": "Tej wiadomości nie ma już w skrzynce",
   "45d50b3776eed903": "Nie udało się otworzyć tej wiadomości",
   "18b1ef0daf7b31df": "Skrzynka nie odpowiedziała.",
+  "2ff300e2fbc72010": "Przenieś do wątku",
+  "1981dc391767a9fd": "Eskaluj do globalnej",
   "260967cda133a309": "Trwa podsumowywanie. Do tego czasu widzisz wiadomość samego agenta.",
   "a4c443c472b57f99": "Poczta lub wątki",
   "fb026022fd9b1dc6": ["Poczta, oczekuje: ", ["count"]],
@@ -23423,6 +23433,13 @@
   "aba29d437ae25c42": "Preferencje",
   "6eefc4a4a2fea182": "Kod",
   "b35682794f0edef1": "Połączenia",
+  "f6ba353784500875": "Wiadomości wątku czekające na Ciebie",
+  "94714c4898226447": "Wiadomości wątku z odpowiedzią",
+  "17274eacb37417e1": "Skrzynka wątku niedostępna",
+  "78f929d88eeb3001": "Komputer skrzynki nie jest połączony.",
+  "8126c89511679bd0": "Brak wiadomości w wątku",
+  "80bb935a902677b0": "Wiadomości z odpowiedzią są niedostępne",
+  "0d4eade77bd4087a": "Brak wiadomości wątku z odpowiedzią",
   "5fac5e419e94a519": "Tej wiadomości nie ma już w skrzynce.",
   "f5f355356878111f": "Ta wiadomość jest już zamknięta.",
   "198afe5127d6ff6d": "Na tę wiadomość już odpowiedziano. Nadal możesz wysłać tekst.",
@@ -23449,6 +23466,10 @@
   "3c0f5314690e24bb": "Odpowiedź mogła już zostać wysłana. Jeśli nadal jest w kompozytorze, wyślij ją ponownie: nie pójdzie dwa razy.",
   "b78789e7942142e6": ["„", ["mail"], "”: nie wysłano"],
   "8ed8a113b325f411": ["Nie udało się załączyć „", ["name"], "”"],
+  "252f6c025e4fadd0": "Nie udało się eskalować do globalnej skrzynki",
+  "b0fd7da544631863": "Nie udało się przenieść do skrzynki wątku",
+  "2bd176dce0c24b4b": "Eskalowano do globalnej skrzynki",
+  "cb4a49bb9e7a0ab6": "Przeniesiono do skrzynki wątku",
   "840c75e5d83611c3": "Nie cofnięto",
   "b9ffed6cd6a28aed": ["Konta i token ", ["label"]],
   "867dca6444e71536": ["Dane logowania ", ["label"]],

@@ -41,6 +41,7 @@ const sentMail: MailOutbox.SentMail = {
   id: mailId,
   title: "Does v1.11.1 go to staging?",
   kind: "decision",
+  scope: "global",
   sentAt: "2026-12-26T10:00:00.000Z",
   mailbox: environmentId,
   status: { state: "queued", stuck: null },
@@ -74,6 +75,7 @@ const harness = Effect.fnUntraced(function* (options?: {
 
   const sent: Array<Parameters<MailOutbox.MailOutbox["Service"]["send"]>[0]> = [];
   const replied: Array<Parameters<MailOutbox.MailOutbox["Service"]["reply"]>[0]> = [];
+  const escalated: Array<Parameters<MailOutbox.MailOutbox["Service"]["escalate"]>[0]> = [];
   const asked: Array<MailOutbox.MailCaller> = [];
   const dependencies = yield* Layer.mergeAll(
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -126,6 +128,22 @@ const harness = Effect.fnUntraced(function* (options?: {
           }),
         read: () => Effect.succeed({ ...sentMail, messages: [] }),
         withdraw: () => Effect.succeed(sentMail),
+        escalate: (input) =>
+          Effect.sync(() => {
+            escalated.push(input);
+            return {
+              mail: {
+                ...sentMail,
+                scope: "global" as const,
+                escalation: {
+                  at: "2026-12-26T10:05:00.000Z",
+                  by: "agent" as const,
+                  ...(input.reason === undefined ? {} : { reason: input.reason }),
+                },
+              },
+              escalated: true,
+            };
+          }),
         ...options?.outbox,
       }),
     ),
@@ -152,7 +170,7 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.provide(dependencies),
     );
   const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
-  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, call };
+  return { checkout, outside, secretsDir, stateDir, sent, replied, escalated, asked, call };
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
@@ -525,6 +543,68 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {
         expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });
       }
+    }),
+  );
+
+  it.effect("sends thread-scoped mail and escalates it with write access checks", () =>
+    Effect.gen(function* () {
+      const rootThread = {
+        environmentId,
+        threadId: otherThreadId,
+        title: "Checkout refactor",
+      };
+      const threadScopedMail: MailOutbox.SentMail = {
+        ...sentMail,
+        scope: "thread",
+        rootThread,
+      };
+      const { sent, escalated, call } = yield* harness({
+        outbox: {
+          send: (input) =>
+            Effect.sync(() => {
+              sent.push(input);
+              return input.draft.scope === "thread" ? threadScopedMail : sentMail;
+            }),
+        },
+      });
+
+      const defaultResult = yield* call("t3_mail_send", decision);
+      expect(defaultResult).toMatchObject({ mail: { mailId, scope: "global" } });
+      expect(sent[0]?.draft.scope).toBeUndefined();
+
+      const scopedResult = yield* call("t3_mail_send", { ...decision, scope: "thread" });
+      expect(scopedResult).toMatchObject({
+        mail: { mailId, scope: "thread", rootThread },
+      });
+      expect(sent[1]?.draft.scope).toBe("thread");
+
+      expect(yield* call("t3_mail", { action: "escalate" })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("`mailId`"),
+      });
+
+      const escalatedResult = yield* call("t3_mail", {
+        action: "escalate",
+        mailId,
+        reason: "Blocking release",
+      });
+      expect(escalatedResult).toMatchObject({
+        mail: {
+          mailId,
+          scope: "global",
+          escalation: { by: "agent", reason: "Blocking release" },
+        },
+        next: "Escalated to the global mailbox.",
+      });
+      expect(escalated).toEqual([
+        { caller: { origin: "internal", threadId }, mailId, reason: "Blocking release" },
+      ]);
+
+      const readOnly = yield* harness({ client: { ...outsideClient, access: "read-only" } });
+      expect(yield* readOnly.call("t3_mail", { action: "escalate", mailId })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(readOnly.escalated).toEqual([]);
     }),
   );
 });

@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   mailAgentName,
   mailCrowd,
@@ -5,15 +6,18 @@ import {
   mailRowTime,
   mailTag,
   type MailboxView,
+  type RootThreadMailboxSummary,
 } from "@t3tools/client-runtime/state/mailbox";
 import type { MailProjectIcon, MailSummary } from "@t3tools/contracts";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, InboxIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import { cn } from "~/lib/utils";
-import { useMailboxState, useStuckMail } from "~/state/mailbox";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { useMailboxState, useRootThreadsWithPendingMail, useStuckMail } from "~/state/mailbox";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
@@ -27,6 +31,8 @@ import {
   useShowingAnsweredMail,
 } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
+import { MailProvenanceChip } from "./MailProvenanceChip";
+import { useMailThread } from "./MailThreadLink";
 import { StuckMailNotice } from "./StuckMailNotice";
 
 export function useOpenMailId(): string | null {
@@ -91,6 +97,7 @@ function MailRows({ view }: { view: MailboxView }) {
   const openMailId = useOpenMailId();
   const mails = mailQueue(view.mails);
   const crowd = mailCrowd(mails);
+  const rootThreads = useRootThreadsWithPendingMail();
   return (
     <>
       {crowd ? (
@@ -124,8 +131,75 @@ function MailRows({ view }: { view: MailboxView }) {
           ))}
         </ul>
       ) : null}
-      <AnsweredLine hasQueue={mails.length > 0} onOpen={openAnsweredMail} />
+      {rootThreads.length > 0 ? (
+        <ThreadMailboxesSection entries={rootThreads} hasGlobalQueue={mails.length > 0} />
+      ) : null}
+      <AnsweredLine
+        hasQueue={mails.length > 0 || rootThreads.length > 0}
+        onOpen={openAnsweredMail}
+      />
     </>
+  );
+}
+
+function ThreadMailboxesSection({
+  entries,
+  hasGlobalQueue,
+}: {
+  entries: ReadonlyArray<RootThreadMailboxSummary>;
+  hasGlobalQueue: boolean;
+}) {
+  const gt = useGT();
+  return (
+    <section
+      aria-label={gt`Thread mailboxes`}
+      data-thread-mailboxes-section=""
+      className={cn(hasGlobalQueue && "mt-1.5 border-t border-sidebar-border/60 pt-1.5")}
+    >
+      <div className="px-2 py-1 text-2xs font-medium text-sidebar-muted-foreground">
+        <T>Thread mailboxes</T>
+      </div>
+      <ul>
+        {entries.map((entry) => (
+          <li key={`${entry.rootThread.environmentId}:${entry.rootThread.threadId}`}>
+            <ThreadMailboxJumpRow entry={entry} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ThreadMailboxJumpRow({ entry }: { entry: RootThreadMailboxSummary }) {
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const { title, isInThisApp } = useMailThread(entry.rootThread);
+  const count = entry.openCount + entry.incomingCount;
+  const rootRef = scopeThreadRef(entry.rootThread.environmentId, entry.rootThread.threadId);
+  return (
+    <button
+      type="button"
+      disabled={!isInThisApp}
+      onClick={() => {
+        if (!isInThisApp) return;
+        useRightPanelStore.getState().open(rootRef, "mailbox");
+        if (isMobile) setOpenMobile(false);
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(rootRef),
+        });
+      }}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+        isInThisApp ? "cursor-pointer hover:bg-sidebar-row-hover" : "cursor-default opacity-60",
+      )}
+    >
+      <InboxIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground/90">{title}</span>
+      <span className="shrink-0 rounded-full bg-sidebar-foreground/10 px-1.5 py-0.5 text-2xs leading-none tabular-nums text-sidebar-muted-foreground">
+        {count}
+      </span>
+    </button>
   );
 }
 
@@ -133,28 +207,23 @@ export function MailRow({
   mail,
   icon,
   isOpen,
+  onSelect,
 }: {
   mail: MailSummary;
   icon: MailProjectIcon | null | undefined;
   isOpen: boolean;
+  onSelect?: (() => void) | undefined;
 }) {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
-  return (
-    <Link
-      to="/mailbox/$mailId"
-      params={{ mailId: mail.id }}
-      aria-current={isOpen ? "page" : undefined}
-      onClick={() => {
-        if (isMobile) setOpenMobile(false);
-      }}
-      className={cn(
-        "flex w-full min-w-0 gap-2 rounded-lg px-2 py-1.5 outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
-        isOpen
-          ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-          : "hover:bg-sidebar-row-hover",
-      )}
-    >
+  const rowClassName = cn(
+    "flex w-full min-w-0 gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+    isOpen
+      ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+      : "hover:bg-sidebar-row-hover",
+  );
+  const content = (
+    <>
       <span className="flex h-5 shrink-0 items-center">
         <MailIcon icon={icon} origin={mail.origin} />
       </span>
@@ -176,11 +245,37 @@ export function MailRow({
             {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailRowTime(mail)} />}
           </span>
         </span>
-        <span className="flex h-4.5 min-w-0 items-center gap-2 text-2xs text-sidebar-muted-foreground">
+        <span className="flex h-4.5 min-w-0 items-center gap-1.5 text-2xs text-sidebar-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{mailAgentName(mail.origin)}</span>
+          <MailProvenanceChip mail={mail} className="max-w-32 @max-[14rem]/mail-queue:hidden" />
           <MailTagBadge mail={mail} />
         </span>
       </span>
+    </>
+  );
+  if (onSelect !== undefined) {
+    return (
+      <button
+        type="button"
+        aria-current={isOpen ? "true" : undefined}
+        onClick={onSelect}
+        className={cn(rowClassName, "cursor-pointer")}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <Link
+      to="/mailbox/$mailId"
+      params={{ mailId: mail.id }}
+      aria-current={isOpen ? "page" : undefined}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+      }}
+      className={rowClassName}
+    >
+      {content}
     </Link>
   );
 }

@@ -146,10 +146,21 @@ type Given<Fields> = { [Key in keyof Fields]?: Exclude<Fields[Key], undefined> }
 const given = <Fields extends object>(fields: Fields) =>
   Record.filter({ ...fields }, Predicate.isNotUndefined) as Given<Fields>;
 
-const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
+const summary = ({
+  id,
+  title,
+  kind,
+  scope,
+  rootThread,
+  escalation,
+  sentAt,
+  status,
+}: MailOutbox.SentMail) => ({
   mailId: id,
   title,
   kind,
+  scope,
+  ...given({ rootThread, escalation }),
   sentAt,
   status,
 });
@@ -217,8 +228,18 @@ const make = Effect.gen(function* () {
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
-    const { title, body, kind, risk, amount, deliverAt, about, userAskedIn, clientRequestId } =
-      input;
+    const {
+      title,
+      body,
+      kind,
+      scope,
+      risk,
+      amount,
+      deliverAt,
+      about,
+      userAskedIn,
+      clientRequestId,
+    } = input;
     const { refs, askedIn, parts } = yield* Effect.all({
       refs: Effect.forEach(about ?? [], (named) => threadRef(caller, named)),
       askedIn: userAskedIn === undefined ? Effect.undefined : threadRef(caller, userAskedIn),
@@ -229,7 +250,7 @@ const make = Effect.gen(function* () {
       body,
       kind,
       questions: [],
-      ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
+      ...given({ scope, risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
       ...parts,
     }).pipe(Effect.mapError(refusal));
   });
@@ -297,6 +318,17 @@ const make = Effect.gen(function* () {
                 .withdraw({ caller, mailId })
                 .pipe(Effect.mapError(toFailure));
               return { mail: summary(mail) };
+            }
+            if (input.action === "escalate") {
+              const { mail, escalated } = yield* outbox
+                .escalate({ caller, mailId, ...given({ reason: input.reason }) })
+                .pipe(Effect.mapError(toFailure));
+              return {
+                mail: summary(mail),
+                next: escalated
+                  ? "Escalated to the global mailbox."
+                  : "Already in the global mailbox.",
+              };
             }
             const { body, clientRequestId } = input;
             if (body === undefined) return yield* invalid("Pass `body`, what you write back.");

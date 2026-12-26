@@ -133,6 +133,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
   [WS_METHODS.mailboxDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxSetScope]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxReply]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxSaveDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxDelay]: AuthOrchestrationOperateScope,

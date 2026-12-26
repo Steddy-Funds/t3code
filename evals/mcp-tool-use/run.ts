@@ -3671,11 +3671,28 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
 });
 
 const BOUND = /^([<>]=)(-?\d+(?:\.\d+)?)$/;
+const isMailFile = Schema.is(Contracts.MailDraftFile);
+const isNameOf = (path: unknown, name: unknown, files: ReadonlyArray<unknown>) =>
+  files.some(
+    (file) =>
+      isMailFile(file) &&
+      "path" in file &&
+      matches(path, file.path) &&
+      Contracts.mailDraftFileName(file) === name,
+  );
+
 /**
  * Partial match: `~text` is a case-insensitive substring, `<=N` / `>=N` bound a number, and `null`
  * matches a missing or null value.
  */
-const matches = (expected: unknown, actual: unknown): boolean => {
+const matches = (
+  expected: unknown,
+  actual: unknown,
+  siblings: ReadonlyArray<unknown> = [],
+): boolean => {
+  if (isRecord(expected) && "$nameOf" in expected) {
+    return isNameOf(expected.$nameOf, actual, siblings);
+  }
   if (expected === null) return actual === undefined || actual === null;
   const bound = typeof expected === "string" ? BOUND.exec(expected) : null;
   if (bound !== null) {
@@ -3690,7 +3707,8 @@ const matches = (expected: unknown, actual: unknown): boolean => {
   }
   if (Array.isArray(expected)) {
     return (
-      Array.isArray(actual) && expected.every((item) => actual.some((at) => matches(item, at)))
+      Array.isArray(actual) &&
+      expected.every((item) => actual.some((at) => matches(item, at, actual)))
     );
   }
   if (!isRecord(expected)) return expected === actual;
@@ -3702,7 +3720,7 @@ const matches = (expected: unknown, actual: unknown): boolean => {
     // Each expected field needs its own field, so one field cannot hold every value.
     path === "fields" && Array.isArray(value)
       ? matchesEach(value, at(path))
-      : matches(value, at(path)),
+      : matches(value, at(path), siblings),
   );
 };
 

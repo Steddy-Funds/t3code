@@ -166,6 +166,38 @@ const failed = (expect: Parameters<typeof gradeSample>[0], run: SampleRun) =>
     .filter((check) => !check.pass)
     .map((check) => check.check);
 
+it("accepts any name for a phone picture that the file itself goes by", () => {
+  const pairs = {
+    calls: [
+      {
+        tool: "t3_mail_send",
+        args: { files: [{ path: "~cart-desktop.png", mobile: { $nameOf: "~cart-mobile.png" } }] },
+      },
+    ],
+  };
+  const sent = (mobile: string, name?: string): SampleRun => ({
+    calls: [
+      {
+        step: 0,
+        tool: "t3_mail_send",
+        input: {
+          files: [
+            { path: "shots/cart-desktop.png", mobile },
+            { path: "shots/cart-mobile.png", ...(name !== undefined && { name }) },
+          ],
+        },
+      },
+    ],
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(pairs, sent("cart-mobile.png")), []);
+  assert.deepEqual(failed(pairs, sent("Cart on a phone", "Cart on a phone")), []);
+  assert.lengthOf(failed(pairs, sent("cart-mobile")), 1);
+  assert.lengthOf(failed(pairs, sent("cart-mobile.png", "Cart on a phone")), 1);
+  assert.lengthOf(failed(pairs, sent("cart-desktop.png")), 1);
+});
+
 it("fails a sample that ran out of steps when the case only forbids things", () => {
   const forbids = { notCalls: ["t3_mail"], maxCalls: { Bash: 2 } };
   const run = { calls: [{ step: 0, tool: "Bash", input: { command: "ls" } }], text: "" };

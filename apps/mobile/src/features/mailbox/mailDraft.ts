@@ -59,10 +59,11 @@ export const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => Mail
 
 export const resumeMailDraft = (ref: MailRef): void => store.resumeMailDraft(ref);
 
-export const readMailDraft = (ref: MailRef): MailReply => store.readMailDraft(ref);
+export const readMailDraft = (ref: MailRef, mail?: MailDetail | null): MailReply =>
+  store.readMailDraft(ref, mail);
 
-export const clearSentMailDraft = (ref: MailRef, mail: MailDetail): void =>
-  store.clearSentMailDraft(ref, mail);
+export const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void =>
+  store.clearSentMailDraft(ref, mail, sentReply);
 
 export const putBackUndoneMail = (
   ref: MailRef,

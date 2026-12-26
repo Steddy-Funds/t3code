@@ -67,7 +67,7 @@ export interface MailSenderDeps {
     ref: MailRef,
     messageId: MailMessageId | null,
   ) => Promise<MailCommandOutcome<unknown>>;
-  readonly clearSentDraft: (ref: MailRef, mail: MailDetail) => void;
+  readonly clearSentDraft: (ref: MailRef, mail: MailDetail, sentReply: MailReply) => void;
   readonly putBackUndone: (
     ref: MailRef,
     undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
@@ -215,7 +215,7 @@ export function createMailSender(deps: MailSenderDeps) {
         if (result.state === "undecided") return { state: "refused", why: result.why };
         deps.unclearSends.write(key, null);
         if (result.state !== "taken") return result;
-        deps.clearSentDraft(ref, mail);
+        deps.clearSentDraft(ref, mail, typed);
         hold({ ...ref, messageId: message.messageId, reply: typed }, result.held);
         return { state: "sent" };
       };

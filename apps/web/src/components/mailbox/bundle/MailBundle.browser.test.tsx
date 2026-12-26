@@ -434,9 +434,7 @@ function createBundleController() {
               ...stored.detail,
               revision: stored.revision,
               status:
-                input.until === null
-                  ? { state: "open" }
-                  : { state: "delayed", until: input.until },
+                input.until === null ? { state: "open" } : { state: "delayed", until: input.until },
             };
           }
           publish();

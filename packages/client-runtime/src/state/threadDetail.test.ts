@@ -332,6 +332,21 @@ describe("quietThreadAtom", () => {
     thread.push({ ...stopped, updatedAt: later });
     expect(thread.read()).toBe(first);
 
+    const forked = setup({
+      ...stopped,
+      subagents: [],
+      visibleTurnItems: stopped.visibleTurnItems.map((row) => ({
+        ...row,
+        visibility: "inherited",
+        sourceThreadId: ThreadId.make("forked-from"),
+      })),
+    });
+    expect(forked.timeline().map(({ item }) => item.status)).toEqual([
+      "interrupted",
+      "interrupted",
+      "running",
+    ]);
+
     thread.registry.set(childAtom, shellThere("interrupted"));
     expect(activeAgents()).toBe(1);
     expect(thread.timeline()[0]).toBe(cut);

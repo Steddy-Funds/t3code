@@ -107,16 +107,19 @@ function makeShownTurnItemsSelector() {
       shownSubagents.filter((agent, index) => agent !== subagents[index]).map(({ id }) => id),
     );
     const completedAt = DateTime.makeUnsafe(stop.at);
-    return visibleTurnItems.map((row) => {
+    const showStopped = (row: VisibleTurnItem): VisibleTurnItem => {
       const { item } = row;
       if (item.type !== "subagent" || !isOrchestrationV2WorkActive(item.status)) return row;
-      if (!stoppedIds.has(item.subagentId)) return row;
+      const isInheritedByFork = row.sourceThreadId !== thread.id && item.remoteChild === undefined;
+      if (!isInheritedByFork && !stoppedIds.has(item.subagentId)) return row;
       const cached = stoppedRows.get(row);
       if (cached?.stoppedAt === stop.at) return cached.row;
       const stopped = { ...row, item: { ...item, status: "interrupted" as const, completedAt } };
       stoppedRows.set(row, { stoppedAt: stop.at, row: stopped });
       return stopped;
-    });
+    };
+    const shown = visibleTurnItems.map(showStopped);
+    return shown.some((row, index) => row !== visibleTurnItems[index]) ? shown : visibleTurnItems;
   };
 }
 

@@ -1,61 +1,11 @@
+import { EnvironmentId, IsoDateTime, MailId, type MailSummary } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
 import {
-  EnvironmentId,
-  IsoDateTime,
-  MailId,
-  type MailSummary,
-  type MailboxView,
-} from "@t3tools/contracts";
-import * as Notifications from "expo-notifications";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
-import type { MailboxState } from "./mailboxState";
-
-const state = vi.hoisted(() => ({
-  mailbox: { state: "idle" } as MailboxState,
-  listeners: new Set<(value: MailboxState) => void>(),
-  deepLinkOnScreen: null as string | null,
-  calls: [] as Array<string>,
-}));
-
-vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
-  AppState: { currentState: "active" },
-}));
-
-vi.mock("expo-notifications", () => ({
-  AndroidImportance: { HIGH: 4 },
-  getPermissionsAsync: vi.fn(async () => ({ granted: true })),
-  setNotificationChannelAsync: vi.fn(async (id: string) => {
-    state.calls.push(`channel:${id}`);
-    return null;
-  }),
-  scheduleNotificationAsync: vi.fn(async () => {
-    state.calls.push("schedule");
-    return "notif-1";
-  }),
-}));
-
-vi.mock("../../state/atom-registry", () => ({
-  appAtomRegistry: {
-    get: () => state.mailbox,
-    subscribe: (_atom: unknown, listener: (value: MailboxState) => void) => {
-      state.listeners.add(listener);
-      return () => {
-        state.listeners.delete(listener);
-      };
-    },
-  },
-}));
-
-vi.mock("./mailboxState", () => ({
-  mailboxStateAtom: {},
-}));
-
-vi.mock("../agent-awareness/notificationNavigation", () => ({
-  getAgentNotificationDeepLinkOnScreen: () => state.deepLinkOnScreen,
-}));
-
-import { installMailNotifications } from "./mailNotifications";
+  deliverMailArrival,
+  type MailArrivalNotice,
+  type ScheduledMailNotification,
+} from "./mailNotificationsCore";
 
 const ENV = EnvironmentId.make("env-1");
 const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000301");
@@ -84,66 +34,84 @@ const mailSummary = (id: MailId, title: string): MailSummary =>
     },
   }) as unknown as MailSummary;
 
-const readyMailbox = (mails: ReadonlyArray<MailSummary>): MailboxState => ({
-  state: "ready",
-  environmentId: ENV,
-  away: null,
-  view: { mails } as unknown as MailboxView,
-});
+describe("deliverMailArrival", () => {
+  it("ensures the Android channel before scheduling a mail notification", async () => {
+    const order: Array<string> = [];
+    const scheduled: Array<ScheduledMailNotification> = [];
+    const notices: Array<MailArrivalNotice> = [];
 
-const emitMailbox = (next: MailboxState) => {
-  state.mailbox = next;
-  for (const listener of state.listeners) listener(next);
-};
+    await deliverMailArrival(
+      {
+        os: "android",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true }),
+        ensureAndroidChannel: async () => {
+          order.push("channel");
+        },
+        scheduleNotification: async (request) => {
+          order.push("schedule");
+          scheduled.push(request);
+        },
+        showNotice: (notice) => notices.push(notice),
+      },
+      ENV,
+      mailSummary(MAIL_ID, "Approve spend"),
+    );
 
-const flushMicrotasks = async () => {
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
-};
-
-beforeEach(() => {
-  state.mailbox = readyMailbox([]);
-  state.listeners.clear();
-  state.deepLinkOnScreen = null;
-  state.calls.length = 0;
-  vi.clearAllMocks();
-});
-
-afterEach(() => {
-  state.listeners.clear();
-});
-
-describe("installMailNotifications", () => {
-  it("creates the agent-alerts Android channel before scheduling a mail notification", async () => {
-    const dispose = installMailNotifications();
-    try {
-      emitMailbox(readyMailbox([mailSummary(MAIL_ID, "Approve spend")]));
-      await flushMicrotasks();
-
-      expect(state.calls).toEqual(["channel:agent-alerts", "schedule"]);
-      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          trigger: { channelId: "agent-alerts" },
-          content: expect.objectContaining({
-            title: "Approve spend",
-            body: "Underwriting",
-          }),
-        }),
-      );
-    } finally {
-      dispose();
-    }
+    expect(order).toEqual(["channel", "schedule"]);
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]?.trigger).toEqual({ channelId: "agent-alerts" });
+    expect(scheduled[0]?.content.title).toBe("Approve spend");
+    expect(scheduled[0]?.content.body).toBe("Underwriting");
+    expect(notices).toEqual([]);
   });
 
-  it("suppresses notifications when the same mail is already open via a two-segment route", async () => {
-    state.deepLinkOnScreen = `/mailbox/${MAIL_ID}`;
-    const dispose = installMailNotifications();
-    try {
-      emitMailbox(readyMailbox([mailSummary(MAIL_ID, "Already open")]));
-      await flushMicrotasks();
+  it("suppresses notifications when the same mail is open via a two-segment route", async () => {
+    const scheduled: Array<ScheduledMailNotification> = [];
+    const notices: Array<MailArrivalNotice> = [];
 
-      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
-    } finally {
-      dispose();
-    }
+    await deliverMailArrival(
+      {
+        os: "android",
+        getDeepLinkOnScreen: () => `/mailbox/${MAIL_ID}`,
+        getPermissions: async () => ({ granted: true }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async (request) => {
+          scheduled.push(request);
+        },
+        showNotice: (notice) => notices.push(notice),
+      },
+      ENV,
+      mailSummary(MAIL_ID, "Already open"),
+    );
+
+    expect(scheduled).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it("falls back to an in-app arrival notice when OS notification permission is not granted", async () => {
+    const notices: Array<MailArrivalNotice> = [];
+
+    await deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: false }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: (notice) => notices.push(notice),
+      },
+      ENV,
+      mailSummary(MAIL_ID, "Need review"),
+    );
+
+    expect(notices).toEqual([
+      {
+        id: `${ENV}:${MAIL_ID}`,
+        title: "Need review",
+        agent: "Underwriting",
+        deepLink: `/mailbox/${ENV}/${MAIL_ID}`,
+      },
+    ]);
   });
 });

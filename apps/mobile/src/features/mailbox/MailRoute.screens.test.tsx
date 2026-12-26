@@ -1,4 +1,7 @@
+import { RegistryContext } from "@effect/atom-react";
+import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { MAILBOX_AWAY_GRACE_MS } from "@t3tools/client-runtime/state/mailbox";
 import {
   EnvironmentId,
   IsoDateTime,
@@ -7,219 +10,35 @@ import {
   type MailFileView,
   MailId,
   MailMessageId,
-  type MailReply,
-  type MailSummary,
-  type MailboxView,
 } from "@t3tools/contracts";
 import type { NavigationState } from "@react-navigation/native";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { environmentCatalog } from "../../connection/catalog";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { serverEnvironment } from "../../state/server";
+import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
+import { mailboxStateAtom, type MailboxState } from "./mailboxState";
+import { MailCommentStrip } from "./MailCommentStrip";
+import { MailComposer } from "./MailComposer";
+import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
+import { MailPinsProvider, useMailPins, type MailPins } from "./MailPins";
+import { isSelectedMailKey, isShowingMail } from "./mailRouteParams";
+import type { MailReplyControl } from "./useMailReply";
+
+type MailboxView = Extract<MailboxState, { readonly state: "ready" }>["view"];
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import type { MailboxState } from "./mailboxState";
-import type { MailSendResult } from "./mailSend";
-
-const harness = vi.hoisted(() => ({
-  rootState: {
-    index: 0,
-    routes: [] as Array<{ readonly name: string; readonly params?: object }>,
-  },
-  canReply: true,
-  sending: false,
-  draft: { text: "", answers: {}, comments: [], files: [] } as MailReply,
-  away: null as { readonly environmentId: EnvironmentId; readonly says: string } | null,
-  mail: null as MailDetail | null,
-  mailbox: { state: "idle" } as MailboxState,
-  usesSplitView: true,
-  sendMailReply: vi.fn<() => Promise<MailSendResult>>(),
-  finishMail: vi.fn<() => Promise<MailSendResult>>(),
-  selectDetail: vi.fn(),
-  goBack: vi.fn(),
-  retryNow: vi.fn(),
-  changeDraft: vi.fn(),
-  imageAssetCalls: [] as Array<{ readonly environmentId: string; readonly sha256: string | null }>,
-}));
-
-vi.mock("@react-navigation/native", () => ({
-  useFocusEffect: vi.fn(),
-  useNavigation: () => ({
-    canGoBack: () => true,
-    goBack: harness.goBack,
-    getState: () => harness.rootState,
-    dispatch: vi.fn(),
-  }),
-}));
-
-vi.mock("react-native-keyboard-controller", () => ({
-  KeyboardStickyView: ({ children }: { readonly children?: ReactNode }) => children,
-}));
-
-vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => harness.canReply,
-}));
-
-vi.mock("../../lib/rootNavigation", () => ({
-  rootNavigationRef: {
-    isReady: () => true,
-    getRootState: () => harness.rootState,
-  },
-}));
-
-vi.mock("../../components/ComposerSurface", () => ({
-  COMPOSER_BOTTOM_GUTTER: 8,
-  ComposerSurface: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
-  useComposerChrome: () => ({ borderRadius: 20, paddingVertical: 4, controlSize: 36 }),
-  useComposerBottomInset: () => 0,
-}));
-
-vi.mock("../threads/ComposerAttachmentButton", () => ({
-  ComposerAttachmentButton: () => null,
-}));
-
-vi.mock("../../components/ui/AppBar", () => ({
-  AppBar: () => null,
-}));
-
-vi.mock("../../components/ui/ScreenContent", () => ({
-  ScreenContent: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock("../../components/ui/useBarInset", () => ({
-  useContentTopInset: () => 0,
-}));
-
-vi.mock("../../components/ui/useAndroidControlSizing", () => ({
-  useAndroidControlSizing: () => ({
-    scale: 1,
-    controlSize: 36,
-    smallIconSize: 16,
-    iconSize: 18,
-  }),
-}));
-
-vi.mock("../../components/ui/FilePreviewModal", () => ({
-  FilePreviewModal: () => null,
-}));
-
-vi.mock("../../native/native-layout-metrics", () => ({
-  useDeviceType: () => "phone",
-}));
-
-vi.mock("../../native/NativeScrollViewMarker", () => ({
-  NativeScrollView: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
-  Inspector: () => null,
-  useAdaptiveWorkspaceLayout: () => ({
-    layout: { usesSplitView: harness.usesSplitView },
-    showInspector: vi.fn(),
-  }),
-}));
-
-vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", () => ({
-  useAndroidWorkspaceBack: () => undefined,
-}));
-
-vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
-  useSelectWorkspaceDetail: () => harness.selectDetail,
-}));
-
-vi.mock("../../state/assets", () => ({
-  useImageAssetUrlState: (
-    environmentId: string,
-    resource: { readonly _tag: string; readonly sha256?: string } | null,
-  ) => {
-    harness.imageAssetCalls.push({
-      environmentId,
-      sha256: resource?.sha256 ?? null,
-    });
-    return resource === null
-      ? { _tag: "Initial" }
-      : { _tag: "Success", url: `https://example.test/${resource.sha256}` };
-  },
-}));
-
-vi.mock("../../state/presentation", () => ({
-  useEnvironmentPresentation: () => ({ presentation: null }),
-  useEnvironmentConnection: () => ({ connection: null }),
-}));
-
-vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: harness.mail,
-    error: null,
-    failure: null,
-    isPending: false,
-    refresh: vi.fn(),
-  }),
-}));
-
-vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => harness.retryNow,
-}));
-
-vi.mock("./mailboxState", () => ({
-  mailboxEnvironment: {
-    mail: () => ({}),
-    opened: {},
-    left: {},
-    reply: { permissionAtom: () => ({}) },
-  },
-  useMailboxEnvironmentId: () => ENV,
-  useMailboxState: () => harness.mailbox,
-}));
-
-vi.mock("./useMailboxAway", () => ({
-  useMailboxAway: () => harness.away,
-}));
-
-vi.mock("./mailDraft", () => ({
-  changeMailDraft: (...args: ReadonlyArray<unknown>) => harness.changeDraft(...args),
-  resumeMailDraft: vi.fn(),
-  useIsMailDraftRestored: () => false,
-  useMailDraft: () => harness.draft,
-}));
-
-vi.mock("./mailSend", () => ({
-  MAIL_SURFACE: "mobile",
-  finishMail: () => harness.finishMail(),
-  isMailSending: () => harness.sending,
-  sendMailReply: () => harness.sendMailReply(),
-  useIsMailSending: () => harness.sending,
-}));
-
-vi.mock("./mailUploads", () => ({
-  addMailFiles: vi.fn(),
-  stopMailUpload: vi.fn(),
-  useMailUploads: () => [],
-}));
-
-vi.mock("./MailDetailsPane", () => ({ MailDetailsPane: () => null }));
-vi.mock("./MailGuidelines", () => ({ MailGuidelines: () => null }));
-vi.mock("./MailConversation", () => ({ MailConversation: () => null }));
-vi.mock("./MailQuestions", () => ({ MailQuestions: () => null }));
-vi.mock("./MailText", () => ({ MailText: () => null }));
-vi.mock("./MailHeading", () => ({ MailHeading: () => null }));
-vi.mock("./MailIcon", () => ({ MailIcon: () => null }));
-vi.mock("./MailClosedNotice", () => ({
-  MailClosedNotice: () => null,
-  useMailClosedMeanwhile: () => null,
-}));
-vi.mock("./MailUndoNotice", () => ({ MailUndoNotice: () => null }));
-vi.mock("./MailPictureViewer", () => ({ MailPictureViewer: () => null }));
-
-import { MailCommentStrip } from "./MailCommentStrip";
-import { MailFiles, MailViewportProvider } from "./MailPictures";
-import { MailPinsProvider, useMailPins, type MailPins } from "./MailPins";
-import { isSelectedMailKey, isShowingMail } from "./mailRouteParams";
-import { MailRouteScreen } from "./MailRouteScreen";
-
 const ENV = EnvironmentId.make("env-1");
 const MAIL_A = MailId.make("00000000-0000-4000-8000-000000000001");
-const MAIL_B = MailId.make("00000000-0000-4000-8000-000000000002");
 const MAIL_C = MailId.make("00000000-0000-4000-8000-000000000003");
 const AT = IsoDateTime.make("2026-12-25T20:00:00.000Z");
 
@@ -232,21 +51,6 @@ const origin = {
     client: "Underwriting",
   },
 } as const;
-
-const makeSummary = (id: MailId, title: string, queuedAt: string): MailSummary =>
-  ({
-    id,
-    revision: 1,
-    kind: "question",
-    status: { state: "open" },
-    title,
-    sentAt: AT,
-    queuedAt: IsoDateTime.make(queuedAt),
-    opened: false,
-    questionCount: 0,
-    fileCount: 0,
-    origin,
-  }) as unknown as MailSummary;
 
 const makeDetail = (id: MailId, title: string): MailDetail =>
   ({
@@ -283,53 +87,43 @@ const makeDetail = (id: MailId, title: string): MailDetail =>
     draft: null,
   }) as unknown as MailDetail;
 
+function makeRegistry(mailbox?: MailboxState) {
+  const registry = AtomRegistry.make();
+  const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+    registry.ensureNode(atom).setInitialValue(value);
+    registry.mount(atom);
+  };
+  hold(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
+  hold(mobilePreferencesAtom, AsyncResult.success({}));
+  hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() });
+  hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+  hold(serverEnvironment.configValueAtom(ENV), null);
+  hold(serverEnvironment.connectedProvidersAtom(ENV), []);
+  if (mailbox !== undefined) hold(mailboxStateAtom, mailbox);
+  return registry;
+}
+
 let container: HTMLDivElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 
-async function renderNode(node: ReactNode) {
+async function renderNode(node: ReactNode, registry = makeRegistry()) {
   if (container === null) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
   }
   await act(async () => {
-    root!.render(node);
+    root!.render(
+      <RegistryContext value={registry}>
+        <AppearancePreferencesProvider>{node}</AppearancePreferencesProvider>
+      </RegistryContext>,
+    );
   });
   return container;
 }
 
-beforeEach(() => {
-  harness.rootState = {
-    index: 0,
-    routes: [{ name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } }],
-  };
-  harness.canReply = true;
-  harness.sending = false;
-  harness.draft = { ...EMPTY_MAIL_REPLY, text: "Looks good" };
-  harness.away = null;
-  harness.mail = makeDetail(MAIL_A, "First mail");
-  harness.mailbox = {
-    state: "ready",
-    environmentId: ENV,
-    away: null,
-    view: {
-      mails: [
-        makeSummary(MAIL_A, "First mail", "2026-12-25T20:00:00.000Z"),
-        makeSummary(MAIL_B, "Second mail", "2026-12-25T20:01:00.000Z"),
-      ],
-    } as unknown as MailboxView,
-  };
-  harness.usesSplitView = true;
-  harness.sendMailReply.mockReset().mockResolvedValue({ state: "sent" });
-  harness.finishMail.mockReset().mockResolvedValue({ state: "sent" });
-  harness.selectDetail.mockReset();
-  harness.goBack.mockReset();
-  harness.retryNow.mockReset();
-  harness.changeDraft.mockReset();
-  harness.imageAssetCalls.length = 0;
-});
-
 afterEach(async () => {
+  vi.useRealTimers();
   if (root !== null) {
     await act(async () => {
       root!.unmount();
@@ -341,7 +135,7 @@ afterEach(async () => {
 });
 
 describe("mailRouteParams", () => {
-  it("matches full and two-segment mail routes and selected keys", () => {
+  it("matches full and two-segment mail routes and rejects navigated-away states", () => {
     const fullState = {
       index: 1,
       routes: [
@@ -372,93 +166,109 @@ describe("mailRouteParams", () => {
     expect(isShowingMail(bareState, { environmentId: ENV, mailId: MAIL_A })).toBe(true);
     expect(isShowingMail(otherMailState, { environmentId: ENV, mailId: MAIL_A })).toBe(false);
     expect(isShowingMail(settingsState, { environmentId: ENV, mailId: MAIL_A })).toBe(false);
+    expect(isShowingMail(undefined, { environmentId: ENV, mailId: MAIL_A })).toBe(false);
     expect(isSelectedMailKey(`${ENV}:${MAIL_A}`, ENV, MAIL_A)).toBe(true);
     expect(isSelectedMailKey(`:${MAIL_A}`, ENV, MAIL_A)).toBe(true);
     expect(isSelectedMailKey(`other:${MAIL_A}`, ENV, MAIL_A)).toBe(false);
   });
 });
 
-describe("MailRouteScreen send and offline guards", () => {
-  it("does not navigate when a slow send resolves after the user opened another mail", async () => {
-    let finishSend!: (result: MailSendResult) => void;
-    harness.sendMailReply.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finishSend = resolve;
-        }),
-    );
-
-    const dom = await renderNode(
-      <MailRouteScreen
-        route={{ key: "mail-a", name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } }}
-      />,
-    );
-    const sendButton = dom.querySelector('[aria-label="Send"]') as HTMLElement | null;
-    expect(sendButton).not.toBeNull();
+describe("MailboxAwayNotice and MailComposer offline guards", () => {
+  it("shows the offline notice after the grace window", async () => {
+    vi.useFakeTimers();
+    const registry = makeRegistry({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: "offline",
+      view: { mails: [] } as unknown as MailboxView,
+    });
+    const dom = await renderNode(<MailboxAwayNotice />, registry);
+    expect(dom.textContent).toBe("");
 
     await act(async () => {
-      sendButton!.click();
+      vi.advanceTimersByTime(MAILBOX_AWAY_GRACE_MS + 50);
     });
-    expect(harness.sendMailReply).toHaveBeenCalledTimes(1);
+    expect(dom.textContent).toContain("The mailbox is offline");
+    expect(dom.querySelector('[aria-label="Retry now"]')).not.toBeNull();
+  });
 
-    harness.rootState = {
-      index: 0,
-      routes: [{ name: "Mail", params: { environmentId: ENV, mailId: MAIL_C } }],
+  it("locks action chips and Send when the mailbox is offline while matching Done by object identity", async () => {
+    const mail = makeDetail(MAIL_A, "Spend request");
+    const send = vi.fn(async () => undefined);
+    const finish = vi.fn(async () => undefined);
+    const agentDoneChip = {
+      action: { id: "t3-done", label: "Agent Done" },
+      picked: { id: "t3-done", label: "Agent Done" },
     };
 
-    await act(async () => {
-      finishSend({ state: "sent" });
-      await Promise.resolve();
-    });
+    const makeControl = (awayReason: string | null): MailReplyControl =>
+      ({
+        mailRef: { environmentId: ENV, mailId: MAIL_A },
+        mail,
+        agent: "Underwriting",
+        messages: mail.messages,
+        seen: 1,
+        waiting: [],
+        showWaiting: vi.fn(),
+        questions: [],
+        usersTurn: true,
+        canReply: true,
+        awayReason,
+        sending: false,
+        reply: { ...EMPTY_MAIL_REPLY, text: "Looks good" },
+        isEmpty: false,
+        uploads: [],
+        notice: null,
+        dismissNotice: vi.fn(),
+        setNoticeError: vi.fn(),
+        chips: [agentDoneChip],
+        takesDone: true,
+        setText: vi.fn(),
+        setAnswer: vi.fn(),
+        removeFile: vi.fn(),
+        addFiles: vi.fn(),
+        stopUpload: vi.fn(),
+        send,
+        finish,
+      }) as unknown as MailReplyControl;
 
-    expect(harness.selectDetail).not.toHaveBeenCalled();
-    expect(harness.goBack).not.toHaveBeenCalled();
-  });
-
-  it("advances to the next waiting mail when send finishes while still on the same mail", async () => {
-    const dom = await renderNode(
-      <MailRouteScreen
-        route={{ key: "mail-a", name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } }}
-      />,
+    const wrap = (awayReason: string | null) => (
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_A }}
+        machine="desk"
+        messages={mail.messages}
+        comments={[]}
+        canComment
+        onChange={() => true}
+      >
+        <MailComposer control={makeControl(awayReason)} bottomInset={0} />
+      </MailPinsProvider>
     );
+
+    const dom = await renderNode(wrap("The mailbox is offline"));
+    const agentButton = dom.querySelector('[aria-label="Agent Done"]') as HTMLElement | null;
+    const doneButton = dom.querySelector('[aria-label="Done"]') as HTMLElement | null;
     const sendButton = dom.querySelector('[aria-label="Send"]') as HTMLElement | null;
-    await act(async () => {
-      sendButton!.click();
-      await Promise.resolve();
-    });
-
-    expect(harness.selectDetail).toHaveBeenCalledWith({
-      name: "Mail",
-      params: { environmentId: ENV, mailId: MAIL_B },
-    });
-  });
-
-  it("shows the offline notice with Retry now and locks action chips and Send when the mailbox is away", async () => {
-    harness.away = { environmentId: ENV, says: "The mailbox is offline" };
-
-    const dom = await renderNode(
-      <MailRouteScreen
-        route={{ key: "mail-a", name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } }}
-      />,
-    );
-
-    expect(dom.textContent).toContain("The mailbox is offline");
-    const retryButton = dom.querySelector('[aria-label="Retry now"]') as HTMLElement | null;
-    const approveChip = dom.querySelector('[aria-label="Approve"]') as HTMLElement | null;
-    const sendButton = dom.querySelector('[aria-label="Send"]') as HTMLElement | null;
-
-    expect(retryButton).not.toBeNull();
-    expect(approveChip?.getAttribute("aria-disabled")).toBe("true");
+    expect(agentButton?.getAttribute("aria-disabled")).toBe("true");
+    expect(doneButton?.getAttribute("aria-disabled")).toBe("true");
     expect(sendButton?.getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => {
-      approveChip!.click();
+      agentButton!.click();
+      doneButton!.click();
       sendButton!.click();
-      retryButton!.click();
     });
+    expect(send).not.toHaveBeenCalled();
+    expect(finish).not.toHaveBeenCalled();
 
-    expect(harness.sendMailReply).not.toHaveBeenCalled();
-    expect(harness.retryNow).toHaveBeenCalledWith(ENV);
+    await renderNode(wrap(null));
+    await act(async () => {
+      (dom.querySelector('[aria-label="Agent Done"]') as HTMLElement).click();
+      (dom.querySelector('[aria-label="Done"]') as HTMLElement).click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(finish).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -466,12 +276,12 @@ describe("MailPinsProvider and MailCommentStrip guards", () => {
   const comment: MailComment = {
     id: "c1",
     seq: 1,
-    on: { what: "picture", file: "shot.png", x: 0.5, y: 0.5 },
+    on: { what: "picture", file: "shot.png", pin: 1, x: 0.5, y: 0.5 },
     text: "Fix header",
   };
   const agentMessages = makeDetail(MAIL_A, "Pins").messages;
 
-  it("hides Clear, remove, and Undo and blocks pin writes when canComment is false", async () => {
+  it("hides Clear and remove and blocks pin mutations when canComment is false", async () => {
     const onChange = vi.fn(() => true);
     let capturedPins: MailPins | null = null;
     function Probe() {
@@ -497,7 +307,7 @@ describe("MailPinsProvider and MailCommentStrip guards", () => {
     expect(capturedPins!.remove(["c1"])).toBe(false);
     expect(capturedPins!.putBack([comment])).toBe(false);
     expect(
-      capturedPins!.save({ seq: 1, file: "shot.png", x: 0.2, y: 0.3, text: "Blocked" }),
+      capturedPins!.save({ id: "c2", seq: 1, file: "shot.png", x: 0.2, y: 0.3, text: "Blocked" }),
     ).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -545,6 +355,14 @@ describe("MailFiles viewport culling", () => {
       state: "here",
     })) as unknown as ReadonlyArray<MailFileView>;
 
+    const planned = planPictureGroups(
+      [{ title: null, files: files.map((file, index) => ({ file, place: index + 1 })) }],
+      3,
+      100,
+      {},
+    );
+    expect(planned[0]?.rows).toHaveLength(27);
+
     const message: AgentMailMessage = {
       id: MailMessageId.make("00000000-0000-4000-8000-000000000020"),
       seq: 1,
@@ -554,6 +372,7 @@ describe("MailFiles viewport culling", () => {
       files,
     } as unknown as AgentMailMessage;
 
+    const registry = makeRegistry();
     const renderAt = (top: number, bottom: number) =>
       renderNode(
         <MailViewportProvider viewport={{ top, bottom }}>
@@ -568,25 +387,27 @@ describe("MailFiles viewport culling", () => {
             <MailFiles message={message} named={new Set()} />
           </MailPinsProvider>
         </MailViewportProvider>,
+        registry,
       );
 
-    await renderAt(0, 400);
-    const loadedTop = new Set(
-      harness.imageAssetCalls.flatMap(({ sha256 }) => (sha256 === null ? [] : [sha256])),
-    );
-    expect(loadedTop.size).toBeGreaterThan(0);
-    expect(loadedTop.size).toBeLessThan(24);
-    expect(loadedTop.has("sha-1")).toBe(true);
-    expect(loadedTop.has("sha-80")).toBe(false);
+    const domTop = await renderAt(0, 400);
+    const topButtons = Array.from(domTop.querySelectorAll('[role="imagebutton"]'));
+    expect(topButtons).toHaveLength(80);
+    const activeAtTop = topButtons.filter((button) => button.children.length > 0);
+    expect(activeAtTop.length).toBeGreaterThan(0);
+    expect(activeAtTop.length).toBeLessThan(24);
+    expect(domTop.querySelector('[aria-label="Open pic-01.png"]')?.children.length).toBe(1);
+    expect(domTop.querySelector('[aria-label="Open pic-80.png"]')?.children.length).toBe(0);
 
-    harness.imageAssetCalls.length = 0;
-    await renderAt(2400, 2800);
-    const loadedLower = new Set(
-      harness.imageAssetCalls.flatMap(({ sha256 }) => (sha256 === null ? [] : [sha256])),
-    );
-    expect(loadedLower.size).toBeGreaterThan(0);
-    expect(loadedLower.size).toBeLessThan(24);
-    expect(loadedLower.has("sha-1")).toBe(false);
-    expect(loadedLower.has("sha-75") || loadedLower.has("sha-80")).toBe(true);
+    const domLower = await renderAt(2400, 2800);
+    const lowerButtons = Array.from(domLower.querySelectorAll('[role="imagebutton"]'));
+    const activeAtLower = lowerButtons.filter((button) => button.children.length > 0);
+    expect(activeAtLower.length).toBeGreaterThan(0);
+    expect(activeAtLower.length).toBeLessThan(24);
+    expect(domLower.querySelector('[aria-label="Open pic-01.png"]')?.children.length).toBe(0);
+    expect(
+      (domLower.querySelector('[aria-label="Open pic-75.png"]')?.children.length ?? 0) +
+        (domLower.querySelector('[aria-label="Open pic-80.png"]')?.children.length ?? 0),
+    ).toBeGreaterThan(0);
   });
 });

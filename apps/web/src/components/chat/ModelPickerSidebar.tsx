@@ -1,8 +1,5 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import {
-  type MessageRoute,
-  providerOutageForMessage,
-} from "@t3tools/client-runtime/provider-outages";
+import { providerOutageLabel, providerOutageTone } from "@t3tools/client-runtime/provider-outages";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
@@ -64,7 +61,6 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
   messageResolver: MessageResolver;
-  messageRoute: MessageRoute | null;
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
 }) {
@@ -74,9 +70,10 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
-  const outage = providerOutageForMessage(props.entry.snapshot, props.messageRoute);
-  const name = outage
-    ? `${props.entry.displayName} · ${props.messageResolver(outage.label)}`
+  const outageTone = providerOutageTone(props.entry.snapshot);
+  const outageLabel = outageTone && providerOutageLabel(props.entry.snapshot);
+  const name = outageLabel
+    ? `${props.entry.displayName} · ${props.messageResolver(outageLabel)}`
     : props.entry.displayName;
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
@@ -129,7 +126,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
                 : "color-mix(in oklab, var(--muted) 30%, transparent)"
           }
         />
-        {outage ? <OutageDot tone={outage.tone} corner /> : null}
+        {outageTone ? <OutageDot tone={outageTone} corner /> : null}
       </span>
     </Toolbar.Button>
   );
@@ -157,7 +154,6 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  messageRoute: MessageRoute | null;
   /** Resolved over the picker's full instance list, so the rail matches the rows and trigger. */
   badgeTextByInstanceId: ReadonlyMap<ProviderInstanceId, string>;
   showFavorites?: boolean;
@@ -259,7 +255,6 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
               getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
               messageResolver={m}
-              messageRoute={props.messageRoute}
               onSelectInstance={props.onSelectInstance}
               setHoveredInstanceId={setHoveredInstanceId}
             />

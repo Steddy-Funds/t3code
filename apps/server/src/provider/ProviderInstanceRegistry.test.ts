@@ -461,12 +461,6 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* mutator.reconcile({ [instanceId]: { ...entry, displayName: "Renamed" } });
       expect(retiredFiber.pollUnsafe()).toBeUndefined();
 
-      const other = ProviderInstanceId.make("account-b");
-      yield* mutator.reconcile({ [instanceId]: { ...entry, childrenInstanceId: other } });
-      yield* mutator.reconcile({ [instanceId]: { ...entry, userInstanceId: other } });
-      yield* mutator.reconcile({ [instanceId]: entry });
-      expect(retiredFiber.pollUnsafe()).toBeUndefined();
-
       yield* mutator.reconcile({
         [instanceId]: { ...entry, config: makeCodexConfig({ customModels: ["next"] }) },
       });

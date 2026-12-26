@@ -15,6 +15,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
+import { useStableCallback } from "../../../lib/useStableCallback";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
@@ -108,79 +109,64 @@ export function MailCardResultsView(props: {
   const messageCards = message?.by === "agent" ? message.cards : undefined;
 
   const savedRef = useRef<{ readonly id: string; readonly text: string } | null>(null);
-  const latestRef = useRef({
-    editing,
-    canComment,
-    seq,
-    cardId,
-    saveResultComment,
-    flushDraft,
-  });
-  latestRef.current = {
-    editing,
-    canComment,
-    seq,
-    cardId,
-    saveResultComment,
-    flushDraft,
-  };
+  const discardedEditingRef = useRef<typeof editing>(null);
 
   const clearEditing = () => {
-    latestRef.current = { ...latestRef.current, editing: null };
+    discardedEditingRef.current = editing;
     setEditing(null);
   };
 
-  const savePending = (clearEditor: boolean): boolean => {
-    const current = latestRef.current;
-    const active = current.editing;
-    if (active === null) return false;
-    const trimmed = active.text.trim();
+  const savePending = useStableCallback((clearEditor: boolean): boolean => {
+    if (editing === null || discardedEditingRef.current === editing) return false;
+    const trimmed = editing.text.trim();
     const baseline =
-      savedRef.current?.id === active.id ? savedRef.current.text : active.openedWith.trim();
+      savedRef.current?.id === editing.id ? savedRef.current.text : editing.openedWith.trim();
     let saved = false;
-    if (current.canComment && trimmed !== "" && trimmed !== baseline) {
-      saved = current.saveResultComment({
-        id: active.id,
-        seq: current.seq,
-        card: current.cardId,
-        row: active.rowId,
+    if (canComment && trimmed !== "" && trimmed !== baseline) {
+      saved = saveResultComment({
+        id: editing.id,
+        seq,
+        card: cardId,
+        row: editing.rowId,
         text: trimmed,
       });
-      if (saved) savedRef.current = { id: active.id, text: trimmed };
+      if (saved) savedRef.current = { id: editing.id, text: trimmed };
     }
     if (clearEditor) {
-      latestRef.current = { ...current, editing: null };
+      discardedEditingRef.current = editing;
       setEditing(null);
     }
     return saved;
-  };
+  });
 
   const flushEditing = () => {
     savePending(true);
   };
 
-  const registerEditorRef = useRef(registerEditor);
-  registerEditorRef.current = registerEditor;
+  const registerActiveEditor = useStableCallback((flush: () => void) => registerEditor(flush));
+  const flushDraftIfSaved = useStableCallback(() => {
+    if (savePending(false)) flushDraft();
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes an unsaved row comment to the mail draft when backgrounded, delayed, or unmounted
   useEffect(() => {
-    const unregister = registerEditorRef.current(() => {
+    const unregister = registerActiveEditor(() => {
       savePending(false);
     });
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active" && savePending(false)) latestRef.current.flushDraft();
+      if (state !== "active") flushDraftIfSaved();
     });
     return () => {
       subscription.remove();
       unregister();
-      if (savePending(false)) latestRef.current.flushDraft();
+      flushDraftIfSaved();
     };
-  }, []);
+  }, [flushDraftIfSaved, registerActiveEditor, savePending]);
 
   useImperativeHandle(actionsRef, () => ({
     flush: flushEditing,
     dismissActive: () => {
-      if (latestRef.current.editing === null) return false;
+      if (editing === null || discardedEditingRef.current === editing) return false;
       flushEditing();
       return true;
     },

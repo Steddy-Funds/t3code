@@ -40,6 +40,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { uuidv4 } from "../../lib/uuid";
 import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
@@ -119,66 +120,63 @@ export function MailPictureViewer(props: {
   const alignedWidthRef = useRef(0);
 
   const savedRef = useRef<{ readonly id: string; readonly text: string } | null>(null);
-  const latestRef = useRef({ card, pins, seq });
-  latestRef.current = { card, pins, seq };
+  const discardedCardRef = useRef<PinCard | null>(null);
 
   const clearCard = () => {
-    latestRef.current = { ...latestRef.current, card: null };
+    discardedCardRef.current = card;
     setCard(null);
   };
 
-  const savePendingCard = (clearEditor: boolean): boolean => {
-    const current = latestRef.current;
-    const active = current.card;
-    if (active === null) return false;
-    const { kind, id, file, x, y, text } = active;
+  const savePendingCard = useStableCallback((clearEditor: boolean): boolean => {
+    if (card === null || discardedCardRef.current === card) return false;
+    const { kind, id, file, x, y, text } = card;
     const trimmed = text.trim();
     const savedText =
       savedRef.current?.id === id
         ? savedRef.current.text
-        : current.pins.comments.find((comment) => comment.id === id)?.text;
+        : pins.comments.find((comment) => comment.id === id)?.text;
     let saved = false;
-    if (current.pins.canComment && kind !== "sent" && trimmed !== "" && trimmed !== savedText) {
-      saved = current.pins.save({ id, seq: current.seq, file, x, y, text: trimmed });
+    if (pins.canComment && kind !== "sent" && trimmed !== "" && trimmed !== savedText) {
+      saved = pins.save({ id, seq, file, x, y, text: trimmed });
       if (saved) savedRef.current = { id, text: trimmed };
     }
     if (clearEditor) {
-      latestRef.current = { ...current, card: null };
+      discardedCardRef.current = card;
       setCard(null);
     } else if (saved && kind === "new") {
-      const waitingCard: PinCard = { ...active, kind: "waiting" };
-      latestRef.current = { ...current, card: waitingCard };
-      setCard(waitingCard);
+      setCard({ ...card, kind: "waiting" });
     }
     return saved;
-  };
+  });
 
   const commitDraftCard = () => {
     savePendingCard(true);
   };
 
-  const registerEditorRef = useRef(pins.registerEditor);
-  registerEditorRef.current = pins.registerEditor;
+  const registerEditor = useStableCallback((flush: () => void) => pins.registerEditor?.(flush));
+  const flushDraft = useStableCallback(() => {
+    if (savePendingCard(false)) pins.flushDraft?.();
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes an unsaved pin comment to the mail draft when backgrounded, delayed, or unmounted
   useEffect(() => {
-    const unregister = registerEditorRef.current?.(() => {
+    const unregister = registerEditor(() => {
       savePendingCard(false);
     });
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active" && savePendingCard(false)) latestRef.current.pins.flushDraft?.();
+      if (state !== "active") flushDraft();
     });
     return () => {
       subscription.remove();
       unregister?.();
-      if (savePendingCard(false)) latestRef.current.pins.flushDraft?.();
+      flushDraft();
     };
-  }, []);
+  }, [flushDraft, registerEditor, savePendingCard]);
 
   useImperativeHandle(props.actionsRef, () => ({
     flush: commitDraftCard,
     dismissActive: () => {
-      if (latestRef.current.card === null) return false;
+      if (card === null || discardedCardRef.current === card) return false;
       commitDraftCard();
       return true;
     },

@@ -108,11 +108,11 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
 
   const flushMailDraftEditors = (ref?: MailRef): void => {
     if (ref !== undefined) {
-      for (const flush of [...(editors.get(mailKey(ref)) ?? [])]) flush();
+      for (const flush of Array.from(editors.get(mailKey(ref)) ?? [])) flush();
       return;
     }
-    for (const group of [...editors.values()]) {
-      for (const flush of [...group]) flush();
+    for (const group of Array.from(editors.values())) {
+      for (const flush of Array.from(group)) flush();
     }
   };
 

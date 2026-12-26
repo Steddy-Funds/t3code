@@ -11,6 +11,7 @@ import {
   OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +32,8 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { MAIL_REPLY_ID, type MailReplyMessage } from "./mailReplyMessage.ts";
+
+export type NoteWait = (wait: MailWait) => Effect.Effect<void, MailboxStorageError>;
 
 type Departed = Extract<OrchestrationV2ThreadShell["handoff"], { state: "departed" }>;
 
@@ -115,6 +118,7 @@ export const makeThreadReception = Effect.gen(function* () {
       message: { text, typedLength, records },
       attachments = [],
       quickActionClick = null,
+      noteWait,
     }: {
       readonly commandId: CommandId;
       readonly messageId: string;
@@ -122,9 +126,17 @@ export const makeThreadReception = Effect.gen(function* () {
       readonly message: MailReplyMessage;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
       readonly quickActionClick?: QuickActionClick | null;
+      readonly noteWait: NoteWait;
     },
   ) {
-    yield* unarchived(thread);
+    const unarchivedOnceItMayGoIn = Context.add(
+      intake,
+      ThreadManagementService.ThreadManagementService,
+      {
+        ...threads,
+        dispatch: (command) => Effect.andThen(unarchived(thread), threads.dispatch(command)),
+      },
+    );
     yield* ThreadMessageIntake.dispatchCommand(
       {
         type: "message.dispatch",
@@ -141,14 +153,22 @@ export const makeThreadReception = Effect.gen(function* () {
         ...(quickActionClick === null ? {} : { quickActionClick }),
       },
       { managesProviders: false },
-    ).pipe(Effect.provideContext(intake));
+    ).pipe(
+      Effect.provideContext(unarchivedOnceItMayGoIn),
+      Effect.tapErrorTag("SignedOnlyRejectionError", () =>
+        noteWait({
+          reason: "signed_only",
+          thread: { environmentId: here, threadId: thread.id },
+        }),
+      ),
+    );
   });
 
   const passToMovedThread = Effect.fn("threadReception.passToMovedThread")(function* (
     { moved: { environmentId, threadId }, thread }: Extract<Reception, { readonly moved: unknown }>,
     clientRequestId: string,
     message: string,
-    noteWait: (wait: MailWait) => Effect.Effect<void, MailboxStorageError> = () => Effect.void,
+    noteWait: NoteWait = () => Effect.void,
   ) {
     const there = {
       environmentId,

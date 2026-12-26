@@ -1,5 +1,6 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
+  isPolicyAgentQuestion,
   mailOptionDescription,
   mailOptionValue,
 } from "@t3tools/client-runtime/state/mailQuestions";
@@ -147,6 +148,7 @@ export const isSingleInlineRowQuestion = (questions: ReadonlyArray<OpenMailQuest
   if (questions.length !== 1) return false;
   const question = questions[0]!;
   return (
+    !isPolicyAgentQuestion(question) &&
     question.options.length === 2 &&
     question.multiSelect !== true &&
     question.allowCustomAnswer !== true &&
@@ -159,14 +161,12 @@ export const isSingleInlineRowQuestion = (questions: ReadonlyArray<OpenMailQuest
   );
 };
 
-const optionIsWord = (
-  option: OpenMailQuestion["options"][number],
-  word: "yes" | "no",
-): boolean =>
+const optionIsWord = (option: OpenMailQuestion["options"][number], word: "yes" | "no"): boolean =>
   option.label.trim().toLowerCase() === word || option.value?.trim().toLowerCase() === word;
 
 export function findYesOptionValue(question: OpenMailQuestion): string | null {
   if (
+    isPolicyAgentQuestion(question) ||
     question.multiSelect === true ||
     question.allowCustomAnswer === true ||
     question.options.length !== 2
@@ -213,9 +213,10 @@ export interface BundleCurrentRowLike {
 
 const questionSignatureOf = (questions: ReadonlyArray<OpenMailQuestion>): string =>
   JSON.stringify(
-    questions.map(({ id, question, multiSelect, allowCustomAnswer, options }) => [
+    questions.map(({ id, question, askedBy, multiSelect, allowCustomAnswer, options }) => [
       id,
       question,
+      askedBy ?? "agent",
       multiSelect ?? false,
       allowCustomAnswer ?? false,
       options.map((option) => [option.label, mailOptionValue(option)]),
@@ -352,7 +353,9 @@ export function splitBundleDraftTexts(
   };
 }
 
-export function bundleYesAllPlan(rows: ReadonlyArray<BundleRowReplySource>): BundleYesAllPlan | null {
+export function bundleYesAllPlan(
+  rows: ReadonlyArray<BundleRowReplySource>,
+): BundleYesAllPlan | null {
   if (rows.length < 2) return null;
   let totalQuestions = 0;
   let unansweredCount = 0;

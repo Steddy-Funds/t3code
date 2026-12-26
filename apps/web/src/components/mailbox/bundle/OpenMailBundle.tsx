@@ -209,7 +209,8 @@ function useGoOnBundle(bundle: OpenMailBundleSummary, queue: ReadonlyArray<MailS
     if (!here) return;
     const held = getHeldMailIds();
     const available = queue.filter(({ id }) => !held.has(id));
-    const next = isMobile ? null : nextMailAfterBundle(available, bundle);
+    const remaining = bundle.mails.find(({ id }) => available.some((each) => each.id === id));
+    const next = remaining?.id ?? (isMobile ? null : nextMailAfterBundle(available, bundle));
     if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })

@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   EMPTY_MAIL_REPLY,
   isMailReplyEmpty,
@@ -22,6 +23,7 @@ import {
   type MailReply,
   type OpenMailQuestion,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -109,7 +111,7 @@ export interface BundleRowBridge {
   readonly settleBeforeSend: () => boolean;
   readonly hasPendingComment: () => boolean;
   readonly openTextComment: (commentId: string) => void;
-  readonly openPicturePin: (seq: number, file: string, commentId: string) => void;
+  readonly openCardComment: (comment: MailComment) => boolean;
 }
 
 const EMPTY_MAILS_ATOM = Atom.make<
@@ -386,6 +388,23 @@ export function useMailBundle(
     changeRowDraft(mailId, (before) => withMailAnswer(before, questionId, answer));
   };
 
+  const toggleRowCombined = (mailId: MailId, answers: MailReply["answers"]) => {
+    changeRowDraft(mailId, (before) => {
+      const entries = Object.entries(answers);
+      const alreadySelected =
+        entries.length > 0 &&
+        entries.every(([questionId, value]) => Equal.equals(before.answers[questionId], value));
+      if (!alreadySelected) {
+        return { ...before, answers: { ...before.answers, ...answers } };
+      }
+      const nextAnswers = { ...before.answers };
+      for (const [questionId] of entries) {
+        delete nextAnswers[questionId];
+      }
+      return { ...before, answers: nextAnswers };
+    });
+  };
+
   const setRowAction = (mailId: MailId, action: MailReply["action"] | undefined) => {
     changeRowDraft(mailId, ({ action: _prev, ...rest }) =>
       action === undefined ? rest : { ...rest, action },
@@ -405,8 +424,7 @@ export function useMailBundle(
     const freshTexts = rows.map(
       (row) => readMailDraft({ environmentId, mailId: row.summary.id }, row.detail).text,
     );
-    const activeShared =
-      editingRowNote?.mailId === mailId ? editingRowNote.shared : undefined;
+    const activeShared = editingRowNote?.mailId === mailId ? editingRowNote.shared : undefined;
     const { shared } = splitBundleDraftTexts(freshTexts, activeShared);
     const nextText = composeBundleRowText(shared, note);
     if (nextText.length > MAIL_REPLY_MAX_CHARS) {
@@ -525,16 +543,23 @@ export function useMailBundle(
       .querySelector(`[data-mail-bundle-item="${CSS.escape(mailId)}"]`)
       ?.scrollIntoView({ block: "center", inline: "nearest" });
     const bridge = rowBridgesRef.current.get(mailId);
-    if (bridge !== undefined) {
-      if (comment.on.what === "picture") {
-        bridge.openPicturePin(comment.seq, comment.on.file, comment.id);
-      } else if (comment.on.what === "text") {
+    if (bridge?.openCardComment(comment)) return;
+    if (comment.on.what === "text") {
+      if (expandedMailIds.has(mailId) && bridge !== undefined) {
         bridge.openTextComment(comment.id);
+        return;
       }
+      setExpanded(mailId, true);
+      setPendingRowComment({ mailId, comment });
       return;
     }
-    setExpanded(mailId, true);
-    setPendingRowComment({ mailId, comment });
+    if (comment.on.what === "question") {
+      document
+        .querySelector(
+          `[data-mail-bundle-item="${CSS.escape(mailId)}"] [data-mail-question="${CSS.escape(comment.on.question)}"]`,
+        )
+        ?.scrollIntoView({ block: "center", inline: "nearest" });
+    }
   };
 
   const consumePendingRowComment = (mailId: MailId): MailComment | null => {
@@ -583,10 +608,10 @@ export function useMailBundle(
     });
   };
 
-  const settle = (result: MailSendResult) => {
+  const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       setBlocker(null);
-      onSent();
+      if (!staysOpen) onSent();
       return;
     }
     if (result.state === "moved_on") {
@@ -649,11 +674,7 @@ export function useMailBundle(
   };
 
   const send = useStableCallback(
-    async (
-      text: string,
-      mode: "normal" | "yes_all" = "normal",
-      snapshot?: BundleSendSnapshot,
-    ) => {
+    async (text: string, mode: "normal" | "yes_all" = "normal", snapshot?: BundleSendSnapshot) => {
       if (!canReply || awayReason !== null || uploads.length > 0) return;
       if (snapshot !== undefined) {
         const drift = bundleSnapshotDrift(snapshot, rows);
@@ -714,6 +735,9 @@ export function useMailBundle(
           : plan.mode === "all"
             ? gt`Yes to all ${{ count: plan.count }}`
             : gt`Yes to remaining ${{ count: plan.count }}`;
+      const allStayOpen = built.entries.every(({ mail, reply }) =>
+        isPolicyOnlyReply(mail.messages, reply),
+      );
       settle(
         await sendMailBatch({
           environmentId,
@@ -721,6 +745,7 @@ export function useMailBundle(
           entries: built.entries,
           label: chipLabel,
         }),
+        allStayOpen,
       );
     },
   );
@@ -790,6 +815,7 @@ export function useMailBundle(
     consumePendingRowComment,
     changeRowDraft,
     setRowAnswer,
+    toggleRowCombined,
     setRowAction,
     removeRowComments,
     putBackRowComments,

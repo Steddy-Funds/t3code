@@ -14,6 +14,7 @@ import { useNowAfter, useThreadListNow } from "../../state/threadList.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import * as Actions from "../home/threadListActions.ts";
+import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
 
 export function useThreadTitleMenu(
   environmentId: EnvironmentId,
@@ -25,9 +26,14 @@ export function useThreadTitleMenu(
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
-  if (!thread || denied || !config) return undefined;
+  const budget = useThreadBudgetMenu(environmentId, thread);
+  const budgetOnly =
+    budget === null
+      ? undefined
+      : { items: budget.items, onSelect: (id: string) => void budget.onSelect(id) };
+  if (!thread || denied || !config) return budgetOnly;
   const menu = threadTitleActions(thread, now);
-  if (!menu) return undefined;
+  if (!menu) return budgetOnly;
   const pin = {
     id: menu.pin,
     title:
@@ -47,8 +53,12 @@ export function useThreadTitleMenu(
   const snooze = { id: "snooze", title: m(msg("Snooze until")) };
   const items = menu.snooze ? [pin, snooze, primary] : [pin, primary];
   return {
-    items: items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
+    items: [
+      ...(budget?.items ?? []),
+      ...items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
+    ],
     onSelect: async (id: string) => {
+      if (budget?.onSelect(id)) return;
       if (id === pin.id) return void Actions[pin.id](thread);
       if (id === primary.id) return void Actions[primary.id](thread);
       if (id !== snooze.id || !menu.snooze) return;

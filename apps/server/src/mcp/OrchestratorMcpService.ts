@@ -24,6 +24,8 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  isStoppedByBudget,
+  pauseOf,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -74,6 +76,7 @@ import {
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
+  loadPauseCauseOf,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
@@ -114,6 +117,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import { UserClock } from "../userClock/UserClock.ts";
+import {
+  type BudgetServices,
+  firstBudget,
+  threadDetailBudget,
+} from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
@@ -145,7 +155,8 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
-import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import { cancelIfPausedCall, pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -1202,7 +1213,7 @@ function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
 
 function threadLoadState(shell: OrchestrationV2ThreadShell) {
   return {
-    ...(shell.loadPause == null ? {} : { loadPaused: true as const }),
+    ...(loadPauseCauseOf(shell) === undefined ? {} : { loadPaused: true as const }),
     effectivePriority: effectiveThreadPriority(shell),
   };
 }
@@ -1250,6 +1261,8 @@ function threadDetail(
   nowMs: number,
   firstPage: boolean,
   pinCatalog: PinCatalog,
+  budget: OrchestratorMcpThreadDetail["budget"],
+  pausedByBudget: OrchestratorMcpThreadDetail["pausedByBudget"],
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
@@ -1306,6 +1319,8 @@ function threadDetail(
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
     ...threadBudgetStop(shell),
+    ...(budget && { budget }),
+    ...(pausedByBudget && { pausedByBudget }),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
@@ -1683,6 +1698,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
 
@@ -1976,6 +1992,25 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(threadManagementFailure));
     const target = { ...records, providerTurns, contextTransfers: [] };
     return { parent, target, shell, runCount } as const;
+  });
+
+  const pausedByBudget = Effect.fn("OrchestratorMcpService.pausedByBudget")(function* (
+    shell: OrchestrationV2ThreadShell,
+    { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  ) {
+    const isAtWork = shell.status === "queued" || detailActiveRunId(shell, { runs }) !== null;
+    if (isAtWork || !isStoppedByBudget(thread)) return undefined;
+    const cutRunId = pauseOf(thread)?.cutRunId;
+    const records = yield* Effect.all([
+      threadManagement.getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] }),
+      ...(cutRunId == null
+        ? []
+        : [threadManagement.getThreadRecords(thread.id, ["runs"], { runIds: [cutRunId] })]),
+    ]).pipe(Effect.mapError(threadManagementFailure));
+    return ThreadPause.pausedByBudget(
+      thread,
+      records.flatMap((record) => record.runs),
+    );
   });
 
   const loadProviders = providerRegistry.getProviders;
@@ -2431,8 +2466,14 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
       : undefined;
     const paused = goesOnByItself(budgetStop) ? budgetStop : undefined;
+    const pause =
+      task.result === null &&
+      task.cancelledRunId === undefined &&
+      ThreadManagementService.latestActiveRun(childControls) === undefined
+        ? pauseOf(childControls.thread)
+        : null;
     const status =
-      paused !== undefined
+      paused !== undefined || pause !== null
         ? "paused"
         : task.result !== null
           ? taskStatusForRun(
@@ -2578,11 +2619,13 @@ const make = Effect.gen(function* () {
         ? result
         : {
             ...result,
-            next: paused
-              ? pausedTaskNext(task.id, paused)
-              : executionRun?.status === "starting" && executionRun.limitedUntil
-                ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
-                : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+            next: pause
+              ? ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(task.id))
+              : paused
+                ? pausedTaskNext(task.id, paused)
+                : executionRun?.status === "starting" && executionRun.limitedUntil
+                  ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
+                  : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
           };
     if (
       acknowledgeTerminal &&
@@ -3788,6 +3831,9 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const budget = isRetryOfAcceptedDelegation
+        ? undefined
+        : yield* firstBudget(budgeting, scope, input);
       const committedChild = isRetryOfAcceptedDelegation
         ? yield* threadManagement
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
@@ -3953,6 +3999,7 @@ const make = Effect.gen(function* () {
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
+              ...(budget && { budget }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -4289,6 +4336,9 @@ const make = Effect.gen(function* () {
               index,
             });
             const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
+            const budget = isRetryOfAcceptedCreation
+              ? undefined
+              : yield* firstBudget(budgeting, scope, request);
             const committedThread = isRetryOfAcceptedCreation
               ? yield* threadManagement
                   .getThreadShell(threadId)
@@ -4306,12 +4356,20 @@ const make = Effect.gen(function* () {
               },
               request.prompt === undefined ? "nothing-starts" : "never",
             );
-            return { request, index, commandId, threadId, isRetryOfAcceptedCreation, target };
+            return {
+              request,
+              index,
+              commandId,
+              threadId,
+              isRetryOfAcceptedCreation,
+              target,
+              budget,
+            };
           }),
         );
         const created = yield* Effect.forEach(
           planned,
-          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target }) =>
+          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target, budget }) =>
             Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
@@ -4394,6 +4452,7 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
+                  ...(budget && { budget }),
                   ...(initialMessage === undefined
                     ? {}
                     : { initialMessage: { ...initialMessage, ...sandboxStart } }),
@@ -4686,6 +4745,8 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         firstPage,
         yield* readPinCatalog,
+        yield* threadDetailBudget(budgeting, scope, target.thread.budget),
+        yield* pausedByBudget(shell, target),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =
@@ -5061,5 +5122,7 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | DelegateLaunches.DelegateLaunches
+  | ThreadBudgets
+  | UserClock
   | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

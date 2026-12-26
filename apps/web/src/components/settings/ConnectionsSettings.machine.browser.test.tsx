@@ -1,10 +1,15 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { type AuthClientSession, AuthSessionId, EnvironmentId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { resetConfirmDialogForTests } from "~/confirmDialog";
+import { authEnvironment } from "~/state/auth";
 import { render, stubGlobal } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 
 interface FakeEnvironment {
   readonly environmentId: EnvironmentId;
@@ -19,6 +24,8 @@ const state = vi.hoisted(() => ({
   environments: [] as FakeEnvironment[],
   primaryId: null as string | null,
   scopes: new Set<string>(),
+  clientSessions: null as AuthClientSession[] | null,
+  revoked: [] as unknown[],
 }));
 
 vi.mock(import("~/state/environments"), async (original) => ({
@@ -39,8 +46,19 @@ vi.mock(import("~/state/session"), async (original) => ({
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({
-    data: null,
+  useEnvironmentQuery: ((atom: unknown) => ({
+    data:
+      state.clientSessions !== null &&
+      atom ===
+        authEnvironment.accessChanges({
+          environmentId: state.primaryId as EnvironmentId,
+          input: null,
+        })
+        ? {
+            type: "snapshot",
+            payload: { pairingLinks: [], clientSessions: state.clientSessions },
+          }
+        : null,
     error: null,
     isPending: false,
     refresh: () => {},
@@ -48,7 +66,11 @@ vi.mock(import("~/state/query"), async (original) => ({
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => vi.fn()) as never,
+  useAtomCommand: ((command: unknown) => async (call: { input: unknown }) => {
+    if (command === authEnvironment.revokeClient) state.revoked.push(call.input);
+    if (command === authEnvironment.revokeOtherClients) state.revoked.push("others");
+    return AsyncResult.success(1);
+  }) as never,
 }));
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
@@ -137,6 +159,7 @@ function environment(
   label: string,
   target: unknown,
   capable: boolean,
+  config: { readonly capabilities?: object; readonly settings?: object } = {},
 ): FakeEnvironment {
   return {
     environmentId,
@@ -145,9 +168,9 @@ function environment(
     entry: { enabled: true, target },
     connection: { phase: "connected" },
     serverConfig: {
-      settings: {},
+      settings: config.settings ?? {},
       environment: {
-        capabilities: { machineResources: capable },
+        capabilities: { machineResources: capable, ...config.capabilities },
         platform: { os: "linux", machine: "server" },
       },
     },
@@ -164,13 +187,17 @@ const localTarget = (backendId: string) => ({
 function setup({
   environments,
   scopes = [],
+  clientSessions = null,
 }: {
   environments: FakeEnvironment[];
   scopes?: string[];
+  clientSessions?: AuthClientSession[] | null;
 }) {
   state.environments = environments;
   state.primaryId = PRIMARY;
   state.scopes = new Set(scopes);
+  state.clientSessions = clientSessions;
+  state.revoked = [];
 }
 
 const gear = (label: string) => page.getByRole("button", { name: `Machine settings for ${label}` });
@@ -251,5 +278,143 @@ describe("ConnectionsSettings machine thresholds on the access view", () => {
 
     await expect.element(gear("Desk")).toBeVisible();
     expect(screen.getByRole("button", { name: /^Machine settings for/ }).all()).toHaveLength(1);
+  });
+});
+
+describe("ConnectionsSettings clients whose budgets stop threads here", () => {
+  const client = (
+    label: string,
+    fields: Partial<
+      Pick<AuthClientSession, "connected" | "expiresAt" | "stoppedThreads" | "subject">
+    >,
+  ): AuthClientSession => ({
+    sessionId: AuthSessionId.make(label),
+    subject: label,
+    scopes: [],
+    method: "bearer-access-token",
+    client: { label, deviceType: "unknown" },
+    issuedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+    expiresAt: DateTime.makeUnsafe("2999-01-01T00:00:00Z"),
+    lastConnectedAt: null,
+    connected: false,
+    current: false,
+    ...fields,
+  });
+  const ranOut = { expiresAt: DateTime.makeUnsafe("2026-01-02T00:00:00Z") };
+  const setupClients = (
+    clientSessions: AuthClientSession[] | null,
+    config?: Parameters<typeof environment>[4],
+  ) => {
+    resetConfirmDialogForTests();
+    setup({
+      environments: [environment(PRIMARY, "Desk", primaryTarget, false, config)],
+      scopes: ["access:read", "access:write"],
+      clientSessions,
+    });
+  };
+  const access = (
+    <>
+      <ConnectionsSettings view="access" />
+      <ConfirmDialogHost />
+    </>
+  );
+  const answer = (name: "Cancel" | "Confirm") =>
+    userEvent.click(page.getByRole("alertdialog").getByRole("button", { name }));
+
+  it("shows a link that ran out and still stops threads above the fold, and revokes it only once confirmed", async () => {
+    setupClients([client("Studio", { ...ranOut, stoppedThreads: 3 })]);
+    await using screen = await render(access);
+
+    await expect
+      .element(screen.getByText("This link ran out but still stops 3 threads."))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Revoke", exact: true }));
+    await expect
+      .element(
+        page
+          .getByRole("alertdialog", { name: "Revoke Studio?" })
+          .getByText(
+            "3 threads that a budget there stopped go on in 2 minutes, with their agents.",
+          ),
+      )
+      .toBeVisible();
+    await answer("Cancel");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.revoked).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke", exact: true }));
+    await answer("Confirm");
+    await vi.waitFor(() => expect(state.revoked).toEqual([{ sessionId: "Studio" }]));
+  });
+
+  it("says how many threads revoking everyone else may free, live links included", async () => {
+    setupClients([
+      client("Studio", { ...ranOut, stoppedThreads: 1 }),
+      client("Laptop", { ...ranOut, connected: true, stoppedThreads: 2 }),
+    ]);
+    await using screen = await render(access);
+    expect(screen.getByText(/still stops/).all()).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    await expect
+      .element(
+        page
+          .getByRole("alertdialog", { name: "Revoke all other clients?" })
+          .getByText(
+            "Up to 3 threads that budgets on other machines stopped go on in 2 minutes, with their agents.",
+          ),
+      )
+      .toBeVisible();
+    expect(state.revoked).toEqual([]);
+    await answer("Confirm");
+    await vi.waitFor(() => expect(state.revoked).toEqual(["others"]));
+  });
+
+  it("asks nothing where no thread goes on or the server is older", async () => {
+    setupClients([client("Phone", { ...ranOut, stoppedThreads: 0 }), client("Tablet", ranOut)]);
+    await using screen = await render(access);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Authorized clients/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Revoke", exact: true }).first());
+    await vi.waitFor(() => expect(state.revoked).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    await vi.waitFor(() => expect(state.revoked).toHaveLength(2));
+    expect(screen.getByText(/still stops/).query()).toBeNull();
+  });
+
+  it("warns without a number while it can't see who is connected", async () => {
+    setupClients(null, { capabilities: { threadBudgets: true } });
+    await using screen = await render(access);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    await expect
+      .element(
+        page
+          .getByRole("alertdialog", { name: "Revoke all other clients?" })
+          .getByText("Threads here that budgets on other machines stopped go on in 2 minutes."),
+      )
+      .toBeVisible();
+    expect(state.revoked).toEqual([]);
+  });
+
+  it("asks once where a T3 Connect device could also sign back in", async () => {
+    setupClients([client("Studio", { subject: "cloud-connect", stoppedThreads: 3 })], {
+      settings: { requireConnectDeviceApproval: false },
+    });
+    await using screen = await render(access);
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke others" }));
+    const dialog = page.getByRole("alertdialog", { name: "Revoke all other clients?" });
+    await expect
+      .element(
+        dialog.getByText(
+          "Up to 3 threads that budgets on other machines stopped go on in 2 minutes, with their agents.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("checkbox"));
+    await userEvent.click(dialog.getByRole("button", { name: "Revoke" }));
+    await vi.waitFor(() => expect(state.revoked).toEqual(["others"]));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

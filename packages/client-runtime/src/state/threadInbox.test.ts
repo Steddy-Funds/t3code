@@ -40,6 +40,55 @@ function thread(id: string, working: boolean) {
   };
 }
 
+const stoppedByBudget = {
+  pause: {
+    cutRunId: RunId.make("cut-run"),
+    causes: [{ type: "budget" as const, id: "budget-1", at: "2026-06-01T00:00:00.000Z" }],
+  },
+};
+
+function awaitingAgent(id: string, changes: object = {}) {
+  const row = thread(id, true);
+  return { ...row, runtime: { ...row.runtime!, status: "idle" as const }, ...changes };
+}
+
+describe("isThreadWorking for a thread stopped by its budget", () => {
+  it("is not working while it only waits for its agents, here or on another machine", () => {
+    expect(isThreadWorking(awaitingAgent("a"))).toBe(true);
+    expect(isThreadWorking(awaitingAgent("a", stoppedByBudget))).toBe(false);
+    expect(
+      isThreadWorking({ ...thread("a", false), ...stoppedByBudget, remoteWorking: true }),
+    ).toBe(false);
+  });
+
+  it("is working while the turn for the user's own message runs", () => {
+    expect(isThreadWorking({ ...thread("a", true), ...stoppedByBudget })).toBe(true);
+  });
+
+  it("stays working through a pause for load", () => {
+    const load = {
+      cutRunId: RunId.make("cut-run"),
+      causes: [
+        {
+          type: "load" as const,
+          id: "episode-1",
+          at: "2026-06-01T00:00:00.000Z",
+          reason: { rule: "load", value: 9, threshold: 8, shareOfLoad: 0.5 },
+          containersPaused: [],
+        },
+      ],
+    };
+    expect(isThreadWorking(awaitingAgent("a", { pause: load }))).toBe(true);
+    expect(
+      isThreadWorking(
+        awaitingAgent("a", {
+          pause: { ...load, causes: [...load.causes, ...stoppedByBudget.pause.causes] },
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("createInboxReturnTracker", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -135,6 +184,20 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.isWorking(thread("a", false))).toBe(false);
     expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("moves a thread out of Working as its budget stops it, and back in one step", () => {
+    const tracker = createInboxReturnTracker();
+    tracker.observe([awaitingAgent("a")]);
+    const stopped = awaitingAgent("a", stoppedByBudget);
+    expect(tracker.observe([stopped]).isWorking(stopped)).toBe(false);
+    expect(tracker.returnedAt(stopped)).toBe(10_000);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const goingOn = awaitingAgent("a", { pause: null });
+    expect(tracker.observe([goingOn]).isWorking(goingOn)).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    expect(tracker.isWorking(goingOn)).toBe(true);
   });
 
   it("keeps manual placement until the next return, even above a thread moved to the top", () => {

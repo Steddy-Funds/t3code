@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -14,6 +15,8 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  type ThreadBudget,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -42,6 +45,20 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
+const startedAt = DateTime.makeUnsafe("2026-07-24T09:00:00.000Z");
+const budget: ThreadBudget = {
+  id: ThreadBudgetId.make("budget:forged"),
+  startedAt: startedAt,
+  changedAt: startedAt,
+  offsetUsd: 0,
+  usd: 50,
+  dueAt: null,
+  hard: false,
+  wentOnTo: {},
+  usedUsd: 0,
+  warnedPercent: { usd: 0, due: 0 },
+  linked: [],
+};
 const driver = ProviderDriverKind.make("codex");
 const codexInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" };
@@ -133,6 +150,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    budget,
     gatewayKey: "spare",
   };
 
@@ -146,6 +164,27 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("budget");
+
+  const delegated = ThreadManagementService.withCreationProvenance(
+    {
+      type: "delegated_task.request",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("command:thread-management:delegate"),
+      parentThreadId: command.threadId,
+      parentRunId: RunId.make("run:thread-management"),
+      parentNodeId: NodeId.make("node:thread-management"),
+      task: "Work",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      budget,
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(delegated).toMatchObject({ createdBy: "user", creationSource: "web", task: "Work" });
+  expect(delegated).not.toHaveProperty("budget");
   expect(stamped).not.toHaveProperty("gatewayKey");
   const fork = ThreadManagementService.withCreationProvenance(
     {
@@ -636,7 +675,10 @@ it.effect.each([
   },
 );
 
-it.effect("waitForThread follows a turn our budget stopped into the one that goes on", () => {
+it.effect.each([
+  ["the gateway's budget", "failed"],
+  ["a pause", "interrupted"],
+] as const)("waitForThread follows a turn %s stopped into the one that goes on", ([by, status]) => {
   const projectId = ProjectId.make("project:thread-management:wait-paused");
   const threadId = ThreadId.make("thread:thread-management:wait-paused");
 
@@ -683,6 +725,13 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
         })
         .pipe(Effect.forkChild),
     );
+    if (by === "a pause")
+      yield* orchestrator.dispatch({
+        type: "thread.pause.add",
+        commandId: CommandId.make("wait-paused:pause"),
+        threadId,
+        cause: { type: "budget", id: "budget:1", at: DateTime.formatIso(now) },
+      });
     yield* eventSink.write({
       events: [
         {
@@ -723,7 +772,7 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
           threadId,
           runId: first.id,
           occurredAt: now,
-          payload: { ...first, status: "failed", startedAt: now, completedAt: now },
+          payload: { ...first, status, startedAt: now, completedAt: now },
         },
       ],
     });
@@ -735,6 +784,13 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
     yield* eventSink.write({
       events: [
         {
+          id: EventId.make("wait-paused:event:ended"),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: later,
+          payload: { ...(yield* orchestrator.getThreadProjection(threadId)).thread, pause: null },
+        },
+        {
           id: EventId.make("wait-paused:event:second"),
           type: "run.created",
           threadId,
@@ -745,7 +801,8 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
             id: secondId,
             ordinal: 2,
             status: "completed",
-            usageLimitContinuationOfRunId: first.id,
+            [by === "a pause" ? "pauseContinuationOfRunId" : "usageLimitContinuationOfRunId"]:
+              first.id,
             startedAt: later,
             completedAt: later,
           },

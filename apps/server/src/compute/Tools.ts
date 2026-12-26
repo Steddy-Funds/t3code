@@ -913,6 +913,7 @@ const ownThread = new Set([
   "t3_thread_read",
   "t3_thread_list",
   "t3_thread_wait",
+  "t3_thread_budget",
   "schedule_task",
   "list_scheduled_tasks",
   "delete_scheduled_task",

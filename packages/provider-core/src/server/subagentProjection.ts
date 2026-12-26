@@ -29,6 +29,7 @@ import { derive } from "./IdAllocator.ts";
 import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  pauseForThreadUnder,
   withPinTags,
 } from "@t3tools/contracts";
 
@@ -74,11 +75,17 @@ export function makeSubagentChildThread(input: {
     delegatedFrom: _delegatedFrom,
     handoff: _handoff,
     group: _group,
+    budget: _budget,
+    budgetsAbove: _budgetsAbove,
+    managedFrom: _managedFrom,
+    pause: _pause,
     gatewayKey,
     ...inherited
   } = input.parentThread;
+  const pause = pauseForThreadUnder(input.parentThread);
   return {
     ...inherited,
+    ...(pause && { pause }),
     ...(gatewayKey === "spare" && { gatewayKey }),
     createdBy: input.createdBy,
     creationSource: input.creationSource,

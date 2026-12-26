@@ -162,6 +162,8 @@ import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { ComposerActionRow } from "./ComposerActionRow";
+import { ThreadBudgetRow } from "./ThreadBudgetRow";
+import { useReaderClock } from "./useMessageTimeFormatter";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -322,6 +324,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const acceptedSuggestionRef = useRef<string | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const settingsRoutePresentedRef = useRef(false);
+  const opensAtBudgetRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,
     onPresent: () => {
@@ -335,6 +338,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               environmentId: props.environmentId,
               threadId: props.selectedThread.id,
               draftKey: composerDraftKey,
+              opensAtBudget: opensAtBudgetRef.current,
             } satisfies ExistingThreadSettingsRouteParams),
       );
     },
@@ -518,7 +522,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     offersUsageLimits: usageLimitsOffered,
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
-    onOpenModelPicker: settingsSheetPresentation.open,
+    onOpenModelPicker: () => {
+      opensAtBudgetRef.current = false;
+      settingsSheetPresentation.open();
+    },
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
@@ -695,6 +702,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const clock = useReaderClock();
   const quickActions =
     !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
       ? (props.quickActions ?? null)
@@ -868,6 +876,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.model === currentModelSelection.model,
     ) ?? null;
   const openSettings = () => {
+    opensAtBudgetRef.current = false;
+    settingsSheetPresentation.open();
+  };
+  const openBudget = () => {
+    opensAtBudgetRef.current = true;
     settingsSheetPresentation.open();
   };
 
@@ -1086,14 +1099,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        {props.isDraft ? null : (
+          <ThreadBudgetRow thread={props.selectedThread} onPress={openBudget} />
+        )}
         {quickActions ? (
           <View className="gap-2 pb-2">
             <ComposerActionRow
               actions={quickActions.actions}
+              clock={clock}
               onAction={(action) =>
                 void handleSend(undefined, {
                   offer: quickActions,
                   action,
+                  clock,
                   reading: quickActionReading(),
                 })
               }

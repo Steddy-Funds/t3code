@@ -3,7 +3,12 @@ import {
   loadPriorityControlsShown,
 } from "@t3tools/client-runtime/state/loadPause";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { effectiveThreadPriority, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  effectiveThreadPriority,
+  type EnvironmentId,
+  loadPauseCauseOf,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useEffect } from "react";
 
@@ -32,7 +37,7 @@ export function useThreadLoadPause(input: {
   }, [environmentId, serverThreadId]);
 
   if (shell === null) return { banner: null, offerNormal: false };
-  const pause = shell.loadPause;
+  const pause = loadPauseCauseOf(shell);
   const offerNormal =
     loadPriorityControlsShown(serverConfig) && effectiveThreadPriority(shell.source) === "low";
   if (!loadPauseResumeShown(serverConfig, pause)) return { banner: null, offerNormal };

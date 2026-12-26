@@ -38,10 +38,21 @@ import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
-const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-  Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
-);
+interface Helpers {
+  readonly write?: MailWriter.MailWriter["Service"]["write"];
+}
+
+const layerMailbox = ({ write = () => Effect.succeed(null) }: Helpers) =>
+  Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
+        MailScreener.layer,
+        MailPush.layer,
+      ),
+    ),
+  );
 
 export const layerMachine = Layer.mergeAll(
   SqlitePersistence.layerMemory,
@@ -52,15 +63,17 @@ export const layerMachine = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-export const startMailbox = Effect.gen(function* () {
+export const startMailboxWith = Effect.fnUntraced(function* (helpers: Helpers) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox), scope);
+  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox(helpers)), scope);
   return {
     mailbox: Context.get(services, Mailbox.Mailbox),
     arrivals: Context.get(services, MailArrivals.MailArrivals),
     stop: Scope.close(scope, Exit.void),
   };
 });
+
+export const startMailbox = startMailboxWith({});
 
 export const at = (time: string) => `2026-12-26T${time}.000Z`;
 export const setTime = (time: string) => TestClock.setTime(Date.parse(at(time)));

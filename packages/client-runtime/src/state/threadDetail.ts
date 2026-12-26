@@ -18,6 +18,11 @@ import {
   runStopRequested,
   type ThreadQueueWorkflowState,
 } from "./threadWorkflows.ts";
+import {
+  makeShownSubagentsSelector,
+  makeShownThreadSelector,
+  type WorksElsewhere,
+} from "./stoppedAgents.ts";
 import { deriveThreadTurnSubagents, type ThreadTurnSubagents } from "./threadSubagents.ts";
 import {
   deriveUsageLimitNoticeRows,
@@ -32,12 +37,14 @@ import {
 } from "./threadCheckpoints.ts";
 import type {
   EnvironmentThread,
+  EnvironmentThreadShell,
   EnvironmentThreadStructure,
   ThreadStructure,
   ThreadStructureThread,
   ThreadStructureTurnItem,
   ThreadStructureVisibleTurnItem,
 } from "./models.ts";
+import { delegatedChildIsWorking } from "./models.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
 import {
   createQuestionHistoryProjector,
@@ -367,11 +374,16 @@ export function sameThreadStructure(
 export function makeEnvironmentThreadSelector(environmentId: ScopedThreadRef["environmentId"]) {
   let previousProjection: OrchestrationV2ThreadProjection | null = null;
   let previousValue: EnvironmentThread | null = null;
-  return (state: EnvironmentThreadState): EnvironmentThread | null => {
-    const projection = Option.getOrNull(state.data);
+  const selectShown = makeShownThreadSelector();
+  return (
+    state: EnvironmentThreadState,
+    worksElsewhere?: WorksElsewhere,
+  ): EnvironmentThread | null => {
+    const data = Option.getOrNull(state.data);
+    const projection = data && selectShown(data, worksElsewhere);
     if (projection === previousProjection) return previousValue;
     previousProjection = projection;
-    previousValue = projection === null ? null : { environmentId, projection };
+    previousValue = projection && { environmentId, projection };
     return previousValue;
   };
 }
@@ -576,12 +588,19 @@ type SubagentsSource = Pick<OrchestrationV2ThreadProjection, "runs" | "subagents
 /** @public */
 export function makeSubagentsSourceSelector() {
   let previous: SubagentsSource | null = null;
-  return (state: EnvironmentThreadState): SubagentsSource | null => {
+  const selectSubagents = makeShownSubagentsSelector();
+  return (
+    state: EnvironmentThreadState,
+    worksElsewhere?: WorksElsewhere,
+  ): SubagentsSource | null => {
     const projection = Option.getOrNull(state.data);
     if (projection === null) {
       previous = null;
-    } else if (projection.runs !== previous?.runs || projection.subagents !== previous?.subagents) {
-      previous = { runs: projection.runs, subagents: projection.subagents };
+    } else {
+      const subagents = selectSubagents(projection, worksElsewhere);
+      if (projection.runs !== previous?.runs || subagents !== previous?.subagents) {
+        previous = { runs: projection.runs, subagents };
+      }
     }
     return previous;
   };
@@ -704,7 +723,14 @@ export function createEnvironmentThreadDetailAtoms<E>(
     environmentId: ScopedThreadRef["environmentId"],
     threadId: ScopedThreadRef["threadId"],
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, E>>,
+  threadShellAtom?: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>,
 ) {
+  const worksElsewhereFrom =
+    (get: Atom.AtomContext): WorksElsewhere =>
+    (child) => {
+      const shell = threadShellAtom && get(threadShellAtom(child));
+      return shell?.connectionPhase === "connected" && delegatedChildIsWorking(shell.source);
+    };
   const threadStateValueAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get) =>
@@ -718,22 +744,20 @@ export function createEnvironmentThreadDetailAtoms<E>(
   // One selector per atom family over the thread's state value.
   const stateFamily = <A>(
     label: string,
-    makeSelector: () => (state: EnvironmentThreadState) => A,
+    makeSelector: () => (state: EnvironmentThreadState, worksElsewhere: WorksElsewhere) => A,
   ) =>
     Atom.family((key: string) => {
       const select = makeSelector();
-      return Atom.make((get) => select(get(threadStateValueAtomFamily(key)))).pipe(
-        Atom.setIdleTTL(0),
-        Atom.withLabel(`${label}:${key}`),
-      );
+      return Atom.make((get) =>
+        select(get(threadStateValueAtomFamily(key)), worksElsewhereFrom(get)),
+      ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`${label}:${key}`));
     });
 
   const threadAtomFamily = Atom.family((key: string) => {
     const select = makeEnvironmentThreadSelector(parseThreadKey(key).environmentId);
-    return Atom.make((get) => select(get(threadStateValueAtomFamily(key)))).pipe(
-      Atom.setIdleTTL(0),
-      Atom.withLabel(`environment-thread:${key}`),
-    );
+    return Atom.make((get) =>
+      select(get(threadStateValueAtomFamily(key)), worksElsewhereFrom(get)),
+    ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread:${key}`));
   });
 
   const quietThreadAtomFamily = Atom.family((key: string) => {
@@ -755,9 +779,9 @@ export function createEnvironmentThreadDetailAtoms<E>(
   const visibleTurnItemsAtomFamily = Atom.family((key: string) => {
     const select = makeVisibleTurnItemsSelector();
     return Atom.make((get): OrchestrationV2ThreadProjection["visibleTurnItems"] => {
-      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
-      if (projection === null) return EMPTY_VISIBLE_TURN_ITEMS;
-      return select(projection, get(usageLimitNoticeRowsAtomFamily(key)));
+      const thread = get(threadAtomFamily(key));
+      if (thread === null) return EMPTY_VISIBLE_TURN_ITEMS;
+      return select(thread.projection, get(usageLimitNoticeRowsAtomFamily(key)));
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-visible-turn-items:${key}`));
   });
 

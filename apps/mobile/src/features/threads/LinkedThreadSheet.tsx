@@ -10,6 +10,7 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import {
   toolCallLines,
   turnItemDetailRevision,
@@ -276,7 +277,8 @@ export function LinkedThreadView(props: {
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);
   const { view, error, retry } = useLinkedThreadView(target, focused && appActive);
-  const projection = view?.thread.projection ?? null;
+  const [showThread] = useState(makeShownThreadSelector);
+  const projection = view?.thread.projection ? showThread(view.thread.projection) : null;
   const label = target.label;
   const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
   const [feedCache] = useState(() => createThreadFeedCache());

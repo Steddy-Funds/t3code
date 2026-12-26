@@ -1,4 +1,5 @@
 import { ThreadId, type ThreadUsageApp } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -189,7 +190,7 @@ const make = Effect.gen(function* () {
           AND ${since === undefined ? sql`TRUE` : sql`at > ${DateTime.formatIso(since)}`}
         GROUP BY thread_id, label, unpriced_models_json
         ORDER BY label
-      `.pipe(sqlError("forThreads"));
+      `.pipe(NodeSqliteClient.readOnly, sqlError("forThreads"));
       const sums = new Map<ThreadId, Map<string, ThreadUsageApp>>();
       for (const row of rows) {
         const threadId = ThreadId.make(row.thread_id);

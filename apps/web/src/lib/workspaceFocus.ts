@@ -12,6 +12,7 @@ const FOCUS_BOUNDARY_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open], [data-slot$="-popup"]:not([data-slot="tooltip-popup"]):not([role="tooltip"])';
 const FOCUSABLE_SELECTOR =
   'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"], [tabindex]';
+const TEXT_FIELD_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
 
 /** Props that make an element one stop in the F6 cycle; `order` sets its place in the cycle. */
 export function workspaceAreaProps(name: string, order: number, label?: string) {
@@ -109,6 +110,18 @@ export function createWorkspaceFocusController(doc: Document) {
   // clicked area after any later key press, so the ring and window return read this mark.
   let keyboardArea: HTMLElement | undefined;
   let previousTarget: EventTarget | null = null;
+  let hasUserInput = false;
+  let focusedBeforeInput: HTMLElement | undefined;
+  const focusElement = (target: HTMLElement) => {
+    if (!hasUserInput && !target.matches(TEXT_FIELD_SELECTOR)) {
+      target.focus({ preventScroll: true, focusVisible: false });
+      focusedBeforeInput = target;
+      return;
+    }
+    if (target === focusedBeforeInput) target.blur();
+    focusedBeforeInput = undefined;
+    target.focus({ preventScroll: true });
+  };
   const unmarkKeyboardArea = () => {
     keyboardArea?.removeAttribute("data-workspace-keyboard-focus");
     keyboardArea = undefined;
@@ -205,7 +218,7 @@ export function createWorkspaceFocusController(doc: Document) {
     ]);
     for (const target of targets) {
       if (!target) continue;
-      target.focus({ preventScroll: true });
+      focusElement(target);
       const root = target.getRootNode();
       const active = root instanceof ShadowRoot ? root.activeElement : doc.activeElement;
       if (active === target || (active && target.contains(active))) {
@@ -243,7 +256,7 @@ export function createWorkspaceFocusController(doc: Document) {
     if (selector) {
       const target = area.querySelector<HTMLElement>(selector);
       if (!target || !isWorkspaceElementVisible(target)) return false;
-      target.focus({ preventScroll: true });
+      focusElement(target);
       return doc.activeElement === target;
     }
     return focusArea(area, restore, true, keepScroll);
@@ -360,15 +373,15 @@ export function createWorkspaceFocusController(doc: Document) {
               element.dataset.workspaceArea === recoveryArea && isWorkspaceElementVisible(element),
           ) ?? (area && pane.contains(area) && isWorkspaceElementVisible(area) ? area : undefined))
         : undefined;
-      if (remounted) remounted.focus({ preventScroll: true });
-      else if (neighbour) neighbour.focus({ preventScroll: true });
+      if (remounted) focusElement(remounted);
+      else if (neighbour) focusElement(neighbour);
       else if (
         !recoveryArea ||
         !(paneArea
           ? focusArea(paneArea, true, true, true)
           : focus(recoveryArea, true, undefined, true))
       ) {
-        if (dialog && isWorkspaceElementVisible(dialog)) dialog.focus({ preventScroll: true });
+        if (dialog && isWorkspaceElementVisible(dialog)) focusElement(dialog);
         // A dialog without a tabindex cannot take focus.
         if (doc.activeElement !== dialog) focus("content");
       }
@@ -413,6 +426,7 @@ export function createWorkspaceFocusController(doc: Document) {
     schedule();
   };
   const onUserInput = () => {
+    hasUserInput = true;
     if (cancelOnInput) cancelRequest();
   };
   const onPointerDown = () => {
@@ -425,6 +439,7 @@ export function createWorkspaceFocusController(doc: Document) {
   return {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
       cancelRequest();
+      hasUserInput = true;
       return move(direction, fromArea, closingPalette);
     },
     focus,

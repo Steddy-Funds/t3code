@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { webhookFilterDraftsChanged } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { withImplicitFastModeDefault } from "@t3tools/shared/model";
-import { newThreadPick } from "@t3tools/shared/namedProviderInstance";
+import { newThreadPick } from "@t3tools/shared/newThreadPick";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,

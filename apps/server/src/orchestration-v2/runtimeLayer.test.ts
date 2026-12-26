@@ -15,7 +15,6 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -4962,87 +4961,54 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent replies", (it) => 
     }),
   );
 
-  it.effect("starts a step on the instance its project's default names for children", () =>
+  it.effect("a step started again finds its thread, also when it asks for another model now", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = ProjectId.make("workflow-children");
+      const projectId = ProjectId.make("workflow-again");
       yield* projects.create({
-        commandId: CommandId.make("workflow-children:project"),
+        commandId: CommandId.make("workflow-again:project"),
         projectId,
-        title: "Workflow children",
-        workspaceRoot: "/tmp/workflow-children",
-        defaultModelSelection: { ...modelSelection, instanceId: alternateInstanceId },
+        title: "Workflow again",
+        workspaceRoot: "/tmp/workflow-again",
       });
-      const step = (key: string, model?: typeof modelSelection) => ({
-        key,
-        origin: { runId: "run", workflow: "triage", step: "fix" },
-        title: "triage: fix",
-        prompt: "Fix it.",
-        outputSchema: undefined,
-        model,
-        project: projectId,
-        environment: undefined,
-        thread: undefined,
-        issue: undefined,
-      });
-      const driver = ProviderDriverKind.make("codex");
-      const layerAgents = (named: ProviderInstanceId) =>
-        WorkflowAgentThreads.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              ProviderRegistryMock.layer(
-                [alternateInstanceId, modelSelection.instanceId].map((instanceId) => ({
-                  instanceId,
-                  driver,
-                  enabled: true,
-                  installed: true,
-                  version: "test",
-                  status: "ready",
-                  auth: { status: "authenticated" },
-                  checkedAt: "2026-10-05T00:00:00.000Z",
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                })),
-              ),
-              ServerSettings.layerTest({
-                providerInstances: {
-                  [alternateInstanceId]: { driver, enabled: true, childrenInstanceId: named },
-                  [modelSelection.instanceId]: { driver, enabled: true },
-                },
-              }),
-            ),
-          ),
-          Layer.provide(
-            Layer.mergeAll(
-              layerWorkflowAgentThreadsDependencies,
-              Layer.succeed(WorkflowForge, unavailableForge),
-            ),
-          ),
-        );
-      const started = yield* Effect.gen(function* () {
-        const agents = yield* WorkflowAgents;
-        const turns = [
-          yield* agents.start(step("children/default/0")),
-          yield* agents.start(
-            step("children/asked/0", { ...modelSelection, instanceId: alternateInstanceId }),
-          ),
-        ];
-        for (const turn of turns) {
-          const { thread } = yield* orchestrator.getThreadProjection(ThreadId.make(turn.threadId));
-          assert.deepEqual(thread.modelSelection, modelSelection);
-        }
-        return turns[0];
-      }).pipe(Effect.provide(layerAgents(modelSelection.instanceId)));
-
       yield* Effect.gen(function* () {
         const agents = yield* WorkflowAgents;
-        const refused = yield* agents.start(step("children/gone/0")).pipe(Effect.flip);
-        assert.include(refused.reason, "that instance does not exist");
-        // A step that already has its thread finds it again after a restart.
-        assert.deepEqual(yield* agents.start(step("children/default/0")), started);
-      }).pipe(Effect.provide(layerAgents(ProviderInstanceId.make("codex_gone"))));
+        const step = {
+          key: "again/fix/0",
+          origin: { runId: "run", workflow: "triage", step: "fix" },
+          title: "triage: fix",
+          prompt: "Fix it.",
+          outputSchema: undefined,
+          model: modelSelection,
+          project: projectId,
+          environment: undefined,
+          thread: undefined,
+          issue: undefined,
+        };
+        const started = yield* agents.start(step);
+        const again = {
+          ...step,
+          model: { ...modelSelection, instanceId: alternateInstanceId },
+        };
+        assert.deepEqual(yield* agents.start(again), started);
+        const { thread, messages } = yield* orchestrator.getThreadProjection(
+          ThreadId.make(started.threadId),
+        );
+        assert.deepEqual(thread.modelSelection, modelSelection);
+        assert.lengthOf(messages, 1);
+      }).pipe(
+        Effect.provide(
+          WorkflowAgentThreads.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerWorkflowAgentThreadsDependencies,
+                Layer.succeed(WorkflowForge, unavailableForge),
+              ),
+            ),
+          ),
+        ),
+      );
     }),
   );
 

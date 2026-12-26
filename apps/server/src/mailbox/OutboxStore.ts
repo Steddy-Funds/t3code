@@ -15,8 +15,8 @@ import {
   type MailStuck,
   MailUserMessage,
   MailWait,
+  type MessageId,
   NonNegativeInt,
-  type RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -146,7 +146,8 @@ export interface ReturnToTell {
 export type OriginalPaths = ReadonlyMap<string, string>;
 
 const TURN_ANSWER_ID = "mail-turn:";
-export const turnAnswerIdOf = (messageId: MailMessageId) => `${TURN_ANSWER_ID}${messageId}`;
+export const turnAnswerIdOf = (mailId: MailId, answerId: MessageId) =>
+  `${TURN_ANSWER_ID}${mailId}:${answerId}`;
 
 const callerKeyOf = (caller: OutboxCaller) => {
   switch (caller.origin) {
@@ -231,17 +232,13 @@ export class OutboxStore extends Context.Service<
     readonly countReturnRefusal: (mailId: MailId) => Rows<void>;
 
     readonly awaitTurn: (mailId: MailId, messageId: MailMessageId) => Rows<void>;
+    readonly awaitsTurnIn: (threadId: ThreadId) => Rows<boolean>;
     readonly turnsMayHaveEnded: (threadId: ThreadId | null) => Rows<void>;
     readonly mailsWithTurnNews: Rows<ReadonlyArray<MailId>>;
     readonly awaitedTurns: (mailId: MailId) => Rows<ReadonlyArray<AwaitedTurn>>;
     readonly turnGoesOn: (turn: AwaitedTurn) => Rows<void>;
-    readonly turnSettled: (
-      messageId: MailMessageId,
-      runId: RunId | null,
-      now: IsoDateTime,
-    ) => Rows<void>;
-    readonly hasSettledTurn: (mailId: MailId, runId: RunId) => Rows<boolean>;
-    readonly hasAgentRepliedSince: (mailId: MailId, since: IsoDateTime) => Rows<boolean>;
+    readonly turnSettled: (turn: AwaitedTurn) => Rows<void>;
+    readonly agentRepliedAt: (mailId: MailId) => Rows<ReadonlyArray<IsoDateTime>>;
 
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
@@ -378,16 +375,10 @@ const make = Effect.gen(function* () {
       message_id TEXT PRIMARY KEY,
       mail_id TEXT NOT NULL,
       news INTEGER NOT NULL DEFAULT 1,
-      looked INTEGER NOT NULL DEFAULT 0,
-      run_id TEXT,
-      settled_at TEXT
+      looked INTEGER NOT NULL DEFAULT 0
     )
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_turn_mail ON mailbox_outbox_turn (mail_id)`;
-  yield* sql`
-    CREATE INDEX IF NOT EXISTS mailbox_outbox_turn_awaited
-    ON mailbox_outbox_turn (mail_id) WHERE settled_at IS NULL
-  `;
 
   const mailColumns = sql.literal(`
     mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName", thread_id AS "threadId",
@@ -721,24 +712,32 @@ const make = Effect.gen(function* () {
         ON CONFLICT (message_id) DO NOTHING
       `;
     }),
+    awaitsTurnIn: Effect.fn("OutboxStore.awaitsTurnIn")(function* (threadId) {
+      const rows = yield* sql`
+        SELECT 1 FROM mailbox_outbox_turn turn
+        JOIN mailbox_outbox mail ON mail.mail_id = turn.mail_id
+        WHERE mail.thread_id = ${threadId} LIMIT 1
+      `;
+      return rows.length > 0;
+    }),
     turnsMayHaveEnded: Effect.fn("OutboxStore.turnsMayHaveEnded")(function* (threadId) {
       yield* sql`
         UPDATE mailbox_outbox_turn SET news = news + 1
-        WHERE settled_at IS NULL AND (${threadId} IS NULL OR mail_id IN (
+        WHERE ${threadId} IS NULL OR mail_id IN (
           SELECT mail_id FROM mailbox_outbox WHERE thread_id = ${threadId}
-        ))
+        )
       `;
     }),
     mailsWithTurnNews: sql<{ readonly mailId: string }>`
       SELECT DISTINCT mail_id AS "mailId" FROM mailbox_outbox_turn
-      WHERE settled_at IS NULL AND news > looked
+      WHERE news > looked
     `.pipe(Effect.map((rows) => rows.map(({ mailId }) => MailId.make(mailId)))),
     awaitedTurns: Effect.fn("OutboxStore.awaitedTurns")(function* (mailId) {
       return yield* sql`
         SELECT turn.message_id AS "messageId", turn.news AS "news"
         FROM mailbox_outbox_turn turn
         JOIN mailbox_outbox_message said ON said.message_id = turn.message_id
-        WHERE turn.mail_id = ${mailId} AND turn.settled_at IS NULL AND turn.news > turn.looked
+        WHERE turn.mail_id = ${mailId} AND turn.news > turn.looked
         ORDER BY said.seq
       `.pipe(Effect.flatMap(decodeTurns));
     }),
@@ -747,28 +746,16 @@ const make = Effect.gen(function* () {
         UPDATE mailbox_outbox_turn SET looked = ${news} WHERE message_id = ${messageId}
       `;
     }),
-    turnSettled: Effect.fn("OutboxStore.turnSettled")(function* (messageId, runId, now) {
-      yield* sql`
-        UPDATE mailbox_outbox_turn SET settled_at = ${now}, run_id = ${runId}
-        WHERE message_id = ${messageId}
-      `;
+    turnSettled: Effect.fn("OutboxStore.turnSettled")(function* ({ messageId }) {
+      yield* sql`DELETE FROM mailbox_outbox_turn WHERE message_id = ${messageId}`;
     }),
-    hasSettledTurn: Effect.fn("OutboxStore.hasSettledTurn")(function* (mailId, runId) {
-      const rows = yield* sql`
-        SELECT 1 FROM mailbox_outbox_turn
-        WHERE mail_id = ${mailId} AND run_id = ${runId} AND settled_at IS NOT NULL
-      `;
-      return rows.length > 0;
-    }),
-    hasAgentRepliedSince: Effect.fn("OutboxStore.hasAgentRepliedSince")(function* (mailId, since) {
-      const rows = yield* sql`
-        SELECT 1 FROM mailbox_outbox_message
+    agentRepliedAt: Effect.fn("OutboxStore.agentRepliedAt")(function* (mailId) {
+      const rows = yield* sql<{ readonly at: string }>`
+        SELECT json_extract(message_json, '$.at') AS "at" FROM mailbox_outbox_message
         WHERE mail_id = ${mailId} AND author = 'agent' AND refused_at IS NULL
-          AND json_extract(message_json, '$.at') >= ${since}
           AND (request_id IS NULL OR request_id NOT LIKE ${`${TURN_ANSWER_ID}%`})
-        LIMIT 1
       `;
-      return rows.length > 0;
+      return rows.map(({ at }) => at);
     }),
     arrivals: Effect.fn("OutboxStore.arrivals")(function* (mailbox) {
       return yield* sql`

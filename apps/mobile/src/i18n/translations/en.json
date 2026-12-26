@@ -12109,13 +12109,23 @@
   "b38afbf590682e5b": "Done",
   "2e32bfb2980fd31a": [
     "Removed ",
-    ["count", "plural", { "one": [["count"], " comment"], "other": [["count"], " comments"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment"],
+        "other": [["count"], " comments"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comment ready"], "other": [["count"], " comments ready"] }
+      {
+        "one": [["count"], " comment ready"],
+        "other": [["count"], " comments ready"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Clear",
@@ -13606,10 +13616,24 @@
   "bd1803359fc85c16": "The attachment could not be opened.",
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " picture"], "other": [["count"], " pictures"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picture"],
+        "other": [["count"], " pictures"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " group"], "other": [["count"], " groups"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " group"],
+        "other": [["count"], " groups"]
+      }
+    ]
   ],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
@@ -13817,7 +13841,16 @@
   "dc39128e395b598d": "Mail waiting for you",
   "e258bd4d3514b68d": "Writing…",
   "f4ce0502b73e35f7": "Fix",
-  "877ca58843c48db2": [["count", "plural", { "=1": "1 shot", "other": [["count"], " shots"] }]],
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 shot",
+        "other": [["count"], " shots"]
+      }
+    ]
+  ],
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
@@ -14336,7 +14369,10 @@
     [
       "count",
       "plural",
-      { "one": ["Mail, ", ["count"], " waiting"], "other": ["Mail, ", ["count"], " waiting"] }
+      {
+        "one": ["Mail, ", ["count"], " waiting"],
+        "other": ["Mail, ", ["count"], " waiting"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "All sections are hidden",
@@ -17368,5 +17404,56 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "3cc486f46aa4c995": "Previous pair",
+  "87f7df408602b76f": "Next pair",
+  "76849f77dcd74b79": "Before",
+  "8f34004b1bd34932": "After",
+  "c5e13446e748dc4f": "Before",
+  "2e17b58cd5d1a3c0": "After",
+  "f3722f25e8b86480": "Delete comment",
+  "6b0c6d6f0bccbec9": "No pictures in this card.",
+  "bc210a35d42bf760": [["count"], " passed"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " warning"],
+        "other": [["count"], " warnings"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " info"],
+  "dd6d779438f6debc": "Passed",
+  "e7eb18d98f6569b0": "Failed",
+  "1ba53d1617fc977a": "Warning",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "b50b8da87d02a041": "Filter by group",
+  "30ff4bdce0b555f6": "All groups",
+  "30f6db03422ec848": "Comment",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment queued for reply"],
+        "other": [["count"], " comments queued for reply"]
+      }
+    ]
+  ],
+  "6a85643bbf8085e6": "Comment on this row…",
+  "0e09f269f86b64cd": "No matching rows.",
+  "c6861240108ac6e2": "Loading document",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "89c3d41419145376": "Missing file",
+  "725501dc0eb6e8bb": "Show the rest",
+  "a375dcd0b23c850d": "Preview",
+  "e85ae7e1fcbabe2b": ["Preview ", ["title"]],
+  "11d07fb9a5c113af": "Interactive views open on web or desktop.",
+  "ad8852b7b738a89f": "Drawing previews open on web or desktop."
 }

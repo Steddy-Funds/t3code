@@ -29,6 +29,8 @@ export interface MailPins {
   readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
   readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
+  readonly flushDraft?: (() => void) | undefined;
+  readonly registerEditor?: ((flush: () => void) => () => void) | undefined;
 }
 
 export interface OpenedMailPicture extends MailPicturePlace {
@@ -48,10 +50,22 @@ export function useMailPins(): MailPins {
 export function MailPinsProvider(
   props: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
     readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
+    readonly onFlushDraft?: (() => void) | undefined;
+    readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
     readonly children: ReactNode;
   },
 ) {
-  const { mailRef, machine, messages, comments, canComment, onChange, children } = props;
+  const {
+    mailRef,
+    machine,
+    messages,
+    comments,
+    canComment,
+    onChange,
+    onFlushDraft,
+    onRegisterEditor,
+    children,
+  } = props;
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
   const { mailId } = mailRef;
   if (opened !== null && opened.mailId !== mailId) setOpened(null);
@@ -69,6 +83,8 @@ export function MailPinsProvider(
     remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
     putBack: (removed) =>
       canComment && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
+    flushDraft: onFlushDraft,
+    registerEditor: onRegisterEditor,
   };
 
   return (

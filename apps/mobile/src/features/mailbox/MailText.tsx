@@ -1,9 +1,11 @@
 import {
   linkedMailFile,
   linkMailFiles,
+  mailCardNamedFiles,
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { mailCardOf } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { useGT } from "gt-react-native";
@@ -18,26 +20,32 @@ import {
 } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
+import { useOptionalMailCards } from "./cards/MailCardsContext";
+import { isMailCardHref, parseMailCardHref, stripUnknownCardLinks } from "./cards/mailCardsLogic";
 import { MailDownloadRow, MailFiles, MailInlinePicture } from "./MailPictures";
 import { useMailPins } from "./MailPins";
-
-const HELD_CARD_LINK =
-  /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)|!?\[([^[\]\n]+)\]\(\s*card:[^\s)]+\s*\)/g;
-
-function stripHeldCardLinks(text: string): string {
-  return text.replace(HELD_CARD_LINK, (whole, code: string | undefined, label?: string) =>
-    code !== undefined ? whole : (label ?? ""),
-  );
-}
 
 export function MailText(props: { readonly message: AgentMailMessage; readonly text?: string }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
+  const cards = useOptionalMailCards();
   const styles = useMarkdownPreviewStyles();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const { message } = props;
   const { files } = message;
-  const linked = linkMailFiles(stripHeldCardLinks(props.text ?? message.body), files);
+  const shownBody = props.text ?? message.body;
+  const linked = linkMailFiles(
+    stripUnknownCardLinks(shownBody, cards === null ? undefined : message.cards),
+    files,
+  );
+  const inCards =
+    cards === null
+      ? undefined
+      : mailCardNamedFiles({
+          body: shownBody,
+          cards: message.cards,
+          questions: message.questions,
+        });
 
   const fileForHref = (href: string) => {
     const parsed = parseComposerContextHref(href);
@@ -45,6 +53,12 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
   };
 
   const openFileLink = (href: string) => {
+    const cardId = parseMailCardHref(href);
+    if (cardId !== null && cards !== null && mailCardOf(message.cards, cardId) !== undefined) {
+      cards.openPreview(message.seq, cardId);
+      return;
+    }
+    if (isMailCardHref(href)) return;
     const file = fileForHref(href);
     if (file === undefined) {
       void tryOpenWebLink(href, "markdown-link");
@@ -98,6 +112,19 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
         onLinkPress={openFileLink}
         renderImage={renderImage}
         fileContextMenu={(href) => {
+          const cardId = parseMailCardHref(href);
+          if (cardId !== null && cards !== null) {
+            const card = mailCardOf(message.cards, cardId);
+            if (card !== undefined) {
+              return {
+                title: card.title,
+                actions: [
+                  { id: "open-mail-card-preview", title: gt`Preview` },
+                  { id: "open-mail-card-full", title: gt`Open` },
+                ],
+              };
+            }
+          }
           const file = fileForHref(href);
           if (file === undefined) return undefined;
           return {
@@ -106,10 +133,20 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
           };
         }}
         onFileContextMenuAction={(href, actionId) => {
+          const cardId = parseMailCardHref(href);
+          if (
+            cardId !== null &&
+            cards !== null &&
+            mailCardOf(message.cards, cardId) !== undefined
+          ) {
+            if (actionId === "open-mail-card-preview") cards.openPreview(message.seq, cardId);
+            else if (actionId === "open-mail-card-full") cards.openFull(message.seq, cardId);
+            return;
+          }
           if (actionId === "open-mail-file") openFileLink(href);
         }}
       />
-      <MailFiles message={message} named={linked.named} />
+      <MailFiles message={message} named={linked.named} inCards={inCards} />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );

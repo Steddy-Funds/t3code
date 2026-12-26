@@ -12364,13 +12364,23 @@
   "b38afbf590682e5b": "Listo",
   "2e32bfb2980fd31a": [
     "Se eliminaron ",
-    ["count", "plural", { "one": [["count"], " comentario"], "other": [["count"], " comentarios"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario"],
+        "other": [["count"], " comentarios"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comentario listo"], "other": [["count"], " comentarios listos"] }
+      {
+        "one": [["count"], " comentario listo"],
+        "other": [["count"], " comentarios listos"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Borrar",
@@ -13875,10 +13885,24 @@
   "bd1803359fc85c16": "No se pudo abrir el adjunto.",
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " imagen"], "other": [["count"], " imágenes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
   ],
   "edc466b402d35029": "No llegó",
   "8ff27aa69c646f8b": "No se pudo cargar",
@@ -14093,7 +14117,14 @@
   "e258bd4d3514b68d": "Redactando…",
   "f4ce0502b73e35f7": "Arreglo",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " preguntas"],
   "3e6762f90d586d60": "Cargando correo",
@@ -17798,5 +17829,56 @@
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
-  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
+  "3cc486f46aa4c995": "Par anterior",
+  "87f7df408602b76f": "Par siguiente",
+  "76849f77dcd74b79": "Antes",
+  "8f34004b1bd34932": "Después",
+  "c5e13446e748dc4f": "Antes",
+  "2e17b58cd5d1a3c0": "Después",
+  "f3722f25e8b86480": "Eliminar comentario",
+  "6b0c6d6f0bccbec9": "No hay imágenes en esta tarjeta.",
+  "bc210a35d42bf760": [["count"], " correctas"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " advertencia"],
+        "other": [["count"], " advertencias"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " informativas"],
+  "dd6d779438f6debc": "Correctas",
+  "e7eb18d98f6569b0": "Fallidas",
+  "1ba53d1617fc977a": "Advertencia",
+  "93aa2e9e7d100505": "Información",
+  "d0ce484f794ecea0": ["Todas (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrar por grupo",
+  "30ff4bdce0b555f6": "Todos los grupos",
+  "30f6db03422ec848": "Comment",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario pendiente de envío"],
+        "other": [["count"], " comentarios pendientes de envío"]
+      }
+    ]
+  ],
+  "6a85643bbf8085e6": "Comentar esta fila…",
+  "0e09f269f86b64cd": "No hay filas que coincidan.",
+  "c6861240108ac6e2": "Cargando documento",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "89c3d41419145376": "Falta el archivo",
+  "725501dc0eb6e8bb": "Mostrar el resto",
+  "a375dcd0b23c850d": "Vista previa",
+  "e85ae7e1fcbabe2b": ["Vista previa de ", ["title"]],
+  "11d07fb9a5c113af": "Las vistas interactivas se abren en la web o en el escritorio.",
+  "ad8852b7b738a89f": "Las vistas previas de dibujos se abren en la web o en el escritorio."
 }

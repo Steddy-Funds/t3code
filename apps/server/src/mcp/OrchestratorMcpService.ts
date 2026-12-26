@@ -1520,36 +1520,48 @@ function previewQuotes(
   itemId: TurnItemId,
   remaining: number,
 ): NonNullable<OrchestratorMcpThreadTimelineItem["quotes"]> {
-  const previews = [];
-  for (const quote of quotes) {
-    if (remaining <= 0) break;
-    const metadata =
+  let textBudget = Math.max(0, remaining);
+  return quotes.map((quote) => {
+    const opening =
       quote.found === "not_found"
-        ? { source: quote.claimed }
+        ? {
+            found: "preview" as const,
+            state: quote.found,
+            ...(quote.claimed === undefined ? {} : { source: quote.claimed }),
+            fullLength: quote.text.length,
+            fullQuoteWithItemId: itemId,
+          }
         : {
+            found: "preview" as const,
+            state: quote.found,
             source: quote.source,
             author: quote.author,
-            signer: quote.signer,
+            ...(quote.signer === undefined ? {} : { signer: quote.signer }),
             sentAt: quote.sentAt,
-            signedAt: quote.signedAt,
-            verdict: quote.signature?.verdict,
-            attestedBy: quote.found === "original" ? quote.attestedBy : undefined,
-            overridden: quote.overridden?.how,
+            ...(quote.signedAt === undefined ? {} : { signedAt: quote.signedAt }),
+            ...(quote.signature === undefined ? {} : { verdict: quote.signature.verdict }),
+            ...(quote.found === "original" && quote.attestedBy !== undefined
+              ? { attestedBy: quote.attestedBy }
+              : {}),
+            ...(quote.overridden === undefined ? {} : { overridden: quote.overridden.how }),
+            ...(quote.found === "original" && quote.carriedText !== undefined
+              ? { carriedTextDiffers: true as const }
+              : {}),
+            ...(quote.answers?.some((answer) => answer.hashMatches === false)
+              ? { answerHashMismatch: true as const }
+              : {}),
+            ...(quote.laterFromSigner.signed > 0 || quote.laterFromSigner.unsigned > 0
+              ? { laterFromSigner: quote.laterFromSigner }
+              : {}),
+            fullLength: quote.text.length,
+            fullQuoteWithItemId: itemId,
           };
-    const opening = {
-      found: "preview" as const,
-      state: quote.found,
-      ...metadata,
-      fullLength: quote.text.length,
-      fullQuoteWithItemId: itemId,
-    };
-    const room = remaining - JSON.stringify({ ...opening, text: "", textTruncated: false }).length;
-    if (room < 0) break;
+    const overhead = JSON.stringify({ ...opening, text: "", textTruncated: false }).length;
+    const room = Math.max(0, textBudget - overhead);
     const text = quote.text.slice(0, room).replace(/[\uD800-\uDBFF]$/, "");
-    previews.push({ ...opening, text, textTruncated: text.length < quote.text.length });
-    remaining = room - text.length;
-  }
-  return previews;
+    textBudget = Math.max(0, room - text.length);
+    return { ...opening, text, textTruncated: text.length < quote.text.length };
+  });
 }
 
 function timelineItem(input: {

@@ -1055,23 +1055,86 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
                     ? {
                         context: {
                           version: 1 as const,
-                          records: [text, "ok", text].map((body, i) => ({
-                            kind: "quote" as const,
-                            version: 1 as const,
-                            contextId: ComposerContextId.make(`quote${i}`),
-                            label: "quote",
-                            request: source,
-                            quote: {
-                              found: "original" as const,
-                              source,
-                              text: body,
-                              attestedBy: environmentId,
-                              author: { createdBy: "user" as const },
-                              sentAt: DateTime.formatIso(now),
-                              laterFromSigner: { signed: 0, unsigned: 0 },
-                              answers: [{ messageId: id, text, covered: false }],
+                          records: [
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote0"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "original" as const,
+                                source,
+                                text,
+                                carriedText: "altered pasted words",
+                                attestedBy: environmentId,
+                                author: { createdBy: "user" as const },
+                                sentAt: DateTime.formatIso(now),
+                                signature: {
+                                  statement: {
+                                    version: 1 as const,
+                                    kind: "message" as const,
+                                    signers: ["github:mreed-acme"],
+                                    to: { environmentId, threadId: parentThreadId },
+                                    id,
+                                    date: DateTime.formatIso(now),
+                                    files: [],
+                                  },
+                                  armored:
+                                    "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+                                  fingerprint: "A".repeat(40),
+                                  checkedAt: DateTime.formatIso(now),
+                                  verdict: {
+                                    is: "bad" as const,
+                                    why: "mismatch" as const,
+                                  },
+                                },
+                                overridden: {
+                                  by: source,
+                                  how: "withdrawn" as const,
+                                  at: DateTime.formatIso(now),
+                                  reason: "superseded",
+                                },
+                                laterFromSigner: { signed: 2, unsigned: 1 },
+                                answers: [
+                                  {
+                                    messageId: id,
+                                    text,
+                                    covered: true,
+                                    hashMatches: false,
+                                  },
+                                ],
+                              },
                             },
-                          })),
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote1"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "original" as const,
+                                source,
+                                text: "ok",
+                                attestedBy: environmentId,
+                                author: { createdBy: "user" as const },
+                                sentAt: DateTime.formatIso(now),
+                                laterFromSigner: { signed: 0, unsigned: 0 },
+                              },
+                            },
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote2"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "not_found" as const,
+                                claimed: source,
+                                text: "Quote cannot be found for message msg-quoted.",
+                              },
+                            },
+                          ],
                         },
                       }
                     : {}),
@@ -1094,12 +1157,47 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           expect(preview).toMatchObject({
             found: "preview",
             state: "original",
+            attestedBy: environmentId,
+            overridden: "withdrawn",
+            carriedTextDiffers: true,
+            answerHashMismatch: true,
+            laterFromSigner: { signed: 2, unsigned: 1 },
             fullLength: text.length,
             textTruncated: true,
             fullQuoteWithItemId: itemId,
           });
-          expect(page.items[0]?.quoteCount).toBe(3);
-          expect(preview).toMatchObject({ attestedBy: environmentId });
+          expect(page.items[0]?.quotes).toHaveLength(3);
+          expect(page.items[0]?.quotes?.[2]).toMatchObject({
+            found: "preview",
+            state: "not_found",
+            source,
+          });
+          expect(preview).not.toHaveProperty("answers");
+          expect(preview).not.toHaveProperty("carriedText");
+          const tiny = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            maxCharsPerItem: 1,
+          });
+          expect(tiny.items[0]?.quotes?.[0]).toMatchObject({
+            found: "preview",
+            state: "original",
+            attestedBy: environmentId,
+            verdict: { is: "bad", why: "mismatch" },
+            overridden: "withdrawn",
+            carriedTextDiffers: true,
+            answerHashMismatch: true,
+            laterFromSigner: { signed: 2, unsigned: 1 },
+            text: "",
+            textTruncated: true,
+            fullLength: text.length,
+            fullQuoteWithItemId: itemId,
+          });
+          expect(tiny.items[0]?.quotes?.[2]).toMatchObject({
+            found: "preview",
+            state: "not_found",
+            text: "",
+            textTruncated: true,
+          });
           const longer = yield* service.readThread(makeScope(), {
             ...request,
             maxCharsPerItem: 12000,
@@ -1110,8 +1208,10 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             fullLength: 2,
             text: "ok",
           });
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("laterFromSigner");
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("carriedTextDiffers");
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("answerHashMismatch");
           expect(preview?.text.length).toBeLessThanOrEqual(498);
-          expect(preview).not.toHaveProperty("answers");
           const full = yield* service.readThread(makeScope(), {
             ...request,
             itemId,
@@ -1121,9 +1221,13 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           expect(full.items[0]?.quotes?.map((q) => q.found)).toEqual([
             "original",
             "original",
-            "original",
+            "not_found",
           ]);
-          expect(full.items[0]?.quotes?.[0]).toMatchObject({ text, answers: [{ text }] });
+          expect(full.items[0]?.quotes?.[0]).toMatchObject({
+            text,
+            carriedText: "altered pasted words",
+            answers: [{ text, hashMatches: false }],
+          });
         }).pipe(Effect.provide(layer));
       }),
   );

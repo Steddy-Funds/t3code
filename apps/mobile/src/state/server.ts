@@ -1,3 +1,4 @@
+import { createIdentityEnvironmentAtoms } from "@t3tools/client-runtime/state/identity";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import {
   createOutdatedServerDescriptionCommand,
@@ -19,3 +20,5 @@ export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
+
+export const identityEnvironment = createIdentityEnvironmentAtoms(connectionAtomRuntime);

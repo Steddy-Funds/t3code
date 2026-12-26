@@ -17454,5 +17454,7 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "c33e2667518bac9c": "Section",
+  "0a26f628f488f1ff": "This comment was removed elsewhere. Your text is still here."
 }

@@ -1,3 +1,6 @@
+import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { markdownTableQuotesMatch } from "@t3tools/client-runtime/state/mailTextComments";
 import {
   EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
@@ -19,6 +22,7 @@ import {
   SWIPE_REPLY_COOLDOWN_MS,
   SWIPE_REPLY_RELEASE_IDLE_MS,
 } from "../chat/messageSwipeReply.logic";
+import { mailFileRenderer } from "./documents/MailDocuments";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailPinsProvider } from "./MailPins";
 import {
@@ -932,5 +936,119 @@ describe("MailTextComments", () => {
     expect(screen.container.textContent).toContain("Phone section note");
     expect(screen.container.textContent).toContain("Phone passage note");
     expect(screen.container.textContent).toContain("Phone row note");
+  });
+
+  it("matches phone prose and table-row quotes beside a web-button mail-file document link", async () => {
+    await page.viewport(1280, 900);
+    const planHash = MailFile.fields.sha256.make("d".repeat(64));
+    const linkMarkdown = [
+      "See [plan.md](plan.md) for the steps.",
+      "",
+      "| Option | Details |",
+      "| --- | --- |",
+      "| A | See [plan.md](plan.md) for the steps. |",
+    ].join("\n");
+    const linkMessage = {
+      id: "agent-link",
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: linkMarkdown,
+      files: [
+        {
+          sha256: planHash,
+          name: "plan.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+      ],
+      documents: [{ file: "plan.md", title: "Architecture" }],
+    } as unknown as AgentMailMessage;
+    const linked = linkMailFiles(linkMarkdown, linkMessage.files);
+    const renderRef = mailFileRenderer(linkMessage, () => undefined, linked.hashes);
+
+    // Phone omits the web <button> label ("Architecture") from plain text and table row quotes
+    const phoneComments: ReadonlyArray<MailComment> = [
+      {
+        id: "phone-link-prose",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          quote: "See for the steps.",
+          start: 0,
+          end: 18,
+          prefix: "",
+          suffix: "\nOption\nDetails\nA\nSee  for the",
+        },
+        text: "Phone note beside link",
+      },
+      {
+        id: "phone-link-row",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          quote: "| Option | Details |\n| --- | --- |\n| A | See for the steps. |",
+          start: 34,
+          end: 54,
+          prefix: "Option\nDetails\n",
+          suffix: "",
+        },
+        text: "Phone row note beside link",
+      },
+    ];
+
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        messageText={linked.text}
+        renderContextReference={renderRef}
+        startReply={{ text: "", answers: {}, comments: phoneComments, files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => {
+      expect(messageSource.querySelector("p button")?.textContent).toBe("Architecture");
+      expect(messageSource.querySelector("tbody > tr button")?.textContent).toBe("Architecture");
+      expect(screen.container.querySelectorAll("[data-mail-inline-comment]")).toHaveLength(2);
+    });
+    expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+    const row = messageSource.querySelector<HTMLElement>("tbody > tr")!;
+    expect(row.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(screen.container.textContent).toContain("Phone note beside link");
+    expect(screen.container.textContent).toContain("Phone row note beside link");
+
+    // Swipe the same paragraph and table row on web and verify web emits matching quotes
+    const paragraph = messageSource.querySelector<HTMLElement>("p")!;
+    await swipeRight(paragraph);
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Web note beside link{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    await swipeRight(row);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Web row note beside link{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const latest = onReply.mock.lastCall![0];
+    const webProseComment = latest.comments.find((c) => c.text === "Web note beside link");
+    const webRowComment = latest.comments.find((c) => c.text === "Web row note beside link");
+    expect(webProseComment?.on.what === "text" ? webProseComment.on.quote : "").toBe(
+      "See  for the steps.",
+    );
+    expect(
+      webRowComment?.on.what === "text" &&
+        markdownTableQuotesMatch(
+          webRowComment.on.quote,
+          "| Option | Details |\n| --- | --- |\n| A | See for the steps. |",
+        ),
+    ).toBe(true);
   });
 });

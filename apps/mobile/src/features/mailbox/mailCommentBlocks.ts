@@ -1,5 +1,5 @@
 import { headingSlug, mailDocumentsOf } from "@t3tools/client-runtime/state/mailDocuments";
-import { linkedMailFile } from "@t3tools/client-runtime/state/mailFiles";
+import { linkedMailFile, mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   isWholeSingleRowTable,
@@ -36,11 +36,25 @@ const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsPr
 const normalizeSpace = (text: string) => text.replace(/\s+/g, " ").trim();
 const normalizeWhitespace = (text: string) => text.replace(/\s+/g, " ");
 
+export interface ParseMailCommentOptions {
+  /** Links whose labels web draws as `<button>` and omits from plain text and row quotes. */
+  readonly omitLinkLabel?: ((href: string) => boolean) | undefined;
+}
+
+export interface MailCommentProseSegment {
+  readonly text: string;
+  readonly omitted: boolean;
+}
+
 export interface MailCommentHeadingBlock {
   readonly kind: "heading";
   readonly id: string;
   readonly depth: 1 | 2 | 3 | 4 | 5 | 6;
   readonly text: string;
+  readonly displayText: string;
+  readonly markdown: string;
+  readonly hasRichContent: boolean;
+  readonly hasImage: boolean;
   readonly slug: string;
   readonly heading: string;
   readonly plainStart: number;
@@ -51,7 +65,11 @@ export interface MailCommentHeadingBlock {
 export interface MailCommentTableCell {
   readonly key: string;
   readonly plain: string;
+  readonly displayPlain: string;
   readonly markdown: string;
+  readonly sourceMarkdown: string;
+  readonly hasRichContent: boolean;
+  readonly hasImage: boolean;
 }
 
 export interface MailCommentTableRow {
@@ -83,6 +101,8 @@ export interface MailCommentProseBlock {
   readonly heading?: string | undefined;
   readonly markdown: string;
   readonly plainText: string;
+  readonly displayPlainText: string;
+  readonly segments: ReadonlyArray<MailCommentProseSegment>;
   readonly plainStart: number;
   readonly plainEnd: number;
 }
@@ -141,6 +161,86 @@ export function rewriteDocumentLinkLabels(markdown: string, message: AgentMailMe
   );
 }
 
+/** Matches the `mail-file` links that web draws as `<button>` rather than `<a>` or text. */
+export function isWebButtonMailFileHref(
+  message: AgentMailMessage,
+  href: string,
+  hasDocumentOpener = true,
+): boolean {
+  const parsed = parseComposerContextHref(href);
+  if (parsed === null) return false;
+  const file = linkedMailFile(message.files, parsed);
+  if (file === undefined) return false;
+  if (mailDocumentsOf(message).some((entry) => entry.file === file.name)) {
+    return hasDocumentOpener;
+  }
+  return mailFileShows(file) !== "download";
+}
+
+function collectDefinitionUrls(node: MarkdownNode, out: Map<string, string>): void {
+  if (node.type === "definition") {
+    const key = node.identifier.toUpperCase();
+    if (!out.has(key)) out.set(key, node.url);
+    return;
+  }
+  if ("children" in node) {
+    for (const child of node.children) collectDefinitionUrls(child as MarkdownNode, out);
+  }
+}
+
+function isOmittedLinkNode(
+  node: MarkdownNode,
+  omitLinkLabel: ((href: string) => boolean) | undefined,
+  definitionUrls: ReadonlyMap<string, string>,
+): boolean {
+  if (omitLinkLabel === undefined) return false;
+  if (node.type === "link") return omitLinkLabel(node.url);
+  if (node.type === "linkReference") {
+    const url = definitionUrls.get(node.identifier.toUpperCase());
+    return url !== undefined && omitLinkLabel(url);
+  }
+  return false;
+}
+
+function hasLinkOrImage(node: MarkdownNode): boolean {
+  if (
+    node.type === "link" ||
+    node.type === "linkReference" ||
+    node.type === "image" ||
+    node.type === "imageReference"
+  ) {
+    return true;
+  }
+  if ("children" in node) {
+    return node.children.some((child) => hasLinkOrImage(child as MarkdownNode));
+  }
+  return false;
+}
+
+function hasImageNode(node: MarkdownNode): boolean {
+  if (node.type === "image" || node.type === "imageReference") return true;
+  if ("children" in node) {
+    return node.children.some((child) => hasImageNode(child as MarkdownNode));
+  }
+  return false;
+}
+
+function innerSourceSlice(
+  children: ReadonlyArray<MarkdownNode>,
+  source: string,
+  definitions: ReadonlyArray<string>,
+): string {
+  const start = children[0]?.position?.start.offset;
+  const end = children.at(-1)?.position?.end.offset;
+  if (start === undefined || end === undefined || end <= start) return "";
+  const slice = source.slice(start, end).trim();
+  return slice.length > 0 ? withReferenceDefinitions(slice, definitions) : "";
+}
+
+function stripBlankEdgeLines(raw: string): string {
+  return raw.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+}
+
 function wrapInlineCodeForCell(code: string): string {
   const longestRun = [...(code.match(/`+/g) ?? [])].reduce(
     (max, run) => Math.max(max, run.length),
@@ -152,7 +252,11 @@ function wrapInlineCodeForCell(code: string): string {
   return `${fence}${pad}${code}${pad}${fence}`;
 }
 
-function serializeCellPhrasing(nodes: ReadonlyArray<PhrasingContent>): string {
+function serializeCellPhrasing(
+  nodes: ReadonlyArray<PhrasingContent>,
+  omitLinkLabel: ((href: string) => boolean) | undefined,
+  definitionUrls: ReadonlyMap<string, string>,
+): string {
   let out = "";
   for (const node of nodes) {
     switch (node.type) {
@@ -172,16 +276,17 @@ function serializeCellPhrasing(nodes: ReadonlyArray<PhrasingContent>): string {
         break;
       }
       case "strong":
-        out += `**${serializeCellPhrasing(node.children)}**`;
+        out += `**${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}**`;
         break;
       case "emphasis":
-        out += `*${serializeCellPhrasing(node.children)}*`;
+        out += `*${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}*`;
         break;
       case "delete":
-        out += `~~${serializeCellPhrasing(node.children)}~~`;
+        out += `~~${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}~~`;
         break;
       case "link": {
-        const label = serializeCellPhrasing(node.children);
+        if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) break;
+        const label = serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls);
         const href = node.url;
         if (href.startsWith("#") || /^(?:https?:\/\/|mailto:)/i.test(href)) {
           const escapedHref = href.replaceAll("|", "\\|");
@@ -192,7 +297,8 @@ function serializeCellPhrasing(nodes: ReadonlyArray<PhrasingContent>): string {
         break;
       }
       case "linkReference":
-        out += serializeCellPhrasing(node.children);
+        if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) break;
+        out += serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls);
         break;
       case "break":
         out += " ";
@@ -208,7 +314,11 @@ function serializeCellPhrasing(nodes: ReadonlyArray<PhrasingContent>): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-function inlinePlainText(node: MarkdownNode): string {
+function inlinePlainText(
+  node: MarkdownNode,
+  omitLinkLabel?: (href: string) => boolean,
+  definitionUrls?: ReadonlyMap<string, string>,
+): string {
   if (
     node.type === "definition" ||
     node.type === "image" ||
@@ -217,16 +327,80 @@ function inlinePlainText(node: MarkdownNode): string {
   ) {
     return "";
   }
+  if (definitionUrls && isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) {
+    return "";
+  }
   if (node.type === "break") return "\n";
   if ("value" in node) return node.value;
   if ("children" in node) {
-    return node.children.map((child) => inlinePlainText(child as MarkdownNode)).join("");
+    return node.children
+      .map((child) => inlinePlainText(child as MarkdownNode, omitLinkLabel, definitionUrls))
+      .join("");
   }
   return "";
 }
 
-/** Collects plain-text chunks mirroring web's `readAssistantText` block separators (`\n`). */
-function collectBlockPlainChunks(node: MarkdownNode, out: string[]): void {
+function inlineDisplayText(node: MarkdownNode): string {
+  if (node.type === "definition" || node.type === "html") return "";
+  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
+  if (node.type === "break") return "\n";
+  if ("value" in node) return node.value;
+  if ("children" in node) {
+    return node.children.map((child) => inlineDisplayText(child as MarkdownNode)).join("");
+  }
+  return "";
+}
+
+function pushSegment(out: MailCommentProseSegment[], text: string, omitted: boolean): void {
+  if (text.length === 0) return;
+  const previous = out.at(-1);
+  if (previous !== undefined && previous.omitted === omitted) {
+    out[out.length - 1] = { text: previous.text + text, omitted };
+  } else {
+    out.push({ text, omitted });
+  }
+}
+
+function collectInlineSegments(
+  node: MarkdownNode,
+  out: MailCommentProseSegment[],
+  omitLinkLabel: ((href: string) => boolean) | undefined,
+  definitionUrls: ReadonlyMap<string, string>,
+): void {
+  if (
+    node.type === "definition" ||
+    node.type === "image" ||
+    node.type === "imageReference" ||
+    node.type === "html"
+  ) {
+    return;
+  }
+  if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) {
+    pushSegment(out, inlinePlainText(node), true);
+    return;
+  }
+  if (node.type === "break") {
+    pushSegment(out, "\n", false);
+    return;
+  }
+  if ("value" in node) {
+    pushSegment(out, node.value, false);
+    return;
+  }
+  if ("children" in node) {
+    for (const child of node.children) {
+      collectInlineSegments(child as MarkdownNode, out, omitLinkLabel, definitionUrls);
+    }
+  }
+}
+
+/** Collects plain-text chunks with omitted button-link spans mirroring web's `readAssistantText`. */
+function collectBlockPlainChunkSegments(
+  node: MarkdownNode,
+  out: Array<Array<MailCommentProseSegment>>,
+  omitLinkLabel: ((href: string) => boolean) | undefined,
+  definitionUrls: ReadonlyMap<string, string>,
+): void {
   if (
     node.type === "definition" ||
     node.type === "image" ||
@@ -241,20 +415,21 @@ function collectBlockPlainChunks(node: MarkdownNode, out: string[]): void {
     if (isDocFenceLanguage(node.lang ?? undefined)) {
       const split = splitDocFenceBody(node.value);
       const body = split.beforeComplete ? split.after : node.value;
-      collectBlockPlainChunks(parser.parse(body), out);
+      collectBlockPlainChunkSegments(parser.parse(body), out, omitLinkLabel, definitionUrls);
       return;
     }
-    if (node.value.length > 0) out.push(node.value);
+    if (node.value.length > 0) out.push([{ text: node.value, omitted: false }]);
     return;
   }
   if (node.type === "heading" || node.type === "paragraph" || node.type === "tableCell") {
-    const text = inlinePlainText(node);
-    if (text.length > 0) out.push(text);
+    const segments: MailCommentProseSegment[] = [];
+    collectInlineSegments(node, segments, omitLinkLabel, definitionUrls);
+    if (segments.length > 0) out.push(segments);
     return;
   }
   if ("children" in node) {
     for (const child of node.children) {
-      collectBlockPlainChunks(child as MarkdownNode, out);
+      collectBlockPlainChunkSegments(child as MarkdownNode, out, omitLinkLabel, definitionUrls);
     }
   }
 }
@@ -264,6 +439,10 @@ interface PendingHeading {
   readonly id: string;
   readonly depth: 1 | 2 | 3 | 4 | 5 | 6;
   readonly text: string;
+  readonly displayText: string;
+  readonly markdown: string;
+  readonly hasRichContent: boolean;
+  readonly hasImage: boolean;
   readonly slug: string;
   readonly plainStart: number;
   readonly plainEnd: number;
@@ -295,18 +474,41 @@ interface PendingProse {
   readonly id: string;
   readonly heading?: string | undefined;
   readonly markdown: string;
+  readonly segments: ReadonlyArray<MailCommentProseSegment>;
   readonly plainStart: number;
   readonly plainEnd: number;
 }
 
 type PendingBlock = PendingHeading | PendingTable | PendingProse;
 
-function makeTableCell(key: string, cell: TableCell | undefined): MailCommentTableCell {
-  if (cell === undefined) return { key, plain: "", markdown: "" };
+function makeTableCell(
+  key: string,
+  cell: TableCell | undefined,
+  source: string,
+  definitions: ReadonlyArray<string>,
+  omitLinkLabel: ((href: string) => boolean) | undefined,
+  definitionUrls: ReadonlyMap<string, string>,
+): MailCommentTableCell {
+  if (cell === undefined) {
+    return {
+      key,
+      plain: "",
+      displayPlain: "",
+      markdown: "",
+      sourceMarkdown: "",
+      hasRichContent: false,
+      hasImage: false,
+    };
+  }
+  const rich = hasLinkOrImage(cell);
   return {
     key,
-    plain: normalizeSpace(inlinePlainText(cell)),
-    markdown: serializeCellPhrasing(cell.children),
+    plain: normalizeSpace(inlinePlainText(cell, omitLinkLabel, definitionUrls)),
+    displayPlain: normalizeSpace(inlineDisplayText(cell)),
+    markdown: serializeCellPhrasing(cell.children, omitLinkLabel, definitionUrls),
+    sourceMarkdown: rich ? innerSourceSlice(cell.children, source, definitions) : "",
+    hasRichContent: rich,
+    hasImage: hasImageNode(cell),
   };
 }
 
@@ -329,11 +531,17 @@ function makeAnchor(
   };
 }
 
-export function parseMailCommentDocument(markdown: string): MailCommentDocument {
+export function parseMailCommentDocument(
+  markdown: string,
+  options?: ParseMailCommentOptions,
+): MailCommentDocument {
+  const omitLinkLabel = options?.omitLinkLabel;
   const clean = markdownWithHtml(markdown);
   const [, source] = splitLeadingBom(clean);
   const definitions = markdownReferenceDefinitions(clean);
   const root: Root = parser.parse(clean);
+  const definitionUrls = new Map<string, string>();
+  collectDefinitionUrls(root, definitionUrls);
 
   const plainParts: string[] = [];
   let plainLength = 0;
@@ -363,22 +571,43 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
     const srcStart = first.position?.start.offset;
     const srcEnd = last.position?.end.offset;
     const rawSlice =
-      srcStart !== undefined && srcEnd !== undefined ? source.slice(srcStart, srcEnd).trim() : "";
-    const chunks: string[] = [];
-    for (const node of proseNodes) collectBlockPlainChunks(node, chunks);
+      srcStart !== undefined && srcEnd !== undefined
+        ? stripBlankEdgeLines(source.slice(srcStart, srcEnd))
+        : "";
+    const chunkSegments: Array<Array<MailCommentProseSegment>> = [];
+    for (const node of proseNodes) {
+      collectBlockPlainChunkSegments(node, chunkSegments, omitLinkLabel, definitionUrls);
+    }
+    const mergedSegments: MailCommentProseSegment[] = [];
     let plainStart = plainLength;
     let plainEnd = plainLength;
-    for (const [index, chunk] of chunks.entries()) {
-      const span = appendChunk(chunk);
-      if (index === 0) plainStart = span.start;
-      plainEnd = span.end;
+    let hasPlainYet = false;
+    for (const [index, segs] of chunkSegments.entries()) {
+      const chunkPlain = segs
+        .filter((seg) => !seg.omitted)
+        .map((seg) => seg.text)
+        .join("");
+      const chunkHasPlain = chunkPlain.length > 0;
+      if (index > 0) {
+        pushSegment(mergedSegments, "\n", !hasPlainYet || !chunkHasPlain);
+      }
+      for (const seg of segs) pushSegment(mergedSegments, seg.text, seg.omitted);
+      if (chunkHasPlain) {
+        const span = appendChunk(chunkPlain);
+        if (!hasPlainYet) {
+          plainStart = span.start;
+          hasPlainYet = true;
+        }
+        plainEnd = span.end;
+      }
     }
-    if (rawSlice.length > 0) {
+    if (rawSlice.trim().length > 0) {
       pending.push({
         kind: "prose",
         id: `prose-${blockIndex++}`,
         heading: proseHeading,
         markdown: withReferenceDefinitions(rawSlice, definitions),
+        segments: mergedSegments,
         plainStart,
         plainEnd,
       });
@@ -398,7 +627,14 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
       ...bodyAst.map((row) => row.children.length),
     );
     const headers: MailCommentTableCell[] = Array.from({ length: columnCount }, (_, col) =>
-      makeTableCell(`${tableId}-h-${col}`, headerAst.children[col]),
+      makeTableCell(
+        `${tableId}-h-${col}`,
+        headerAst.children[col],
+        source,
+        definitions,
+        omitLinkLabel,
+        definitionUrls,
+      ),
     );
     const headerMarkdowns = headers.map((cell) => cell.markdown);
 
@@ -416,7 +652,14 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
     const allRowMarkdowns: Array<ReadonlyArray<string>> = [];
     bodyAst.forEach((rowAst, rowIndex) => {
       const cells: MailCommentTableCell[] = Array.from({ length: columnCount }, (_, col) =>
-        makeTableCell(`${tableId}-r-${rowIndex}-c-${col}`, rowAst.children[col]),
+        makeTableCell(
+          `${tableId}-r-${rowIndex}-c-${col}`,
+          rowAst.children[col],
+          source,
+          definitions,
+          omitLinkLabel,
+          definitionUrls,
+        ),
       );
       const rowMarkdowns = cells.map((cell) => cell.markdown);
       allRowMarkdowns.push(rowMarkdowns);
@@ -468,16 +711,22 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
     if (child.type === "definition") continue;
     if (child.type === "heading") {
       flushProse();
-      const text = normalizeSpace(inlinePlainText(child));
-      const span = appendChunk(text);
-      if (text.length > 0) {
-        currentHeading = text;
+      const text = normalizeSpace(inlinePlainText(child, omitLinkLabel, definitionUrls));
+      const displayText = normalizeSpace(inlineDisplayText(child));
+      const rich = hasLinkOrImage(child);
+      if (text.length > 0 || rich) {
+        const span = text.length > 0 ? appendChunk(text) : { start: plainLength, end: plainLength };
+        if (text.length > 0) currentHeading = text;
         pending.push({
           kind: "heading",
           id: `heading-${blockIndex++}`,
           depth: child.depth,
           text,
-          slug: headingSlug(text),
+          displayText,
+          markdown: rich ? innerSourceSlice(child.children, source, definitions) : "",
+          hasRichContent: rich,
+          hasImage: hasImageNode(child),
+          slug: headingSlug(text || displayText),
           plainStart: span.start,
           plainEnd: span.end,
         });
@@ -497,18 +746,20 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
   const fullPlainText = plainParts.join("");
   const blocks: MailCommentBlock[] = pending.map((block): MailCommentBlock => {
     switch (block.kind) {
-      case "heading":
+      case "heading": {
+        const fallbackLabel = block.text || block.displayText || block.markdown;
         return {
           ...block,
-          heading: block.text,
+          heading: block.text || block.displayText,
           anchor: makeAnchor(
             fullPlainText,
             block.plainStart,
             block.plainEnd,
-            block.text,
-            block.text,
+            block.text || block.displayText || undefined,
+            block.text || fallbackLabel,
           ),
         };
+      }
       case "table":
         return {
           kind: "table",
@@ -541,6 +792,7 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
         return {
           ...block,
           plainText: fullPlainText.slice(block.plainStart, block.plainEnd),
+          displayPlainText: block.segments.map((seg) => seg.text).join(""),
         };
     }
   });
@@ -550,16 +802,24 @@ export function parseMailCommentDocument(markdown: string): MailCommentDocument 
 
 /**
  * Narrow 2-3 column tables stay a table when every column comfortably fits single-line
- * in the available container width; wider tables stack into one card per row.
+ * in the available container width; wider tables or tables with images stack into row cards.
  */
 export function tableFitsAsGrid(table: MailCommentTableBlock, availableWidth: number): boolean {
   const columns = table.headers.length;
   if (columns === 0 || columns > 3 || availableWidth <= 0) return false;
+  if (
+    table.headers.some((cell) => cell.hasImage) ||
+    table.rows.some((row) => row.cells.some((cell) => cell.hasImage))
+  ) {
+    return false;
+  }
   let estimatedWidth = 2;
   for (let col = 0; col < columns; col += 1) {
-    let maxChars = table.headers[col]?.plain.length ?? 0;
+    const header = table.headers[col];
+    let maxChars = Math.max(header?.plain.length ?? 0, header?.displayPlain.length ?? 0);
     for (const row of table.rows) {
-      const len = row.cells[col]?.plain.length ?? 0;
+      const cell = row.cells[col];
+      const len = Math.max(cell?.plain.length ?? 0, cell?.displayPlain.length ?? 0);
       if (len > maxChars) maxChars = len;
     }
     estimatedWidth += Math.max(52, maxChars * 7.8 + 20);
@@ -733,6 +993,54 @@ function findAllOccurrences(haystack: string, needle: string): number[] {
   return result;
 }
 
+function mapDisplayOffsetToPlain(
+  segments: ReadonlyArray<MailCommentProseSegment>,
+  displayOffset: number,
+): number {
+  let displayCursor = 0;
+  let plainCursor = 0;
+  for (const segment of segments) {
+    const length = segment.text.length;
+    if (displayOffset <= displayCursor + length) {
+      return segment.omitted
+        ? plainCursor
+        : plainCursor + Math.max(0, displayOffset - displayCursor);
+    }
+    displayCursor += length;
+    if (!segment.omitted) plainCursor += length;
+  }
+  return plainCursor;
+}
+
+function mapPlainRangeToDisplay(
+  segments: ReadonlyArray<MailCommentProseSegment>,
+  plainStart: number,
+  plainEnd: number,
+): { readonly start: number; readonly end: number } {
+  let displayCursor = 0;
+  let plainCursor = 0;
+  let dispStart = -1;
+  let dispEnd = -1;
+  for (const segment of segments) {
+    const length = segment.text.length;
+    if (!segment.omitted) {
+      if (dispStart === -1 && plainStart < plainCursor + length) {
+        dispStart = displayCursor + Math.max(0, plainStart - plainCursor);
+      }
+      if (plainEnd <= plainCursor + length) {
+        dispEnd = displayCursor + Math.max(0, plainEnd - plainCursor);
+        break;
+      }
+      plainCursor += length;
+    }
+    displayCursor += length;
+  }
+  return {
+    start: dispStart === -1 ? displayCursor : dispStart,
+    end: dispEnd === -1 ? displayCursor : dispEnd,
+  };
+}
+
 export function resolveSelectionInProseBlock(
   doc: MailCommentDocument,
   block: MailCommentProseBlock,
@@ -749,37 +1057,91 @@ export function resolveSelectionInProseBlock(
   const trimmed = selection.text.trim();
   if (trimmed.length === 0) return [];
   const quote = normalizeWhitespace(trimmed);
-  const normalizedBlock = normalizeWhitespace(block.plainText);
-  const localMatches = findAllOccurrences(normalizedBlock, quote);
+  const hasOmitted = block.segments.some((segment) => segment.omitted);
+  const searchSource = hasOmitted ? block.displayPlainText : block.plainText;
+  let searchInDisplay = hasOmitted;
+  let localMatches = findAllOccurrences(normalizeWhitespace(searchSource), quote);
+  if (localMatches.length === 0 && hasOmitted) {
+    searchInDisplay = false;
+    localMatches = findAllOccurrences(normalizeWhitespace(block.plainText), quote);
+  }
   if (localMatches.length === 0 || localMatches.length > 20) return [];
 
   const normalizedFull = normalizeWhitespace(doc.fullPlainText);
-  const allMatches = findAllOccurrences(normalizedFull, quote);
+  const candidates: Array<{
+    readonly candidate: PassageMatchCandidate;
+    readonly displayPrefix: string;
+    readonly displaySuffix: string;
+  }> = [];
+  const seenSpans = new Set<string>();
 
-  const candidates: PassageMatchCandidate[] = [];
   for (const localNormStart of localMatches) {
-    const rawLocalStart = rawTextOffset(block.plainText, localNormStart);
-    const rawLocalEnd = rawTextOffset(block.plainText, localNormStart + quote.length);
-    const rawStart = block.plainStart + rawLocalStart;
-    const rawEnd = block.plainStart + rawLocalEnd;
+    let rawLocalPlainStart: number;
+    let rawLocalPlainEnd: number;
+    let displayPrefix = "";
+    let displaySuffix = "";
+
+    if (searchInDisplay) {
+      const rawDispStart = rawTextOffset(block.displayPlainText, localNormStart);
+      const rawDispEnd = rawTextOffset(block.displayPlainText, localNormStart + quote.length);
+      displayPrefix = normalizeWhitespace(
+        block.displayPlainText.slice(Math.max(0, rawDispStart - 32), rawDispStart),
+      );
+      displaySuffix = normalizeWhitespace(
+        block.displayPlainText.slice(rawDispEnd, rawDispEnd + 32),
+      );
+      rawLocalPlainStart = mapDisplayOffsetToPlain(block.segments, rawDispStart);
+      rawLocalPlainEnd = mapDisplayOffsetToPlain(block.segments, rawDispEnd);
+      while (
+        rawLocalPlainStart < rawLocalPlainEnd &&
+        /\s/.test(block.plainText[rawLocalPlainStart] ?? "")
+      ) {
+        rawLocalPlainStart += 1;
+      }
+      while (
+        rawLocalPlainEnd > rawLocalPlainStart &&
+        /\s/.test(block.plainText[rawLocalPlainEnd - 1] ?? "")
+      ) {
+        rawLocalPlainEnd -= 1;
+      }
+      if (rawLocalPlainEnd <= rawLocalPlainStart) continue;
+    } else {
+      rawLocalPlainStart = rawTextOffset(block.plainText, localNormStart);
+      rawLocalPlainEnd = rawTextOffset(block.plainText, localNormStart + quote.length);
+    }
+
+    const rawStart = block.plainStart + rawLocalPlainStart;
+    const rawEnd = block.plainStart + rawLocalPlainEnd;
+    const spanKey = `${rawStart}:${rawEnd}`;
+    if (seenSpans.has(spanKey)) continue;
+    seenSpans.add(spanKey);
+
     const selector = createAssistantTextSelector(doc.fullPlainText, rawStart, rawEnd);
     if (selector === null) continue;
+    const plainQuote = normalizeWhitespace(selector.text);
+    const allMatches = findAllOccurrences(normalizedFull, plainQuote);
     const globalIndex = allMatches.indexOf(selector.start);
     candidates.push({
-      anchor: {
-        ...(block.heading ? { heading: block.heading } : {}),
-        quote: selector.text,
-        start: selector.start,
-        end: selector.end,
-        prefix: selector.prefix,
-        suffix: selector.suffix,
+      candidate: {
+        anchor: {
+          ...(block.heading ? { heading: block.heading } : {}),
+          quote: selector.text,
+          start: selector.start,
+          end: selector.end,
+          prefix: selector.prefix,
+          suffix: selector.suffix,
+        },
+        index: globalIndex === -1 ? candidates.length : globalIndex,
+        count: Math.max(allMatches.length, localMatches.length),
       },
-      index: globalIndex === -1 ? candidates.length : globalIndex,
-      count: Math.max(allMatches.length, localMatches.length),
+      displayPrefix: searchInDisplay ? displayPrefix : normalizeWhitespace(selector.prefix),
+      displaySuffix: searchInDisplay ? displaySuffix : normalizeWhitespace(selector.suffix),
     });
   }
 
-  if (candidates.length <= 1 || !rendered) return candidates;
+  if (candidates.length <= 1 || !rendered) {
+    return candidates.map(({ candidate }) => candidate);
+  }
 
   // Native selection offsets restart per native block; check each rendered block for an exact hit.
   const nativeHits: Array<{ readonly prefix: string; readonly suffix: string }> = [];
@@ -801,19 +1163,21 @@ export function resolveSelectionInProseBlock(
 
   if (nativeHits.length === 1) {
     const hit = nativeHits[0]!;
-    const narrowed = candidates.filter(({ anchor }) => {
-      const prefix = normalizeWhitespace(anchor.prefix);
-      const suffix = normalizeWhitespace(anchor.suffix);
+    const narrowed = candidates.filter(({ displayPrefix, displaySuffix }) => {
       const prefixOk =
-        hit.prefix.length === 0 || prefix.endsWith(hit.prefix) || hit.prefix.endsWith(prefix);
+        hit.prefix.length === 0 ||
+        displayPrefix.endsWith(hit.prefix) ||
+        hit.prefix.endsWith(displayPrefix);
       const suffixOk =
-        hit.suffix.length === 0 || suffix.startsWith(hit.suffix) || hit.suffix.startsWith(suffix);
+        hit.suffix.length === 0 ||
+        displaySuffix.startsWith(hit.suffix) ||
+        hit.suffix.startsWith(displaySuffix);
       return prefixOk && suffixOk;
     });
-    if (narrowed.length === 1) return narrowed;
+    if (narrowed.length === 1) return [narrowed[0]!.candidate];
   }
 
-  return candidates;
+  return candidates.map(({ candidate }) => candidate);
 }
 
 function findHighlightInBlockText(
@@ -863,6 +1227,7 @@ export function highlightsForRenderedText(
   entries: ReadonlyArray<MailCommentEntry>,
   activeCommentId: string | null,
   colors: { readonly passive: string; readonly active: string; readonly sent: string },
+  block?: MailCommentProseBlock,
 ): ReadonlyArray<{
   readonly start: number;
   readonly end: number;
@@ -870,6 +1235,7 @@ export function highlightsForRenderedText(
   readonly borderRadius: number;
 }> {
   if (renderedText.length === 0 || entries.length === 0) return [];
+  const hasOmitted = block?.segments.some((segment) => segment.omitted) ?? false;
   const highlights: Array<{
     readonly start: number;
     readonly end: number;
@@ -877,7 +1243,26 @@ export function highlightsForRenderedText(
     readonly borderRadius: number;
   }> = [];
   for (const { comment, sent } of entries) {
-    const found = findHighlightInBlockText(renderedText, comment.on);
+    let found = findHighlightInBlockText(renderedText, comment.on);
+    if (found === null && hasOmitted && block !== undefined) {
+      const inPlain = findHighlightInBlockText(block.plainText, comment.on);
+      if (inPlain !== null) {
+        const rawPlainStart = rawTextOffset(block.plainText, inPlain.start);
+        const rawPlainEnd = rawTextOffset(block.plainText, inPlain.end);
+        const disp = mapPlainRangeToDisplay(block.segments, rawPlainStart, rawPlainEnd);
+        const displayQuote = block.displayPlainText.slice(disp.start, disp.end);
+        if (displayQuote.trim().length > 0) {
+          found = findHighlightInBlockText(renderedText, {
+            ...comment.on,
+            quote: displayQuote,
+            start: disp.start,
+            end: disp.end,
+            prefix: block.displayPlainText.slice(Math.max(0, disp.start - 32), disp.start),
+            suffix: block.displayPlainText.slice(disp.end, disp.end + 32),
+          });
+        }
+      }
+    }
     if (found === null) continue;
     const start = rawTextOffset(renderedText, found.start);
     const end = rawTextOffset(renderedText, found.end);

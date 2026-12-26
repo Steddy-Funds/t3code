@@ -17879,5 +17879,7 @@
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
-  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
+  "c33e2667518bac9c": "Sección",
+  "0a26f628f488f1ff": "Este comentario se eliminó en otro lugar. Tu texto sigue aquí."
 }

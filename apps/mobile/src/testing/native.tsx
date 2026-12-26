@@ -29,6 +29,7 @@ type HostProps = {
   readonly onLongPress?: () => void;
   readonly onPress?: () => void;
   readonly ref?: Ref<HTMLElement>;
+  readonly selectable?: boolean;
 };
 
 const hostAttributes = (props: HostProps) => ({
@@ -46,6 +47,7 @@ const hostAttributes = (props: HostProps) => ({
     ? props.accessibilityActions.map((action) => `${action.name}:${action.label ?? ""}`).join("|")
     : undefined,
   "data-long-pressable": props.onLongPress ? "true" : undefined,
+  "data-selectable": props.selectable ? "true" : undefined,
 });
 
 const content = ({ children }: HostProps) =>
@@ -133,11 +135,12 @@ export function TextInput(props: {
 
 export function FormSheet(props: {
   readonly isOpen?: boolean;
+  readonly preventNativeDismiss?: boolean;
   readonly onDismiss?: () => void;
   readonly onNativeDismiss?: () => void;
   readonly children?: ReactNode;
 }) {
-  const { isOpen = true, onDismiss, onNativeDismiss, children } = props;
+  const { isOpen = true, preventNativeDismiss, onDismiss, onNativeDismiss, children } = props;
   const wasOpenRef = useRef(isOpen);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mimics native FormSheet onDismiss callback when Sheet toggles isOpen to false
@@ -150,7 +153,11 @@ export function FormSheet(props: {
   }, [isOpen, onDismiss, onNativeDismiss]);
 
   if (!isOpen) return null;
-  return <div data-form-sheet="">{children}</div>;
+  return (
+    <div data-form-sheet="" data-dismiss-disabled={preventNativeDismiss ? "true" : undefined}>
+      {children}
+    </div>
+  );
 }
 
 export function Modal(props: { readonly visible?: boolean; readonly children?: ReactNode }) {
@@ -186,7 +193,7 @@ export function ScreenStackHeaderConfig(props: {
 }
 
 interface MarkdownSegment {
-  readonly kind: "text" | "link";
+  readonly kind: "text" | "link" | "image";
   readonly start: number;
   readonly text: string;
   readonly href?: string;
@@ -198,21 +205,26 @@ function parseStandInMarkdown(markdown: string): {
 } {
   const segments: MarkdownSegment[] = [];
   const plainParts: string[] = [];
-  const linkPattern = /(?<!!)\[([^[\]]+)\]\(([^)\s]+)\)/g;
+  const tokenPattern = /(!)?\[([^[\]]*)\]\(([^)\s]+)\)/g;
   const stripInline = (raw: string) =>
     raw.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
   let lastIndex = 0;
-  for (const match of markdown.matchAll(linkPattern)) {
+  for (const match of markdown.matchAll(tokenPattern)) {
     const start = match.index;
     if (start > lastIndex) {
       const text = stripInline(markdown.slice(lastIndex, start));
       segments.push({ kind: "text", start: lastIndex, text });
       plainParts.push(text);
     }
-    const label = stripInline(match[1] ?? "").replace(/\\([[\]\\])/g, "$1");
-    const href = match[2] ?? "";
-    segments.push({ kind: "link", start, text: label, href });
-    plainParts.push(label);
+    const isImage = match[1] === "!";
+    const label = stripInline(match[2] ?? "").replace(/\\([[\]\\])/g, "$1");
+    const href = match[3] ?? "";
+    if (isImage) {
+      segments.push({ kind: "image", start, text: label, href });
+    } else {
+      segments.push({ kind: "link", start, text: label, href });
+      plainParts.push(label);
+    }
     lastIndex = start + match[0].length;
   }
   if (lastIndex < markdown.length) {
@@ -226,6 +238,14 @@ function parseStandInMarkdown(markdown: string): {
 export function EnrichedMarkdownText(props: {
   readonly markdown: string;
   readonly onLinkPress?: (event: { readonly url: string }) => void;
+  readonly renderers?: {
+    readonly image?: (block: {
+      readonly id: string;
+      readonly url: string;
+      readonly altText: string;
+      readonly title: string | null;
+    }) => ReactNode;
+  };
   readonly contextMenuItems?: ReadonlyArray<{
     readonly text: string;
     readonly icon?: string;
@@ -267,22 +287,36 @@ export function EnrichedMarkdownText(props: {
       data-highlights={props.highlights ? JSON.stringify(props.highlights) : undefined}
     >
       <span>
-        {segments.map((segment) =>
-          segment.kind === "link" && segment.href ? (
-            <a
-              key={`link-${segment.start}`}
-              href={segment.href}
-              onClick={(event) => {
-                event.preventDefault();
-                props.onLinkPress?.({ url: segment.href! });
-              }}
-            >
-              {segment.text}
-            </a>
-          ) : (
-            <span key={`text-${segment.start}`}>{segment.text}</span>
-          ),
-        )}
+        {segments.map((segment) => {
+          if (segment.kind === "image" && segment.href) {
+            const custom = props.renderers?.image?.({
+              id: `img-${segment.start}`,
+              url: segment.href,
+              altText: segment.text,
+              title: null,
+            });
+            return (
+              <span key={`image-${segment.start}`}>
+                {custom ?? <img alt={segment.text} src={segment.href} />}
+              </span>
+            );
+          }
+          if (segment.kind === "link" && segment.href) {
+            return (
+              <a
+                key={`link-${segment.start}`}
+                href={segment.href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  props.onLinkPress?.({ url: segment.href! });
+                }}
+              >
+                {segment.text}
+              </a>
+            );
+          }
+          return <span key={`text-${segment.start}`}>{segment.text}</span>;
+        })}
       </span>
       {props.contextMenuItems?.map((item) => (
         <button

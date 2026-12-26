@@ -1,4 +1,9 @@
-import { mailDocumentTitleForComment } from "@t3tools/client-runtime/state/mailDocuments";
+import {
+  mailDocumentFile,
+  mailDocumentsOf,
+  mailDocumentTitleForComment,
+} from "@t3tools/client-runtime/state/mailDocuments";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   canCommentOnMailTextTarget,
   isMailTextComment,
@@ -14,7 +19,9 @@ import {
   withUpdatedMailTextComment,
 } from "@t3tools/client-runtime/state/mailTextComments";
 import {
+  isMarkdownDocumentName,
   MAIL_COMMENT_MAX_CHARS,
+  MAIL_DOCUMENT_MAX_BYTES,
   MAIL_REPLY_MAX_COMMENTS,
   type MailComment,
   type MailId,
@@ -34,6 +41,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -68,6 +76,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import {
   findMobileHeadingByHash,
   highlightsForRenderedText,
+  isWebButtonMailFileHref,
   parseMailCommentDocument,
   resolveMobileTextComments,
   resolveSelectionInProseBlock,
@@ -77,6 +86,7 @@ import {
   type MailCommentHeadingBlock,
   type MailCommentProseBlock,
   type MailCommentTableBlock,
+  type MailCommentTableCell,
   type MailCommentTableRow,
   type PassageMatchCandidate,
 } from "./mailCommentBlocks";
@@ -163,6 +173,7 @@ export interface MailTextCommentsContextValue {
     sourceKey: string,
     commentToBlockId: ReadonlyMap<string, string>,
   ) => void;
+  readonly reportSourceUnavailable: (sourceKey: string, unavailable: boolean) => void;
 }
 
 const MailTextCommentsContext = createContext<MailTextCommentsContextValue | null>(null);
@@ -277,10 +288,22 @@ export function MailTextCommentsProvider(props: {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
+  readonly onFlushDraft?: (() => void) | undefined;
+  readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
   readonly scrollToElement?: ((node: ViewInstance) => void) | undefined;
   readonly children: ReactNode;
 }) {
-  const { mailId, messages, comments, canComment, onChange, scrollToElement, children } = props;
+  const {
+    mailId,
+    messages,
+    comments,
+    canComment,
+    onChange,
+    onFlushDraft,
+    onRegisterEditor,
+    scrollToElement,
+    children,
+  } = props;
   const gt = useGT();
   const [prevMailId, setPrevMailId] = useState(mailId);
   const [editor, setEditor] = useState<ActiveMobileTextEditor | null>(null);
@@ -303,26 +326,109 @@ export function MailTextCommentsProvider(props: {
     setSelectedDocuments(new Map());
     setDocumentScrollRequest(null);
   }
-  if (!canComment && (editor !== null || passageChoices !== null)) {
-    setEditor(null);
+  if (!canComment && passageChoices !== null) {
     setPassageChoices(null);
-    setHasPendingComment(false);
   }
 
-  const pendingRef = useRef<{ editor: ActiveMobileTextEditor | null; text: string }>({
+  const pendingRef = useRef<{
+    mailId: MailId;
+    editor: ActiveMobileTextEditor | null;
+    text: string;
+    autosaved: boolean;
+  }>({
+    mailId,
     editor: null,
     text: "",
+    autosaved: false,
   });
+  const commitForMailRef = useRef<((forMailId: MailId) => boolean) | null>(null);
+  const flushForMailRef = useRef<((forMailId: MailId) => void) | null>(null);
   const scrollNonceRef = useRef(0);
   const handledScrollNonceRef = useRef(0);
   const blockNodesRef = useRef<Map<string, ViewInstance>>(new Map());
   const commentBlockRef = useRef<Map<string, string>>(new Map());
+  const unavailableSourcesRef = useRef<Set<string>>(new Set());
   const pendingJumpRef = useRef<{ mailId: MailId; key: string; commentId: string } | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending-draft ref when editor closes on mail switch or permission loss
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes any open comment editor to the previous mail's draft when switching mails or leaving the screen
   useEffect(() => {
-    if (editor === null) pendingRef.current = { editor: null, text: "" };
-  }, [editor]);
+    return () => {
+      flushForMailRef.current?.(mailId);
+    };
+  }, [mailId]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the open editor with the draft store and flushes when the app leaves foreground
+  useEffect(() => {
+    const unregister = onRegisterEditor?.(() => {
+      commitForMailRef.current?.(mailId);
+    });
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") flushForMailRef.current?.(mailId);
+    });
+    return () => {
+      unregister?.();
+      subscription.remove();
+    };
+  }, [mailId, onRegisterEditor]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps per-mail draft flush callbacks bound to the active mail's draft updater
+  useEffect(() => {
+    const commitOpen = (forMailId: MailId): boolean => {
+      const pending = pendingRef.current;
+      const active = pending.editor;
+      if (!active || pending.mailId !== forMailId || forMailId !== mailId || !canComment) {
+        return false;
+      }
+      const savedText = active.kind === "edit" ? active.comment.text : "";
+      const trimmed = pending.text.trim();
+      if (trimmed.length === 0 || pending.text.length > MAIL_COMMENT_MAX_CHARS) return false;
+      if (!pending.autosaved && trimmed === savedText.trim()) return false;
+      if (active.kind === "edit") {
+        if (!comments.some((comment) => comment.id === active.comment.id)) return false;
+        let ran = false;
+        let found = false;
+        const applied = onChange((reply) => {
+          ran = true;
+          if (!reply.comments.some((comment) => comment.id === active.comment.id)) return reply;
+          found = true;
+          return withUpdatedMailTextComment(reply, active.comment.id, trimmed);
+        });
+        if (!applied || (ran && !found)) return false;
+        pendingRef.current = { ...pending, autosaved: true };
+        return true;
+      }
+      const alreadyPresent = comments.some((comment) => comment.id === active.id);
+      if (
+        !canCommentOnMailTextTarget(messages, active.target) ||
+        (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS)
+      ) {
+        return false;
+      }
+      const applied = onChange((reply) =>
+        withMailTextComment(messages, reply, {
+          id: active.id,
+          ...active.target,
+          ...active.anchor,
+          text: trimmed,
+        }),
+      );
+      if (!applied) return false;
+      pendingRef.current = { ...pending, autosaved: true };
+      return true;
+    };
+
+    commitForMailRef.current = commitOpen;
+    flushForMailRef.current = (forMailId: MailId) => {
+      if (commitOpen(forMailId)) onFlushDraft?.();
+    };
+  }, [canComment, comments, mailId, messages, onChange, onFlushDraft]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending-draft ref after the editor closes
+  useEffect(() => {
+    if (editor === null) {
+      pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
+    }
+  }, [editor, mailId]);
 
   const scrollNode = useStableCallback((node: ViewInstance | null) => {
     if (node) scrollToElement?.(node);
@@ -362,7 +468,7 @@ export function MailTextCommentsProvider(props: {
   };
 
   const closeEditor = () => {
-    pendingRef.current = { editor: null, text: "" };
+    pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
     setEditor(null);
     setHasPendingComment(false);
   };
@@ -380,10 +486,11 @@ export function MailTextCommentsProvider(props: {
   ): boolean => {
     if (!canComment || !canCommentOnMailTextTarget(messages, target)) return false;
     const trimmed = text.trim();
+    const alreadyPresent = comments.some((comment) => comment.id === id);
     if (
       trimmed.length === 0 ||
       text.length > MAIL_COMMENT_MAX_CHARS ||
-      comments.length >= MAIL_REPLY_MAX_COMMENTS
+      (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS)
     ) {
       return false;
     }
@@ -396,7 +503,16 @@ export function MailTextCommentsProvider(props: {
     if (!canComment) return false;
     const trimmed = text.trim();
     if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
-    return onChange((reply) => withUpdatedMailTextComment(reply, id, trimmed));
+    if (!comments.some((comment) => comment.id === id)) return false;
+    let ran = false;
+    let found = false;
+    const applied = onChange((reply) => {
+      ran = true;
+      if (!reply.comments.some((comment) => comment.id === id)) return reply;
+      found = true;
+      return withUpdatedMailTextComment(reply, id, trimmed);
+    });
+    return applied && (!ran || found);
   };
 
   const remove = (ids: ReadonlyArray<string>): boolean => {
@@ -409,22 +525,50 @@ export function MailTextCommentsProvider(props: {
     return onChange((reply) => withMailTextCommentsBack(reply, removed));
   };
 
+  const cancelEditor = () => {
+    const pending = pendingRef.current;
+    const active = pending.editor;
+    if (active && pending.autosaved && pending.mailId === mailId) {
+      if (active.kind === "new") {
+        if (remove([active.id])) onFlushDraft?.();
+      } else if (update(active.comment.id, active.comment.text)) {
+        onFlushDraft?.();
+      }
+    }
+    closeEditor();
+  };
+
   const settleBeforeSend = useStableCallback((): boolean => {
-    const { editor: active, text } = pendingRef.current;
-    if (!active || !canComment) {
-      pendingRef.current = { editor: null, text: "" };
+    const pending = pendingRef.current;
+    const active = pending.editor;
+    if (!active) {
+      pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
       setHasPendingComment(false);
       return true;
     }
     const savedText = active.kind === "edit" ? active.comment.text : "";
-    const trimmed = text.trim();
+    const trimmed = pending.text.trim();
     const changed = trimmed !== savedText.trim();
-    if (!changed || trimmed.length === 0) {
+    if (!pending.autosaved && (!changed || trimmed.length === 0)) {
       closeEditor();
       return true;
     }
-    const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
-    const atLimit = active.kind === "new" && comments.length >= MAIL_REPLY_MAX_COMMENTS;
+    if (!canComment) return false;
+    if (trimmed.length === 0) {
+      if (active.kind === "new") {
+        if (!remove([active.id])) return false;
+        onFlushDraft?.();
+      } else if (!update(active.comment.id, active.comment.text)) {
+        return false;
+      }
+      closeEditor();
+      return true;
+    }
+    const tooLong = pending.text.length > MAIL_COMMENT_MAX_CHARS;
+    const alreadyPresent =
+      active.kind === "new" && comments.some((comment) => comment.id === active.id);
+    const atLimit =
+      active.kind === "new" && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
     if (tooLong || atLimit) return false;
     const saved =
       active.kind === "edit"
@@ -451,7 +595,7 @@ export function MailTextCommentsProvider(props: {
     if (!settleBeforeSend()) return;
     pendingJumpRef.current = null;
     const next: ActiveMobileTextEditor = { kind: "new", id: uuidv4(), target, anchor };
-    pendingRef.current = { editor: next, text: "" };
+    pendingRef.current = { mailId, editor: next, text: "", autosaved: false };
     setPassageChoices(null);
     setActiveCommentId(null);
     setEditor(next);
@@ -488,7 +632,7 @@ export function MailTextCommentsProvider(props: {
     if (!settleBeforeSend()) return;
     pendingJumpRef.current = null;
     const next: ActiveMobileTextEditor = { kind: "edit", comment };
-    pendingRef.current = { editor: next, text: comment.text };
+    pendingRef.current = { mailId, editor: next, text: comment.text, autosaved: false };
     setPassageChoices(null);
     setActiveCommentId(comment.id);
     setEditor(next);
@@ -520,12 +664,21 @@ export function MailTextCommentsProvider(props: {
       if (
         file !== null &&
         message?.by === "agent" &&
-        message.documents?.some((doc) => doc.file === file)
+        mailDocumentsOf(message).some((doc) => doc.file === file)
       ) {
+        const docFile = mailDocumentFile(message, file);
+        const canLoadDocument =
+          docFile !== undefined &&
+          docFile.state === "here" &&
+          docFile.bytes <= MAIL_DOCUMENT_MAX_BYTES &&
+          isMarkdownDocumentName(docFile.name) &&
+          !unavailableSourcesRef.current.has(`${mailId}::${sourceKey}`);
         selectDocument(comment.seq, file);
-        pendingJumpRef.current = { mailId, key: sourceKey, commentId };
-        setActiveCommentId(comment.id);
-        return;
+        if (canLoadDocument) {
+          pendingJumpRef.current = { mailId, key: sourceKey, commentId };
+          setActiveCommentId(comment.id);
+          return;
+        }
       }
       if (!sent && canComment) openEdit(comment);
       return;
@@ -543,6 +696,7 @@ export function MailTextCommentsProvider(props: {
 
   const registerSourceComments = useStableCallback(
     (sourceKey: string, commentToBlockId: ReadonlyMap<string, string>) => {
+      unavailableSourcesRef.current.delete(`${mailId}::${sourceKey}`);
       const prefix = `${mailId}::${sourceKey}::`;
       for (const [id, mapped] of commentBlockRef.current) {
         if (mapped.startsWith(prefix)) commentBlockRef.current.delete(id);
@@ -558,6 +712,21 @@ export function MailTextCommentsProvider(props: {
       }
     },
   );
+
+  const reportSourceUnavailable = useStableCallback((sourceKey: string, unavailable: boolean) => {
+    const key = `${mailId}::${sourceKey}`;
+    if (unavailable) {
+      unavailableSourcesRef.current.add(key);
+      if (pendingJumpRef.current?.mailId === mailId && pendingJumpRef.current.key === sourceKey) {
+        const pendingId = pendingJumpRef.current.commentId;
+        pendingJumpRef.current = null;
+        const found = findTextCommentById(messages, comments, pendingId);
+        if (found && !found.sent && canComment) openEdit(found.comment);
+      }
+    } else {
+      unavailableSourcesRef.current.delete(key);
+    }
+  });
 
   const value: MailTextCommentsContextValue = {
     mailId,
@@ -583,6 +752,7 @@ export function MailTextCommentsProvider(props: {
     consumeScrollRequest,
     registerBlockNode,
     registerSourceComments,
+    reportSourceUnavailable,
   };
 
   return (
@@ -600,7 +770,8 @@ export function MailTextCommentsProvider(props: {
           key={editor.kind === "edit" ? `edit:${editor.comment.id}` : `new:${editor.id}`}
           editor={editor}
           messages={messages}
-          commentCount={comments.length}
+          comments={comments}
+          canComment={canComment}
           onDraftChange={handleDraftChange}
           onSave={(text) =>
             editor.kind === "edit"
@@ -609,7 +780,8 @@ export function MailTextCommentsProvider(props: {
           }
           onDelete={editor.kind === "edit" ? () => remove([editor.comment.id]) : undefined}
           onOutsideDismiss={settleBeforeSend}
-          onCancel={closeEditor}
+          onDone={closeEditor}
+          onCancel={cancelEditor}
         />
       ) : null}
     </MailTextCommentsContext>
@@ -661,18 +833,30 @@ function PassageChoiceSheet(props: {
 function CommentEditorSheet(props: {
   readonly editor: ActiveMobileTextEditor;
   readonly messages: ReadonlyArray<MailMessageView>;
-  readonly commentCount: number;
+  readonly comments: ReadonlyArray<MailComment>;
+  readonly canComment: boolean;
   readonly onDraftChange: (text: string, validPendingNew: boolean) => void;
   readonly onSave: (text: string) => boolean;
   readonly onDelete?: (() => boolean) | undefined;
   readonly onOutsideDismiss: () => boolean;
+  readonly onDone: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const { editor, messages, commentCount, onDraftChange, onSave, onDelete, onOutsideDismiss } =
-    props;
+  const {
+    editor,
+    messages,
+    comments,
+    canComment,
+    onDraftChange,
+    onSave,
+    onDelete,
+    onOutsideDismiss,
+    onDone,
+  } = props;
   const [text, setText] = useState(editor.kind === "edit" ? editor.comment.text : "");
+  const [removedOnSave, setRemovedOnSave] = useState(false);
   const isEdit = editor.kind === "edit";
   const target: MailTextTarget = isEdit
     ? { seq: editor.comment.seq, file: editor.comment.on.file }
@@ -680,32 +864,46 @@ function CommentEditorSheet(props: {
   const anchor: MailTextAnchor = isEdit ? editor.comment.on : editor.anchor;
   const contextLabel = formatTargetContext(gt, messages, target, anchor);
   const trimmed = text.trim();
+  const savedText = isEdit ? editor.comment.text.trim() : "";
+  const hasUnsavedChange = trimmed.length > 0 && trimmed !== savedText;
+  const commentExists = !isEdit || comments.some((comment) => comment.id === editor.comment.id);
+  const alreadyPresent = !isEdit && comments.some((comment) => comment.id === editor.id);
   const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
-  const atLimit = !isEdit && commentCount >= MAIL_REPLY_MAX_COMMENTS;
-  const saveDisabled = trimmed.length === 0 || tooLong || atLimit;
+  const atLimit = !isEdit && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
+  const showRemovedAlert = isEdit && (!commentExists || removedOnSave);
+  const saveDisabled = !canComment || trimmed.length === 0 || tooLong || atLimit;
+  const dismissDisabled =
+    tooLong || atLimit || showRemovedAlert || (!canComment && hasUnsavedChange);
   const nearLimit = text.length > MAIL_COMMENT_MAX_CHARS - 200;
   const inputDirection = textDirection(text);
   const labelDirection = textDirection(contextLabel);
 
   const handleTextChange = (next: string) => {
     setText(next);
+    if (removedOnSave && commentExists) setRemovedOnSave(false);
     const validPendingNew =
       !isEdit &&
       next.trim().length > 0 &&
       next.length <= MAIL_COMMENT_MAX_CHARS &&
-      commentCount < MAIL_REPLY_MAX_COMMENTS;
+      (alreadyPresent || comments.length < MAIL_REPLY_MAX_COMMENTS);
     onDraftChange(next, validPendingNew);
   };
 
   const handleSave = () => {
-    if (!saveDisabled && onSave(trimmed)) props.onCancel();
+    if (saveDisabled) return;
+    if (onSave(trimmed)) {
+      onDone();
+    } else if (isEdit) {
+      setRemovedOnSave(true);
+    }
   };
 
   return (
     <Sheet
       title={isEdit ? gt`Edit comment` : gt`Add comment`}
+      dismissDisabled={dismissDisabled}
       onClose={() => {
-        if (!onOutsideDismiss()) props.onCancel();
+        onOutsideDismiss();
       }}
     >
       <KeyboardAvoidingView
@@ -770,6 +968,11 @@ function CommentEditorSheet(props: {
                 </T>
               </Text>
             ) : null}
+            {showRemovedAlert ? (
+              <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
+                <T>This comment was removed elsewhere. Your text is still here.</T>
+              </Text>
+            ) : null}
           </View>
 
           <View className="flex-row items-center justify-between gap-2 pt-1">
@@ -780,8 +983,9 @@ function CommentEditorSheet(props: {
                 icon="trash"
                 tone="danger"
                 size="compact"
+                disabled={!canComment || !commentExists}
                 onPress={() => {
-                  if (onDelete()) props.onCancel();
+                  if (onDelete()) onDone();
                 }}
               />
             ) : (
@@ -804,9 +1008,19 @@ function CommentEditorSheet(props: {
   );
 }
 
+interface TableMarkdownCallbacks {
+  readonly onLinkPress?: ((href: string) => void) | undefined;
+  readonly renderImage?: MarkdownImageRenderer | undefined;
+  readonly fileContextMenu?: ((href: string) => MarkdownFileContextMenu | undefined) | undefined;
+  readonly onFileContextMenuAction?: ((href: string, actionId: string) => void) | undefined;
+  readonly onImagePress?: ((href: string) => void) | undefined;
+}
+
 export function MailCommentableMarkdown(props: {
   readonly seq: number;
   readonly file: string | null;
+  readonly message?: AgentMailMessage | undefined;
+  readonly hasDocumentOpener?: boolean | undefined;
   readonly markdown: string;
   readonly onLinkPress?: (href: string) => void;
   readonly renderImage?: MarkdownImageRenderer;
@@ -819,6 +1033,8 @@ export function MailCommentableMarkdown(props: {
   const {
     seq,
     file,
+    message,
+    hasDocumentOpener,
     markdown,
     onLinkPress,
     renderImage,
@@ -832,7 +1048,16 @@ export function MailCommentableMarkdown(props: {
   const sourceKey = mailTextSourceKey({ seq, file });
   const target: MailTextTarget = { seq, file };
 
-  const doc = useMemo(() => parseMailCommentDocument(markdown), [markdown]);
+  const omitLinkLabel = useMemo(() => {
+    if (message === undefined) return undefined;
+    const opener = hasDocumentOpener ?? true;
+    return (href: string) => isWebButtonMailFileHref(message, href, opener);
+  }, [hasDocumentOpener, message]);
+
+  const doc = useMemo(
+    () => parseMailCommentDocument(markdown, omitLinkLabel ? { omitLinkLabel } : undefined),
+    [markdown, omitLinkLabel],
+  );
   const entries = useMemo<ReadonlyArray<MailCommentEntry>>(() => {
     if (!ctx) return [];
     const region = mailTextCommentsOn(ctx.messages, ctx.comments, { seq, file });
@@ -927,6 +1152,11 @@ export function MailCommentableMarkdown(props: {
               canComment={ctx?.canComment === true}
               activeCommentId={ctx?.activeCommentId ?? null}
               nodeRef={bindBlockNode(block.id)}
+              onLinkPress={onLinkPress}
+              renderImage={renderImage}
+              fileContextMenu={fileContextMenu}
+              onFileContextMenuAction={onFileContextMenuAction}
+              onImagePress={onImagePress}
               onStartComment={ctx ? (anchor) => ctx.startNew(target, anchor) : undefined}
               onEdit={ctx?.openEdit}
               onRemove={ctx ? (id) => ctx.remove([id]) : undefined}
@@ -943,6 +1173,11 @@ export function MailCommentableMarkdown(props: {
               canComment={ctx?.canComment === true}
               activeCommentId={ctx?.activeCommentId ?? null}
               bindNode={bindBlockNode}
+              onLinkPress={onLinkPress}
+              renderImage={renderImage}
+              fileContextMenu={fileContextMenu}
+              onFileContextMenuAction={onFileContextMenuAction}
+              onImagePress={onImagePress}
               onStartComment={ctx ? (anchor) => ctx.startNew(target, anchor) : undefined}
               onEdit={ctx?.openEdit}
               onRemove={ctx ? (id) => ctx.remove([id]) : undefined}
@@ -990,25 +1225,51 @@ export function MailCommentableMarkdown(props: {
   );
 }
 
-function HeadingBlockView(props: {
-  readonly block: MailCommentHeadingBlock;
-  readonly target: MailTextTarget;
-  readonly entries: ReadonlyArray<MailCommentEntry>;
-  readonly canComment: boolean;
-  readonly activeCommentId: string | null;
-  readonly nodeRef: (node: ViewInstance | null) => void;
-  readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
-  readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
-  readonly onRemove?: ((id: string) => void) | undefined;
-}) {
+function HeadingBlockView(
+  props: TableMarkdownCallbacks & {
+    readonly block: MailCommentHeadingBlock;
+    readonly target: MailTextTarget;
+    readonly entries: ReadonlyArray<MailCommentEntry>;
+    readonly canComment: boolean;
+    readonly activeCommentId: string | null;
+    readonly nodeRef: (node: ViewInstance | null) => void;
+    readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
+    readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
+    readonly onRemove?: ((id: string) => void) | undefined;
+  },
+) {
   const gt = useGT();
   const styles = useMarkdownPreviewStyles();
-  const { block, entries, canComment, activeCommentId, nodeRef, onStartComment, onEdit, onRemove } =
-    props;
+  const {
+    block,
+    entries,
+    canComment,
+    activeCommentId,
+    nodeRef,
+    onLinkPress,
+    renderImage,
+    fileContextMenu,
+    onFileContextMenuAction,
+    onImagePress,
+    onStartComment,
+    onEdit,
+    onRemove,
+  } = props;
   const headingSize =
     styles.nativeTextStyle.headingFontSizes?.[block.depth - 1] ??
     styles.nativeTextStyle.fontSize * (1.5 - block.depth * 0.08);
-  const direction = textDirection(block.text);
+  const labelText = block.displayText || block.text || gt`Section`;
+  const direction = textDirection(block.displayText || block.text);
+  const headingTextStyle = useMemo(
+    () => ({
+      ...styles.nativeTextStyle,
+      color: styles.nativeTextStyle.strongColor,
+      fontFamily: styles.nativeTextStyle.headingFontFamily,
+      fontSize: headingSize,
+      lineHeight: headingSize * 1.32,
+    }),
+    [headingSize, styles.nativeTextStyle],
+  );
   const waitingCount = entries.filter(({ sent }) => !sent).length;
   const totalCount = entries.length;
   const isHighlighted = entries.some(({ comment }) => comment.id === activeCommentId);
@@ -1028,14 +1289,14 @@ function HeadingBlockView(props: {
         accessibilityRole="header"
         accessibilityLabel={
           totalCount > 0
-            ? `${block.text}, ${gt`${plural(
+            ? `${labelText}, ${gt`${plural(
                 { count: totalCount },
                 {
                   one: part`${{ count: totalCount }} section comment`,
                   other: part`${{ count: totalCount }} section comments`,
                 },
               )}`}`
-            : block.text
+            : labelText
         }
         accessibilityHint={canComment ? gt`Long press to comment on this section` : undefined}
         accessibilityActions={
@@ -1056,18 +1317,34 @@ function HeadingBlockView(props: {
           canComment && "active:opacity-75",
         )}
       >
-        <Text
-          className="min-w-0 shrink font-t3-bold"
-          style={{
-            color: styles.nativeTextStyle.strongColor,
-            fontFamily: styles.nativeTextStyle.headingFontFamily,
-            fontSize: headingSize,
-            lineHeight: headingSize * 1.32,
-            ...(direction ? { writingDirection: direction } : {}),
-          }}
-        >
-          {block.text}
-        </Text>
+        {block.hasRichContent && block.markdown.length > 0 ? (
+          <View className="min-w-0 flex-1">
+            <SelectableMarkdownText
+              markdown={block.markdown}
+              textStyle={headingTextStyle}
+              writingDirection={direction ?? markdownProseDirection(block.markdown)}
+              onLinkPress={onLinkPress}
+              renderImage={renderImage}
+              fileContextMenu={fileContextMenu}
+              onFileContextMenuAction={onFileContextMenuAction}
+              onImagePress={onImagePress}
+            />
+          </View>
+        ) : (
+          <Text
+            selectable
+            className="min-w-0 shrink font-t3-bold"
+            style={{
+              color: styles.nativeTextStyle.strongColor,
+              fontFamily: styles.nativeTextStyle.headingFontFamily,
+              fontSize: headingSize,
+              lineHeight: headingSize * 1.32,
+              ...(direction ? { writingDirection: direction } : {}),
+            }}
+          >
+            {block.text}
+          </Text>
+        )}
         {totalCount > 0 ? (
           <View
             accessible={false}
@@ -1161,9 +1438,9 @@ function ProseBlockView(props: {
   const highlights = useMemo(
     () =>
       rendered
-        ? highlightsForRenderedText(rendered.text, entries, activeCommentId, highlightColors)
+        ? highlightsForRenderedText(rendered.text, entries, activeCommentId, highlightColors, block)
         : undefined,
-    [activeCommentId, entries, highlightColors, rendered],
+    [activeCommentId, block, entries, highlightColors, rendered],
   );
 
   const handleCommentSelection = (selection: {
@@ -1205,17 +1482,90 @@ function ProseBlockView(props: {
   );
 }
 
-function TableBlockView(props: {
-  readonly block: MailCommentTableBlock;
-  readonly rowComments: ReadonlyMap<string, ReadonlyArray<MailCommentEntry>>;
-  readonly tableComments: ReadonlyArray<MailCommentEntry>;
-  readonly canComment: boolean;
-  readonly activeCommentId: string | null;
-  readonly bindNode: (blockId: string) => (node: ViewInstance | null) => void;
-  readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
-  readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
-  readonly onRemove?: ((id: string) => void) | undefined;
-}) {
+function TableCellContent(
+  props: TableMarkdownCallbacks & {
+    readonly cell: MailCommentTableCell;
+    readonly textRole: "caption" | "footnote";
+    readonly className?: string | undefined;
+    readonly textAlign?: "left" | "center" | "right" | undefined;
+    readonly numberOfLines?: number | undefined;
+    readonly bold?: boolean | undefined;
+    readonly suffix?: string | undefined;
+  },
+) {
+  const styles = useMarkdownPreviewStyles();
+  const {
+    cell,
+    textRole,
+    className,
+    textAlign,
+    numberOfLines,
+    bold,
+    suffix,
+    onLinkPress,
+    renderImage,
+    fileContextMenu,
+    onFileContextMenuAction,
+    onImagePress,
+  } = props;
+  const direction = textDirection(cell.displayPlain || cell.plain);
+  const cellTextStyle = useMemo(() => {
+    const size = textRole === "caption" ? 12 : 13;
+    return {
+      ...styles.nativeTextStyle,
+      fontSize: size,
+      lineHeight: Math.round(size * 1.4),
+      ...(bold ? { color: styles.nativeTextStyle.strongColor } : {}),
+    };
+  }, [bold, styles.nativeTextStyle, textRole]);
+
+  if (cell.hasRichContent && cell.sourceMarkdown.length > 0) {
+    return (
+      <View className={cn("min-w-0", className)}>
+        <SelectableMarkdownText
+          markdown={cell.sourceMarkdown}
+          textStyle={cellTextStyle}
+          writingDirection={direction ?? markdownProseDirection(cell.sourceMarkdown)}
+          onLinkPress={onLinkPress}
+          renderImage={renderImage}
+          fileContextMenu={fileContextMenu}
+          onFileContextMenuAction={onFileContextMenuAction}
+          onImagePress={onImagePress}
+        />
+      </View>
+    );
+  }
+
+  const text = suffix && cell.plain ? `${cell.plain}${suffix}` : cell.plain;
+  return (
+    <Text
+      selectable
+      textRole={textRole}
+      numberOfLines={numberOfLines}
+      className={className}
+      style={{
+        ...(textAlign ? { textAlign } : {}),
+        ...(direction ? { writingDirection: direction } : {}),
+      }}
+    >
+      {text}
+    </Text>
+  );
+}
+
+function TableBlockView(
+  props: TableMarkdownCallbacks & {
+    readonly block: MailCommentTableBlock;
+    readonly rowComments: ReadonlyMap<string, ReadonlyArray<MailCommentEntry>>;
+    readonly tableComments: ReadonlyArray<MailCommentEntry>;
+    readonly canComment: boolean;
+    readonly activeCommentId: string | null;
+    readonly bindNode: (blockId: string) => (node: ViewInstance | null) => void;
+    readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
+    readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
+    readonly onRemove?: ((id: string) => void) | undefined;
+  },
+) {
   const { width: windowWidth } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(0);
   const {
@@ -1225,6 +1575,11 @@ function TableBlockView(props: {
     canComment,
     activeCommentId,
     bindNode,
+    onLinkPress,
+    renderImage,
+    fileContextMenu,
+    onFileContextMenuAction,
+    onImagePress,
     onStartComment,
     onEdit,
     onRemove,
@@ -1252,10 +1607,32 @@ function TableBlockView(props: {
           canComment={canComment}
           activeCommentId={activeCommentId}
           bindNode={bindNode}
+          onLinkPress={onLinkPress}
+          renderImage={renderImage}
+          fileContextMenu={fileContextMenu}
+          onFileContextMenuAction={onFileContextMenuAction}
+          onImagePress={onImagePress}
           onStartComment={onStartComment}
           onEdit={onEdit}
           onRemove={onRemove}
         />
+      ) : block.rows.length === 0 && block.headers.length > 0 ? (
+        <View className="flex-row flex-wrap gap-x-3 gap-y-1.5 rounded-xl border border-border bg-subtle/70 px-3.5 py-2.5">
+          {block.headers.map((header) => (
+            <TableCellContent
+              key={header.key}
+              cell={header}
+              textRole="caption"
+              bold
+              className="font-t3-semibold text-foreground"
+              onLinkPress={onLinkPress}
+              renderImage={renderImage}
+              fileContextMenu={fileContextMenu}
+              onFileContextMenuAction={onFileContextMenuAction}
+              onImagePress={onImagePress}
+            />
+          ))}
+        </View>
       ) : (
         <View className="gap-2.5">
           {block.rows.map((row) => (
@@ -1267,6 +1644,11 @@ function TableBlockView(props: {
               canComment={canComment}
               activeCommentId={activeCommentId}
               nodeRef={bindNode(row.id)}
+              onLinkPress={onLinkPress}
+              renderImage={renderImage}
+              fileContextMenu={fileContextMenu}
+              onFileContextMenuAction={onFileContextMenuAction}
+              onImagePress={onImagePress}
               onStartComment={onStartComment}
               onEdit={onEdit}
               onRemove={onRemove}
@@ -1289,16 +1671,18 @@ function TableBlockView(props: {
   );
 }
 
-function CompactTableGrid(props: {
-  readonly block: MailCommentTableBlock;
-  readonly rowComments: ReadonlyMap<string, ReadonlyArray<MailCommentEntry>>;
-  readonly canComment: boolean;
-  readonly activeCommentId: string | null;
-  readonly bindNode: (blockId: string) => (node: ViewInstance | null) => void;
-  readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
-  readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
-  readonly onRemove?: ((id: string) => void) | undefined;
-}) {
+function CompactTableGrid(
+  props: TableMarkdownCallbacks & {
+    readonly block: MailCommentTableBlock;
+    readonly rowComments: ReadonlyMap<string, ReadonlyArray<MailCommentEntry>>;
+    readonly canComment: boolean;
+    readonly activeCommentId: string | null;
+    readonly bindNode: (blockId: string) => (node: ViewInstance | null) => void;
+    readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
+    readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
+    readonly onRemove?: ((id: string) => void) | undefined;
+  },
+) {
   const gt = useGT();
   const {
     block,
@@ -1306,6 +1690,11 @@ function CompactTableGrid(props: {
     canComment,
     activeCommentId,
     bindNode,
+    onLinkPress,
+    renderImage,
+    fileContextMenu,
+    onFileContextMenuAction,
+    onImagePress,
     onStartComment,
     onEdit,
     onRemove,
@@ -1315,21 +1704,26 @@ function CompactTableGrid(props: {
     <View className="overflow-hidden rounded-xl border border-border bg-card">
       <View className="flex-row bg-subtle/70 px-3 py-2">
         {block.headers.map((header, colIndex) => (
-          <Text
+          <TableCellContent
             key={header.key}
+            cell={header}
             textRole="caption"
             numberOfLines={1}
+            bold
             className="min-w-0 flex-1 px-1 font-t3-semibold text-foreground"
-            style={
+            textAlign={
               block.alignments[colIndex] === "right"
-                ? { textAlign: "right" }
+                ? "right"
                 : block.alignments[colIndex] === "center"
-                  ? { textAlign: "center" }
+                  ? "center"
                   : undefined
             }
-          >
-            {header.plain}
-          </Text>
+            onLinkPress={onLinkPress}
+            renderImage={renderImage}
+            fileContextMenu={fileContextMenu}
+            onFileContextMenuAction={onFileContextMenuAction}
+            onImagePress={onImagePress}
+          />
         ))}
       </View>
 
@@ -1339,8 +1733,9 @@ function CompactTableGrid(props: {
         const isActive = entries.some(({ comment }) => comment.id === activeCommentId);
         const rowSummary = row.cells
           .map((cell, colIndex) => {
-            const header = block.headers[colIndex]?.plain;
-            return header ? `${header}: ${cell.plain}` : cell.plain;
+            const header = block.headers[colIndex]?.displayPlain || block.headers[colIndex]?.plain;
+            const value = cell.displayPlain || cell.plain;
+            return header ? `${header}: ${value}` : value;
           })
           .filter(Boolean)
           .join(", ");
@@ -1393,23 +1788,28 @@ function CompactTableGrid(props: {
               )}
             >
               {row.cells.map((cell, colIndex) => (
-                <Text
+                <TableCellContent
                   key={cell.key}
+                  cell={cell}
                   textRole="footnote"
+                  bold={colIndex === 0}
                   className={cn(
                     "min-w-0 flex-1 px-1",
                     colIndex === 0 ? "font-t3-medium text-foreground" : "text-foreground-secondary",
                   )}
-                  style={
+                  textAlign={
                     block.alignments[colIndex] === "right"
-                      ? { textAlign: "right" }
+                      ? "right"
                       : block.alignments[colIndex] === "center"
-                        ? { textAlign: "center" }
+                        ? "center"
                         : undefined
                   }
-                >
-                  {cell.plain}
-                </Text>
+                  onLinkPress={onLinkPress}
+                  renderImage={renderImage}
+                  fileContextMenu={fileContextMenu}
+                  onFileContextMenuAction={onFileContextMenuAction}
+                  onImagePress={onImagePress}
+                />
               ))}
             </Pressable>
             {entries.length > 0 ? (
@@ -1428,17 +1828,19 @@ function CompactTableGrid(props: {
   );
 }
 
-function StackedTableRowCard(props: {
-  readonly headers: MailCommentTableBlock["headers"];
-  readonly row: MailCommentTableRow;
-  readonly entries: ReadonlyArray<MailCommentEntry>;
-  readonly canComment: boolean;
-  readonly activeCommentId: string | null;
-  readonly nodeRef: (node: ViewInstance | null) => void;
-  readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
-  readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
-  readonly onRemove?: ((id: string) => void) | undefined;
-}) {
+function StackedTableRowCard(
+  props: TableMarkdownCallbacks & {
+    readonly headers: MailCommentTableBlock["headers"];
+    readonly row: MailCommentTableRow;
+    readonly entries: ReadonlyArray<MailCommentEntry>;
+    readonly canComment: boolean;
+    readonly activeCommentId: string | null;
+    readonly nodeRef: (node: ViewInstance | null) => void;
+    readonly onStartComment?: ((anchor: MailTextAnchor) => void) | undefined;
+    readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
+    readonly onRemove?: ((id: string) => void) | undefined;
+  },
+) {
   const gt = useGT();
   const {
     headers,
@@ -1447,23 +1849,38 @@ function StackedTableRowCard(props: {
     canComment,
     activeCommentId,
     nodeRef,
+    onLinkPress,
+    renderImage,
+    fileContextMenu,
+    onFileContextMenuAction,
+    onImagePress,
     onStartComment,
     onEdit,
     onRemove,
   } = props;
-  const titleCell = row.cells[0]?.plain ?? "";
+  const firstHeader = headers[0];
+  const firstCell = row.cells[0];
   const detailPairs = row.cells.slice(1).map((cell, offset) => ({
     key: cell.key,
-    header: headers[offset + 1]?.plain ?? "",
-    value: cell.plain,
+    header: headers[offset + 1],
+    cell,
   }));
   const waitingCount = entries.filter(({ sent }) => !sent).length;
   const totalCount = entries.length;
   const isActive = entries.some(({ comment }) => comment.id === activeCommentId);
-  const titleDirection = textDirection(titleCell);
+  const firstHeaderLabel = firstHeader?.displayPlain || firstHeader?.plain || "";
+  const firstValueLabel = firstCell?.displayPlain || firstCell?.plain || "";
+  const titleSummary =
+    firstHeaderLabel && firstValueLabel
+      ? `${firstHeaderLabel}: ${firstValueLabel}`
+      : firstValueLabel || firstHeaderLabel;
   const rowLabel = [
-    titleCell,
-    ...detailPairs.map(({ header, value }) => (header ? `${header}: ${value}` : value)),
+    titleSummary,
+    ...detailPairs.map(({ header, cell }) => {
+      const headerLabel = header?.displayPlain || header?.plain || "";
+      const valueLabel = cell.displayPlain || cell.plain;
+      return headerLabel ? `${headerLabel}: ${valueLabel}` : valueLabel;
+    }),
     totalCount > 0
       ? gt`${plural(
           { count: totalCount },
@@ -1515,14 +1932,34 @@ function StackedTableRowCard(props: {
         }
         className={cn("gap-1.5 px-3.5 py-3", canComment && "active:bg-subtle/50")}
       >
-        <View className="flex-row items-center justify-between gap-2">
-          <Text
-            textRole="footnote"
-            className="min-w-0 flex-1 font-t3-semibold text-foreground"
-            style={titleDirection ? { writingDirection: titleDirection } : undefined}
-          >
-            {titleCell}
-          </Text>
+        <View className="flex-row items-start justify-between gap-2">
+          <View className="min-w-0 flex-1 gap-0.5">
+            {firstHeader && (firstHeader.plain || firstHeader.hasRichContent) ? (
+              <TableCellContent
+                cell={firstHeader}
+                textRole="caption"
+                className="font-t3-medium text-foreground-muted"
+                onLinkPress={onLinkPress}
+                renderImage={renderImage}
+                fileContextMenu={fileContextMenu}
+                onFileContextMenuAction={onFileContextMenuAction}
+                onImagePress={onImagePress}
+              />
+            ) : null}
+            {firstCell ? (
+              <TableCellContent
+                cell={firstCell}
+                textRole="footnote"
+                bold
+                className="font-t3-semibold text-foreground"
+                onLinkPress={onLinkPress}
+                renderImage={renderImage}
+                fileContextMenu={fileContextMenu}
+                onFileContextMenuAction={onFileContextMenuAction}
+                onImagePress={onImagePress}
+              />
+            ) : null}
+          </View>
           {totalCount > 0 ? (
             <View
               accessible={false}
@@ -1559,26 +1996,41 @@ function StackedTableRowCard(props: {
 
         {detailPairs.length > 0 ? (
           <View className="gap-1 pt-0.5">
-            {detailPairs.map(({ key, header, value }) => {
-              if (!header && !value) return null;
-              const valueDirection = textDirection(value);
+            {detailPairs.map(({ key, header, cell }) => {
+              const hasHeader = Boolean(header && (header.plain || header.hasRichContent));
+              const hasValue = Boolean(cell.plain || cell.hasRichContent);
+              if (!hasHeader && !hasValue) return null;
+              const stackVertically = cell.hasImage || Boolean(header?.hasRichContent);
               return (
-                <View key={key} className="flex-row items-baseline gap-1.5">
-                  {header ? (
-                    <Text
+                <View
+                  key={key}
+                  className={stackVertically ? "gap-1" : "flex-row items-baseline gap-1.5"}
+                >
+                  {hasHeader && header ? (
+                    <TableCellContent
+                      cell={header}
                       textRole="caption"
+                      suffix={stackVertically ? undefined : ":"}
                       className="shrink-0 font-t3-medium text-foreground-muted"
-                    >
-                      {`${header}:`}
-                    </Text>
+                      onLinkPress={onLinkPress}
+                      renderImage={renderImage}
+                      fileContextMenu={fileContextMenu}
+                      onFileContextMenuAction={onFileContextMenuAction}
+                      onImagePress={onImagePress}
+                    />
                   ) : null}
-                  <Text
-                    textRole="caption"
-                    className="min-w-0 flex-1 text-foreground-secondary"
-                    style={valueDirection ? { writingDirection: valueDirection } : undefined}
-                  >
-                    {value}
-                  </Text>
+                  {hasValue ? (
+                    <TableCellContent
+                      cell={cell}
+                      textRole="caption"
+                      className="min-w-0 flex-1 text-foreground-secondary"
+                      onLinkPress={onLinkPress}
+                      renderImage={renderImage}
+                      fileContextMenu={fileContextMenu}
+                      onFileContextMenuAction={onFileContextMenuAction}
+                      onImagePress={onImagePress}
+                    />
+                  ) : null}
                 </View>
               );
             })}

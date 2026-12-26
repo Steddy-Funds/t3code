@@ -12,6 +12,7 @@ import {
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { mailTextSourceKey } from "@t3tools/client-runtime/state/mailTextComments";
 import {
   isMarkdownDocumentName,
   MAIL_DOCUMENT_MAX_BYTES,
@@ -168,6 +169,23 @@ function MailDocumentContent(
     return () => controller.abort();
   }, [cacheKey, hasLoaded, refreshingUrl, resolvedUrl]);
 
+  const failed =
+    file !== undefined &&
+    file.state === "here" &&
+    !hasLoaded &&
+    !refreshingUrl &&
+    (fetchFailedKey === cacheKey || (!hasFreshOverride && urlState._tag === "Failure"));
+  const isUnavailable = file === undefined || file.state !== "here" || failed;
+  const sourceKey = mailTextSourceKey({ seq: message.seq, file: props.fileName });
+  const reportSourceUnavailable = textComments?.reportSourceUnavailable;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notifies text comments when a document cannot load so strip taps fall back to editing
+  useEffect(() => {
+    if (!reportSourceUnavailable) return;
+    reportSourceUnavailable(sourceKey, isUnavailable);
+    return () => reportSourceUnavailable(sourceKey, false);
+  }, [isUnavailable, reportSourceUnavailable, sourceKey]);
+
   const retry = () => {
     if (cacheKey === null) return;
     documentTextCache.delete(cacheKey);
@@ -233,10 +251,6 @@ function MailDocumentContent(
     );
   }
 
-  const failed =
-    !hasLoaded &&
-    !refreshingUrl &&
-    (fetchFailedKey === cacheKey || (!hasFreshOverride && urlState._tag === "Failure"));
   if (failed) {
     return (
       <DocumentErrorCard
@@ -339,6 +353,8 @@ function MailDocumentContent(
       <MailCommentableMarkdown
         seq={message.seq}
         file={file.name}
+        message={message}
+        hasDocumentOpener={onOpenDocument !== undefined}
         markdown={markdown}
         onLinkPress={openFileLink}
         renderImage={renderImage}

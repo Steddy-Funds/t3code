@@ -104,6 +104,8 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
       <MailCommentableMarkdown
         seq={message.seq}
         file={null}
+        message={message}
+        hasDocumentOpener
         markdown={markdown}
         onLinkPress={openFileLink}
         renderImage={renderImage}

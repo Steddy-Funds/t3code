@@ -1,3 +1,4 @@
+import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   isWholeSingleRowTable,
@@ -16,6 +17,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   findMobileHeadingByHash,
   highlightsForRenderedText,
+  isWebButtonMailFileHref,
   parseMailCommentDocument,
   resolveMobileTextComments,
   resolveSelectionInProseBlock,
@@ -147,6 +149,25 @@ describe("parseMailCommentDocument and layout decisions", () => {
       "Step 1: Rollout & Canary",
     );
     expect(findMobileHeadingByHash(doc.blocks, "missing")).toBeNull();
+  });
+
+  it("keeps an image-only heading instead of dropping it", () => {
+    const doc = parseMailCommentDocument("## ![diagram](t3-context://v1/mail-file/0)\n\nAfter.");
+    expect(doc.blocks.map((block) => block.kind)).toEqual(["heading", "prose"]);
+  });
+
+  it("preserves leading indentation of an indented code block right after a heading or table", () => {
+    const afterHeading = parseMailCommentDocument(
+      "## Example\n\n    const x = 1;\n    const y = 2;",
+    );
+    const headingProse = afterHeading.blocks[1] as MailCommentProseBlock;
+    expect(headingProse.markdown).toBe("    const x = 1;\n    const y = 2;");
+
+    const afterTable = parseMailCommentDocument(
+      "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n    const z = 3;\n    const w = 4;",
+    );
+    const tableProse = afterTable.blocks[1] as MailCommentProseBlock;
+    expect(tableProse.markdown).toBe("    const z = 3;\n    const w = 4;");
   });
 });
 
@@ -383,5 +404,92 @@ describe("cross-platform anchor parity (Phone <-> Web through shared code)", () 
     const resolved = resolveMobileTextComments(doc, [{ comment: ambiguous, sent: false }]);
     expect(resolved.rowComments.size).toBe(0);
     expect(resolved.unresolved.map((e) => e.comment.id)).toEqual(["c-ambiguous"]);
+  });
+
+  it("omits only web-button mail-file link labels (documents with opener and inline pictures) while keeping download and web links, and maps highlights back to rendered text", () => {
+    const message: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000199"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "",
+      files: [
+        {
+          sha256: "a".repeat(64),
+          name: "plan.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+        {
+          sha256: "b".repeat(64),
+          name: "shot.png",
+          mimeType: "image/png",
+          bytes: 80,
+          state: "here",
+        },
+        {
+          sha256: "c".repeat(64),
+          name: "report.pdf",
+          mimeType: "application/pdf",
+          bytes: 80,
+          state: "here",
+        },
+      ],
+      documents: [{ file: "plan.md", title: "Architecture" }],
+    } as unknown as AgentMailMessage;
+
+    const raw = [
+      "See [plan.md](plan.md), [shot](shot.png), [report](report.pdf), and [docs](https://example.com) for the steps.",
+      "",
+      "| Option | Details |",
+      "| --- | --- |",
+      "| A | See [plan.md](plan.md) and [report](report.pdf) |",
+    ].join("\n");
+    const linked = linkMailFiles(raw, message.files);
+    const md = rewriteDocumentLinkLabels(linked.text, message);
+
+    expect(isWebButtonMailFileHref(message, "t3-context://v1/mail-file/0", true)).toBe(true);
+    expect(isWebButtonMailFileHref(message, "t3-context://v1/mail-file/0", false)).toBe(false);
+    expect(isWebButtonMailFileHref(message, "t3-context://v1/mail-file/1", true)).toBe(true);
+    expect(isWebButtonMailFileHref(message, "t3-context://v1/mail-file/2", true)).toBe(false);
+    expect(isWebButtonMailFileHref(message, "https://example.com", true)).toBe(false);
+
+    const doc = parseMailCommentDocument(md, {
+      omitLinkLabel: (href) => isWebButtonMailFileHref(message, href, true),
+    });
+    const prose = doc.blocks[0] as MailCommentProseBlock;
+    const table = doc.blocks[1] as MailCommentTableBlock;
+
+    // Document and inline-picture button labels are omitted; download and web link labels remain
+    expect(prose.plainText).toBe("See , , report, and docs for the steps.");
+    expect(prose.displayPlainText).toBe("See Architecture, shot, report, and docs for the steps.");
+    expect(table.rows[0]!.quote).toBe(
+      "| Option | Details |\n| --- | --- |\n| A | See and report |",
+    );
+
+    // Web -> Phone comment spanning the omitted document link resolves and highlights the rendered display text
+    const webComment = makeComment("c-web-span", {
+      what: "text",
+      file: null,
+      quote: "See , , report",
+      start: 0,
+      end: 14,
+      prefix: "",
+      suffix: ", and docs for the steps.",
+    });
+    const resolved = resolveMobileTextComments(doc, [{ comment: webComment, sent: false }]);
+    expect(resolved.proseComments.get(prose.id)?.map((e) => e.comment.id)).toEqual(["c-web-span"]);
+    const highlights = highlightsForRenderedText(
+      prose.displayPlainText,
+      resolved.proseComments.get(prose.id)!,
+      "c-web-span",
+      { passive: "#p", active: "#a", sent: "#s" },
+      prose,
+    );
+    expect(highlights).toHaveLength(1);
+    expect(prose.displayPlainText.slice(highlights[0]!.start, highlights[0]!.end)).toBe(
+      "See Architecture, shot, report",
+    );
   });
 });

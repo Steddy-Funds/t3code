@@ -64,6 +64,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   let hydrated = false;
   const awaitingHydrate = new Set<string>();
   const listeners = new Set<() => void>();
+  const editors = new Map<string, Set<() => void>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const saving = new Set<string>();
   const failures = new Map<string, number>();
@@ -105,7 +106,32 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     );
   };
 
+  const flushMailDraftEditors = (ref?: MailRef): void => {
+    if (ref !== undefined) {
+      for (const flush of Array.from(editors.get(mailKey(ref)) ?? [])) flush();
+      return;
+    }
+    for (const group of Array.from(editors.values())) {
+      for (const flush of Array.from(group)) flush();
+    }
+  };
+
+  const registerMailDraftEditor = (ref: MailRef, flush: () => void): (() => void) => {
+    const key = mailKey(ref);
+    let group = editors.get(key);
+    if (group === undefined) {
+      group = new Set();
+      editors.set(key, group);
+    }
+    group.add(flush);
+    return () => {
+      group.delete(flush);
+      if (group.size === 0) editors.delete(key);
+    };
+  };
+
   const saveMailDraft = async (ref: MailRef): Promise<void> => {
+    flushMailDraftEditors(ref);
     const key = mailKey(ref);
     clearTimeout(timers.get(key));
     timers.delete(key);
@@ -204,6 +230,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   };
 
   const flushAllMailDrafts = (): void => {
+    flushMailDraftEditors();
     for (const [key, local] of Object.entries(drafts)) {
       if (!local.unsaved || local.restored === true) continue;
       const ref = mailRefFromKey(key);
@@ -234,6 +261,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     saveMailDraft,
     clearSentMailDraft,
     putBackUndoneMail,
+    registerMailDraftEditor,
+    flushMailDraftEditors,
     flushAllMailDrafts,
     dispose,
   };

@@ -43,7 +43,7 @@ import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
 import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
-import { changeMailDraft } from "./mailDraft";
+import { changeMailDraft, registerMailDraftEditor, saveMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailHeading } from "./MailHeading";
 import { MailIcon } from "./MailIcon";
@@ -249,6 +249,10 @@ function MailPage(props: {
     changeMailDraft(mailRef, update);
     return true;
   };
+  const flushDraft = () => {
+    void saveMailDraft(mailRef);
+  };
+  const registerDraftEditor = (flush: () => void) => registerMailDraftEditor(mailRef, flush);
 
   const scrollToElement = (node: ViewInstance) => {
     const host = contentRef.current;
@@ -308,6 +312,8 @@ function MailPage(props: {
           comments={control.reply.comments}
           canComment={control.canReply && !control.sending}
           onChange={updateMailDraft}
+          onFlushDraft={flushDraft}
+          onRegisterEditor={registerDraftEditor}
           scrollToElement={scrollToElement}
         >
           <ScreenContent surface="screen">

@@ -6,15 +6,11 @@ import {
   mailPinsOn,
 } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
-import {
-  MAIL_COMMENT_MAX_CHARS,
-  MAIL_REPLY_MAX_COMMENTS,
-  type MailFileView,
-} from "@t3tools/contracts";
+import { MAIL_REPLY_MAX_COMMENTS, type MailFileView } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type RefObject } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -42,17 +38,26 @@ import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import type { MailCardOverlayActions } from "./cards/MailCardsContext";
+import {
+  sentMailCommentText,
+  useAutosavedCommentEditor,
+  useCommentEditorProblemMessage,
+} from "./mailCommentEditor";
 import type { MailPins, OpenedMailPicture } from "./MailPins";
 
 type VariantSide = "desktop" | "mobile";
 
 interface PinCard {
   readonly kind: "new" | "waiting" | "sent";
+  readonly isNew: boolean;
+  readonly readOnly: boolean;
   readonly id: string;
   readonly file: string;
   readonly x: number;
   readonly y: number;
   readonly text: string;
+  readonly openedWith: string;
 }
 
 const PIN_MARKER_SIZE = 28;
@@ -81,15 +86,37 @@ function initialPinCard(pins: MailPins, at: OpenedMailPicture): PinCard | null {
   if (at.pinId === undefined) return null;
   const { sent, waiting } = mailPinsOn(pins.messages, pins.comments, at);
   const waitingPin = waiting.find(({ id }) => id === at.pinId);
-  if (waitingPin !== undefined) return { ...waitingPin, kind: "waiting", file: at.file };
+  if (waitingPin !== undefined) {
+    return {
+      ...waitingPin,
+      kind: "waiting",
+      isNew: false,
+      readOnly: !pins.canComment,
+      file: at.file,
+      openedWith: waitingPin.text,
+    };
+  }
   const sentPin = sent.find(({ id }) => id === at.pinId);
-  if (sentPin !== undefined) return { ...sentPin, kind: "sent", file: at.file };
+  if (sentPin !== undefined) {
+    return {
+      ...sentPin,
+      kind: "sent",
+      isNew: false,
+      readOnly: true,
+      file: at.file,
+      openedWith: sentPin.text,
+    };
+  }
   return null;
 }
 
 export function MailPictureViewer(props: {
   readonly pins: MailPins;
   readonly at: OpenedMailPicture;
+  readonly pictures?: ReadonlyArray<MailPicture> | undefined;
+  readonly embedded?: boolean | undefined;
+  readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
+  readonly onEditorClosed?: (() => void) | undefined;
   readonly onClosed: () => void;
 }) {
   const gt = useGT();
@@ -98,7 +125,7 @@ export function MailPictureViewer(props: {
   const { layout } = useAdaptiveWorkspaceLayout();
   const { pins, at, onClosed } = props;
   const { seq } = at;
-  const pictures = mailPicturesOf(pins.messages, seq);
+  const pictures = props.pictures ?? mailPicturesOf(pins.messages, seq);
   const startIndex = findPictureIndex(pictures, at.file);
   const preferMobile = !layout.usesSplitView;
   const [pageIndex, setPageIndex] = useState(startIndex);
@@ -112,6 +139,45 @@ export function MailPictureViewer(props: {
   const [card, setCard] = useState<PinCard | null>(() => initialPinCard(pins, at));
   const scrollRef = useRef<ScrollViewInstance>(null);
   const alignedWidthRef = useRef(0);
+
+  const editor = useAutosavedCommentEditor({
+    mailId: pins.mailRef.mailId,
+    draft: card,
+    sending: pins.sending,
+    readOnly: card?.readOnly ?? false,
+    atLimit: pins.comments.length >= MAIL_REPLY_MAX_COMMENTS,
+    storedText: (id) => pins.comments.find((comment) => comment.id === id)?.text,
+    sentText: (id) => sentMailCommentText(pins.messages, id),
+    save: (draft, text, options) =>
+      pins.save(
+        {
+          id: draft.id,
+          seq,
+          file: draft.file,
+          x: draft.x,
+          y: draft.y,
+          text,
+        },
+        options,
+      ),
+    remove: (draft) => pins.remove([draft.id]),
+    onClose: () => {
+      setCard(null);
+      props.onEditorClosed?.();
+    },
+    flushDraft: pins.flushDraft,
+    registerEditor: pins.registerEditor,
+  });
+  const problemMessage = useCommentEditorProblemMessage(editor.problem);
+
+  useImperativeHandle(props.actionsRef, () => ({
+    flush: () => editor.saveAndClose(),
+    dismissActive: () => {
+      if (!editor.hasActive()) return false;
+      editor.saveAndClose();
+      return true;
+    },
+  }));
 
   const currentPicture = pictures[pageIndex];
   if (currentPicture === undefined) return null;
@@ -131,30 +197,25 @@ export function MailPictureViewer(props: {
     .filter(Boolean)
     .join(" · ");
 
-  const commitDraftCard = () => {
-    if (card === null) return;
-    const { kind, id, file, x, y, text } = card;
-    const saved = pins.comments.find((comment) => comment.id === id)?.text;
-    if (pins.canComment && kind !== "sent" && text.trim() !== "" && text.trim() !== saved) {
-      pins.save({ id, seq, file, x, y, text });
-    }
-    setCard(null);
-  };
-
   const closeViewer = () => {
-    commitDraftCard();
+    if (!editor.saveAndClose()) return;
     onClosed();
   };
 
   const switchSide = (next: VariantSide) => {
-    if (next === currentSide) return;
-    commitDraftCard();
+    if (next === currentSide || !editor.saveAndClose()) return;
     setSideByName((current) => ({ ...current, [currentPicture.file.name]: next }));
   };
 
   const jumpTo = (nextIndex: number) => {
-    if (nextIndex < 0 || nextIndex >= pictures.length || nextIndex === pageIndex) return;
-    commitDraftCard();
+    if (
+      nextIndex < 0 ||
+      nextIndex >= pictures.length ||
+      nextIndex === pageIndex ||
+      !editor.saveAndClose()
+    ) {
+      return;
+    }
     setLimitNotice(false);
     setPageIndex(nextIndex);
     scrollRef.current?.scrollTo({ x: nextIndex * pageWidth, animated: true });
@@ -168,21 +229,32 @@ export function MailPictureViewer(props: {
       Math.min(pictures.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)),
     );
     if (next !== pageIndex) {
-      commitDraftCard();
+      if (!editor.saveAndClose()) {
+        scrollRef.current?.scrollTo({ x: pageIndex * width, animated: false });
+        return;
+      }
       setLimitNotice(false);
       setPageIndex(next);
     }
   };
 
   const startPin = (file: string, point: { readonly x: number; readonly y: number }) => {
-    if (!pins.canComment) return;
+    if (!pins.canComment || !editor.saveAndClose()) return;
     if (pins.comments.length >= MAIL_REPLY_MAX_COMMENTS) {
       setLimitNotice(true);
       return;
     }
     setLimitNotice(false);
-    commitDraftCard();
-    setCard({ kind: "new", id: uuidv4(), file, ...point, text: "" });
+    setCard({
+      kind: "new",
+      isNew: true,
+      readOnly: false,
+      id: uuidv4(),
+      file,
+      ...point,
+      text: "",
+      openedWith: "",
+    });
   };
 
   const activePins = mailPinsOn(pins.messages, pins.comments, { seq, file: currentFile.name });
@@ -198,6 +270,299 @@ export function MailPictureViewer(props: {
         ? gt`Pin ${{ number: activeCardNumber }} · ${{ title }} (Mobile)`
         : gt`Pin ${{ number: activeCardNumber }} · ${{ title }} (Desktop)`;
 
+  const content = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      className="flex-1 bg-black"
+    >
+      <View
+        style={{
+          paddingTop: Math.max(insets.top, 12),
+          paddingLeft: Math.max(insets.left, 12),
+          paddingRight: Math.max(insets.right, 12),
+        }}
+        className="flex-row items-center justify-between gap-2 pb-2"
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Close picture`}
+          onPress={closeViewer}
+          hitSlop={8}
+          className="size-[44px] items-center justify-center rounded-full bg-white/12 active:opacity-70"
+        >
+          <SymbolView name="xmark" size={18} tintColor="#ffffff" />
+        </Pressable>
+
+        {currentPicture.mobile !== undefined ? (
+          <View
+            accessibilityRole="tablist"
+            accessibilityLabel={gt`Desktop and mobile`}
+            className="flex-row rounded-full bg-white/14 p-0.5"
+          >
+            <VariantButton
+              label={gt`Mobile`}
+              active={currentSide === "mobile"}
+              onPress={() => switchSide("mobile")}
+            />
+            <VariantButton
+              label={gt`Desktop`}
+              active={currentSide === "desktop"}
+              onPress={() => switchSide("desktop")}
+            />
+          </View>
+        ) : (
+          <View className="flex-1" />
+        )}
+
+        <View
+          accessibilityLiveRegion="polite"
+          className="min-w-[44px] items-end justify-center px-1"
+        >
+          <Text
+            textRole="footnote"
+            numberOfLines={1}
+            className="font-t3-semibold tabular-nums text-white"
+          >
+            {`${pageIndex + 1} / ${pictures.length}`}
+          </Text>
+        </View>
+      </View>
+
+      {limitNotice && card === null ? (
+        <View
+          accessibilityLiveRegion="polite"
+          className="mx-4 mb-2 flex-row items-center gap-2 rounded-xl bg-amber-950/90 px-3 py-2"
+        >
+          <Text textRole="caption" className="min-w-0 flex-1 text-amber-200">
+            {`${gt`One reply takes ${{ count: MAIL_REPLY_MAX_COMMENTS }} comments`}. ${gt`Send these first, then go on.`}`}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Dismiss message`}
+            onPress={() => setLimitNotice(false)}
+            hitSlop={8}
+            className="size-6 items-center justify-center"
+          >
+            <SymbolView name="xmark" size={13} tintColor="#fde68a" />
+          </Pressable>
+        </View>
+      ) : null}
+
+      <View
+        className="min-h-0 flex-1"
+        onLayout={(event) => {
+          const nextWidth = event.nativeEvent.layout.width;
+          if (nextWidth <= 0) return;
+          if (nextWidth !== pageWidth) setPageWidth(nextWidth);
+          if (alignedWidthRef.current !== nextWidth) {
+            alignedWidthRef.current = nextWidth;
+            if (pageIndex > 0) {
+              requestAnimationFrame(() =>
+                scrollRef.current?.scrollTo({ x: pageIndex * nextWidth, animated: false }),
+              );
+            }
+          }
+        }}
+      >
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          pagingEnabled
+          scrollEnabled={card === null && pictures.length > 1}
+          showsHorizontalScrollIndicator={false}
+          contentOffset={{ x: startIndex * pageWidth, y: 0 }}
+          onMomentumScrollEnd={handleMomentumEnd}
+        >
+          {pictures.map((item, index) => {
+            const side = sideFor(item);
+            const file = side === "mobile" && item.mobile !== undefined ? item.mobile : item.file;
+            return (
+              <View key={item.file.name} style={{ width: pageWidth, flex: 1 }}>
+                <ViewerStage
+                  pins={pins}
+                  seq={seq}
+                  file={file}
+                  active={index === pageIndex}
+                  card={card?.file === file.name ? card : null}
+                  onSelectPin={(pin, kind) => {
+                    if (card?.id === pin.id || !editor.saveAndClose()) return;
+                    setCard({
+                      ...pin,
+                      kind,
+                      isNew: false,
+                      readOnly: kind === "sent" || !pins.canComment,
+                      file: file.name,
+                      openedWith: pin.text,
+                    });
+                  }}
+                  onPlacePin={(point) => startPin(file.name, point)}
+                />
+              </View>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {card !== null ? (
+        <View
+          style={{
+            paddingBottom: Math.max(insets.bottom, 12),
+            paddingLeft: Math.max(insets.left, 16),
+            paddingRight: Math.max(insets.right, 16),
+          }}
+          className="border-t border-white/15 bg-neutral-950 pt-3"
+        >
+          <View className="flex-row items-center justify-between gap-2 pb-2">
+            <Text
+              textRole="footnote"
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-t3-semibold text-white/80"
+            >
+              {cardHeading}
+            </Text>
+            {card.kind === "waiting" &&
+            pins.canComment &&
+            !editor.removedElsewhere &&
+            !editor.sentElsewhere ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Delete pin`}
+                onPress={() => {
+                  if (pins.remove([card.id])) editor.discard();
+                }}
+                hitSlop={8}
+                className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
+              >
+                <SymbolView name="trash" size={16} tintColor="#f87171" />
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Close`}
+              onPress={() => {
+                editor.saveAndClose();
+              }}
+              hitSlop={8}
+              className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
+            >
+              <SymbolView name="xmark" size={15} tintColor="#ffffff" />
+            </Pressable>
+          </View>
+          {card.readOnly ? (
+            <Text
+              selectable
+              textRole="body"
+              className="pb-1 text-white"
+              style={
+                textDirection(card.text)
+                  ? { writingDirection: textDirection(card.text) }
+                  : undefined
+              }
+            >
+              {card.text}
+            </Text>
+          ) : (
+            <View className="gap-2.5">
+              <TextInput
+                autoFocus
+                multiline
+                accessibilityLabel={gt`Comment on this spot…`}
+                placeholder={gt`Comment on this spot…`}
+                placeholderTextColor="rgba(255, 255, 255, 0.48)"
+                value={card.text}
+                onChangeText={(text) => setCard({ ...card, text })}
+                className="max-h-28 min-h-[44px] rounded-xl border border-white/15 bg-white/8 px-3 py-2.5 text-sm text-white"
+                style={{ color: "#ffffff" }}
+              />
+              {problemMessage !== null ? (
+                <Text accessibilityRole="alert" textRole="caption" className="text-red-300">
+                  {problemMessage}
+                </Text>
+              ) : null}
+              <View className="flex-row items-center justify-end gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Cancel`}
+                  onPress={() => {
+                    editor.cancel();
+                  }}
+                  className="min-h-10 items-center justify-center rounded-full bg-white/12 px-5 active:opacity-70"
+                >
+                  <Text textRole="body" className="font-t3-medium text-white">
+                    {gt`Cancel`}
+                  </Text>
+                </Pressable>
+                <Button
+                  label={gt`Save comment`}
+                  tone="primary"
+                  size="compact"
+                  disabled={!editor.canSave}
+                  onPress={() => {
+                    if (!editor.canSave) return;
+                    editor.save();
+                  }}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+      ) : (
+        <View
+          style={{
+            paddingBottom: Math.max(insets.bottom, 12),
+            paddingLeft: Math.max(insets.left, 16),
+            paddingRight: Math.max(insets.right, 16),
+          }}
+          className="flex-row items-center gap-2 border-t border-white/10 bg-black/90 pt-2.5"
+        >
+          {pictures.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Previous picture`}
+              accessibilityState={{ disabled: pageIndex === 0 }}
+              disabled={pageIndex === 0}
+              onPress={() => jumpTo(pageIndex - 1)}
+              hitSlop={8}
+              className={cn(
+                "size-10 items-center justify-center rounded-full bg-white/10",
+                pageIndex === 0 ? "opacity-30" : "active:opacity-70",
+              )}
+            >
+              <SymbolView name="chevron.left" size={16} tintColor="#ffffff" />
+            </Pressable>
+          ) : null}
+          <View className="min-w-0 flex-1 items-center">
+            <Text
+              textRole="footnote"
+              numberOfLines={1}
+              className="text-center font-t3-medium text-white/85"
+            >
+              {captionText}
+            </Text>
+          </View>
+          {pictures.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Next picture`}
+              accessibilityState={{ disabled: pageIndex === pictures.length - 1 }}
+              disabled={pageIndex === pictures.length - 1}
+              onPress={() => jumpTo(pageIndex + 1)}
+              hitSlop={8}
+              className={cn(
+                "size-10 items-center justify-center rounded-full bg-white/10",
+                pageIndex === pictures.length - 1 ? "opacity-30" : "active:opacity-70",
+              )}
+            >
+              <SymbolView name="chevron.right" size={16} tintColor="#ffffff" />
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+    </KeyboardAvoidingView>
+  );
+
+  if (props.embedded) return content;
+
   return (
     <Modal
       visible
@@ -205,293 +570,14 @@ export function MailPictureViewer(props: {
       presentationStyle="fullScreen"
       statusBarTranslucent
       onRequestClose={() => {
-        if (card !== null) commitDraftCard();
-        else closeViewer();
+        if (editor.hasActive()) {
+          editor.saveAndClose();
+          return;
+        }
+        closeViewer();
       }}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        className="flex-1 bg-black"
-      >
-        <View
-          style={{
-            paddingTop: Math.max(insets.top, 12),
-            paddingLeft: Math.max(insets.left, 12),
-            paddingRight: Math.max(insets.right, 12),
-          }}
-          className="flex-row items-center justify-between gap-2 pb-2"
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Close picture`}
-            onPress={closeViewer}
-            hitSlop={8}
-            className="size-[44px] items-center justify-center rounded-full bg-white/12 active:opacity-70"
-          >
-            <SymbolView name="xmark" size={18} tintColor="#ffffff" />
-          </Pressable>
-
-          {currentPicture.mobile !== undefined ? (
-            <View
-              accessibilityRole="tablist"
-              accessibilityLabel={gt`Desktop and mobile`}
-              className="flex-row rounded-full bg-white/14 p-0.5"
-            >
-              <VariantButton
-                label={gt`Mobile`}
-                active={currentSide === "mobile"}
-                onPress={() => switchSide("mobile")}
-              />
-              <VariantButton
-                label={gt`Desktop`}
-                active={currentSide === "desktop"}
-                onPress={() => switchSide("desktop")}
-              />
-            </View>
-          ) : (
-            <View className="flex-1" />
-          )}
-
-          <View
-            accessibilityLiveRegion="polite"
-            className="min-w-[44px] items-end justify-center px-1"
-          >
-            <Text
-              textRole="footnote"
-              numberOfLines={1}
-              className="font-t3-semibold tabular-nums text-white"
-            >
-              {`${pageIndex + 1} / ${pictures.length}`}
-            </Text>
-          </View>
-        </View>
-
-        {limitNotice ? (
-          <View
-            accessibilityLiveRegion="polite"
-            className="mx-4 mb-2 flex-row items-center gap-2 rounded-xl bg-amber-950/90 px-3 py-2"
-          >
-            <Text textRole="caption" className="min-w-0 flex-1 text-amber-200">
-              {`${gt`One reply takes ${{ count: MAIL_REPLY_MAX_COMMENTS }} comments`}. ${gt`Send these first, then go on.`}`}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Dismiss message`}
-              onPress={() => setLimitNotice(false)}
-              hitSlop={8}
-              className="size-6 items-center justify-center"
-            >
-              <SymbolView name="xmark" size={13} tintColor="#fde68a" />
-            </Pressable>
-          </View>
-        ) : null}
-
-        <View
-          className="min-h-0 flex-1"
-          onLayout={(event) => {
-            const nextWidth = event.nativeEvent.layout.width;
-            if (nextWidth <= 0) return;
-            if (nextWidth !== pageWidth) setPageWidth(nextWidth);
-            if (alignedWidthRef.current !== nextWidth) {
-              alignedWidthRef.current = nextWidth;
-              if (pageIndex > 0) {
-                requestAnimationFrame(() =>
-                  scrollRef.current?.scrollTo({ x: pageIndex * nextWidth, animated: false }),
-                );
-              }
-            }
-          }}
-        >
-          <ScrollView
-            ref={scrollRef}
-            horizontal
-            pagingEnabled
-            scrollEnabled={card === null && pictures.length > 1}
-            showsHorizontalScrollIndicator={false}
-            contentOffset={{ x: startIndex * pageWidth, y: 0 }}
-            onMomentumScrollEnd={handleMomentumEnd}
-          >
-            {pictures.map((item, index) => {
-              const side = sideFor(item);
-              const file = side === "mobile" && item.mobile !== undefined ? item.mobile : item.file;
-              return (
-                <View key={item.file.name} style={{ width: pageWidth, flex: 1 }}>
-                  <ViewerStage
-                    pins={pins}
-                    seq={seq}
-                    file={file}
-                    active={index === pageIndex}
-                    card={card?.file === file.name ? card : null}
-                    onSelectPin={(pin, kind) => {
-                      if (card?.id === pin.id) return;
-                      commitDraftCard();
-                      setCard({ ...pin, kind, file: file.name });
-                    }}
-                    onPlacePin={(point) => startPin(file.name, point)}
-                  />
-                </View>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {card !== null ? (
-          <View
-            style={{
-              paddingBottom: Math.max(insets.bottom, 12),
-              paddingLeft: Math.max(insets.left, 16),
-              paddingRight: Math.max(insets.right, 16),
-            }}
-            className="border-t border-white/15 bg-neutral-950 pt-3"
-          >
-            <View className="flex-row items-center justify-between gap-2 pb-2">
-              <Text
-                textRole="footnote"
-                numberOfLines={1}
-                className="min-w-0 flex-1 font-t3-semibold text-white/80"
-              >
-                {cardHeading}
-              </Text>
-              {card.kind === "waiting" && pins.canComment ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt`Delete pin`}
-                  onPress={() => {
-                    if (pins.remove([card.id])) setCard(null);
-                  }}
-                  hitSlop={8}
-                  className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
-                >
-                  <SymbolView name="trash" size={16} tintColor="#f87171" />
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Close`}
-                onPress={() => setCard(null)}
-                hitSlop={8}
-                className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
-              >
-                <SymbolView name="xmark" size={15} tintColor="#ffffff" />
-              </Pressable>
-            </View>
-            {card.kind === "sent" || !pins.canComment ? (
-              <Text
-                selectable
-                textRole="body"
-                className="pb-1 text-white"
-                style={
-                  textDirection(card.text)
-                    ? { writingDirection: textDirection(card.text) }
-                    : undefined
-                }
-              >
-                {card.text}
-              </Text>
-            ) : (
-              <View className="gap-2.5">
-                <TextInput
-                  autoFocus
-                  multiline
-                  maxLength={MAIL_COMMENT_MAX_CHARS}
-                  accessibilityLabel={gt`Comment on this spot…`}
-                  placeholder={gt`Comment on this spot…`}
-                  placeholderTextColor="rgba(255, 255, 255, 0.48)"
-                  value={card.text}
-                  onChangeText={(text) =>
-                    setCard({ ...card, text: text.slice(0, MAIL_COMMENT_MAX_CHARS) })
-                  }
-                  className="max-h-28 min-h-[44px] rounded-xl border border-white/15 bg-white/8 px-3 py-2.5 text-sm text-white"
-                  style={{ color: "#ffffff" }}
-                />
-                <View className="flex-row items-center justify-end gap-2">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Cancel`}
-                    onPress={() => setCard(null)}
-                    className="min-h-10 items-center justify-center rounded-full bg-white/12 px-5 active:opacity-70"
-                  >
-                    <Text textRole="body" className="font-t3-medium text-white">
-                      {gt`Cancel`}
-                    </Text>
-                  </Pressable>
-                  <Button
-                    label={gt`Save comment`}
-                    tone="primary"
-                    size="compact"
-                    disabled={card.text.trim() === ""}
-                    onPress={() => {
-                      if (
-                        pins.save({
-                          id: card.id,
-                          seq,
-                          file: card.file,
-                          x: card.x,
-                          y: card.y,
-                          text: card.text,
-                        })
-                      ) {
-                        setCard(null);
-                      }
-                    }}
-                  />
-                </View>
-              </View>
-            )}
-          </View>
-        ) : (
-          <View
-            style={{
-              paddingBottom: Math.max(insets.bottom, 12),
-              paddingLeft: Math.max(insets.left, 16),
-              paddingRight: Math.max(insets.right, 16),
-            }}
-            className="flex-row items-center gap-2 border-t border-white/10 bg-black/90 pt-2.5"
-          >
-            {pictures.length > 1 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Previous picture`}
-                accessibilityState={{ disabled: pageIndex === 0 }}
-                disabled={pageIndex === 0}
-                onPress={() => jumpTo(pageIndex - 1)}
-                hitSlop={8}
-                className={cn(
-                  "size-10 items-center justify-center rounded-full bg-white/10",
-                  pageIndex === 0 ? "opacity-30" : "active:opacity-70",
-                )}
-              >
-                <SymbolView name="chevron.left" size={16} tintColor="#ffffff" />
-              </Pressable>
-            ) : null}
-            <View className="min-w-0 flex-1 items-center">
-              <Text
-                textRole="footnote"
-                numberOfLines={1}
-                className="text-center font-t3-medium text-white/85"
-              >
-                {captionText}
-              </Text>
-            </View>
-            {pictures.length > 1 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Next picture`}
-                accessibilityState={{ disabled: pageIndex === pictures.length - 1 }}
-                disabled={pageIndex === pictures.length - 1}
-                onPress={() => jumpTo(pageIndex + 1)}
-                hitSlop={8}
-                className={cn(
-                  "size-10 items-center justify-center rounded-full bg-white/10",
-                  pageIndex === pictures.length - 1 ? "opacity-30" : "active:opacity-70",
-                )}
-              >
-                <SymbolView name="chevron.right" size={16} tintColor="#ffffff" />
-              </Pressable>
-            ) : null}
-          </View>
-        )}
-      </KeyboardAvoidingView>
+      {content}
     </Modal>
   );
 }
@@ -694,7 +780,7 @@ function ViewerStage(props: {
                 onPress={() => onSelectPin(pin, "waiting")}
               />
             ))}
-            {card?.kind === "new" ? (
+            {card?.kind === "new" && !waiting.some((pin) => pin.id === card.id) ? (
               <PinDot
                 x={card.x * fitted.width}
                 y={card.y * fitted.height}

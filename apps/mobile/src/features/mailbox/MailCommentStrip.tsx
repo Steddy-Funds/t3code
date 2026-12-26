@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useOpenMailComment } from "./cards/MailCardsContext";
 import { useMailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 2;
@@ -148,10 +149,11 @@ function HiddenComments(props: { readonly hidden: ReadonlyArray<MailComment> }) 
 
 function WaitingComment(props: { readonly comment: MailComment; readonly divider: boolean }) {
   const gt = useGT();
-  const { open, remove, canComment } = useMailPins();
+  const { remove, canComment } = useMailPins();
   const { comment, divider } = props;
+  const openComment = useOpenMailComment(comment);
   const about = useMailCommentPlaceName(comment);
-  const { id, seq, text, on } = comment;
+  const { id, text } = comment;
   const direction = textDirection(text);
 
   const rowContent = (
@@ -183,11 +185,11 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
           : "flex-row items-center gap-2 px-3.5 py-2"
       }
     >
-      {on.what === "picture" ? (
+      {openComment !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${about}: ${text}`}
-          onPress={() => open(seq, on.file, id)}
+          onPress={openComment}
           className="min-h-[28px] min-w-0 flex-1 justify-center active:opacity-70"
         >
           {rowContent}

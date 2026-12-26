@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useOpenMailComment } from "./cards/MailCardsContext";
+import { useMailCommentPlaceName } from "./MailPins";
 
 const SHOWN_AT_FIRST = 4;
 
@@ -43,19 +44,19 @@ export function SentMailComments(props: { readonly comments: ReadonlyArray<MailC
 }
 
 function SentComment(props: { readonly comment: MailComment }) {
-  const { open } = useMailPins();
   const { comment } = props;
+  const openComment = useOpenMailComment(comment);
   const about = useMailCommentPlaceName(comment);
-  const { id, seq, on, text } = comment;
+  const { text } = comment;
   const direction = markdownProseDirection(text);
 
   return (
     <View className="gap-0.5">
-      {on.what === "picture" ? (
+      {openComment !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={about}
-          onPress={() => open(seq, on.file, id)}
+          onPress={openComment}
           hitSlop={4}
           className="self-start active:opacity-70"
         >

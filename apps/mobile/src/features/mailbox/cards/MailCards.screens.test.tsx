@@ -1047,21 +1047,13 @@ describe("High: card comments survive overlay close, app background, and mail de
     await act(async () => {
       setInputValue(
         dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
-        "Pin closed via X after save",
+        "Pin saved via X",
       );
     });
     await act(async () => {
-      await store.saveMailDraft(mailRef);
-    });
-    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
-      "Pin closed via X after save",
-    ]);
-    await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     });
-    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
-      "Pin flushed on close",
-    ]);
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual(["Pin saved via X"]);
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Close picture"]')!.click();
     });

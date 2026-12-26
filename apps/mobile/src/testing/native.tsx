@@ -16,6 +16,11 @@ type LayoutRect = {
   readonly height: number;
 };
 
+type ScrollEventDetail = {
+  readonly contentOffset: { readonly x: number; readonly y: number };
+  readonly layoutMeasurement: { readonly width: number; readonly height: number };
+};
+
 type HostProps = {
   readonly accessibilityElementsHidden?: boolean;
   readonly accessibilityLabel?: string;
@@ -24,7 +29,10 @@ type HostProps = {
   readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode);
   readonly disabled?: boolean;
   readonly onLayout?: (event: { readonly nativeEvent: { readonly layout: LayoutRect } }) => void;
-  readonly onPress?: () => void;
+  readonly onMomentumScrollEnd?: (event: { readonly nativeEvent: ScrollEventDetail }) => void;
+  readonly onPress?: (event?: {
+    readonly nativeEvent: { readonly locationX: number; readonly locationY: number };
+  }) => void;
   readonly ref?: Ref<HTMLElement>;
 };
 
@@ -48,6 +56,7 @@ function attachHostRef(
   ref: Ref<HTMLElement> | undefined,
   onLayout: HostProps["onLayout"],
   asScrollView: boolean,
+  onMomentumScrollEnd?: HostProps["onMomentumScrollEnd"],
 ) {
   const cleanups: Array<() => void> = [];
   if (element !== null) {
@@ -72,6 +81,14 @@ function attachHostRef(
         if (y !== undefined) element.dataset.scrollY = String(y);
       };
       element.scrollTo = scrollTo as HTMLDivElement["scrollTo"];
+      if (onMomentumScrollEnd !== undefined) {
+        const scrollHandler = (event: Event) => {
+          const detail = (event as CustomEvent<ScrollEventDetail>).detail;
+          if (detail !== undefined) onMomentumScrollEnd({ nativeEvent: detail });
+        };
+        element.addEventListener("t3-momentum-scroll-end", scrollHandler);
+        cleanups.push(() => element.removeEventListener("t3-momentum-scroll-end", scrollHandler));
+      }
     }
     if (onLayout !== undefined) {
       const handler = (event: Event) => {
@@ -107,11 +124,11 @@ export function View(props: HostProps) {
 }
 
 export function ScrollView(props: HostProps) {
-  const { ref, onLayout, ...rest } = props;
+  const { ref, onLayout, onMomentumScrollEnd, ...rest } = props;
   return (
     <div
       {...hostAttributes(rest)}
-      ref={(element) => attachHostRef(element, ref, onLayout, true)}
+      ref={(element) => attachHostRef(element, ref, onLayout, true, onMomentumScrollEnd)}
       data-scroll-view=""
       data-has-layout={onLayout ? "" : undefined}
     >
@@ -126,9 +143,60 @@ export function Text(props: HostProps) {
 
 export function Pressable(props: HostProps) {
   return (
-    <div {...hostAttributes(props)} onClick={props.disabled ? undefined : props.onPress}>
+    <div
+      {...hostAttributes(props)}
+      onClick={
+        props.disabled
+          ? undefined
+          : (event) =>
+              props.onPress?.({
+                nativeEvent: { locationX: event.clientX, locationY: event.clientY },
+              })
+      }
+    >
       {content(props)}
     </div>
+  );
+}
+
+export function Image(props: {
+  readonly source?: { readonly uri?: string } | string;
+  readonly onLoad?: (event: {
+    readonly source: { readonly width: number; readonly height: number };
+  }) => void;
+  readonly onError?: () => void;
+}) {
+  const uri = typeof props.source === "string" ? props.source : props.source?.uri;
+  return (
+    <img
+      data-image=""
+      alt=""
+      src={uri}
+      ref={(element) => {
+        if (element === null) return;
+        const cleanups: Array<() => void> = [];
+        if (props.onLoad !== undefined) {
+          const onLoad = props.onLoad;
+          const handler = (event: Event) => {
+            const detail = (
+              event as CustomEvent<{ readonly width: number; readonly height: number }>
+            ).detail;
+            if (detail !== undefined) onLoad({ source: detail });
+          };
+          element.addEventListener("t3-image-load", handler);
+          cleanups.push(() => element.removeEventListener("t3-image-load", handler));
+        }
+        if (props.onError !== undefined) {
+          const onError = props.onError;
+          const handler = () => onError();
+          element.addEventListener("t3-image-error", handler);
+          cleanups.push(() => element.removeEventListener("t3-image-error", handler));
+        }
+        return () => {
+          for (const cleanup of cleanups) cleanup();
+        };
+      }}
+    />
   );
 }
 
@@ -230,7 +298,6 @@ export {
   Children as ScopedVariables,
   Nothing as ActivityIndicator,
   Nothing as Defs,
-  Nothing as Image,
   Nothing as LinearGradient,
   Nothing as Path,
   Nothing as Rect,

@@ -325,12 +325,17 @@ export function isProviderStartFault(cause: unknown): boolean {
       signal,
       stderr,
       operation,
+      detail,
       reason,
       cause: inner,
     } = cause as Record<string, unknown>;
     if (typeof _tag === "string") {
       if (REQUEST_FAULTS.has(_tag)) return false;
-      if (_tag === "ProviderSetupError") return operation === "runtime";
+      if (_tag === "ProviderSetupError")
+        return (
+          operation === "runtime" ||
+          (typeof detail === "string" && isGatewayText(providerWords(detail)))
+        );
       if (_tag === "ProviderAdapterProtocolError" && reason !== undefined) return false;
       if (_tag.endsWith("RequestError") && REFUSED_REQUEST_CODES.has(code)) return false;
       if (

@@ -638,6 +638,7 @@ export const AntigravityDriver: ProviderDriver<
       options: {
         readonly profileMcpLogFile?: string | undefined;
         readonly gatewayKey?: Redacted.Redacted<string> | undefined;
+        readonly model?: string | undefined;
       } = {},
     ): Effect.fn.Return<
       {
@@ -660,7 +661,12 @@ export const AntigravityDriver: ProviderDriver<
           ? auth
           : { ...auth, gatewayKey: Redacted.value(options.gatewayKey) };
       if (gatewayAddress !== undefined) {
-        yield* checkAntigravityGateway(gatewayAddress, processAuth.gatewayKey ?? "").pipe(
+        const wanted = options.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : options.model;
+        yield* checkAntigravityGateway(
+          gatewayAddress,
+          processAuth.gatewayKey ?? "",
+          wanted ?? (yield* listedDefaultModel),
+        ).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
           Effect.mapError(
             ({ detail }) => new ProviderSetupError({ instanceId, operation: "configure", detail }),
@@ -802,6 +808,7 @@ export const AntigravityDriver: ProviderDriver<
         processEnvironment: threadEnvironment,
         profileMcpLogFile,
         gatewayKey,
+        model,
         ...runtimeInput
       } = input;
       const { executable, spawn, profileMcpNames } = yield* prepareSpawn(
@@ -809,7 +816,7 @@ export const AntigravityDriver: ProviderDriver<
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
-        { profileMcpLogFile, gatewayKey },
+        { profileMcpLogFile, gatewayKey, model },
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
@@ -1235,12 +1242,14 @@ export const AntigravityDriver: ProviderDriver<
     );
     // The alias requests the model the picker shows as the default. The manifest default covers a
     // snapshot that has no default yet.
-    const defaultModel = Effect.all([provider.snapshot.getSnapshot, currentCatalog]).pipe(
+    const listedDefaultModel = provider.snapshot.getSnapshot.pipe(
       Effect.map(
-        ([snapshot, catalog]) =>
-          snapshot.models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))
-            ?.slug ?? catalog?.defaultChatModel,
+        ({ models }) =>
+          models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))?.slug,
       ),
+    );
+    const defaultModel = Effect.all([listedDefaultModel, currentCatalog]).pipe(
+      Effect.map(([listed, catalog]) => listed ?? catalog?.defaultChatModel),
     );
     const supportsNativeGoals = provider.snapshot.getSnapshot.pipe(
       Effect.map(
@@ -1312,11 +1321,12 @@ export const AntigravityDriver: ProviderDriver<
             defaultModel,
             gateway: auth.authMethod === "gateway",
             withProcess: authFlow.withProcess,
-            makeRuntime: (cwd, gatewayKey) =>
+            makeRuntime: (cwd, gatewayKey, model) =>
               makeRuntime({
                 cwd,
                 mcpServers: [],
                 gatewayKey,
+                model,
               }),
           }),
         ),

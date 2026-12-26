@@ -121,5 +121,8 @@ Traps that have broken multiple adapters:
   prompt normally, and retries some refusals for minutes. The error itself is only in its session
   log, so its turns and its text generation both read that. Taken for the model's reply, the message
   would tell T3 that a model which is out still answers.
+- **Models that vanish with their login.** A gateway stops offering a model once no login behind it
+  can serve it, and Antigravity then rejects the model itself, without a word about the login. So T3
+  asks the gateway before each start whether it offers the model and, if not, why.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.

@@ -428,6 +428,22 @@ it("says why a session never opened, and whether the provider is at fault", () =
     [{ _tag: "ProviderWorkspaceMissingError" }, false],
     [opening({ _tag: "ProviderSetupError", operation: "start" }), false],
     [opening({ _tag: "ProviderSetupError", operation: "runtime" }), true],
+    [
+      opening({
+        _tag: "ProviderSetupError",
+        operation: "configure",
+        detail: "Gateway: every antigravity login needs a new sign-in: no auth available",
+      }),
+      true,
+    ],
+    [
+      opening({
+        _tag: "ProviderSetupError",
+        operation: "configure",
+        detail: "The gateway at https://gateway.test refused the key (HTTP 401).",
+      }),
+      false,
+    ],
   ] as const)
     assert.equal(isProviderStartFault(cause), isProvider);
 });

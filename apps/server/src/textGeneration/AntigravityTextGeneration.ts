@@ -67,6 +67,7 @@ export interface AntigravityTextGenerationOptions {
   readonly makeRuntime: (
     cwd: string,
     gatewayKey: Redacted.Redacted<string> | undefined,
+    model: string,
   ) => Effect.Effect<AntigravityTextRuntime, AcpError | ProviderSetupError, Scope.Scope>;
   readonly withProcess: <A, E, R>(
     stop: Effect.Effect<void>,
@@ -140,7 +141,11 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
         );
 
         const rawResult = yield* Effect.gen(function* () {
-          const runtime = yield* options.makeRuntime(cwd, input.gatewayKey);
+          const runtime = yield* options.makeRuntime(
+            cwd,
+            input.gatewayKey,
+            input.modelSelection.model,
+          );
           yield* runtime.getEvents().pipe(
             Stream.runForEach((event) =>
               event._tag === "EventStreamBarrier"

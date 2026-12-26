@@ -9949,7 +9949,7 @@
     }
   ],
   "1b1131295f62c44c": "El proceso del proveedor ya no existe. Interrumpe o reinicia el hilo secundario para responder.",
-  "a2275bcd62ba9730": "Enviar sin firma",
+  "a2275bcd62ba9730": "Enviar sin firmar",
   "410ca2b79a82f31f": [
     "No se pudo cargar la salida: ",
     {
@@ -10910,7 +10910,6 @@
   "0db22157fa1b6642": ["No se pudo firmar: ", ["detail"]],
   "9c0782995b0d8fff": "Este servidor solo acepta mensajes firmados. Abre T3 Code en tu Mac para firmar.",
   "bb08ca42d9d727c3": "Este servidor solo acepta mensajes firmados. Configura una clave de firma para enviar.",
-  "a2275bcd62ba9730": "Enviar sin firmar",
   "e5a18038a282eb1c": "Ajustes de identidad",
   "40e1974e273b1144": ["Skill ", ["label"]],
   "0b63f56d3b1ca80b": "No hay descripción disponible para esta skill.",
@@ -13473,6 +13472,14 @@
   "f31917b6fa995267": "Enviar",
   "a0d2096ba137d22e": "Agente de políticas",
   "cd510d9826cff631": "Pregunta",
+  "49702871e455a897": [
+    "Tu respuesta al agente de políticas espera: ",
+    ["machine"],
+    " solo acepta mensajes firmados"
+  ],
+  "c54dc0fa767cb72e": "Tu respuesta al agente de políticas espera: otra máquina solo acepta mensajes firmados",
+  "423827d3744cf016": ["Esperando: ", ["machine"], " solo acepta mensajes firmados"],
+  "5d3d4b252aab7ce2": "Esperando: otra máquina solo acepta mensajes firmados",
   "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
   "ae71490018d87d78": "Fue al nuevo lugar del hilo",
   "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
@@ -28894,7 +28901,6 @@
   "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
   "956528642a762444": "Mostrando la primera parte de un documento largo.",
   "405bccce26475b79": "Mostrar el resto",
-  "239e02315a53e240": "Mensaje",
   "22c3f74b661aa973": ["Por ", ["writer"]],
   "13b82c9c44fd37c4": "Ver mensaje resumido",
   "c5cef962664c63f1": "Mensaje original",

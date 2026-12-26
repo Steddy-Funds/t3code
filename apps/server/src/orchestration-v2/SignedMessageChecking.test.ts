@@ -72,6 +72,7 @@ const decodePublicCommand = Schema.decodeUnknownResult(OrchestrationV2Command);
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
+  NodeCrypto.layerDigest,
   layerDatabase,
   ServerConfig.layerTest(process.cwd(), { prefix: "signed-intake-" }).pipe(
     Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),

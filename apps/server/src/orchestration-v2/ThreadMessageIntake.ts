@@ -1,6 +1,6 @@
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
-import { computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
+import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
@@ -22,6 +22,8 @@ import {
   type SignedMessageSubmission,
   SignedOnlyRejection,
 } from "@t3tools/contracts";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
 import * as Stream from "effect/Stream";
 import * as Overrides from "../identity/Overrides.ts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -180,6 +182,7 @@ const hashClaimedAttachments = Effect.fn("ThreadMessageIntake.hashClaimedAttachm
 ) {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
+  const crypto = yield* Digest.Digest;
   const files: SignedFileRef[] = [];
   const hashes = new Map<string, Sha256Hex>();
   for (const attachment of attachments) {
@@ -187,7 +190,7 @@ const hashClaimedAttachments = Effect.fn("ThreadMessageIntake.hashClaimedAttachm
     if (path === null) continue;
     const bytes = yield* fileSystem.readFile(path).pipe(Effect.option);
     if (Option.isNone(bytes)) continue;
-    const hash = sha256Hex(bytes.value);
+    const hash = Hex.encode(yield* crypto.digest(Digest.sha256, bytes.value).pipe(Effect.orDie));
     files.push({ sha256: hash, name: attachment.name });
     hashes.set(attachment.id, hash);
   }

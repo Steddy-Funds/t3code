@@ -31,6 +31,7 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
     ...(sender.clientSurface === undefined ? {} : { clientSurface: sender.clientSurface }),
     type: "message.dispatch",
     createdBy: "user",
+    creationSource: input.creationSource === "mobile" ? "mobile" : "web",
     quickActionClick: { actionId, text: typed, from: { type: "socket", offer } },
   };
   return yield* ThreadMessageIntake.dispatchCommand(command, sender).pipe(

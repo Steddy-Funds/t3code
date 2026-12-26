@@ -343,6 +343,7 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
 export function makeSideChatContext(input: {
   readonly parentThreadId: ThreadId;
   readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
+  readonly identity?: MessageSenderIdentity;
   readonly openedByAgent?: boolean;
 }): string {
   const framing = input.openedByAgent
@@ -358,7 +359,7 @@ export function makeSideChatContext(input: {
     SIDE_CHAT_CONTEXT_MAX_CHARS - [framing, "", header, truncated, "", footer].join("\n").length;
   for (let index = input.digest.length - 1; index >= 0; index--) {
     const item = input.digest[index]!;
-    const line = typeof item === "string" ? item : summarizeDeltaItem(item);
+    const line = typeof item === "string" ? item : summarizeDeltaItem(item, input.identity);
     if (line === null) continue;
     if (line.length + 1 > remaining) {
       omitted = true;
@@ -766,6 +767,11 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryText: makeSideChatContext({
           parentThreadId: input.parentThreadId,
           digest: input.parentItems,
+          identity: yield* readIdentity(
+            input.parentItems.filter(
+              (item) => typeof item !== "string" && item.type === "user_message",
+            ),
+          ),
           ...(input.openedByAgent === true ? { openedByAgent: true } : {}),
         }),
         createdByProviderInstanceId: null,

@@ -2,6 +2,9 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Identity from "../identity/index.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -72,6 +75,15 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(NodeCrypto.layerDigest),
+  Layer.provideMerge(
+    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("env-local")),
+    }),
+  ),
+  Layer.provideMerge(
+    Identity.layer.pipe(Layer.provide([SqlitePersistence.layerMemory, FetchHttpClient.layer])),
+  ),
 );
 
 function makeIntakeRuntime(captured: Array<OrchestrationV2ServerCommand>) {
@@ -558,7 +570,7 @@ it.effect(
         yield* wsClient[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
           type: "message.dispatch",
           createdBy: "user",
-          creationSource: "web",
+          creationSource: "server",
           commandId: CommandId.make("ws-dispatch-forged-quote"),
           threadId,
           messageId: MessageId.make("msg-1"),
@@ -599,7 +611,7 @@ it.effect(
           commandId: CommandId.make("ws-quick-action-forged-quote"),
           threadId,
           messageId: MessageId.make("msg-2"),
-          creationSource: "web",
+          creationSource: "mcp",
           offer: {
             runId: RunId.make("run-1"),
             actions: [{ id: "go", label: "Go on" }],
@@ -633,6 +645,11 @@ it.effect(
       }).pipe(Effect.provide(runtimeLayer));
 
       expect(captured).toHaveLength(4);
+      expect(
+        captured
+          .filter((command) => command.type === "message.dispatch")
+          .map((command) => command.creationSource),
+      ).toEqual(["web", "web"]);
       for (const command of captured) {
         if (!("context" in command)) continue;
         const record = command.context?.records[0];

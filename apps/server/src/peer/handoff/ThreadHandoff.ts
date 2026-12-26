@@ -533,13 +533,13 @@ const make = Effect.gen(function* () {
                   message.streaming ||
                   message.notification !== undefined ||
                   message.delegatedCompletion !== undefined ||
-                  (message.signature ? message.text.length > 200_000 : message.text.trim() === "")
+                  (!message.signature && message.text.trim() === "")
                 )
                   continue;
                 const imported = {
                   role: message.role === "user" ? ("user" as const) : ("assistant" as const),
                   text: message.text.slice(0, 200_000),
-                  ...(message.role === "user" && message.signature
+                  ...(message.role === "user" && message.signature && message.text.length <= 200_000
                     ? {
                         signature: {
                           statement: message.signature.statement,

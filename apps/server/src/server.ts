@@ -19,7 +19,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentHttpApi, IdentityError, type RepositoryIdentity } from "@t3tools/contracts";
+import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1035,21 +1035,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const bridge = yield* Identity.SignatureCheck.SignatureAttachBridge;
-      const orchestrator = yield* OrchestratorV2;
-      yield* bridge.bind((command) =>
-        orchestrator.dispatch(command).pipe(
-          Effect.asVoid,
-          Effect.mapError(
-            (cause) =>
-              new IdentityError({
-                code: "storage_error",
-                message: "Could not attach rechecked signature.",
-                cause,
-              }),
-          ),
-        ),
-      );
+      yield* AcceptedReplacement.bindRechecks;
       yield* Identity.watchRoster;
     }),
   ),

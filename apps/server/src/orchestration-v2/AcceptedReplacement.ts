@@ -1,5 +1,6 @@
 import {
   messageStanding,
+  IdentityError,
   EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   OrchestrationV2ConversationMessageJson,
   type OrchestrationV2ConversationMessage,
@@ -10,6 +11,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
+import { OrchestratorV2 } from "./Orchestrator.ts";
 import * as Overrides from "../identity/Overrides.ts";
 
 const record = Effect.fn("AcceptedReplacement.record")(
@@ -49,6 +52,39 @@ export const recordAccepted = Effect.fn("AcceptedReplacement.recordAccepted")(fu
     if (event.type === "message.updated" && event.payload.signature?.statement.overrides)
       yield* record(event.payload, false);
   }
+});
+
+export const bindRechecks = Effect.gen(function* () {
+  const bridge = yield* SignatureCheck.SignatureAttachBridge;
+  const orchestrator = yield* OrchestratorV2;
+  const services = yield* Effect.context<IdentityRoster.IdentityRoster | Overrides.Overrides>();
+  yield* bridge.bind(
+    Effect.fn("AcceptedReplacement.attach")(
+      function* (command) {
+        const result = yield* orchestrator.dispatch(command);
+        if (
+          !result.storedEvents.length ||
+          command.signature.verdict.is !== "valid" ||
+          !command.signature.statement.overrides
+        )
+          return;
+        const messages = yield* orchestrator
+          .getMessagesById(command.threadId, [command.messageId])
+          .pipe(Effect.option);
+        const message = Option.isSome(messages) ? messages.value.get(command.messageId) : undefined;
+        if (message?.signature?.armored === command.signature.armored)
+          yield* record(message, false).pipe(Effect.provide(services));
+      },
+      Effect.mapError(
+        (cause) =>
+          new IdentityError({
+            code: "storage_error",
+            message: "Could not attach rechecked signature.",
+            cause,
+          }),
+      ),
+    ),
+  );
 });
 
 const decodeMessage = Schema.decodeUnknownEffect(

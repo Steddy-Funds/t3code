@@ -166,6 +166,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as Digest from "effect/crypto/Digest";
 import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -3315,6 +3316,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | Identity.SignatureCheck.SignatureCheck
         | Identity.QuoteResolver.QuoteResolver
         | Identity.Overrides.Overrides
+        | Digest.Digest
         | ServerEnvironment.ServerEnvironmentIdentity
         | ThreadManagementService.ThreadManagementService
         | ThreadLaunchService.ThreadLaunchService
@@ -3376,8 +3378,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                           {
                             createdBy: "user",
                             creationSource:
-                              ("creationSource" in command ? command.creationSource : undefined) ??
-                              "web",
+                              "creationSource" in command && command.creationSource === "mobile"
+                                ? "mobile"
+                                : "web",
                           },
                         ),
                         {
@@ -3553,6 +3556,7 @@ const layerWsRpc = (
           | Identity.QuoteResolver.QuoteResolver
           | Identity.Overrides.Overrides
           | EventSink.EventSinkV2
+          | Digest.Digest
           | ServerEnvironment.ServerEnvironmentIdentity
           | ThreadManagementService.ThreadManagementService
           | ThreadLaunchService.ThreadLaunchService
@@ -4055,7 +4059,7 @@ const layerWsRpc = (
                               },
                             }),
                         createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
+                        creationSource: input.creationSource === "mobile" ? "mobile" : "web",
                       });
                     }).pipe(Effect.provide(intakeContext)),
                   )

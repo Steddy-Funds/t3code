@@ -52,6 +52,7 @@ import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfigModule from "../src/config.ts";
 import * as DirectEndpoints from "../src/environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../src/environment/RemoteOpenTargets.ts";
+import * as Identity from "../src/identity/index.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import * as GatewayLoginsState from "../src/gatewayBudget/GatewayLoginsState.ts";
@@ -220,6 +221,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
   const stageHarness = Layer.mergeAll(
+    Identity.layer,
     ServerSecretStore.layer,
     ProviderReplayHarness.layerWithRegistry(
       { name: `wire-benchmark-${input.mode}` },

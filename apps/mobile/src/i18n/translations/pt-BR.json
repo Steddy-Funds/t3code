@@ -6177,6 +6177,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Painel de resposta oferecido",
+  "1423a7fb06d9a3aa": "Tentou oferecer um painel de resposta",
   "e4a7f1518d581cbb": "Ofereceu ações rápidas",
   "bc2470c18eff3d91": "Tentou oferecer ações rápidas",
   "2fdb19ea67ff5c1b": [
@@ -10933,6 +10935,7 @@
   "465f0a0a3fb6f95c": "Enviar anexos",
   "80aef62df7099103": "Pré-visualizar uma página HTML",
   "adc1435d48c7bf60": "Renderizar uma página HTML",
+  "252a970cda78155f": "Oferecer um painel de resposta",
   "badd5d18a9ce67c5": "Enviar uma mensagem",
   "852432dcf5037edc": "Enviar um e-mail",
   "10501b2cd3dcfe70": "Verificar os e-mails",
@@ -13246,6 +13249,21 @@
   "3a850760ba5ca0fb": "Nenhum resultado.",
   "eb14f029220a1981": "Dispensar erro",
   "faa445c38ffaeb3f": "Dispensar aviso de feedback",
+  "4488906ebf9bef95": [
+    "Não foi possível carregar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · painel do agente"
+  ],
+  "c9169a905a42948d": "preenche a resposta",
   "916d94493a523a44": "Cancelar a edição da mensagem na fila",
   "b2ec7dff2dde1179": "Editando mensagem da fila",
   "3cf5edff32d8b019": "Dispensar limites de uso",

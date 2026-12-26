@@ -1534,6 +1534,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Panneau de réponse proposé",
+  "1423a7fb06d9a3aa": "Tentative de proposer un panneau de réponse",
   "e4a7f1518d581cbb": "Actions rapides proposées",
   "bc2470c18eff3d91": "Tentative de proposer des actions rapides",
   "2fdb19ea67ff5c1b": [
@@ -6146,6 +6148,7 @@
   "465f0a0a3fb6f95c": "Envoyer des pièces jointes",
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
+  "252a970cda78155f": "Proposer un panneau de réponse",
   "badd5d18a9ce67c5": "Envoyer un message",
   "852432dcf5037edc": "Envoyer un mail",
   "10501b2cd3dcfe70": "Consulter les mails",
@@ -25335,6 +25338,14 @@
   "3f225cccb28ff1cd": "en pause",
   "f26673643fcdec9c": "Réessayer",
   "166d7e9f9693261d": "Réglages Labs",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panneau de l’agent"
+  ],
+  "c9169a905a42948d": "remplit la réponse",
   "19a7b6f8762a68e7": "Quitter le bac à sable…",
   "d931c768e122a656": "Exécuter une commande dans un bac à sable",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

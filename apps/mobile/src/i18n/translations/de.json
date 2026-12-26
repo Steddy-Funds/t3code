@@ -6172,6 +6172,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Antwortpanel angeboten",
+  "1423a7fb06d9a3aa": "Versucht, ein Antwortpanel anzubieten",
   "e4a7f1518d581cbb": "Schnellaktionen angeboten",
   "bc2470c18eff3d91": "Versucht, Schnellaktionen anzubieten",
   "2fdb19ea67ff5c1b": [
@@ -10978,6 +10980,7 @@
   "465f0a0a3fb6f95c": "Anhänge senden",
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
+  "252a970cda78155f": "Antwortpanel anbieten",
   "badd5d18a9ce67c5": "Nachricht senden",
   "852432dcf5037edc": "Mail senden",
   "10501b2cd3dcfe70": "Mails prüfen",
@@ -13294,6 +13297,21 @@
   "3a850760ba5ca0fb": "Keine Ergebnisse.",
   "eb14f029220a1981": "Fehler schließen",
   "faa445c38ffaeb3f": "Feedback-Hinweis schließen",
+  "4488906ebf9bef95": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kann nicht geladen werden"
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Agentenpanel"
+  ],
+  "c9169a905a42948d": "füllt die Antwort aus",
   "916d94493a523a44": "Bearbeiten der eingereihten Nachricht abbrechen",
   "b2ec7dff2dde1179": "Eingereihte Nachricht wird bearbeitet",
   "3cf5edff32d8b019": "Nutzungslimits ausblenden",

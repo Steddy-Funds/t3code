@@ -6078,6 +6078,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Offered a composer panel",
+  "1423a7fb06d9a3aa": "Tried to offer a composer panel",
   "e4a7f1518d581cbb": "Offered quick actions",
   "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
@@ -10737,6 +10739,7 @@
   "465f0a0a3fb6f95c": "Send attachments",
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
+  "252a970cda78155f": "Offer a composer panel",
   "badd5d18a9ce67c5": "Send a message",
   "852432dcf5037edc": "Send a mail",
   "10501b2cd3dcfe70": "Check mail",
@@ -13020,6 +13023,21 @@
   "3a850760ba5ca0fb": "No results.",
   "eb14f029220a1981": "Dismiss error",
   "faa445c38ffaeb3f": "Dismiss feedback notice",
+  "4488906ebf9bef95": [
+    "Unable to load ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · agent panel"
+  ],
+  "c9169a905a42948d": "fills reply",
   "916d94493a523a44": "Cancel editing queued message",
   "b2ec7dff2dde1179": "Editing queued message",
   "3cf5edff32d8b019": "Dismiss usage limits",

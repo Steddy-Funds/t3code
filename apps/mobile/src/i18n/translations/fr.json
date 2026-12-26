@@ -6211,6 +6211,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Panneau de réponse proposé",
+  "1423a7fb06d9a3aa": "Tentative de proposer un panneau de réponse",
   "e4a7f1518d581cbb": "Actions rapides proposées",
   "bc2470c18eff3d91": "Tentative de proposer des actions rapides",
   "2fdb19ea67ff5c1b": [
@@ -10995,6 +10997,7 @@
   "465f0a0a3fb6f95c": "Envoyer des pièces jointes",
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
+  "252a970cda78155f": "Proposer un panneau de réponse",
   "badd5d18a9ce67c5": "Envoyer un message",
   "852432dcf5037edc": "Envoyer un mail",
   "10501b2cd3dcfe70": "Consulter les mails",
@@ -13324,6 +13327,21 @@
   "3a850760ba5ca0fb": "Aucun résultat.",
   "eb14f029220a1981": "Ignorer l’erreur",
   "faa445c38ffaeb3f": "Ignorer l’avis de commentaires",
+  "4488906ebf9bef95": [
+    "Impossible de charger ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panneau de l’agent"
+  ],
+  "c9169a905a42948d": "remplit la réponse",
   "916d94493a523a44": "Annuler la modification du message en file d’attente",
   "b2ec7dff2dde1179": "Modification d’un message en file d’attente",
   "3cf5edff32d8b019": "Masquer les limites d’utilisation",

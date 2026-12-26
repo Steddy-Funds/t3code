@@ -6,6 +6,8 @@ import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
+import { useRetainedVoiceInputSession } from "~/speech/voiceInputSession";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -25,6 +27,8 @@ import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
+import { leadMailIdForOpenMail, openBundleForMail } from "@t3tools/client-runtime/state/mailBundle";
+import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
 export function MailboxPage({
   mailId,
@@ -33,6 +37,7 @@ export function MailboxPage({
   mailId?: MailId;
   workspaceCard?: WorkspaceMailCardTarget;
 }) {
+  useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
@@ -47,6 +52,18 @@ export function MailboxPage({
   }
   const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
+    const bundle = workspaceCard === undefined ? openBundleForMail(queue, mailId) : null;
+    if (bundle !== null) {
+      return (
+        <OpenMailBundle
+          key={bundle.id}
+          environmentId={mailbox.environmentId}
+          bundle={bundle}
+          icons={mailbox.view.icons}
+          queue={queue}
+        />
+      );
+    }
     return (
       <OpenMail
         key={mailId}
@@ -59,7 +76,8 @@ export function MailboxPage({
   }
   const newest = queue.find(({ id }) => !held.has(id));
   if (newest !== undefined && !isMobile) {
-    return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
+    const leadId = (leadMailIdForOpenMail(queue, newest.id) ?? newest.id) as MailId;
+    return <Navigate to="/mailbox/$mailId" params={{ mailId: leadId }} replace />;
   }
   return (
     <MailboxShell>

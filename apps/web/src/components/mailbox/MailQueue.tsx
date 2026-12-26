@@ -22,6 +22,8 @@ import { Skeleton } from "../ui/skeleton";
 import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
+import { MailBundleRow } from "./bundle/MailBundleRow";
 
 export function useOpenMailId(): string | null {
   const open = useMatch({
@@ -84,6 +86,7 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
   const gt = useGT();
   const openMailId = useOpenMailId();
   const mails = mailQueue(view.mails);
+  const rows = mailQueueRows(mails);
   const crowd = mailCrowd(mails);
   return (
     <>
@@ -105,20 +108,29 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
           </span>
         </p>
       ) : null}
-      {mails.length > 0 ? (
+      {rows.length > 0 ? (
         <ul aria-label={gt`Mail waiting for you`} onKeyDown={moveBetweenRows}>
-          {mails.map((mail) => (
-            <li key={mail.id}>
-              <MailRow
-                mail={mail}
-                icon={mail.iconId === undefined ? null : view.icons[mail.iconId]}
-                isOpen={mail.id === openMailId}
-              />
-            </li>
-          ))}
+          {rows.map((row) =>
+            row.kind === "bundle" ? (
+              <li key={`bundle:${row.bundle.id}`}>
+                <MailBundleRow
+                  bundle={row.bundle}
+                  isOpen={row.bundle.mails.some(({ id }) => id === openMailId)}
+                />
+              </li>
+            ) : (
+              <li key={row.mail.id}>
+                <MailRow
+                  mail={row.mail}
+                  icon={row.mail.iconId === undefined ? null : view.icons[row.mail.iconId]}
+                  isOpen={row.mail.id === openMailId}
+                />
+              </li>
+            ),
+          )}
         </ul>
       ) : null}
-      <MailListLinks environmentId={environmentId} view={view} hasQueue={mails.length > 0} />
+      <MailListLinks environmentId={environmentId} view={view} hasQueue={rows.length > 0} />
     </>
   );
 }

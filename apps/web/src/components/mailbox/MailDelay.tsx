@@ -2,6 +2,7 @@ import {
   isIndefiniteSnooze,
   snoozeDayTimeLabel,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { MailId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -19,17 +20,21 @@ import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { delayMail, useIsMailSending } from "./mailSend";
+import { delayMail, delayMailBatch, useIsAnyMailSending, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 
 export function MailDelayButton({
   mailRef,
+  mailIds,
+  bundleId,
   mailTitle,
   previousUntil,
   disabled = false,
   onDelayed,
 }: {
   mailRef: MailRef;
+  mailIds?: ReadonlyArray<MailId>;
+  bundleId?: string;
   mailTitle: string;
   previousUntil: string | null;
   disabled?: boolean;
@@ -38,7 +43,11 @@ export function MailDelayButton({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const busy = useIsMailSending(mailRef) || disabled;
+  const allMailIds: readonly [MailId, ...ReadonlyArray<MailId>] =
+    mailIds !== undefined && mailIds.length > 0
+      ? [mailIds[0]!, ...mailIds.slice(1)]
+      : [mailRef.mailId];
+  const busy = useIsAnyMailSending(mailRef.environmentId, allMailIds) || disabled;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const customRequestRef = useRef<{
     readonly key: string;
@@ -46,7 +55,10 @@ export function MailDelayButton({
   } | null>(null);
   const [open, setOpen] = useState(false);
   const [presets, setPresets] = useState<ReadonlyArray<SnoozePreset>>([]);
-  const targetKey = `${mailRef.environmentId}:${mailRef.mailId}`;
+  const targetKey =
+    bundleId !== undefined
+      ? `${mailRef.environmentId}:bundle:${bundleId}`
+      : `${mailRef.environmentId}:${mailRef.mailId}`;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels an open custom-delay dialog when this mail leaves the screen
   useEffect(() => {
@@ -75,7 +87,13 @@ export function MailDelayButton({
 
   const applyDelay = useStableCallback(async (until: string) => {
     const wasDelayed = previousUntil !== null;
-    const result = await delayMail(mailRef, until, previousUntil);
+    const result = await delayMailBatch({
+      environmentId: mailRef.environmentId,
+      mailIds: allMailIds,
+      until,
+      previousUntil,
+      ...(bundleId === undefined ? {} : { bundleId }),
+    });
     if (result.state === "delayed") {
       if (!wasDelayed) onDelayed();
       return;

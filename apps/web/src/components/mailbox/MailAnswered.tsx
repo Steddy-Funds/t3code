@@ -26,6 +26,7 @@ import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { BringBackMailButton, MailReturnTime } from "./MailDelay";
 import { LoadingRows, MailRow, moveBetweenRows, useOpenMailId } from "./MailQueue";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 
 const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
 
@@ -162,8 +163,8 @@ export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> 
   );
   if (ready === null) return [];
   if (list === "answered") return closed.mails.map(({ id }) => id);
-  const mails = list === "delayed" ? mailDelayed(ready.view.mails) : mailQueue(ready.view.mails);
-  return mails.map(({ id }) => id);
+  if (list === "delayed") return mailDelayed(ready.view.mails).map(({ id }) => id);
+  return mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
 }
 
 function focusInViewport(origin: HTMLElement, selector: string) {

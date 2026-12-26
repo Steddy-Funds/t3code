@@ -1867,9 +1867,14 @@ function OpenCommandPaletteDialog(props: {
     }
   }
 
-  if (activeThread !== null && latestSignedUserMessage?.signature !== undefined) {
+  const latestSignedSignature = latestSignedUserMessage?.signature;
+  if (
+    activeThread !== null &&
+    latestSignedUserMessage !== null &&
+    latestSignedSignature !== undefined
+  ) {
     const signedMessage = latestSignedUserMessage;
-    const signature = signedMessage.signature;
+    const signature = latestSignedSignature;
     const threadEnvironmentId = activeThread.environmentId;
     const threadId = activeThread.id;
     actionItems.push({

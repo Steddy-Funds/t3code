@@ -38,12 +38,13 @@ import {
 import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useIsClientHostEnvironment } from "~/state/clientHostEnvironment";
 import { useEnvironment, useEnvironmentMachines } from "~/state/environments";
 import {
   isMacDesktopSigningAvailable,
   navigateToIdentitySettings,
   runLocalMessageCheck,
-} from "~/state/identity";
+} from "~/state/signedMessages";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -176,7 +177,7 @@ export function ProofDetailsContent({
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
-  readonly roster: IdentityRosterSnapshot;
+  readonly roster: IdentityRosterSnapshot | null;
   readonly timestampFormat: TimestampFormat;
   readonly answersPreview?: string | undefined;
   readonly onSignMessage?: (() => void) | undefined;
@@ -187,6 +188,7 @@ export function ProofDetailsContent({
   const navigate = useNavigate();
   const environment = useEnvironment(environmentId);
   const machines = useEnvironmentMachines();
+  const isClientHost = useIsClientHostEnvironment(environmentId);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
 
@@ -194,7 +196,7 @@ export function ProofDetailsContent({
   const hostDevice = resolveHostDeviceKind(
     environmentId,
     machines.get(environmentId),
-    environment?.entry.target.source === "desktop-local",
+    isClientHost,
   );
   const canCheckOnMac =
     signature !== undefined && messageRef !== null && isMacDesktopSigningAvailable();
@@ -589,7 +591,7 @@ export function MessageStandingMark({
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
-  readonly roster: IdentityRosterSnapshot;
+  readonly roster: IdentityRosterSnapshot | null;
   readonly localCheck?: DesktopLocalCheckResult | null | undefined;
   readonly override?: OverrideRecord | null | undefined;
   readonly replaces?: OverrideRecord | null | undefined;

@@ -124,7 +124,7 @@ import {
   setComposerSigningNotice,
   signedMessagesOnlyAtom,
   withStartTurnSigningOptions,
-} from "../../state/identity";
+} from "../../state/signedMessages";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {

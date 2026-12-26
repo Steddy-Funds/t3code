@@ -62,10 +62,10 @@ export function formatFingerprint(fingerprint: string): string {
 }
 
 export function findRosterKey(
-  roster: Pick<IdentityRosterSnapshot, "keys">,
+  roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
   fingerprint: string | undefined,
 ): RosterKey | null {
-  if (!fingerprint) return null;
+  if (!roster || !fingerprint) return null;
   const normalized = normalizeFingerprint(fingerprint);
   return (
     roster.keys.find((candidate) => normalizeFingerprint(candidate.fingerprint) === normalized) ??
@@ -73,7 +73,10 @@ export function findRosterKey(
   );
 }
 
-export function countRosterPeople(roster: Pick<IdentityRosterSnapshot, "keys">): number {
+export function countRosterPeople(
+  roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
+): number {
+  if (!roster) return 0;
   const people = new Set<string>();
   for (const key of roster.keys) {
     if (key.role === "person" && key.removedAt === undefined) {
@@ -91,12 +94,19 @@ export function sameMessageRef(left: MessageRef, right: MessageRef): boolean {
   );
 }
 
+export function checkedOverrides(
+  overrides: ReadonlyArray<OverrideRecord> | null | undefined,
+): ReadonlyArray<OverrideRecord> {
+  if (!overrides || overrides.length === 0) return [];
+  return overrides.filter((entry) => entry.targetUnchecked !== true);
+}
+
 export function findOverrideForMessage(
-  overrides: ReadonlyArray<OverrideRecord>,
+  overrides: ReadonlyArray<OverrideRecord> | null | undefined,
   ref: MessageRef,
 ): OverrideRecord | null {
   let latest: OverrideRecord | null = null;
-  for (const entry of overrides) {
+  for (const entry of checkedOverrides(overrides)) {
     if (!sameMessageRef(entry.target, ref)) continue;
     if (latest === null || entry.at >= latest.at) {
       latest = entry;
@@ -106,10 +116,10 @@ export function findOverrideForMessage(
 }
 
 export function findOverriddenByMessage(
-  overrides: ReadonlyArray<OverrideRecord>,
+  overrides: ReadonlyArray<OverrideRecord> | null | undefined,
   ref: MessageRef,
 ): OverrideRecord | null {
-  for (const entry of overrides) {
+  for (const entry of checkedOverrides(overrides)) {
     if (sameMessageRef(entry.by, ref)) {
       return entry;
     }
@@ -137,12 +147,30 @@ export function resolveMessageStandingDisplay(input: {
     readonly createdBy: MessageAuthorActor;
     readonly signature?: MessageSignature | undefined;
   };
-  readonly roster: Pick<IdentityRosterSnapshot, "keys">;
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
   readonly localCheck?: DesktopLocalCheckResult | null | undefined;
   readonly override?: OverrideRecord | null | undefined;
   readonly replaces?: OverrideRecord | null | undefined;
 }): MessageStandingDisplay {
-  const visible = input.roster.keys.length > 0;
+  const checkedOverride =
+    input.override && input.override.targetUnchecked !== true ? input.override : null;
+  const checkedReplaces =
+    input.replaces && input.replaces.targetUnchecked !== true ? input.replaces : null;
+  if (!input.roster || input.roster.keys.length === 0) {
+    return {
+      visible: false,
+      baseStanding: input.message.createdBy === "agent" ? "agent" : "unsigned",
+      effectiveStanding: input.message.createdBy === "agent" ? "agent" : "unsigned",
+      rosterKey: null,
+      isUnknownKey: false,
+      keyRemovedLater: false,
+      multiplePeopleInRoster: false,
+      macComparison: null,
+      localCheck: input.localCheck ?? null,
+      override: checkedOverride,
+      replaces: checkedReplaces,
+    };
+  }
   const baseStanding = messageStanding(input.message, input.roster);
   const rosterKey = findRosterKey(input.roster, input.message.signature?.fingerprint);
   const isUnknownKey = input.message.signature?.verdict.is === "unknown_key";
@@ -153,7 +181,7 @@ export function resolveMessageStandingDisplay(input: {
     rosterKey?.removedAt !== undefined && input.message.signature?.verdict.is === "valid";
 
   return {
-    visible,
+    visible: true,
     baseStanding,
     effectiveStanding,
     rosterKey,
@@ -162,8 +190,8 @@ export function resolveMessageStandingDisplay(input: {
     multiplePeopleInRoster: countRosterPeople(input.roster) > 1,
     macComparison,
     localCheck: input.localCheck ?? null,
-    override: input.override ?? null,
-    replaces: input.replaces ?? null,
+    override: checkedOverride,
+    replaces: checkedReplaces,
   };
 }
 
@@ -458,9 +486,17 @@ export function splitUserMessageQuotes(
   records?: readonly ComposerContextRecord[],
 ): {
   readonly text: string;
-  readonly quotes: ReadonlyArray<{ readonly record: QuoteContextRecord; readonly start: number }>;
+  readonly quotes: ReadonlyArray<{
+    readonly record: QuoteContextRecord;
+    readonly start: number;
+    readonly source: string;
+  }>;
 } {
-  const quotes: Array<{ readonly record: QuoteContextRecord; readonly start: number }> = [];
+  const quotes: Array<{
+    readonly record: QuoteContextRecord;
+    readonly start: number;
+    readonly source: string;
+  }> = [];
   if (!records?.some((record) => record.kind === "quote")) {
     return { text: source, quotes };
   }
@@ -472,7 +508,7 @@ export function splitUserMessageQuotes(
     if (record?.kind !== "quote" || !("request" in record)) {
       continue;
     }
-    quotes.push({ record, start: ref.start });
+    quotes.push({ record, start: ref.start, source: source.slice(ref.start, ref.end) });
     text += source.slice(cursor, ref.start);
     cursor = ref.end;
     if (source[cursor] === " " && (!text || text.endsWith(" "))) cursor++;
@@ -495,14 +531,17 @@ export function extractQuoteRecordsFromContext(
 
 export function quoteCardStanding(
   quote: Quote,
-  roster: Pick<IdentityRosterSnapshot, "keys">,
+  roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
 ): MessageStanding | "not_found" {
   if (quote.found === "not_found") return "not_found";
   if (quote.signature) {
-    return messageStanding(
-      { createdBy: quote.author.createdBy, signature: quote.signature },
-      roster,
-    );
+    if (roster) {
+      return messageStanding(
+        { createdBy: quote.author.createdBy, signature: quote.signature },
+        roster,
+      );
+    }
+    if (quote.signature.verdict.is === "bad") return "bad_signature";
   }
   if (quote.signer) {
     return quote.signer.role === "person" ? "person" : "agent";

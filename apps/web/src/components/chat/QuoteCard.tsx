@@ -24,11 +24,8 @@ import {
 import { use, useState, type ReactNode } from "react";
 
 import { useEnvironment } from "~/state/environments";
-import {
-  identityEnvironment,
-  useEnvironmentRoster,
-  useOffersSignedMessages,
-} from "~/state/identity";
+import { identityEnvironment } from "~/state/identity";
+import { useEnvironmentRoster, useOffersSignedMessages } from "~/state/signedMessages";
 import { useEnvironmentQuery } from "~/state/query";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { cn } from "~/lib/utils";

@@ -24,13 +24,13 @@ import {
 import { useState } from "react";
 
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { identityEnvironment } from "~/state/identity";
 import {
-  identityEnvironment,
   isMacDesktopSigningAvailable,
   setComposerReplacingMessage,
   signDesktopStatement,
   useOffersSignedMessages,
-} from "~/state/identity";
+} from "~/state/signedMessages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";

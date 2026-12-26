@@ -82,13 +82,13 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
 import { MessageStandingMark } from "./MessageStandingMark";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
+import { identityEnvironment } from "../../state/identity";
 import {
-  identityEnvironment,
   signDesktopStatement,
   useEnvironmentOverrides,
   useEnvironmentRoster,
   useLocalMessageCheck,
-} from "../../state/identity";
+} from "../../state/signedMessages";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
@@ -763,12 +763,14 @@ function UserTimelineRow({
       }
     : null;
   const localCheck = useLocalMessageCheck(messageRef, row.message.signature?.armored);
-  const messageOverride = messageRef
-    ? findOverrideForMessage(overridesSnapshot.overrides, messageRef)
-    : null;
-  const messageReplaces = messageRef
-    ? findOverriddenByMessage(overridesSnapshot.overrides, messageRef)
-    : null;
+  const messageOverride =
+    messageRef && overridesSnapshot
+      ? findOverrideForMessage(overridesSnapshot.overrides, messageRef)
+      : null;
+  const messageReplaces =
+    messageRef && overridesSnapshot
+      ? findOverriddenByMessage(overridesSnapshot.overrides, messageRef)
+      : null;
   const isOverridden = messageOverride !== null;
   const getConfirmPayload = useAtomCommand(identityEnvironment.getConfirmPayload, {
     reportFailure: false,
@@ -1299,13 +1301,13 @@ function UserTimelineRow({
           records={copyRecords}
           signature={folded ? undefined : row.message.signature}
           isUserMessage={!folded && userMessage.attribution === null}
-          hasRoster={roster.keys.length > 0}
+          hasRoster={roster !== null && roster.keys.length > 0}
         />
       </div>
     </div>
   );
   const standingMark =
-    roster.keys.length > 0 && (!folded || expanded) ? (
+    roster !== null && roster.keys.length > 0 && (!folded || expanded) ? (
       <MessageStandingMark
         environmentId={ctx.activeThreadEnvironmentId}
         messageRef={messageRef}
@@ -1314,7 +1316,7 @@ function UserTimelineRow({
         createdAt={row.message.createdAt}
         signature={row.message.signature}
         clientSurface={row.message.clientSurface}
-        creationSource={row.projectedItem?.item.creationSource}
+        creationSource={row.message.creationSource}
         roster={roster}
         localCheck={localCheck}
         override={messageOverride}
@@ -1419,7 +1421,7 @@ function UserTimelineRow({
         )}
         {folded ? (
           <FoldedMessageHeader
-            icon={roster.keys.length > 0 ? BotIcon : MessagesSquareIcon}
+            icon={roster !== null && roster.keys.length > 0 ? BotIcon : MessagesSquareIcon}
             label={senderLabel}
             fitLabel={!senderTitle}
             summary={foldSummary}

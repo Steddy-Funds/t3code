@@ -9,13 +9,13 @@ import { part, plural, T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { newMessageId } from "~/lib/utils";
+import { identityEnvironment } from "~/state/identity";
 import {
-  identityEnvironment,
   openOverrideNotifyModal,
   pendingOverrideNotifyAtom,
   signDesktopStatement,
   type PendingOverrideNotify,
-} from "~/state/identity";
+} from "~/state/signedMessages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";

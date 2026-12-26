@@ -17,7 +17,7 @@ import {
   useEnvironmentRoster,
   useOffersSignedMessages,
   useSignedMessagesOnly,
-} from "~/state/identity";
+} from "~/state/signedMessages";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -83,6 +83,7 @@ export function useSigningComposerBannerItems(input: {
       blockerTitle = gt`This server only accepts signed messages. Set up a signing key to send.`;
     } else if (
       activeKey !== null &&
+      roster !== null &&
       roster.keys.length > 0 &&
       !findRosterKey(roster, activeKey.fingerprint)
     ) {

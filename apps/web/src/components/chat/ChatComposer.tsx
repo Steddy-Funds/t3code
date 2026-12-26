@@ -263,7 +263,7 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
-import { setComposerReplacingMessage, useComposerReplacingMessage } from "~/state/identity";
+import { setComposerReplacingMessage, useComposerReplacingMessage } from "~/state/signedMessages";
 import { RefreshCwIcon } from "lucide-react";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {

@@ -1154,6 +1154,7 @@ export const MailAnswersResponse = Schema.Struct({
       mailId: MailId,
       messages: Schema.Array(MailUserMessage),
       closing: Schema.NullOr(MailClosing),
+      summarized: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   notFound: Schema.Array(MailId),

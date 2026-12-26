@@ -418,9 +418,7 @@ export function MailTextCommentsProvider(props: {
     canComment && !sending ? writeRemove(ids) : false;
 
   const editorTarget = (draft: ActiveMobileTextEditor): MailTextTarget =>
-    draft.kind === "edit"
-      ? { seq: draft.comment.seq, file: draft.comment.on.file }
-      : draft.target;
+    draft.kind === "edit" ? { seq: draft.comment.seq, file: draft.comment.on.file } : draft.target;
 
   const editorAnchor = (draft: ActiveMobileTextEditor): MailTextAnchor =>
     draft.kind === "edit" ? draft.comment.on : draft.anchor;
@@ -432,7 +430,8 @@ export function MailTextCommentsProvider(props: {
     atLimit: comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
     sentText: (id) => sentMailCommentText(messages, id),
-    canSaveDraft: (draft) => !draft.isNew || canCommentOnMailTextTarget(messages, editorTarget(draft)),
+    canSaveDraft: (draft) =>
+      !draft.isNew || canCommentOnMailTextTarget(messages, editorTarget(draft)),
     save: (draft, trimmed, options) =>
       options.updateOnly
         ? writeUpdate(draft.id, trimmed)

@@ -1,16 +1,20 @@
 import {
   EnvironmentHttpApi,
+  managedCapabilityDenial,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
 } from "@t3tools/contracts";
 import { answerExchange } from "./PeerIdentitySync.ts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as Overrides from "../identity/Overrides.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
@@ -34,6 +38,8 @@ export const layer = HttpApiBuilder.group(
     const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
     const identityRoster = yield* IdentityRoster.IdentityRoster;
     const overrides = yield* Overrides.Overrides;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const disabled = managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments");
 
     const authenticatePeerLink = Effect.fn("environment.peerLink.authenticate")(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -92,8 +98,20 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "identitySync",
         Effect.fn("environment.peerLink.identitySync")(function* (args) {
-          yield* authenticatePeerLink();
-
+          if (disabled !== undefined)
+            return yield* new EnvironmentHttpForbiddenError({ message: disabled });
+          const { linkExpiresAt } = yield* authenticatePeerLink();
+          if (linkExpiresAt !== undefined) {
+            yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+              Effect.succeed(
+                HttpServerResponse.setHeader(
+                  response,
+                  McpInvocationContext.LINK_EXPIRES_AT_HEADER,
+                  DateTime.formatIso(linkExpiresAt),
+                ),
+              ),
+            );
+          }
           return yield* answerExchange(identityRoster, overrides, args.payload).pipe(
             Effect.tapError((error) =>
               Effect.logError("Identity exchange failed.", { code: error.code }),

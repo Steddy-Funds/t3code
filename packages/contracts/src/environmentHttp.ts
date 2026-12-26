@@ -1279,6 +1279,8 @@ export const PeerLinkIdentitySyncResponse = Schema.Struct({
   rosterEntries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
   overrides: Schema.Array(OverrideRecord).check(Schema.isMaxLength(500)),
   rejectedRosterHashes: Schema.optional(Schema.Array(Sha256Hex)),
+  rejectedOverrides: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  processedHashes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
 export type PeerLinkIdentitySyncResponse = typeof PeerLinkIdentitySyncResponse.Type;
 

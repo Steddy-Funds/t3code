@@ -9,6 +9,7 @@ import {
   MACHINE_PROCESS_SNAPSHOT_MAX_LIMIT,
   MachineBucketId,
   MachineClaimError,
+  MailId,
   MessageId,
   PLAIN_PIN_TAG_DEFINITION,
   ProjectId,
@@ -34,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { screenerChatOf } from "../../../mailbox/mailScreenerChat.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -643,6 +645,7 @@ const busyThread = ThreadId.make("thread:busy");
 const deletedThread = ThreadId.make("thread:deleted");
 const goneThread = ThreadId.make("thread:gone");
 const brokenThread = ThreadId.make("thread:broken");
+const screeningChat = screenerChatOf(MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11"));
 const peerClient = {
   sessionId: "session:laptop",
   label: "Laptop",
@@ -712,6 +715,7 @@ const machineReadHarness = (
               [deletedThread, usage],
               [goneThread, usage],
               [brokenThread, usage],
+              [screeningChat, usage],
             ]),
           ),
           read: (id) =>

@@ -328,7 +328,7 @@ describe("the user's words on a linked machine", () => {
             asked.push(input);
             return {
               found: "words",
-              passage: "Every door is blue.",
+              message: "Every door is blue.",
               threadTitle: "Doors",
               at: at("08:00:00"),
             };
@@ -370,8 +370,8 @@ describe("the user's words on a linked machine", () => {
         );
         const closing = returned?.closing;
         const policyAgentWords = closing?.outcome === "returned" ? closing.policyAgentWords : "";
-        assert.include(policyAgentWords, '"Every door is blue."');
-        assert.include(policyAgentWords, "environment-desk");
+        assert.include(policyAgentWords, "> Every door is blue.");
+        assert.match(policyAgentWords, /"environment-desk"\), says the linked machine "[^"]+":/);
         assert.deepStrictEqual(asked, [{ ...saidIn, words: "door is blue" }]);
 
         laptop.wire.state = "down";

@@ -1214,7 +1214,8 @@ export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
 
-const MAIL_USER_WORDS_MAX_CHARS = 4_000;
+export const MAIL_USER_WORDS_MAX_CHARS = 4_000;
+export const MAIL_USER_WORDS_TITLE_MAX_CHARS = 300;
 const THREAD_OR_MESSAGE_ID_MAX_CHARS = 1_000;
 
 export const MailUserWordsRequest = Schema.Struct({
@@ -1227,12 +1228,13 @@ export type MailUserWordsRequest = typeof MailUserWordsRequest.Type;
 export const MailUserWordsResponse = Schema.Union([
   Schema.Struct({
     found: Schema.Literal("words"),
-    passage: Schema.String,
-    threadTitle: Schema.String,
-    at: IsoDateTime,
-    inAnswerTo: Schema.optionalKey(Schema.String),
+    message: Schema.String.check(Schema.isMaxLength(MAIL_USER_WORDS_MAX_CHARS)),
+    threadTitle: Schema.String.check(Schema.isMaxLength(MAIL_USER_WORDS_TITLE_MAX_CHARS)),
+    at: MailInstant,
   }),
-  Schema.Struct({ found: Schema.Literals(["no_message", "not_the_users", "other_words"]) }),
+  Schema.Struct({
+    found: Schema.Literals(["no_message", "not_the_users", "other_words", "too_long"]),
+  }),
 ]);
 export type MailUserWordsResponse = typeof MailUserWordsResponse.Type;
 

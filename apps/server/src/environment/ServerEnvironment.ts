@@ -385,6 +385,7 @@ export const make = Effect.gen(function* () {
       linkClientPairing: true,
       linkPairingForLink: true,
       linkIdentitySync: true,
+      signedMessages: true,
       threadImport: true,
       runScopedThreadWait: true,
       mcpApprovalCodes: true,

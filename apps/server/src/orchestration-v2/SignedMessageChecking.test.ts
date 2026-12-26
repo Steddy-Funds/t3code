@@ -60,6 +60,7 @@ import * as Path from "effect/Path";
 import { createPendingAttachmentId } from "../attachmentStore.ts";
 import { sha256Hex } from "@t3tools/shared/signedText";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -91,7 +92,7 @@ const testEnvironmentDescriptor = {
   label: "Test",
   platform: { os: "linux" as const, arch: "x64" as const },
   serverVersion: "0.0.0",
-  capabilities: { repositoryIdentity: false },
+  capabilities: { repositoryIdentity: false, signedMessages: true },
 };
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTestBase = Layer.mergeAll(
@@ -1688,4 +1689,329 @@ it.effect(
       );
       assert.isTrue(skillPrompt.startsWith("$deploy @file\n\n[T3 Code: unsigned"));
     }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
+);
+
+it.effect(
+  "with signedMessages on and no key pinned, prompts, stored rows, and wire payloads stay unchanged",
+  () =>
+    Effect.gen(function* () {
+      const roster = yield* IdentityRoster.IdentityRoster;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId } = yield* seedRunningParentThread("empty-roster-no-change");
+
+      const currentRoster = yield* roster.current;
+      assert.isEmpty(currentRoster.keys);
+
+      const messageId = MessageId.make("msg:empty-roster-plain");
+      const text = "Check the status of staging.";
+      yield* send({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:empty-roster-plain"),
+        messageId,
+        threadId,
+        createdBy: "user",
+        creationSource: "web",
+        text,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      }).pipe(Effect.provide(ServerSettings.layerTest({ signedMessagesOnly: false })));
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const storedMessage = projection.messages.find((m) => m.id === messageId)!;
+      assert.isDefined(storedMessage);
+      assert.isUndefined(storedMessage.signature);
+      assert.strictEqual(storedMessage.text, text);
+
+      const wire = dedupeSnapshotBodies(projection);
+      const wireMessage = wire.messages.find((m) => m.id === messageId)!;
+      assert.isUndefined(wireMessage.signature);
+      assert.notProperty(wireMessage, "signature");
+      assert.deepEqual(restoreSnapshotBodies(wire), projection);
+
+      const promptWithIdentity = messageTextForProvider(storedMessage, {
+        reviewReplies: false,
+        identity: { keys: currentRoster.keys, overrides: [] },
+      });
+      const promptWithoutIdentity = messageTextForProvider(storedMessage, {
+        reviewReplies: false,
+      });
+      assert.strictEqual(promptWithIdentity, text);
+      assert.strictEqual(promptWithIdentity, promptWithoutIdentity);
+
+      const signedRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM signed_messages
+      `;
+      const rosterRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM identity_log
+      `;
+      const overrideRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM overrides
+      `;
+      assert.strictEqual(Number(signedRows[0]?.count ?? 0), 0);
+      assert.strictEqual(Number(rosterRows[0]?.count ?? 0), 0);
+      assert.strictEqual(Number(overrideRows[0]?.count ?? 0), 0);
+
+      const hostedMessageId = MessageId.make("msg:preview-page-comment");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:preview-page-comment"),
+        messageId: hostedMessageId,
+        threadId,
+        createdBy: "agent",
+        creationSource: "server",
+        text: "Looks good, ship it.",
+        notification: {
+          source: {
+            kind: "hosted_page",
+            site: "preview-site",
+            url: "https://preview-site.example/",
+          },
+          outcome: "updated",
+          summary: "Comment from preview page",
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const hostedStored = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        (m) => m.id === hostedMessageId,
+      )!;
+      assert.isUndefined(hostedStored.signature);
+      assert.strictEqual(hostedStored.createdBy, "agent");
+    }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
+);
+
+it.effect(
+  "thread.fork preserves inherited message signatures without replay/wrong_address and thread.merge_back keeps attribution honest",
+  () =>
+    Effect.gen(function* () {
+      const roster = yield* IdentityRoster.IdentityRoster;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const handoff = yield* ContextHandoffService.ContextHandoffServiceV2;
+      const signer = yield* key("alice");
+      yield* roster.pinFirst(signer);
+
+      const parentId = ThreadId.make("thread:fork-parent");
+      const now = yield* DateTime.now;
+      const toParent = {
+        environmentId: EnvironmentId.make("environment:test"),
+        threadId: parentId,
+      };
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:fork-parent"),
+        threadId: parentId,
+        projectId: ProjectId.make("project:test"),
+        title: "Fork parent",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.3-codex" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const parentMsgId = MessageId.make("msg:fork-parent-signed");
+      const parentSig = yield* signed(signer, { to: toParent, id: parentMsgId });
+      yield* send({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:fork-parent-signed"),
+        messageId: parentMsgId,
+        threadId: parentId,
+        createdBy: "user",
+        creationSource: "web",
+        text: signedWords,
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        signature: parentSig,
+      });
+      const parentBefore = yield* orchestrator.getThreadProjection(parentId);
+      const parentRun = parentBefore.runs[0]!;
+      const providerThreadId = ProviderThreadId.make("provider-thread:fork-parent");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("ev:parent-pt"),
+            type: "provider-thread.updated",
+            threadId: parentId,
+            occurredAt: now,
+            payload: {
+              id: providerThreadId,
+              appThreadId: parentId,
+              ownerNodeId: null,
+              driver,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerSessionId: null,
+              nativeThreadRef: { driver, nativeId: "native-parent", strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("ev:parent-run-done"),
+            type: "run.updated",
+            threadId: parentId,
+            runId: parentRun.id,
+            occurredAt: now,
+            payload: {
+              ...parentRun,
+              providerThreadId,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+            },
+          },
+        ],
+      });
+
+      const forkId = ThreadId.make("thread:fork-child");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("cmd:fork-child"),
+        sourceThreadId: parentId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId: parentRun.id },
+        title: "Fork child",
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const forkProjection = yield* orchestrator.getThreadProjection(forkId);
+      const inheritedItem = forkProjection.visibleTurnItems.find(
+        ({ item }) => item.type === "user_message" && item.messageId === parentMsgId,
+      );
+      assert.isDefined(inheritedItem);
+      assert.equal(inheritedItem?.item.type, "user_message");
+      if (inheritedItem?.item.type === "user_message") {
+        assert.deepEqual(inheritedItem.item.signature?.verdict, { is: "valid" });
+      }
+
+      const forkMsgId = MessageId.make("msg:fork-child-signed");
+      const toFork = { environmentId: EnvironmentId.make("environment:test"), threadId: forkId };
+      const forkSig = yield* signed(signer, {
+        to: toFork,
+        id: forkMsgId,
+        date: "2026-01-05T14:00:00.000Z",
+      });
+      yield* send({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:fork-child-signed"),
+        messageId: forkMsgId,
+        threadId: forkId,
+        createdBy: "user",
+        creationSource: "web",
+        text: signedWords,
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        signature: forkSig,
+      });
+      const forkAfterSend = yield* orchestrator.getThreadProjection(forkId);
+      const forkRun = forkAfterSend.runs[0]!;
+      const forkMsg = forkAfterSend.messages.find((m) => m.id === forkMsgId)!;
+      assert.deepEqual(forkMsg.signature?.verdict, { is: "valid" });
+
+      const forkProviderThreadId = ProviderThreadId.make("provider-thread:fork-child");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("ev:fork-pt"),
+            type: "provider-thread.updated",
+            threadId: forkId,
+            occurredAt: now,
+            payload: {
+              id: forkProviderThreadId,
+              appThreadId: forkId,
+              ownerNodeId: null,
+              driver,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerSessionId: null,
+              nativeThreadRef: { driver, nativeId: "native-fork", strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("ev:fork-run-done"),
+            type: "run.updated",
+            threadId: forkId,
+            runId: forkRun.id,
+            occurredAt: now,
+            payload: {
+              ...forkRun,
+              providerThreadId: forkProviderThreadId,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+            },
+          },
+        ],
+      });
+
+      yield* orchestrator.dispatch({
+        type: "thread.merge_back",
+        commandId: CommandId.make("cmd:merge-back"),
+        sourceThreadId: forkId,
+        targetThreadId: parentId,
+        sourcePoint: { type: "run", runId: forkRun.id },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+
+      const parentWithTransfer = yield* projections.getThreadRecords(parentId, [
+        "runs",
+        "contextTransfers",
+        "contextHandoffs",
+      ]);
+      const pendingMerge = parentWithTransfer.contextTransfers.find(
+        (t) => t.type === "merge_back" && t.status === "pending",
+      )!;
+      assert.isDefined(pendingMerge);
+      assert.strictEqual(pendingMerge.createdBy, "agent");
+
+      const forkDeltaItems = forkAfterSend.visibleTurnItems
+        .map(({ item }) => item)
+        .filter((item) => item.type === "user_message" && item.messageId === forkMsgId);
+      const prepared = yield* handoff.prepareForkDelta({
+        sourceThreadId: forkId,
+        targetThreadId: parentId,
+        targetRunId: parentRun.id,
+        transferId: pendingMerge.id,
+        fromProviderThreadIds: [forkProviderThreadId],
+        toProviderThreadId: providerThreadId,
+        fromProviderInstanceId: ProviderInstanceId.make("codex"),
+        toProviderInstanceId: ProviderInstanceId.make("codex"),
+        coveredRunOrdinals: { from: 1, to: 1 },
+        deltaItems: forkDeltaItems,
+        createdAt: now,
+      });
+      assert.isString(prepared.summaryText);
+      assert.include(prepared.summaryText!, "Merge-back context from forked conversation.");
+      assert.include(prepared.summaryText!, "signed by alice");
+      assert.notInclude(prepared.summaryText!.split("\n")[0]!, "signed by");
+      const historyLine = prepared.history?.messages.map((m) => m.text).join("\n") ?? "";
+      assert.include(historyLine, "signed by alice");
+    }).pipe(
+      Effect.provide(
+        Layer.fresh(ContextHandoffService.layer).pipe(
+          Layer.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer))),
+          Layer.provideMerge(PromptIdentity.layer),
+          Layer.provideMerge(layerTest),
+        ),
+      ),
+    ),
 );

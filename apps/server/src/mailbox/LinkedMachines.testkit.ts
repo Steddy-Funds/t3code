@@ -211,6 +211,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
       sql: Context.get(machine, SqlClient.SqlClient),
       links,
       settings,
+      roster: Context.get(machine, Identity.IdentityRoster.IdentityRoster),
       start,
       stateDir,
       attachmentsDir,

@@ -5,7 +5,7 @@ import {
   IdentityError,
   MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
-  OrchestrationV2ConversationMessage,
+  OrchestrationV2ConversationMessageJson,
   SignedStatement,
   ThreadId,
   type IdentityNotifyOverrideResult,
@@ -23,11 +23,13 @@ import {
   type QuotedSigner,
   type RosterKey,
 } from "@t3tools/contracts";
+import { compareIsoInstants, normalizeFingerprint } from "@t3tools/shared/signatureVerify";
 import { extractSignatureBody, sha256Hex } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -42,15 +44,21 @@ const MAX_NOTIFY_THREADS = 10;
 const MAX_PENDING_OVERRIDES = 2_000;
 const OVERRIDE_NOTIFY_MESSAGE_PREFIX = "message:override-notify:";
 const HOLDERS_BACKFILLED_META_KEY = "holders_backfilled";
-
-const ISO_DATE_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+const TRIGGERS_VERSION_META_KEY = "triggers_version";
+const CURRENT_TRIGGERS_VERSION = "2";
 
 const decodeStoredStatement = Schema.decodeUnknownEffect(Schema.fromJsonString(SignedStatement));
 const encodeStoredStatement = Schema.encodeEffect(Schema.fromJsonString(SignedStatement));
 const decodeStoredMessage = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessage),
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
 );
+
+type StoredOverrideStatus = "active" | "pending_key" | "unverified_target";
+
+export interface OverrideTargetSigner {
+  readonly person?: string | undefined;
+  readonly fingerprint?: string | undefined;
+}
 
 interface StoredOverrideRow {
   readonly sigHash: string;
@@ -69,7 +77,7 @@ interface StoredOverrideRow {
   readonly text: string;
   readonly statementJson: string;
   readonly armored: string;
-  readonly status: "active" | "pending_key";
+  readonly status: StoredOverrideStatus;
 }
 
 interface StoredOverrideEntry {
@@ -79,6 +87,7 @@ interface StoredOverrideEntry {
   readonly firstSeenAt: IsoDateTime;
   readonly signerFingerprint: string;
   readonly signerPerson: string | null;
+  readonly status: StoredOverrideStatus;
 }
 
 interface HolderRow {
@@ -89,79 +98,18 @@ interface HolderRow {
   readonly alreadyNotified: number;
 }
 
-function daysInMonth(year: number, month: number): number {
-  switch (month) {
-    case 2:
-      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
-    case 4:
-    case 6:
-    case 9:
-    case 11:
-      return 30;
-    default:
-      return 31;
-  }
-}
-
-function parseIsoDateNanoseconds(value: string): bigint | null {
-  const match = ISO_DATE_PATTERN.exec(value);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const fracRaw = match[7] ?? "";
-  const tzSign = match[9];
-  const tzHour = match[10] !== undefined ? Number(match[10]) : 0;
-  const tzMin = match[11] !== undefined ? Number(match[11]) : 0;
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59 ||
-    tzHour > 23 ||
-    tzMin > 59
-  ) {
-    return null;
-  }
-  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
-  const tzOffsetMs =
-    (tzHour * 60 + tzMin) * 60_000 * (tzSign === "-" ? 1 : tzSign === "+" ? -1 : 0);
-  const fracNs = BigInt(fracRaw.padEnd(9, "0"));
-  return BigInt(utcMs + tzOffsetMs) * 1_000_000n + fracNs;
-}
-
 function minIsoDate(a: IsoDateTime, b: IsoDateTime): IsoDateTime {
-  const aNs = parseIsoDateNanoseconds(a);
-  const bNs = parseIsoDateNanoseconds(b);
-  if (aNs === null || bNs === null) {
-    return a <= b ? a : b;
-  }
-  return aNs <= bNs ? a : b;
+  return compareIsoInstants(a, b) <= 0 ? a : b;
 }
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareIsoDates(a: IsoDateTime, b: IsoDateTime): number {
-  const aNs = parseIsoDateNanoseconds(a);
-  const bNs = parseIsoDateNanoseconds(b);
-  if (aNs !== null && bNs !== null) {
-    return aNs < bNs ? -1 : aNs > bNs ? 1 : 0;
-  }
-  return compareStrings(a, b);
-}
-
 function compareOverrideEntries(a: StoredOverrideEntry, b: StoredOverrideEntry): number {
-  const byEffective = compareIsoDates(a.record.at, b.record.at);
+  const byEffective = compareIsoInstants(a.record.at, b.record.at);
   if (byEffective !== 0) return byEffective;
-  const bySigned = compareIsoDates(a.signedAt, b.signedAt);
+  const bySigned = compareIsoInstants(a.signedAt, b.signedAt);
   if (bySigned !== 0) return bySigned;
   if (a.record.how !== b.record.how) {
     return a.record.how === "withdrawn" ? 1 : -1;
@@ -185,14 +133,28 @@ function refKey(ref: MessageRef): string {
   return `${ref.environmentId}\0${ref.threadId}\0${ref.messageId}`;
 }
 
-function normalizeFingerprint(fingerprint: string): string {
-  return fingerprint.trim().toUpperCase();
-}
-
 function findRosterKey(roster: IdentityRosterSnapshot, fingerprint: string): RosterKey | undefined {
   const normalized = normalizeFingerprint(fingerprint);
   if (normalized.length === 0) return undefined;
   return roster.keys.find((key) => normalizeFingerprint(key.fingerprint) === normalized);
+}
+
+function resolveTargetSignerPerson(
+  targetSigner: OverrideTargetSigner,
+  roster: IdentityRosterSnapshot,
+): string | null {
+  if (targetSigner.fingerprint !== undefined) {
+    const key = findRosterKey(roster, targetSigner.fingerprint);
+    if (key === undefined || key.role !== "person") return null;
+    if (targetSigner.person !== undefined && targetSigner.person !== key.person) {
+      return null;
+    }
+    return key.person;
+  }
+  if (targetSigner.person !== undefined) {
+    return targetSigner.person;
+  }
+  return null;
 }
 
 function rosterFingerprintTag(roster: IdentityRosterSnapshot): string {
@@ -239,6 +201,12 @@ function mapStorageError(operation: string) {
         });
 }
 
+function stripTargetUnchecked(record: OverrideRecord): OverrideRecord {
+  if (record.targetUnchecked === undefined) return record;
+  const { targetUnchecked: _, ...rest } = record;
+  return rest;
+}
+
 function buildOverrideNoticeText(
   entry: StoredOverrideEntry,
   signerName: string | undefined,
@@ -258,9 +226,13 @@ export class Overrides extends Context.Service<
     readonly record: (
       input: IdentityRecordOverrideInput,
     ) => Effect.Effect<OverrideRecord, IdentityError>;
-    readonly of: (ref: MessageRef) => Effect.Effect<OverrideRecord | null, IdentityError>;
+    readonly of: (
+      ref: MessageRef,
+      targetSigner?: OverrideTargetSigner,
+    ) => Effect.Effect<OverrideRecord | null, IdentityError>;
     readonly ofMany: (
       refs: ReadonlyArray<MessageRef>,
+      targetSigners?: ReadonlyArray<OverrideTargetSigner | undefined>,
     ) => Effect.Effect<ReadonlyArray<OverrideRecord>, IdentityError>;
     readonly holders: (
       ref: MessageRef,
@@ -302,9 +274,44 @@ const make = Effect.gen(function* () {
       text TEXT NOT NULL,
       statement_json TEXT NOT NULL,
       armored TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('active', 'pending_key'))
+      status TEXT NOT NULL CHECK (status IN ('active', 'pending_key', 'unverified_target'))
     )
   `;
+  const existingOverridesTable = yield* sql<{ readonly sql: string | null }>`
+    SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'overrides'
+  `;
+  const overridesDdl = existingOverridesTable[0]?.sql ?? "";
+  if (overridesDdl.length > 0 && !overridesDdl.includes("unverified_target")) {
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE overrides RENAME TO overrides_v1_tmp`;
+        yield* sql`
+          CREATE TABLE overrides (
+            sig_hash TEXT PRIMARY KEY,
+            target_environment_id TEXT NOT NULL,
+            target_thread_id TEXT NOT NULL,
+            target_message_id TEXT NOT NULL,
+            by_environment_id TEXT NOT NULL,
+            by_thread_id TEXT NOT NULL,
+            by_message_id TEXT NOT NULL,
+            how TEXT NOT NULL CHECK (how IN ('withdrawn', 'replaced')),
+            signed_at TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            effective_at TEXT NOT NULL,
+            signer_fingerprint TEXT NOT NULL,
+            signer_person TEXT,
+            text TEXT NOT NULL,
+            statement_json TEXT NOT NULL,
+            armored TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('active', 'pending_key', 'unverified_target'))
+          )
+        `;
+        yield* sql`INSERT INTO overrides SELECT * FROM overrides_v1_tmp`;
+        yield* sql`DROP TABLE overrides_v1_tmp`;
+      }),
+    );
+  }
+
   yield* sql`
     CREATE INDEX IF NOT EXISTS overrides_target_status_idx
     ON overrides (target_environment_id, target_thread_id, target_message_id, status)
@@ -383,79 +390,104 @@ const make = Effect.gen(function* () {
   const hasProjectionTables = projectionMessagesTable.length > 0;
 
   if (hasProjectionTables) {
-    yield* sql.unsafe(`
-      CREATE TRIGGER IF NOT EXISTS override_quote_holders_ai
-      AFTER INSERT ON orchestration_v2_projection_messages
-      WHEN NEW.payload_json LIKE '%"quote"%'
-        AND json_valid(NEW.payload_json)
-        AND json_type(NEW.payload_json, '$.context.records') = 'array'
-      BEGIN
-        INSERT OR IGNORE INTO override_quote_holders (
-          target_environment_id,
-          target_thread_id,
-          target_message_id,
-          holder_thread_id,
-          holder_message_id
-        )
-        SELECT
-          json_extract(rec.value, '$.quote.source.environmentId'),
-          json_extract(rec.value, '$.quote.source.threadId'),
-          json_extract(rec.value, '$.quote.source.messageId'),
-          NEW.thread_id,
-          NEW.message_id
-        FROM json_each(NEW.payload_json, '$.context.records') AS rec
-        WHERE json_extract(rec.value, '$.kind') = 'quote'
-          AND json_extract(rec.value, '$.quote.found') IN ('original', 'carried')
-          AND json_type(rec.value, '$.quote.source.environmentId') = 'text'
-          AND json_type(rec.value, '$.quote.source.threadId') = 'text'
-          AND json_type(rec.value, '$.quote.source.messageId') = 'text';
-      END
-    `);
+    const triggersVersionRows = yield* sql<{ readonly value: string }>`
+      SELECT value FROM overrides_meta WHERE key = ${TRIGGERS_VERSION_META_KEY}
+    `;
+    if (triggersVersionRows[0]?.value !== CURRENT_TRIGGERS_VERSION) {
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql.unsafe(`DROP TRIGGER IF EXISTS override_quote_holders_ai`);
+          yield* sql.unsafe(`DROP TRIGGER IF EXISTS override_quote_holders_au`);
+          yield* sql.unsafe(`DROP TRIGGER IF EXISTS override_quote_holders_ad`);
 
-    yield* sql.unsafe(`
-      CREATE TRIGGER IF NOT EXISTS override_quote_holders_au
-      AFTER UPDATE OF payload_json ON orchestration_v2_projection_messages
-      WHEN OLD.payload_json LIKE '%"quote"%' OR NEW.payload_json LIKE '%"quote"%'
-      BEGIN
-        DELETE FROM override_quote_holders WHERE holder_message_id = OLD.message_id;
-        INSERT OR IGNORE INTO override_quote_holders (
-          target_environment_id,
-          target_thread_id,
-          target_message_id,
-          holder_thread_id,
-          holder_message_id
-        )
-        SELECT
-          json_extract(rec.value, '$.quote.source.environmentId'),
-          json_extract(rec.value, '$.quote.source.threadId'),
-          json_extract(rec.value, '$.quote.source.messageId'),
-          NEW.thread_id,
-          NEW.message_id
-        FROM json_each(
-          CASE
-            WHEN json_valid(NEW.payload_json)
+          yield* sql.unsafe(`
+            CREATE TRIGGER override_quote_holders_ai
+            AFTER INSERT ON orchestration_v2_projection_messages
+            WHEN NEW.role = 'user'
+              AND NEW.payload_json LIKE '%"quote"%'
+              AND json_valid(NEW.payload_json)
               AND json_type(NEW.payload_json, '$.context.records') = 'array'
-            THEN NEW.payload_json
-            ELSE '{"context":{"records":[]}}'
-          END,
-          '$.context.records'
-        ) AS rec
-        WHERE json_extract(rec.value, '$.kind') = 'quote'
-          AND json_extract(rec.value, '$.quote.found') IN ('original', 'carried')
-          AND json_type(rec.value, '$.quote.source.environmentId') = 'text'
-          AND json_type(rec.value, '$.quote.source.threadId') = 'text'
-          AND json_type(rec.value, '$.quote.source.messageId') = 'text';
-      END
-    `);
+            BEGIN
+              INSERT OR IGNORE INTO override_quote_holders (
+                target_environment_id,
+                target_thread_id,
+                target_message_id,
+                holder_thread_id,
+                holder_message_id
+              )
+              SELECT
+                json_extract(rec.value, '$.quote.source.environmentId'),
+                json_extract(rec.value, '$.quote.source.threadId'),
+                json_extract(rec.value, '$.quote.source.messageId'),
+                NEW.thread_id,
+                NEW.message_id
+              FROM json_each(NEW.payload_json, '$.context.records') AS rec
+              WHERE json_extract(rec.value, '$.kind') = 'quote'
+                AND json_extract(rec.value, '$.quote.found') IN ('original', 'carried')
+                AND json_type(rec.value, '$.quote.source.environmentId') = 'text'
+                AND json_type(rec.value, '$.quote.source.threadId') = 'text'
+                AND json_type(rec.value, '$.quote.source.messageId') = 'text';
+            END
+          `);
 
-    yield* sql.unsafe(`
-      CREATE TRIGGER IF NOT EXISTS override_quote_holders_ad
-      AFTER DELETE ON orchestration_v2_projection_messages
-      WHEN OLD.payload_json LIKE '%"quote"%'
-      BEGIN
-        DELETE FROM override_quote_holders WHERE holder_message_id = OLD.message_id;
-      END
-    `);
+          yield* sql.unsafe(`
+            CREATE TRIGGER override_quote_holders_au
+            AFTER UPDATE OF role, payload_json ON orchestration_v2_projection_messages
+            WHEN (OLD.role = 'user' OR NEW.role = 'user')
+              AND (
+                (OLD.role = 'user' AND OLD.payload_json LIKE '%"quote"%')
+                OR (NEW.role = 'user' AND NEW.payload_json LIKE '%"quote"%')
+              )
+            BEGIN
+              DELETE FROM override_quote_holders WHERE holder_message_id = OLD.message_id;
+              INSERT OR IGNORE INTO override_quote_holders (
+                target_environment_id,
+                target_thread_id,
+                target_message_id,
+                holder_thread_id,
+                holder_message_id
+              )
+              SELECT
+                json_extract(rec.value, '$.quote.source.environmentId'),
+                json_extract(rec.value, '$.quote.source.threadId'),
+                json_extract(rec.value, '$.quote.source.messageId'),
+                NEW.thread_id,
+                NEW.message_id
+              FROM json_each(
+                CASE
+                  WHEN NEW.role = 'user'
+                    AND json_valid(NEW.payload_json)
+                    AND json_type(NEW.payload_json, '$.context.records') = 'array'
+                  THEN NEW.payload_json
+                  ELSE '{"context":{"records":[]}}'
+                END,
+                '$.context.records'
+              ) AS rec
+              WHERE json_extract(rec.value, '$.kind') = 'quote'
+                AND json_extract(rec.value, '$.quote.found') IN ('original', 'carried')
+                AND json_type(rec.value, '$.quote.source.environmentId') = 'text'
+                AND json_type(rec.value, '$.quote.source.threadId') = 'text'
+                AND json_type(rec.value, '$.quote.source.messageId') = 'text';
+            END
+          `);
+
+          yield* sql.unsafe(`
+            CREATE TRIGGER override_quote_holders_ad
+            AFTER DELETE ON orchestration_v2_projection_messages
+            WHEN OLD.role = 'user'
+              AND OLD.payload_json LIKE '%"quote"%'
+            BEGIN
+              DELETE FROM override_quote_holders WHERE holder_message_id = OLD.message_id;
+            END
+          `);
+
+          yield* sql`
+            INSERT OR REPLACE INTO overrides_meta (key, value)
+            VALUES (${TRIGGERS_VERSION_META_KEY}, ${CURRENT_TRIGGERS_VERSION})
+          `;
+        }),
+      );
+    }
 
     const backfilled = yield* sql<{ readonly value: string }>`
       SELECT value FROM overrides_meta WHERE key = ${HOLDERS_BACKFILLED_META_KEY}
@@ -479,7 +511,8 @@ const make = Effect.gen(function* () {
               m.message_id
             FROM orchestration_v2_projection_messages AS m,
               json_each(m.payload_json, '$.context.records') AS rec
-            WHERE m.payload_json LIKE '%"quote"%'
+            WHERE m.role = 'user'
+              AND m.payload_json LIKE '%"quote"%'
               AND json_valid(m.payload_json)
               AND json_type(m.payload_json, '$.context.records') = 'array'
               AND json_extract(rec.value, '$.kind') = 'quote'
@@ -525,6 +558,7 @@ const make = Effect.gen(function* () {
       firstSeenAt: row.firstSeenAt,
       signerFingerprint: row.signerFingerprint,
       signerPerson: row.signerPerson,
+      status: row.status,
       record: {
         target: {
           environmentId: row.targetEnvironmentId,
@@ -541,39 +575,57 @@ const make = Effect.gen(function* () {
         text: row.text,
         statement,
         armored: row.armored,
+        ...(row.status === "unverified_target" ? { targetUnchecked: true } : {}),
       },
     };
     return entry;
   });
 
-  const pickWinnersByTarget = (
+  const pickBestEntry = (
     entries: ReadonlyArray<StoredOverrideEntry>,
-  ): ReadonlyMap<string, StoredOverrideEntry> => {
-    const winners = new Map<string, StoredOverrideEntry>();
-    for (const entry of entries) {
-      const key = refKey(entry.record.target);
-      const current = winners.get(key);
-      if (current === undefined || compareOverrideEntries(current, entry) < 0) {
-        winners.set(key, entry);
+  ): StoredOverrideEntry | null => {
+    if (entries.length === 0) return null;
+    let best = entries[0]!;
+    for (let i = 1; i < entries.length; i += 1) {
+      const candidate = entries[i]!;
+      if (compareOverrideEntries(best, candidate) < 0) {
+        best = candidate;
       }
     }
-    return winners;
+    return best;
   };
 
-  const loadAllActiveWinners = Effect.fnUntraced(function* () {
+  const loadSnapshotRecords = Effect.fnUntraced(function* () {
     const rows = yield* sql<StoredOverrideRow>`
       SELECT ${overrideColumns}
       FROM overrides
-      WHERE status = 'active'
+      WHERE status IN ('active', 'unverified_target')
     `;
     const entries = yield* Effect.forEach(rows, decodeRow);
-    const winners = Array.from(pickWinnersByTarget(entries).values()).toSorted((a, b) =>
-      compareStrings(refKey(a.record.target), refKey(b.record.target)),
-    );
-    return winners.map((entry) => entry.record);
+    const winners = new Map<string, StoredOverrideEntry>();
+    for (const entry of entries) {
+      const bucketKey =
+        entry.status === "active"
+          ? `a\0${refKey(entry.record.target)}`
+          : `u\0${refKey(entry.record.target)}\0${entry.signerPerson ?? entry.signerFingerprint}`;
+      const current = winners.get(bucketKey);
+      if (current === undefined || compareOverrideEntries(current, entry) < 0) {
+        winners.set(bucketKey, entry);
+      }
+    }
+    const sorted = Array.from(winners.values()).toSorted((a, b) => {
+      const byTarget = compareStrings(refKey(a.record.target), refKey(b.record.target));
+      if (byTarget !== 0) return byTarget;
+      const byStatus = compareStrings(a.status, b.status);
+      if (byStatus !== 0) return byStatus;
+      const byPerson = compareStrings(a.signerPerson ?? "", b.signerPerson ?? "");
+      if (byPerson !== 0) return byPerson;
+      return compareStrings(a.sigHash, b.sigHash);
+    });
+    return sorted.map((entry) => entry.record);
   });
 
-  const loadWinningEntryForTarget = Effect.fnUntraced(function* (ref: MessageRef) {
+  const loadWinningActiveEntryForTarget = Effect.fnUntraced(function* (ref: MessageRef) {
     const rows = yield* sql<StoredOverrideRow>`
       SELECT ${overrideColumns}
       FROM overrides
@@ -584,37 +636,95 @@ const make = Effect.gen(function* () {
     `;
     if (rows.length === 0) return null;
     const entries = yield* Effect.forEach(rows, decodeRow);
-    let best = entries[0]!;
-    for (let i = 1; i < entries.length; i += 1) {
-      const candidate = entries[i]!;
-      if (compareOverrideEntries(best, candidate) < 0) {
-        best = candidate;
-      }
-    }
-    return best;
+    return pickBestEntry(entries);
   });
 
-  const loadEntryBySigHash = Effect.fnUntraced(function* (sigHash: string) {
+  const loadWinningEntryForTarget = Effect.fnUntraced(function* (
+    ref: MessageRef,
+    targetSigner?: OverrideTargetSigner,
+  ) {
+    if (
+      targetSigner === undefined ||
+      (targetSigner.person === undefined && targetSigner.fingerprint === undefined)
+    ) {
+      return yield* loadWinningActiveEntryForTarget(ref);
+    }
+
+    const roster = yield* rosterService.current;
+    const expectedPerson = resolveTargetSignerPerson(targetSigner, roster);
+    if (expectedPerson === null) return null;
+
     const rows = yield* sql<StoredOverrideRow>`
       SELECT ${overrideColumns}
       FROM overrides
-      WHERE sig_hash = ${sigHash} AND status = 'active'
+      WHERE target_environment_id = ${ref.environmentId}
+        AND target_thread_id = ${ref.threadId}
+        AND target_message_id = ${ref.messageId}
+        AND status IN ('active', 'unverified_target')
+        AND signer_person = ${expectedPerson}
+    `;
+    if (rows.length === 0) return null;
+    const entries = yield* Effect.forEach(rows, decodeRow);
+    const matching = entries.filter((entry) => {
+      const key = findRosterKey(roster, entry.signerFingerprint);
+      return key !== undefined && key.role === "person" && key.person === expectedPerson;
+    });
+    const best = pickBestEntry(matching);
+    if (best === null) return null;
+    return {
+      ...best,
+      record: stripTargetUnchecked(best.record),
+    };
+  });
+
+  const loadEntryBySigHash = Effect.fnUntraced(function* (
+    sigHash: string,
+    allowedStatuses: ReadonlyArray<StoredOverrideStatus> = ["active"],
+  ) {
+    const rows = yield* sql<StoredOverrideRow>`
+      SELECT ${overrideColumns}
+      FROM overrides
+      WHERE sig_hash = ${sigHash}
+        AND status IN ${sql.in(allowedStatuses)}
     `;
     const row = rows[0];
     if (row === undefined) return null;
     return yield* decodeRow(row);
   });
 
-  const initialWinners = yield* loadAllActiveWinners().pipe(
+  const unverifiedTargets = new Set<string>();
+  const initialUnverified = yield* sql<{
+    readonly targetEnvironmentId: EnvironmentId;
+    readonly targetThreadId: ThreadId;
+    readonly targetMessageId: MessageId;
+  }>`
+    SELECT DISTINCT
+      target_environment_id AS "targetEnvironmentId",
+      target_thread_id AS "targetThreadId",
+      target_message_id AS "targetMessageId"
+    FROM overrides
+    WHERE status = 'unverified_target'
+  `;
+  for (const row of initialUnverified) {
+    unverifiedTargets.add(
+      refKey({
+        environmentId: row.targetEnvironmentId,
+        threadId: row.targetThreadId,
+        messageId: row.targetMessageId,
+      }),
+    );
+  }
+
+  const initialRecords = yield* loadSnapshotRecords().pipe(
     Effect.mapError(mapStorageError("Overrides.init")),
   );
   const snapshotRef = yield* SubscriptionRef.make<IdentityOverridesSnapshot>({
-    overrides: initialWinners,
+    overrides: initialRecords,
   });
 
   const publishSnapshot = Effect.fnUntraced(function* () {
-    const winners = yield* loadAllActiveWinners();
-    yield* SubscriptionRef.set(snapshotRef, { overrides: winners });
+    const records = yield* loadSnapshotRecords();
+    yield* SubscriptionRef.set(snapshotRef, { overrides: records });
   });
 
   const verifyTargetOwnership = Effect.fnUntraced(function* (
@@ -625,12 +735,12 @@ const make = Effect.gen(function* () {
     if (!hasProjectionTables) {
       if (target.environmentId === localEnvironmentId) {
         return {
-          ok: false as const,
+          status: "rejected" as const,
           code: "not_found" as const,
           message: "Target message was not found on this server.",
         };
       }
-      return { ok: true as const };
+      return { status: "unverified" as const };
     }
 
     if (target.environmentId === localEnvironmentId) {
@@ -646,7 +756,7 @@ const make = Effect.gen(function* () {
       const row = rows[0];
       if (row === undefined) {
         return {
-          ok: false as const,
+          status: "rejected" as const,
           code: "not_found" as const,
           message: "Target message was not found on this server.",
         };
@@ -654,14 +764,14 @@ const make = Effect.gen(function* () {
       const message = yield* decodeStoredMessage(row.payloadJson);
       if (message.role !== "user" || message.signature === undefined) {
         return {
-          ok: false as const,
+          status: "rejected" as const,
           code: "permission_denied" as const,
           message: "Only a signed message written by the same person can be taken back.",
         };
       }
       if (message.signature.verdict.is !== "valid") {
         return {
-          ok: false as const,
+          status: "rejected" as const,
           code: "permission_denied" as const,
           message: "Target message does not carry a valid signature.",
         };
@@ -673,12 +783,12 @@ const make = Effect.gen(function* () {
         targetKey.person !== signerKey.person
       ) {
         return {
-          ok: false as const,
+          status: "rejected" as const,
           code: "permission_denied" as const,
           message: "Only a key of the same person can take back this message.",
         };
       }
-      return { ok: true as const };
+      return { status: "verified" as const };
     }
 
     const quotedRows = yield* sql<{ readonly payloadJson: string }>`
@@ -686,43 +796,45 @@ const make = Effect.gen(function* () {
       FROM override_quote_holders AS h
       INNER JOIN orchestration_v2_projection_messages AS m
         ON m.message_id = h.holder_message_id
+      INNER JOIN orchestration_v2_projection_threads AS t
+        ON t.thread_id = m.thread_id
       WHERE h.target_environment_id = ${target.environmentId}
         AND h.target_thread_id = ${target.threadId}
         AND h.target_message_id = ${target.messageId}
-      LIMIT 1
+        AND t.deleted_at IS NULL
+      LIMIT 50
     `;
-    const quotedRow = quotedRows[0];
-    if (quotedRow === undefined) return { ok: true as const };
-
-    const holderMessage = yield* decodeStoredMessage(quotedRow.payloadJson).pipe(
-      Effect.orElseSucceed(() => null),
-    );
-    const matchingQuote = holderMessage?.context?.records.find(
-      (record): record is QuoteContextRecord =>
-        record.kind === "quote" &&
-        "quote" in record &&
-        record.quote !== undefined &&
-        record.quote.found !== "not_found" &&
-        sameMessageRef(record.quote.source, target),
-    );
-    const quoteSig =
-      matchingQuote?.quote !== undefined && matchingQuote.quote.found !== "not_found"
-        ? matchingQuote.quote.signature
-        : undefined;
-    if (quoteSig !== undefined && quoteSig.verdict.is === "valid") {
-      const targetKey = findRosterKey(roster, quoteSig.fingerprint);
-      if (
-        targetKey !== undefined &&
-        (targetKey.role !== "person" || targetKey.person !== signerKey.person)
-      ) {
-        return {
-          ok: false as const,
-          code: "permission_denied" as const,
-          message: "Only a key of the same person can take back this message.",
-        };
+    let sawVerifiedMatch = false;
+    for (const quotedRow of quotedRows) {
+      const holderMessage = yield* decodeStoredMessage(quotedRow.payloadJson).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (holderMessage === null) continue;
+      for (const record of holderMessage.context?.records ?? []) {
+        if (
+          record.kind !== "quote" ||
+          !("quote" in record) ||
+          record.quote === undefined ||
+          record.quote.found === "not_found" ||
+          !sameMessageRef(record.quote.source, target)
+        ) {
+          continue;
+        }
+        const quoteSig = record.quote.signature;
+        if (quoteSig === undefined || quoteSig.verdict.is !== "valid") continue;
+        const targetKey = findRosterKey(roster, quoteSig.fingerprint);
+        if (targetKey === undefined) continue;
+        if (targetKey.role !== "person" || targetKey.person !== signerKey.person) {
+          return {
+            status: "rejected" as const,
+            code: "permission_denied" as const,
+            message: "Only a key of the same person can take back this message.",
+          };
+        }
+        sawVerifiedMatch = true;
       }
     }
-    return { ok: true as const };
+    return sawVerifiedMatch ? { status: "verified" as const } : { status: "unverified" as const };
   });
 
   const validateCandidate = Effect.fnUntraced(function* (
@@ -754,7 +866,7 @@ const make = Effect.gen(function* () {
         message: "A message cannot override itself.",
       };
     }
-    if (parseIsoDateNanoseconds(input.statement.date) === null) {
+    if (Option.isNone(DateTime.make(input.statement.date))) {
       return {
         status: "rejected" as const,
         code: "invalid_input" as const,
@@ -828,7 +940,7 @@ const make = Effect.gen(function* () {
     }
 
     const ownership = yield* verifyTargetOwnership(target, signerKey, roster);
-    if (!ownership.ok) {
+    if (ownership.status === "rejected") {
       return {
         status: "rejected" as const,
         code: ownership.code,
@@ -837,7 +949,8 @@ const make = Effect.gen(function* () {
     }
 
     return {
-      status: "valid" as const,
+      status:
+        ownership.status === "verified" ? ("active" as const) : ("unverified_target" as const),
       sigHash,
       target,
       by,
@@ -845,6 +958,83 @@ const make = Effect.gen(function* () {
       signerKey,
       fingerprint: normalizeFingerprint(signerKey.fingerprint),
     };
+  });
+
+  const recheckUnverifiedTargets = Effect.fnUntraced(function* (
+    roster: IdentityRosterSnapshot,
+    target?: MessageRef,
+  ) {
+    const rows =
+      target === undefined
+        ? yield* sql<StoredOverrideRow>`
+            SELECT ${overrideColumns}
+            FROM overrides
+            WHERE status = 'unverified_target'
+          `
+        : yield* sql<StoredOverrideRow>`
+            SELECT ${overrideColumns}
+            FROM overrides
+            WHERE status = 'unverified_target'
+              AND target_environment_id = ${target.environmentId}
+              AND target_thread_id = ${target.threadId}
+              AND target_message_id = ${target.messageId}
+          `;
+    if (rows.length === 0) {
+      if (target !== undefined) unverifiedTargets.delete(refKey(target));
+      return false;
+    }
+
+    let changed = false;
+    const stillUnverifiedTargets = new Set<string>();
+    const checkedTargetKeys = new Set<string>();
+
+    for (const row of rows) {
+      const rowTarget: MessageRef = {
+        environmentId: row.targetEnvironmentId,
+        threadId: row.targetThreadId,
+        messageId: row.targetMessageId,
+      };
+      const key = refKey(rowTarget);
+      checkedTargetKeys.add(key);
+
+      const signerKey = findRosterKey(roster, row.signerFingerprint);
+      if (signerKey === undefined || signerKey.role !== "person") {
+        yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
+        changed = true;
+        continue;
+      }
+
+      const ownership = yield* verifyTargetOwnership(rowTarget, signerKey, roster);
+      if (ownership.status === "rejected") {
+        yield* sql`DELETE FROM overrides WHERE sig_hash = ${row.sigHash}`;
+        changed = true;
+        continue;
+      }
+      if (ownership.status === "verified") {
+        yield* sql`
+          UPDATE overrides
+          SET status = 'active',
+            signer_person = ${signerKey.person}
+          WHERE sig_hash = ${row.sigHash} AND status = 'unverified_target'
+        `;
+        changed = true;
+        continue;
+      }
+      stillUnverifiedTargets.add(key);
+    }
+
+    for (const key of checkedTargetKeys) {
+      if (stillUnverifiedTargets.has(key)) {
+        unverifiedTargets.add(key);
+      } else {
+        unverifiedTargets.delete(key);
+      }
+    }
+
+    if (changed) {
+      yield* publishSnapshot();
+    }
+    return changed;
   });
 
   let lastPendingRosterTag = "";
@@ -857,7 +1047,6 @@ const make = Effect.gen(function* () {
       WHERE status = 'pending_key'
     `;
     lastPendingRosterTag = tag;
-    if (pendingRows.length === 0) return false;
 
     let changed = false;
     for (const row of pendingRows) {
@@ -877,28 +1066,39 @@ const make = Effect.gen(function* () {
       }
       yield* sql`
         UPDATE overrides
-        SET status = 'active',
+        SET status = ${outcome.status},
           signer_fingerprint = ${outcome.fingerprint},
           signer_person = ${outcome.signerKey.person}
         WHERE sig_hash = ${row.sigHash} AND status = 'pending_key'
       `;
+      if (outcome.status === "unverified_target") {
+        unverifiedTargets.add(refKey(outcome.target));
+      }
       changed = true;
     }
 
-    if (changed) {
+    const unverifiedChanged = yield* recheckUnverifiedTargets(roster);
+    if (changed && !unverifiedChanged) {
       yield* publishSnapshot();
     }
-    return changed;
+    return changed || unverifiedChanged;
   });
 
-  const ensurePendingRechecked = Effect.fnUntraced(function* () {
+  const ensurePendingRechecked = Effect.fnUntraced(function* (target?: MessageRef) {
     const pendingCount = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count FROM overrides WHERE status = 'pending_key'
     `;
-    if ((pendingCount[0]?.count ?? 0) === 0) return;
-    const roster = yield* rosterService.current;
-    if (rosterFingerprintTag(roster) === lastPendingRosterTag) return;
-    yield* recheckPendingWithRoster(roster);
+    let roster: IdentityRosterSnapshot | undefined;
+    if ((pendingCount[0]?.count ?? 0) > 0) {
+      roster = yield* rosterService.current;
+      if (rosterFingerprintTag(roster) !== lastPendingRosterTag) {
+        yield* recheckPendingWithRoster(roster);
+      }
+    }
+    if (target !== undefined && unverifiedTargets.has(refKey(target))) {
+      const currentRoster = roster ?? (yield* rosterService.current);
+      yield* recheckUnverifiedTargets(currentRoster, target);
+    }
   });
 
   const buildOverrideQuoteRecord = Effect.fnUntraced(function* (
@@ -1017,6 +1217,79 @@ const make = Effect.gen(function* () {
     waitingThreads.add(row.threadId);
   }
 
+  const recoverClaimingNotices = Effect.fn("Overrides.recoverClaimingNotices")(function* () {
+    const claimingRows = yield* sql<{
+      readonly overrideSigHash: string;
+      readonly threadId: ThreadId;
+      readonly commandId: CommandId;
+      readonly messageId: MessageId;
+    }>`
+      SELECT
+        override_sig_hash AS "overrideSigHash",
+        thread_id AS "threadId",
+        command_id AS "commandId",
+        message_id AS "messageId"
+      FROM override_notifications
+      WHERE state = 'claiming'
+      ORDER BY created_at ASC, override_sig_hash ASC
+    `;
+    for (const row of claimingRows) {
+      const entry = yield* loadEntryBySigHash(row.overrideSigHash, ["active"]);
+      if (entry === null) {
+        yield* sql`
+          DELETE FROM override_notifications
+          WHERE override_sig_hash = ${row.overrideSigHash}
+            AND thread_id = ${row.threadId}
+            AND state = 'claiming'
+        `;
+        continue;
+      }
+
+      const shell = yield* orchestrator
+        .getThreadShell(row.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell === null || shell.deletedAt !== null) {
+        yield* sql`
+          DELETE FROM override_notifications
+          WHERE override_sig_hash = ${row.overrideSigHash}
+            AND thread_id = ${row.threadId}
+            AND state = 'claiming'
+        `;
+        continue;
+      }
+      if (shell.archivedAt !== null) {
+        yield* sql`
+          UPDATE override_notifications
+          SET state = 'waiting_next_turn'
+          WHERE override_sig_hash = ${row.overrideSigHash}
+            AND thread_id = ${row.threadId}
+            AND state = 'claiming'
+        `;
+        waitingThreads.add(row.threadId);
+        continue;
+      }
+
+      const dispatched = yield* dispatchOverrideNotice(
+        entry,
+        row.threadId,
+        row.commandId,
+        row.messageId,
+      ).pipe(Effect.result);
+      if (dispatched._tag === "Success") {
+        const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* sql`
+          UPDATE override_notifications
+          SET state = 'dispatched', dispatched_at = ${dispatchedAt}
+          WHERE override_sig_hash = ${row.overrideSigHash}
+            AND thread_id = ${row.threadId}
+            AND state = 'claiming'
+        `;
+      }
+    }
+  });
+
+  yield* recoverClaimingNotices().pipe(Effect.ignoreCause({ log: true }));
+
   const flushWaitingNoticesForThread = Effect.fn("Overrides.flushWaitingNoticesForThread")(
     function* (threadId: ThreadId) {
       const shell = yield* orchestrator
@@ -1051,10 +1324,9 @@ const make = Effect.gen(function* () {
       }
 
       for (const row of rows) {
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
         const claimed = yield* sql<{ readonly overrideSigHash: string }>`
           UPDATE override_notifications
-          SET state = 'dispatched', dispatched_at = ${nowIso}
+          SET state = 'claiming'
           WHERE override_sig_hash = ${row.overrideSigHash}
             AND thread_id = ${threadId}
             AND state = 'waiting_next_turn'
@@ -1062,8 +1334,16 @@ const make = Effect.gen(function* () {
         `;
         if (claimed.length === 0) continue;
 
-        const entry = yield* loadEntryBySigHash(row.overrideSigHash);
-        if (entry === null) continue;
+        const entry = yield* loadEntryBySigHash(row.overrideSigHash, ["active"]);
+        if (entry === null) {
+          yield* sql`
+            DELETE FROM override_notifications
+            WHERE override_sig_hash = ${row.overrideSigHash}
+              AND thread_id = ${threadId}
+              AND state = 'claiming'
+          `;
+          continue;
+        }
 
         const dispatched = yield* dispatchOverrideNotice(
           entry,
@@ -1071,13 +1351,22 @@ const make = Effect.gen(function* () {
           row.commandId,
           row.messageId,
         ).pipe(Effect.result);
-        if (dispatched._tag === "Failure") {
+        if (dispatched._tag === "Success") {
+          const dispatchedAt = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`
+            UPDATE override_notifications
+            SET state = 'dispatched', dispatched_at = ${dispatchedAt}
+            WHERE override_sig_hash = ${row.overrideSigHash}
+              AND thread_id = ${threadId}
+              AND state = 'claiming'
+          `;
+        } else {
           yield* sql`
             UPDATE override_notifications
             SET state = 'waiting_next_turn', dispatched_at = NULL
             WHERE override_sig_hash = ${row.overrideSigHash}
               AND thread_id = ${threadId}
-              AND state = 'dispatched'
+              AND state = 'claiming'
           `;
         }
       }
@@ -1103,6 +1392,35 @@ const make = Effect.gen(function* () {
 
   yield* orchestrator.streamDomainEvents.pipe(
     Stream.runForEach((event) => {
+      if (event.type === "message.updated" && unverifiedTargets.size > 0) {
+        const matchingTargets: MessageRef[] = [];
+        for (const record of event.payload.context?.records ?? []) {
+          if (
+            record.kind === "quote" &&
+            "quote" in record &&
+            record.quote !== undefined &&
+            record.quote.found !== "not_found" &&
+            unverifiedTargets.has(refKey(record.quote.source))
+          ) {
+            matchingTargets.push(record.quote.source);
+          }
+        }
+        if (matchingTargets.length > 0) {
+          return rosterService.current.pipe(
+            Effect.flatMap((roster) =>
+              Effect.forEach(
+                matchingTargets,
+                (target) => recheckUnverifiedTargets(roster, target),
+                {
+                  discard: true,
+                },
+              ),
+            ),
+            Effect.ignoreCause({ log: true }),
+          );
+        }
+      }
+
       if (waitingThreads.size === 0 || !waitingThreads.has(event.threadId)) {
         return Effect.void;
       }
@@ -1186,18 +1504,26 @@ const make = Effect.gen(function* () {
           ${input.text},
           ${statementJson},
           ${input.armored},
-          'active'
+          ${result.status}
         )
         ON CONFLICT (sig_hash) DO UPDATE SET
-          status = 'active',
+          status = CASE
+            WHEN overrides.status = 'active' THEN 'active'
+            ELSE excluded.status
+          END,
           signer_fingerprint = excluded.signer_fingerprint,
           signer_person = excluded.signer_person
-        WHERE overrides.status = 'pending_key'
+        WHERE overrides.status IN ('pending_key', 'unverified_target')
       `.pipe(Effect.mapError(mapStorageError("Overrides.record")));
 
-      const stored = yield* loadEntryBySigHash(result.sigHash).pipe(
-        Effect.mapError(mapStorageError("Overrides.record")),
-      );
+      if (result.status === "unverified_target") {
+        unverifiedTargets.add(refKey(result.target));
+      }
+
+      const stored = yield* loadEntryBySigHash(result.sigHash, [
+        "active",
+        "unverified_target",
+      ]).pipe(Effect.mapError(mapStorageError("Overrides.record")));
       if (stored === null) {
         return yield* new IdentityError({
           code: "storage_error",
@@ -1209,29 +1535,36 @@ const make = Effect.gen(function* () {
     }),
 
     of: Effect.fn("Overrides.of")(
-      function* (ref: MessageRef) {
-        yield* ensurePendingRechecked();
-        const entry = yield* loadWinningEntryForTarget(ref);
+      function* (ref: MessageRef, targetSigner?: OverrideTargetSigner) {
+        yield* ensurePendingRechecked(ref);
+        const entry = yield* loadWinningEntryForTarget(ref, targetSigner);
         return entry?.record ?? null;
       },
       Effect.mapError(mapStorageError("Overrides.of")),
     ),
 
     ofMany: Effect.fn("Overrides.ofMany")(
-      function* (refs: ReadonlyArray<MessageRef>) {
+      function* (
+        refs: ReadonlyArray<MessageRef>,
+        targetSigners?: ReadonlyArray<OverrideTargetSigner | undefined>,
+      ) {
         if (refs.length === 0) return [];
-        yield* ensurePendingRechecked();
-        const uniqueRefs: MessageRef[] = [];
+        const uniqueItems: Array<{
+          readonly ref: MessageRef;
+          readonly targetSigner: OverrideTargetSigner | undefined;
+        }> = [];
         const seen = new Set<string>();
-        for (const ref of refs) {
+        for (let i = 0; i < refs.length; i += 1) {
+          const ref = refs[i]!;
           const key = refKey(ref);
           if (seen.has(key)) continue;
           seen.add(key);
-          uniqueRefs.push(ref);
+          uniqueItems.push({ ref, targetSigner: targetSigners?.[i] });
         }
         const results: OverrideRecord[] = [];
-        for (const ref of uniqueRefs) {
-          const entry = yield* loadWinningEntryForTarget(ref);
+        for (const item of uniqueItems) {
+          yield* ensurePendingRechecked(item.ref);
+          const entry = yield* loadWinningEntryForTarget(item.ref, item.targetSigner);
           if (entry !== null) {
             results.push(entry.record);
           }
@@ -1244,62 +1577,62 @@ const make = Effect.gen(function* () {
     holders: Effect.fn("Overrides.holders")(
       function* (ref: MessageRef) {
         if (!hasProjectionTables) return [];
-        yield* ensurePendingRechecked();
-        const winner = yield* loadWinningEntryForTarget(ref);
+        yield* ensurePendingRechecked(ref);
+        const winner = yield* loadWinningActiveEntryForTarget(ref);
         const activeStatuses = ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES;
         const rows = yield* sql<HolderRow>`
-        SELECT
-          t.thread_id AS "threadId",
-          t.title AS "title",
-          CASE
-            WHEN t.archived_at IS NOT NULL THEN 0
-            WHEN EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runs AS r
-              WHERE r.thread_id = t.thread_id
-                AND r.status IN ${sql.in(activeStatuses)}
-            ) OR EXISTS (
-              SELECT 1 FROM orchestration_v2_projection_runtime_requests AS rr
-              WHERE rr.thread_id = t.thread_id
-                AND rr.status = 'pending'
-            ) THEN 1
-            ELSE 0
-          END AS "active",
-          CASE
-            WHEN t.archived_at IS NOT NULL
-              OR (
-                json_valid(t.payload_json)
-                AND (
-                  json_extract(t.payload_json, '$.settledOverride') = 'settled'
-                  OR json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+          SELECT
+            t.thread_id AS "threadId",
+            t.title AS "title",
+            CASE
+              WHEN t.archived_at IS NOT NULL THEN 0
+              WHEN EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs AS r
+                WHERE r.thread_id = t.thread_id
+                  AND r.status IN ${sql.in(activeStatuses)}
+              ) OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runtime_requests AS rr
+                WHERE rr.thread_id = t.thread_id
+                  AND rr.status = 'pending'
+              ) THEN 1
+              ELSE 0
+            END AS "active",
+            CASE
+              WHEN t.archived_at IS NOT NULL
+                OR (
+                  json_valid(t.payload_json)
+                  AND (
+                    json_extract(t.payload_json, '$.settledOverride') = 'settled'
+                    OR json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+                  )
                 )
-              )
-            THEN 1
-            ELSE 0
-          END AS "settled",
-          CASE
-            WHEN ${winner?.sigHash ?? null} IS NOT NULL AND EXISTS (
-              SELECT 1 FROM override_notifications AS n
-              WHERE n.override_sig_hash = ${winner?.sigHash ?? ""}
-                AND n.thread_id = t.thread_id
-            ) THEN 1
-            ELSE 0
-          END AS "alreadyNotified"
-        FROM (
-          SELECT DISTINCT holder_thread_id
-          FROM override_quote_holders
-          WHERE target_environment_id = ${ref.environmentId}
-            AND target_thread_id = ${ref.threadId}
-            AND target_message_id = ${ref.messageId}
-        ) AS h
-        INNER JOIN orchestration_v2_projection_threads AS t
-          ON t.thread_id = h.holder_thread_id
-        WHERE t.deleted_at IS NULL
-        ORDER BY
-          "active" DESC,
-          "settled" ASC,
-          t.updated_at DESC,
-          t.thread_id ASC
-      `;
+              THEN 1
+              ELSE 0
+            END AS "settled",
+            CASE
+              WHEN ${winner?.sigHash ?? null} IS NOT NULL AND EXISTS (
+                SELECT 1 FROM override_notifications AS n
+                WHERE n.override_sig_hash = ${winner?.sigHash ?? ""}
+                  AND n.thread_id = t.thread_id
+              ) THEN 1
+              ELSE 0
+            END AS "alreadyNotified"
+          FROM (
+            SELECT DISTINCT holder_thread_id
+            FROM override_quote_holders
+            WHERE target_environment_id = ${ref.environmentId}
+              AND target_thread_id = ${ref.threadId}
+              AND target_message_id = ${ref.messageId}
+          ) AS h
+          INNER JOIN orchestration_v2_projection_threads AS t
+            ON t.thread_id = h.holder_thread_id
+          WHERE t.deleted_at IS NULL
+          ORDER BY
+            "active" DESC,
+            "settled" ASC,
+            t.updated_at DESC,
+            t.thread_id ASC
+        `;
 
         return rows.map((row): OverrideHolder => ({
           environmentId: localEnvironmentId,
@@ -1323,8 +1656,8 @@ const make = Effect.gen(function* () {
           message: `At most ${MAX_NOTIFY_THREADS} threads can be notified per call.`,
         });
       }
-      yield* ensurePendingRechecked().pipe(Effect.mapError(mapStorageError("Overrides.notify")));
-      const winner = yield* loadWinningEntryForTarget(ref).pipe(
+      yield* ensurePendingRechecked(ref).pipe(Effect.mapError(mapStorageError("Overrides.notify")));
+      const winner = yield* loadWinningActiveEntryForTarget(ref).pipe(
         Effect.mapError(mapStorageError("Overrides.notify")),
       );
       if (winner === null) {
@@ -1334,12 +1667,30 @@ const make = Effect.gen(function* () {
         });
       }
 
+      const holderRows =
+        hasProjectionTables && threadIds.length > 0
+          ? yield* sql<{ readonly threadId: ThreadId }>`
+              SELECT DISTINCT holder_thread_id AS "threadId"
+              FROM override_quote_holders
+              WHERE target_environment_id = ${ref.environmentId}
+                AND target_thread_id = ${ref.threadId}
+                AND target_message_id = ${ref.messageId}
+                AND holder_thread_id IN ${sql.in(threadIds)}
+            `.pipe(Effect.mapError(mapStorageError("Overrides.notify")))
+          : [];
+      const holderThreadIds = new Set(holderRows.map((row) => row.threadId));
+
       const notified: ThreadId[] = [];
       const alreadyNotified: ThreadId[] = [];
       const skipped: ThreadId[] = [];
       const shortHash = winner.sigHash.slice(0, 24);
 
       for (const threadId of threadIds) {
+        if (!holderThreadIds.has(threadId)) {
+          skipped.push(threadId);
+          continue;
+        }
+
         const shell = yield* orchestrator
           .getThreadShell(threadId)
           .pipe(Effect.mapError(mapStorageError("Overrides.notify")));
@@ -1579,15 +1930,23 @@ const make = Effect.gen(function* () {
             ${incoming.text},
             ${statementJson},
             ${incoming.armored},
-            'active'
+            ${result.status}
           )
           ON CONFLICT (sig_hash) DO UPDATE SET
-            status = 'active',
+            status = CASE
+              WHEN overrides.status = 'active' THEN 'active'
+              ELSE excluded.status
+            END,
             signer_fingerprint = excluded.signer_fingerprint,
             signer_person = excluded.signer_person
           WHERE overrides.status = 'pending_key'
+            OR (overrides.status = 'unverified_target' AND excluded.status = 'active')
           RETURNING sig_hash AS "sigHash"
         `.pipe(Effect.mapError(mapStorageError("Overrides.sync")));
+
+        if (result.status === "unverified_target") {
+          unverifiedTargets.add(refKey(result.target));
+        }
 
         if (inserted.length > 0) {
           added += 1;

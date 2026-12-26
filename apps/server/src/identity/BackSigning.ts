@@ -2,7 +2,8 @@ import {
   CommandId,
   IdentityError,
   MessageId,
-  OrchestrationV2ConversationMessage,
+  OrchestrationV2ConversationMessageJson,
+  type OrchestrationV2ConversationMessage,
   type IdentityConfirmMessageInput,
   type IdentityConfirmMessageResult,
   type IdentityConfirmPayloadInput,
@@ -17,12 +18,14 @@ import {
   type UnsignedMessagesPage,
 } from "@t3tools/contracts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { compareIsoInstants, normalizeFingerprint } from "@t3tools/shared/signatureVerify";
 import { computeContextSha256, extractSignatureBody, sha256Hex } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -36,11 +39,8 @@ import * as SignatureCheck from "./SignatureCheck.ts";
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 100;
 
-const ISO_DATE_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-
 const decodeStoredMessage = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessage),
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
 );
 
 const ESCAPED_BOOTSTRAP_PROMPT = ATTACHMENT_ONLY_BOOTSTRAP_PROMPT.replaceAll("'", "''");
@@ -64,6 +64,7 @@ function unsignedMessageWhereSql(alias = ""): string {
     `json_extract(${payload}, '$.linkedSender') IS NULL`,
     `json_extract(${payload}, '$.context.guest') IS NULL`,
     `COALESCE(json_extract(${payload}, '$.context.typedLength'), -1) != 0`,
+    `COALESCE(json_extract(${payload}, '$.context.editedByAgent'), 0) != 1`,
     `json_extract(${payload}, '$.text') <> '${ESCAPED_BOOTSTRAP_PROMPT}'`,
     `${col("message_id")} NOT LIKE 'async-answer:%'`,
     `${col("message_id")} NOT LIKE 'mail-reply:%'`,
@@ -92,57 +93,12 @@ function decodeCursor(
   }
 }
 
-function daysInMonth(year: number, month: number): number {
-  switch (month) {
-    case 2:
-      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
-    case 4:
-    case 6:
-    case 9:
-    case 11:
-      return 30;
-    default:
-      return 31;
-  }
-}
-
-function parseIsoDateNanoseconds(value: string): bigint | null {
-  const match = ISO_DATE_PATTERN.exec(value);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const fracRaw = match[7] ?? "";
-  const tzSign = match[9];
-  const tzHour = match[10] !== undefined ? Number(match[10]) : 0;
-  const tzMin = match[11] !== undefined ? Number(match[11]) : 0;
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59 ||
-    tzHour > 23 ||
-    tzMin > 59
-  ) {
-    return null;
-  }
-  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
-  const tzOffsetMs =
-    (tzHour * 60 + tzMin) * 60_000 * (tzSign === "-" ? 1 : tzSign === "+" ? -1 : 0);
-  const fracNs = BigInt(fracRaw.padEnd(9, "0"));
-  return BigInt(utcMs + tzOffsetMs) * 1_000_000n + fracNs;
-}
-
 function sameInstant(a: string, b: string): boolean {
-  const aNs = parseIsoDateNanoseconds(a);
-  const bNs = parseIsoDateNanoseconds(b);
-  return aNs !== null && bNs !== null && aNs === bNs;
+  return (
+    Option.isSome(DateTime.make(a)) &&
+    Option.isSome(DateTime.make(b)) &&
+    compareIsoInstants(a, b) === 0
+  );
 }
 
 function isEligibleUserUnsignedMessage(message: OrchestrationV2ConversationMessage): boolean {
@@ -161,14 +117,11 @@ function isEligibleUserUnsignedMessage(message: OrchestrationV2ConversationMessa
     message.linkedSender === undefined &&
     message.context?.guest === undefined &&
     message.context?.typedLength !== 0 &&
+    message.context?.editedByAgent !== true &&
     message.text !== ATTACHMENT_ONLY_BOOTSTRAP_PROMPT &&
     !message.id.startsWith("async-answer:") &&
     !message.id.startsWith("mail-reply:")
   );
-}
-
-function normalizeFingerprint(fingerprint: string): string {
-  return fingerprint.trim().toUpperCase();
 }
 
 function findRosterKey(roster: IdentityRosterSnapshot, fingerprint: string): RosterKey | undefined {
@@ -256,6 +209,16 @@ const make = Effect.gen(function* () {
 
   if (hasProjectionTables) {
     const bareWhere = unsignedMessageWhereSql();
+    const existingIndexes = yield* sql<{ readonly name: string; readonly sql: string | null }>`
+      SELECT name, sql FROM sqlite_master
+      WHERE type = 'index'
+        AND name IN ('back_signing_unsigned_messages_idx', 'back_signing_unsigned_messages_thread_idx')
+    `;
+    for (const idx of existingIndexes) {
+      if (idx.sql === null || !idx.sql.includes("editedByAgent")) {
+        yield* sql.unsafe(`DROP INDEX IF EXISTS ${idx.name}`);
+      }
+    }
     yield* sql.unsafe(`
       CREATE INDEX IF NOT EXISTS back_signing_unsigned_messages_idx
       ON orchestration_v2_projection_messages (created_at DESC, message_id DESC)

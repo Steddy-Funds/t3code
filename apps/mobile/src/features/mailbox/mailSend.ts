@@ -13,6 +13,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
+import { isSelectedMailKey } from "./mailRouteParams";
 import {
   createMailSender,
   doneId,
@@ -93,10 +94,21 @@ const sender = createMailSender({
   putBackUndone: putBackUndoneMail,
 });
 
-export const useNewestHeldMail = (): HeldMail | null =>
+const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
+
+export const useNewestHeldMail = (openMailKey: string | null = null): HeldMail | null =>
   useSyncExternalStore(
     sender.subscribeHeld,
-    () => sender.getHeldList().at(-1) ?? null,
+    () =>
+      sender
+        .getHeldList()
+        .findLast(
+          (entry) =>
+            !(
+              isSelectedMailKey(openMailKey, String(entry.environmentId), entry.mailId) &&
+              (entry.kind === "delay" || (entry.kind === "reply" && entry.staysOpen === true))
+            ),
+        ) ?? null,
     () => null,
   );
 
@@ -106,7 +118,7 @@ export const useHeldMailIds = (): ReadonlySet<string> => {
     () => sender.getHeldList(),
     () => sender.getHeldList(),
   );
-  return new Set(held.map(({ mailId }) => mailId));
+  return new Set(held.filter(leavesQueue).map(({ mailId }) => mailId));
 };
 
 export const useWasSentHere = (id: string | null): boolean =>

@@ -1,4 +1,5 @@
 import { errorI18nMessage, type Marked } from "@t3tools/client-runtime/errors";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   type MailDetail,
   type MailHeldResult,
@@ -31,7 +32,12 @@ const DELAY_UNDO_MS = 10_000;
 
 export type UndoableMail = MailRef &
   (
-    | { readonly kind: "reply"; readonly messageId: MailMessageId; readonly reply: MailReply }
+    | {
+        readonly kind: "reply";
+        readonly messageId: MailMessageId;
+        readonly reply: MailReply;
+        readonly staysOpen?: boolean;
+      }
     | { readonly kind: "done" }
     | { readonly kind: "delay"; readonly until: string }
   );
@@ -229,7 +235,16 @@ export function createMailSender(deps: MailSenderDeps) {
         deps.unclearSends.write(key, null);
         if (result.state !== "taken") return result;
         deps.clearSentDraft(ref, mail);
-        hold({ ...ref, kind: "reply", messageId: message.messageId, reply: typed }, result.held);
+        hold(
+          {
+            ...ref,
+            kind: "reply",
+            messageId: message.messageId,
+            reply: typed,
+            staysOpen: isPolicyOnlyReply(mail.messages, typed),
+          },
+          result.held,
+        );
         return { state: "sent" };
       };
 

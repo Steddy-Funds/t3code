@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isMailReplyEmpty,
   isUsersTurn,
@@ -56,7 +57,10 @@ export type MailReplyControl = ReturnType<typeof useMailReply>;
 export function useMailReply(
   ref: MailRef,
   mail: MailDetail,
-  { refresh, onSent }: { readonly refresh: () => void; readonly onSent: () => void },
+  {
+    refresh,
+    onSent,
+  }: { readonly refresh: () => void; readonly onSent: (staysOpen: boolean) => void },
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -107,10 +111,10 @@ export function useMailReply(
     });
   };
 
-  const settle = (result: MailSendResult) => {
+  const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       setNotice(null);
-      onSent();
+      onSent(staysOpen);
       return;
     }
     if (result.state === "moved_on") {
@@ -150,7 +154,7 @@ export function useMailReply(
     const newest = newestAgentSeq(mail.messages);
     if (atSeen < newest) return tellMovedOn(newest);
     setNotice(null);
-    settle(await sendMailReply(ref, mail, atSeen, typed));
+    settle(await sendMailReply(ref, mail, atSeen, typed), isPolicyOnlyReply(messages, typed));
   });
 
   return {

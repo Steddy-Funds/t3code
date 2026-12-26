@@ -465,6 +465,68 @@ describe("finishMail and undo", () => {
     expect(sender.getHeldList()).toEqual([]);
     expect(putBackCalls).toBe(0);
   });
+
+  it("marks policy-only replies as staying open while mixed replies leave the queue", async () => {
+    let nextId = 70;
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailDetail(),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailWithPolicy = mailDetail([
+      {
+        id: MailMessageId.make(uuidOf(1)),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Ship to staging?",
+        files: [],
+        questions: [
+          {
+            id: "deploy",
+            header: "Deploy",
+            question: "Ship to staging?",
+            options: [{ label: "Yes" }, { label: "No" }],
+          },
+          {
+            id: "policy-agent:rule-1",
+            header: "Standing rule",
+            question: "Allow staging deploys without asking next time?",
+            options: [{ label: "Always" }, { label: "Ask me" }],
+            askedBy: "policy_agent",
+          },
+        ],
+      } as unknown as MailMessageView,
+    ]);
+
+    expect(
+      await sender.sendMailReply(ref, mailWithPolicy, 1, {
+        ...baseReply,
+        answers: { "policy-agent:rule-1": { picked: ["Always"] } },
+      }),
+    ).toEqual({ state: "sent" });
+    expect(sender.getHeldList().at(-1)).toMatchObject({ kind: "reply", staysOpen: true });
+
+    expect(
+      await sender.sendMailReply(ref, mailWithPolicy, 1, {
+        ...baseReply,
+        answers: {
+          deploy: { picked: ["Yes"] },
+          "policy-agent:rule-1": { picked: ["Always"] },
+        },
+      }),
+    ).toEqual({ state: "sent" });
+    expect(sender.getHeldList().at(-1)).toMatchObject({ kind: "reply", staysOpen: false });
+  });
 });
 
 describe("createKeptPerMail storage safety", () => {

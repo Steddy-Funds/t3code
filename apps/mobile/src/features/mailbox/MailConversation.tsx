@@ -1,9 +1,17 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
-import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
-import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailFile } from "@t3tools/contracts";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import type {
+  AgentMailMessage,
+  MailMessages,
+  UserMailMessage,
+} from "@t3tools/client-runtime/state/mailReply";
+import type { EnvironmentId, MailDelivery, MailFile, OpenMailQuestion } from "@t3tools/contracts";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
@@ -103,6 +111,21 @@ function UserMessage(props: {
     answer,
     question: askedMailQuestion(messages, id),
   }));
+  const policyAgentLabel = gt`Policy agent`;
+  const questionLabel = (question: OpenMailQuestion | undefined) => {
+    const header = question?.header;
+    if (!isPolicyAgentQuestion(question)) return header ?? gt`Question`;
+    const normalized = header?.trim().toLowerCase();
+    if (
+      normalized === undefined ||
+      normalized === "" ||
+      normalized === "policy agent" ||
+      normalized === policyAgentLabel.trim().toLowerCase()
+    ) {
+      return policyAgentLabel;
+    }
+    return `${policyAgentLabel} · ${header}`;
+  };
   const textDir = markdownProseDirection(text);
 
   return (
@@ -118,7 +141,7 @@ function UserMessage(props: {
             {answered.map(({ id, question, answer }) => (
               <View key={id} className="gap-0.5">
                 <Text textRole="caption" className="text-foreground-muted">
-                  {question?.header ?? gt`Question`}
+                  {questionLabel(question)}
                 </Text>
                 <AnswerWords question={question} answer={answer} className="font-t3-medium" />
               </View>
@@ -173,6 +196,7 @@ function UserMessage(props: {
         <WhereItWent
           environmentId={mailRef.environmentId}
           message={message}
+          messages={messages}
           machine={machine}
           agent={control.agent}
         />
@@ -239,14 +263,52 @@ function SentFile(props: {
 function WhereItWent(props: {
   readonly environmentId: EnvironmentId;
   readonly message: UserMailMessage;
+  readonly messages: MailMessages;
+  readonly machine: string;
+  readonly agent: string;
+}) {
+  const { environmentId, message, messages, machine, agent } = props;
+  if (isPolicyOnlyReply(messages, message.reply)) {
+    return (
+      <PolicyDeliveryLine
+        environmentId={environmentId}
+        at={message.at}
+        delivery={message.policyAnswer ?? message.delivery}
+      />
+    );
+  }
+  return (
+    <>
+      <AgentDeliveryLine
+        environmentId={environmentId}
+        at={message.at}
+        delivery={message.delivery}
+        machine={machine}
+        agent={agent}
+      />
+      {message.policyAnswer === undefined ? null : (
+        <PolicyDeliveryLine
+          environmentId={environmentId}
+          at={message.at}
+          delivery={message.policyAnswer}
+          quietWhileWaiting
+        />
+      )}
+    </>
+  );
+}
+
+function AgentDeliveryLine(props: {
+  readonly environmentId: EnvironmentId;
+  readonly at: string;
+  readonly delivery: MailDelivery;
   readonly machine: string;
   readonly agent: string;
 }) {
   const gt = useGT();
   const openThreadLink = useOpenThreadLink(props.environmentId);
-  const { message, machine, agent } = props;
-  const pastInitialWait = useIsPastAge(message.at, ON_ITS_WAY_MS);
-  const { delivery } = message;
+  const { at, delivery, machine, agent } = props;
+  const pastInitialWait = useIsPastAge(at, ON_ITS_WAY_MS);
 
   switch (delivery.reached) {
     case "thread":
@@ -281,6 +343,53 @@ function WhereItWent(props: {
           {delivery.reason === "thread_deleted"
             ? gt`This reached nobody: its thread was deleted`
             : gt`Waits here until ${{ agent }} looks`}
+        </Text>
+      );
+  }
+}
+
+function PolicyDeliveryLine(props: {
+  readonly environmentId: EnvironmentId;
+  readonly at: string;
+  readonly delivery: MailDelivery;
+  readonly quietWhileWaiting?: boolean;
+}) {
+  const gt = useGT();
+  const openThreadLink = useOpenThreadLink(props.environmentId);
+  const { at, delivery, quietWhileWaiting = false } = props;
+  const pastInitialWait = useIsPastAge(at, ON_ITS_WAY_MS);
+
+  switch (delivery.reached) {
+    case "thread":
+      return null;
+    case "not_yet":
+      if (quietWhileWaiting || !pastInitialWait) return null;
+      return (
+        <Text textRole="caption" className="px-1 text-right text-foreground-muted">
+          {gt`Waiting for the policy thread`}
+        </Text>
+      );
+    case "moved_thread": {
+      const ref = scopeThreadRef(delivery.thread.environmentId, delivery.thread.threadId);
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Your answer to the policy agent went to its thread's new place`}
+          onPress={() => openThreadLink(ref, null)}
+          hitSlop={6}
+          className="flex-row items-center gap-1 px-1 py-0.5 active:opacity-70"
+        >
+          <Text textRole="caption" className="text-foreground-muted">
+            {gt`Your answer to the policy agent went to its thread's new place`}
+          </Text>
+          <SymbolView name="arrow.up.right" size={11} tintColorClassName="accent-icon-muted" />
+        </Pressable>
+      );
+    }
+    case "nobody":
+      return (
+        <Text textRole="caption" className="px-1 text-right text-foreground-muted">
+          {gt`Your answer to the policy agent reached nobody: its thread was deleted`}
         </Text>
       );
   }

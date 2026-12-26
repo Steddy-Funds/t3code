@@ -18,6 +18,7 @@ import {
   ExecutionEnvironmentDescriptor,
   type MailAddFileInput,
   type MailBundle,
+  type MailDelayInput,
   type MailDetail,
   type MailDoneInput,
   type MailFile,
@@ -71,10 +72,13 @@ import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
 import { render } from "../../../../test/render";
+import { SharedTooltipProvider } from "../../ui/shared-tooltip";
 import { SidebarProvider } from "../../ui/sidebar";
 import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
+import { showMailQueue } from "../MailAnswered";
 import { MailboxPage } from "../MailboxPage";
 import { MailQueue } from "../MailQueue";
+import { clearHeldMails } from "../mailSend";
 
 const ENV_ID = EnvironmentId.make("bundle-browser-test-env");
 const BASE_TIME = "2026-12-26T10:00:00.000Z";
@@ -95,6 +99,7 @@ const DESCRIPTOR_INPUT = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     mailbox: true,
+    mailboxDelay: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
   },
 } as const;
@@ -260,6 +265,7 @@ function createBundleController() {
   let saveCounter = 0;
   let replyCalls: Array<MailReplyInput> = [];
   let doneCalls: Array<MailDoneInput> = [];
+  let delayCalls: Array<MailDelayInput> = [];
   let undoCalls: Array<MailUndoInput> = [];
   let addFileCalls: Array<{ readonly input: MailAddFileInput; readonly returned: MailFile }> = [];
   let saveDraftCalls: Array<MailSaveDraftInput> = [];
@@ -416,6 +422,24 @@ function createBundleController() {
           publish();
           const held: MailHeldResult = { now: BASE_TIME, undoUntil: heldUntil };
           return held;
+        }),
+      [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
+        Effect.sync(() => {
+          delayCalls.push(input);
+          for (const mailId of input.mailIds) {
+            const stored = mails.get(mailId);
+            if (stored === undefined) continue;
+            stored.revision += 1;
+            stored.detail = {
+              ...stored.detail,
+              revision: stored.revision,
+              status:
+                input.until === null
+                  ? { state: "open" }
+                  : { state: "delayed", until: input.until },
+            };
+          }
+          publish();
         }),
       [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
         Effect.sync(() => {
@@ -637,6 +661,8 @@ function createBundleController() {
   return {
     layer,
     start(initial: ReadonlyArray<StoredMail>, options?: { readonly undoWindowMs?: number }) {
+      clearHeldMails();
+      showMailQueue();
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
@@ -647,6 +673,7 @@ function createBundleController() {
       saveCounter = 0;
       replyCalls = [];
       doneCalls = [];
+      delayCalls = [];
       undoCalls = [];
       addFileCalls = [];
       saveDraftCalls = [];
@@ -676,11 +703,14 @@ function createBundleController() {
         },
         replyCalls: () => replyCalls,
         doneCalls: () => doneCalls,
+        delayCalls: () => delayCalls,
         undoCalls: () => undoCalls,
         addFileCalls: () => addFileCalls,
         saveDraftCalls: () => saveDraftCalls,
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
+          clearHeldMails();
+          showMailQueue();
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
         },
@@ -700,22 +730,24 @@ function ConnectionSetup({ children }: { readonly children: ReactNode }) {
 function makeRouter(initialPath: string, withQueue = false) {
   const rootRoute = createRootRoute({
     component: () => (
-      <SidebarProvider defaultOpen={false}>
-        <AnchoredToastProvider>
-          <ToastProvider>
-            <div className="flex h-screen w-screen overflow-hidden">
-              {withQueue ? (
-                <div className="flex w-72 shrink-0 flex-col border-e border-border">
-                  <MailQueue />
+      <SharedTooltipProvider>
+        <SidebarProvider defaultOpen={false}>
+          <AnchoredToastProvider>
+            <ToastProvider>
+              <div className="flex h-screen w-screen overflow-hidden">
+                {withQueue ? (
+                  <div className="flex w-72 shrink-0 flex-col border-e border-border">
+                    <MailQueue />
+                  </div>
+                ) : null}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Outlet />
                 </div>
-              ) : null}
-              <div className="flex min-w-0 flex-1 flex-col">
-                <Outlet />
               </div>
-            </div>
-          </ToastProvider>
-        </AnchoredToastProvider>
-      </SidebarProvider>
+            </ToastProvider>
+          </AnchoredToastProvider>
+        </SidebarProvider>
+      </SharedTooltipProvider>
     ),
   });
   const mailboxIndexRoute = createRoute({
@@ -1190,5 +1222,77 @@ describe("mailbox bundles", () => {
         { mailId: m2, messageId: null },
       ],
     });
+  });
+
+  it("delays all open mails in a bundle in one call and undoes them together", async () => {
+    vi.setSystemTime(new Date(BASE_TIME));
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    const { m1, m2, m3, bundle } = makeCaseIds(7);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Deploy API?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Run CI?")],
+      }),
+      makeStoredMail({
+        id: m3,
+        title: "Standalone invoice",
+        agent: "Billing",
+        body: "Approve invoice?",
+        queuedAt: "2026-12-26T10:00:00.000Z",
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`, true);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+    await rowOf(opened.screen, m1).getByRole("button", { name: "Yes", exact: true }).click();
+    await composer.fill("Keep this note");
+
+    await opened.screen.getByRole("button", { name: "Put off" }).click();
+    await page.getByRole("menuitem", { name: /In 1 hour/ }).click();
+
+    await vi.waitFor(() => expect(env.delayCalls()).toHaveLength(1));
+    expect(env.delayCalls()[0]).toEqual({
+      mailIds: [m1, m2],
+      until: "2026-12-26T11:00:00.000Z",
+    });
+
+    await expect
+      .element(opened.screen.getByRole("heading", { name: "Standalone invoice" }))
+      .toBeVisible();
+    await expect.element(opened.screen.getByRole("button", { name: /Delayed\s*2/ })).toBeVisible();
+    await expect.element(opened.screen.getByText(/Put off until/)).toBeVisible();
+
+    await opened.screen.getByRole("button", { name: "Undo", exact: true }).click();
+    await vi.waitFor(() => expect(env.delayCalls()).toHaveLength(2));
+    expect(env.delayCalls()[1]).toEqual({
+      mailIds: [m1, m2],
+      until: null,
+    });
+
+    await expect
+      .element(opened.screen.getByRole("heading", { name: "Deploy checks" }))
+      .toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+      .toHaveValue("Keep this note");
+    await expect
+      .element(rowOf(opened.screen, m1).getByRole("button", { name: "Yes", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 });

@@ -1,6 +1,13 @@
 import { mailMachine, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailDetail, MailId, MailReply, MailSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type MailDetail,
+  type MailId,
+  mailIsMoney,
+  type MailReply,
+  type MailSummary,
+} from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { use, useCallback, useRef, useState, type ReactNode } from "react";
@@ -219,9 +226,9 @@ function MailPage(props: {
 
   const control = useMailReply(mailRef, mail, {
     refresh,
-    onSent: () => {
+    onSent: (staysOpen) => {
       if (!isStillShowing()) return;
-      if (control.usersTurn) {
+      if (!staysOpen && control.usersTurn) {
         goOn();
       } else {
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -443,7 +450,7 @@ function MailPage(props: {
   );
 }
 
-function MailBody(props: {
+export function MailBody(props: {
   readonly mail: MailDetail;
   readonly control: MailReplyControl;
   readonly machine: string;
@@ -497,7 +504,7 @@ function MailBody(props: {
         {first.by === "agent" ? (
           <>
             <MailText message={first} text={bodyText} />
-            {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
+            {mailIsMoney(mail) ? <MailGuidelines environmentId={environmentId} /> : null}
             <MailQuestions control={control} message={first} />
           </>
         ) : null}

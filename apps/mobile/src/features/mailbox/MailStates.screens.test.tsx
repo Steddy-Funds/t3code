@@ -1,0 +1,1655 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionCatalogEntry,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { RpcSession } from "@t3tools/client-runtime/rpc";
+import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  AuthOrchestrationOperateScope,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  IsoDateTime,
+  type MailCards,
+  type MailDetail,
+  MailFile,
+  type MailFileView,
+  type MailHeldResult,
+  MailId,
+  MailMessageId,
+  type MailReply,
+  type MailResultRow,
+  type OpenMailQuestion,
+  type ServerConfig,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import {
+  NavigationContext,
+  type NavigationProp,
+  type ParamListBase,
+} from "@react-navigation/native";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { environmentCatalog } from "../../connection/catalog";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { assetEnvironment } from "../../state/assets";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
+import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { clearMailDocumentTextCache } from "./documents/MailDocumentBody";
+import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
+import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
+import { MailComposer } from "./MailComposer";
+import { MailConversation } from "./MailConversation";
+import { readMailDraft } from "./mailDraft";
+import { MailPinsProvider } from "./MailPins";
+import { MailQuestions } from "./MailQuestions";
+import { MailBody, MailRouteScreen } from "./MailRouteScreen";
+import { MailTextCommentsProvider } from "./MailTextComments";
+import { type MailReplyControl, useMailReply } from "./useMailReply";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type MailboxView = Extract<MailboxState, { readonly state: "ready" }>["view"];
+
+const ENV = EnvironmentId.make("env-mail-states");
+const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000301");
+const AT = IsoDateTime.make("2026-12-25T20:00:00.000Z");
+const UNDO_UNTIL = IsoDateTime.make("2026-12-25T20:00:10.000Z");
+const HELD_RESULT: MailHeldResult = { now: AT, undoUntil: UNDO_UNTIL };
+
+const origin = {
+  arrivedOver: { via: "this_machine", machine: "desk" },
+  claimed: {
+    environmentId: ENV,
+    machine: "desk",
+    origin: "internal",
+    client: "Underwriting",
+  },
+} as const;
+
+const msgId = (n: number) =>
+  MailMessageId.make(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+
+const agentQuestion: OpenMailQuestion = {
+  id: "deploy",
+  header: "Deploy",
+  question: "Ship to staging?",
+  options: [{ label: "Yes" }, { label: "No" }],
+};
+
+const secondAgentQuestion: OpenMailQuestion = {
+  id: "notify",
+  header: "Notify",
+  question: "Post in Slack?",
+  options: [{ label: "Yes" }, { label: "No" }],
+};
+
+const policyQuestion = (overrides: Partial<OpenMailQuestion> = {}): OpenMailQuestion => ({
+  id: "policy-agent:rule-1",
+  header: "Standing rule",
+  question: "Allow staging deploys without asking next time?",
+  options: [{ label: "Always" }, { label: "Ask me" }],
+  askedBy: "policy_agent",
+  ...overrides,
+});
+
+function makeMailDetail(overrides: Partial<MailDetail> = {}): MailDetail {
+  const messages: MailDetail["messages"] = overrides.messages ?? [
+    {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Ready for approval.",
+      files: [],
+      questions: [],
+    },
+  ];
+  return {
+    id: MAIL_ID,
+    revision: 1,
+    kind: "decision",
+    status: { state: "open" },
+    title: "Staging deploy",
+    originalTitle: "Staging deploy",
+    sentAt: AT,
+    opened: true,
+    origin,
+    messages,
+    questionCount: 0,
+    fileCount: 0,
+    questions: [],
+    actions: [],
+    combined: [],
+    predictions: {},
+    about: [],
+    panel: null,
+    written: null,
+    closing: null,
+    draft: null,
+    ...overrides,
+  } as unknown as MailDetail;
+}
+
+function makeControl(
+  mail: MailDetail,
+  overrides: Partial<MailReplyControl> = {},
+): MailReplyControl {
+  const firstQuestions = mail.messages[0]?.by === "agent" ? (mail.messages[0].questions ?? []) : [];
+  return {
+    mailRef: { environmentId: ENV, mailId: mail.id },
+    mail,
+    agent: "Underwriting",
+    messages: mail.messages,
+    seen: 1,
+    waiting: [],
+    showWaiting: vi.fn(),
+    questions: firstQuestions,
+    usersTurn: true,
+    canReply: true,
+    awayReason: null,
+    sending: false,
+    reply: EMPTY_MAIL_REPLY,
+    isEmpty: true,
+    uploads: [],
+    notice: null,
+    dismissNotice: vi.fn(),
+    setNoticeError: vi.fn(),
+    chips: [],
+    takesDone: false,
+    setText: vi.fn(),
+    setAnswer: vi.fn(),
+    removeFile: vi.fn(),
+    addFiles: vi.fn(),
+    stopUpload: vi.fn(),
+    send: vi.fn(async () => undefined),
+    finish: vi.fn(async () => undefined),
+    ...overrides,
+  } as unknown as MailReplyControl;
+}
+
+function makeRegistry(options?: {
+  readonly mail?: MailDetail;
+  readonly guidelinesText?: string | null;
+  readonly knownEnvironments?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  readonly threadTitles?: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly title: string;
+  }>;
+}) {
+  const registry = AtomRegistry.make();
+  const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+    registry.ensureNode(atom).setInitialValue(value);
+    registry.mount(atom);
+  };
+  const entries = new Map<EnvironmentId, ConnectionCatalogEntry>();
+  for (const env of options?.knownEnvironments ?? []) {
+    entries.set(env.environmentId, {
+      target: {
+        environmentId: env.environmentId,
+        label: env.label,
+      },
+    } as unknown as ConnectionCatalogEntry);
+    hold(
+      environmentCatalog.stateAtom(env.environmentId),
+      AsyncResult.success(AVAILABLE_CONNECTION_STATE),
+    );
+    hold(serverEnvironment.configValueAtom(env.environmentId), null);
+  }
+  hold(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
+  hold(mobilePreferencesAtom, AsyncResult.success({}));
+  hold(environmentCatalog.catalogValueAtom, { isReady: true, entries });
+  hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+  hold(serverEnvironment.configValueAtom(ENV), {
+    environment: {
+      environmentId: ENV,
+      label: "desk",
+      capabilities: { mailbox: true, mailboxDelay: true },
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "0.0.0",
+    },
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [],
+  } as unknown as ServerConfig);
+  hold(
+    environmentSession.sessionStateAtom(ENV),
+    AsyncResult.success({
+      authenticated: true,
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["bearer-access-token"],
+        sessionCookieName: "session",
+      },
+      scopes: [AuthOrchestrationOperateScope],
+    }),
+  );
+  hold(mailboxStateAtom, {
+    state: "ready",
+    environmentId: ENV,
+    name: "desk",
+    away: null,
+    view: {
+      mails: [],
+      counts: { open: 1, incoming: 0 },
+      icons: {},
+      closedRevision: 1,
+      stuck: [],
+    } as unknown as MailboxView,
+  });
+  if (options?.mail !== undefined) {
+    hold(
+      mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: options.mail.id } }),
+      AsyncResult.success(options.mail),
+    );
+  }
+  if (options?.guidelinesText !== undefined) {
+    hold(
+      mailboxEnvironment.guidelines({ environmentId: ENV, input: {} }),
+      AsyncResult.success({ text: options.guidelinesText }),
+    );
+  }
+  for (const thread of options?.threadTitles ?? []) {
+    hold(
+      environmentThreadShells.threadShellAtom(
+        scopeThreadRef(thread.environmentId, thread.threadId),
+      ),
+      { title: thread.title } as unknown as EnvironmentThreadShell,
+    );
+  }
+  return registry;
+}
+
+let container: HTMLDivElement | null = null;
+let root: ReturnType<typeof createRoot> | null = null;
+
+async function renderNode(node: ReactNode, registry = makeRegistry()) {
+  if (container === null) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+  await act(async () => {
+    root!.render(
+      <RegistryContext value={registry}>
+        <AppearancePreferencesProvider>{node}</AppearancePreferencesProvider>
+      </RegistryContext>,
+    );
+  });
+  return container;
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  clearMailDocumentTextCache();
+  if (root !== null) {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+  }
+  container?.remove();
+  container = null;
+});
+
+describe("MailQuestions policy agent section", () => {
+  it("separates the policy agent's question, shows where answers go, and omits a duplicate Policy agent header", async () => {
+    const duplicateHeaderPolicy = policyQuestion({ header: "Policy agent" });
+    const message: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Review staging deploy",
+      files: [],
+      questions: [agentQuestion, secondAgentQuestion, duplicateHeaderPolicy],
+    };
+    const setAnswer = vi.fn();
+    const mail = makeMailDetail({
+      messages: [message],
+      questions: [agentQuestion, secondAgentQuestion, duplicateHeaderPolicy],
+    });
+    const control = makeControl(mail, { setAnswer });
+
+    const dom = await renderNode(<MailQuestions control={control} message={message} />);
+
+    const policySection = dom.querySelector('[aria-label="Policy agent"]');
+    expect(policySection).not.toBeNull();
+    expect(policySection!.textContent).toContain("Policy agent");
+    expect(policySection!.textContent).toContain("Goes to your policy thread, not Underwriting");
+    expect(policySection!.textContent).toContain("Allow staging deploys without asking next time?");
+    // Heading "Policy agent" is shown once in the banner and omitted as a duplicate section eyebrow.
+    expect(policySection!.textContent?.match(/Policy agent/g)).toHaveLength(1);
+
+    // Selecting an option on the policy question routes through setAnswer with the policy question id.
+    const alwaysRadio = policySection!.querySelector('[role="radio"][aria-label="Always"]');
+    expect(alwaysRadio).not.toBeNull();
+    await act(async () => {
+      (alwaysRadio as HTMLElement).click();
+    });
+    expect(setAnswer).toHaveBeenCalledWith("policy-agent:rule-1", { picked: ["Always"] });
+  });
+
+  it("keeps a distinct policy question header visible beneath the policy agent banner", async () => {
+    const customHeaderPolicy = policyQuestion({ header: "Standing rule" });
+    const message: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Review staging deploy",
+      files: [],
+      questions: [customHeaderPolicy],
+    };
+    const mail = makeMailDetail({
+      messages: [message],
+      questions: [customHeaderPolicy],
+    });
+
+    const dom = await renderNode(<MailQuestions control={makeControl(mail)} message={message} />);
+
+    const policySection = dom.querySelector('[aria-label="Policy agent"]');
+    expect(policySection?.textContent).toContain("Standing rule");
+  });
+
+  it("keeps the policy question answerable off the user's turn while locking agent questions and closed-other mails", async () => {
+    const policyQ = policyQuestion({ id: "policy-agent:off-turn", header: "Standing rule" });
+    const agentMsg: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Approve staging deploy?",
+      files: [],
+      questions: [agentQuestion, policyQ],
+    };
+    const answeredMail = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000311"),
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+      draft: {
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [agentQuestion.id]: { picked: ["Yes"] } },
+        },
+        savedAt: AT,
+      },
+      messages: [
+        agentMsg,
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "desktop",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Approved on desktop" },
+          delivery: { reached: "thread", at: AT },
+        },
+      ],
+      questions: [agentQuestion, policyQ],
+    });
+
+    function LiveQuestionHarness(props: { readonly mail: MailDetail }) {
+      const control = useMailReply({ environmentId: ENV, mailId: props.mail.id }, props.mail, {
+        refresh: () => undefined,
+        onSent: () => undefined,
+      });
+      return (
+        <MailPinsProvider
+          mailRef={control.mailRef}
+          machine="desk"
+          messages={props.mail.messages}
+          comments={control.reply.comments}
+          canComment={false}
+          onChange={() => false}
+        >
+          <MailTextCommentsProvider
+            mailId={props.mail.id}
+            messages={props.mail.messages}
+            comments={control.reply.comments}
+            canComment={false}
+            onChange={() => false}
+          >
+            <output data-answers={JSON.stringify(control.reply.answers)} />
+            <MailQuestions control={control} message={agentMsg} />
+            <MailComposer control={control} bottomInset={0} />
+          </MailTextCommentsProvider>
+        </MailPinsProvider>
+      );
+    }
+
+    const readAnswers = (rootEl: HTMLElement) =>
+      JSON.parse(rootEl.querySelector("output")!.getAttribute("data-answers") ?? "{}") as Record<
+        string,
+        unknown
+      >;
+
+    const dom = await renderNode(
+      <LiveQuestionHarness mail={answeredMail} />,
+      makeRegistry({ mail: answeredMail }),
+    );
+
+    // Agent question locks off the user's turn and its stale draft answer is stripped.
+    const yesRadio = dom.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!;
+    expect(yesRadio.getAttribute("aria-disabled")).toBe("true");
+    expect(readAnswers(dom)[agentQuestion.id]).toBeUndefined();
+
+    // Policy question stays answerable in closed:answered and enables Send.
+    const policySection = dom.querySelector('[aria-label="Policy agent"]')!;
+    const alwaysRadio = policySection.querySelector<HTMLElement>(
+      '[role="radio"][aria-label="Always"]',
+    )!;
+    expect(alwaysRadio.getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => {
+      alwaysRadio.click();
+    });
+    expect(readAnswers(dom)).toEqual({
+      [policyQ.id]: { picked: ["Always"] },
+    });
+    const sendButton = dom.querySelector<HTMLElement>('[aria-label="Send"]')!;
+    expect(sendButton.getAttribute("aria-disabled")).not.toBe("true");
+
+    // Policy question also stays answerable in held:answered while agent questions stay locked.
+    const heldAnsweredMail = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000313"),
+      status: { state: "held", outcome: "answered", undoUntil: UNDO_UNTIL },
+      messages: answeredMail.messages,
+      questions: [agentQuestion, policyQ],
+    });
+    const heldDom = await renderNode(
+      <LiveQuestionHarness key="held-answered" mail={heldAnsweredMail} />,
+      makeRegistry({ mail: heldAnsweredMail }),
+    );
+    expect(
+      heldDom
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(
+      heldDom
+        .querySelector('[aria-label="Policy agent"]')!
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
+
+    // Withdrawn and done mails keep both agent and policy questions locked and strip draft policy answers.
+    for (const [label, closedMail] of [
+      [
+        "withdrawn",
+        makeMailDetail({
+          id: MailId.make("00000000-0000-4000-8000-000000000312"),
+          status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+          closing: { outcome: "withdrawn", closedAt: AT },
+          draft: {
+            reply: {
+              ...EMPTY_MAIL_REPLY,
+              answers: { [policyQ.id]: { picked: ["Always"] } },
+            },
+            savedAt: AT,
+          },
+          messages: [agentMsg],
+          questions: [agentQuestion, policyQ],
+        }),
+      ],
+      [
+        "done",
+        makeMailDetail({
+          id: MailId.make("00000000-0000-4000-8000-000000000314"),
+          status: { state: "closed", outcome: "done", closedAt: AT },
+          closing: { outcome: "done", closedAt: AT, surface: "desktop" },
+          draft: {
+            reply: {
+              ...EMPTY_MAIL_REPLY,
+              answers: { [policyQ.id]: { picked: ["Always"] } },
+            },
+            savedAt: AT,
+          },
+          messages: [agentMsg],
+          questions: [agentQuestion, policyQ],
+        }),
+      ],
+    ] as const) {
+      const closedDom = await renderNode(
+        <LiveQuestionHarness key={label} mail={closedMail} />,
+        makeRegistry({ mail: closedMail }),
+      );
+      const lockedAlways = closedDom
+        .querySelector('[aria-label="Policy agent"]')!
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!;
+      expect(lockedAlways.getAttribute("aria-disabled")).toBe("true");
+      expect(readAnswers(closedDom)).toEqual({});
+      expect(
+        closedDom.querySelector<HTMLElement>('[aria-label="Send"]')!.getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+  });
+});
+
+describe("MailConversation policy answer labels and delivery outcomes", () => {
+  it("labels answered policy questions and shows policyAnswer delivery outcomes without duplicating agent lines", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-25T20:02:00.000Z"));
+
+    const customPolicy = policyQuestion({ id: "policy-agent:rule-1", header: "Standing rule" });
+    const plainPolicy = policyQuestion({ id: "policy-agent:rule-2", header: "Policy agent" });
+    const movedThread = {
+      environmentId: EnvironmentId.make("env-policy"),
+      threadId: ThreadId.make("thread-policy-moved"),
+    };
+    const messages: MailDetail["messages"] = [
+      {
+        id: msgId(1),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Approve?",
+        files: [],
+        questions: [agentQuestion, customPolicy, plainPolicy],
+      },
+      {
+        id: msgId(2),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [customPolicy.id]: { picked: ["Always"] } },
+        },
+        delivery: { reached: "not_yet" },
+        policyAnswer: { reached: "not_yet" },
+      },
+      {
+        id: msgId(3),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [plainPolicy.id]: { picked: ["Ask me"] } },
+        },
+        delivery: { reached: "moved_thread", at: AT, thread: movedThread },
+        policyAnswer: { reached: "moved_thread", at: AT, thread: movedThread },
+      },
+      {
+        id: msgId(4),
+        seq: 4,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: {
+            [agentQuestion.id]: { picked: ["Yes"] },
+            [customPolicy.id]: { picked: ["Always"] },
+          },
+        },
+        delivery: { reached: "thread", at: AT },
+        policyAnswer: { reached: "nobody", at: AT, reason: "thread_deleted" },
+      },
+      {
+        id: msgId(5),
+        seq: 5,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          text: "Wait a moment",
+          answers: { [customPolicy.id]: { picked: ["Ask me"] } },
+        },
+        delivery: { reached: "not_yet" },
+        policyAnswer: { reached: "not_yet" },
+      },
+    ];
+    const mail = makeMailDetail({ messages });
+    const dom = await renderNode(<MailConversation control={makeControl(mail)} machine="desk" />);
+
+    // Answered policy questions are attributed to Policy agent without duplicating "Policy agent · Policy agent".
+    expect(dom.textContent).toContain("Policy agent · Standing rule");
+    expect(dom.textContent).not.toContain("Policy agent · Policy agent");
+
+    // Policy-only waiting reply shows policy waiting copy and not the agent waiting copy.
+    expect(dom.textContent).toContain("Waiting for the policy thread");
+    expect(dom.textContent?.match(/Waiting for the policy thread/g)).toHaveLength(1);
+
+    // Mixed waiting reply shows agent waiting copy and keeps policyAnswer quiet while waiting.
+    expect(dom.textContent).toContain("Goes to desk when it's back");
+    expect(dom.textContent?.match(/Goes to desk when it's back/g)).toHaveLength(1);
+
+    // Policy-only moved reply shows policy moved copy without duplicating the agent moved copy.
+    expect(
+      dom.querySelector(
+        '[aria-label="Your answer to the policy agent went to its thread\'s new place"]',
+      ),
+    ).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Went to the thread\'s new place"]')).toBeNull();
+
+    // Mixed reply whose policy thread was deleted surfaces the policyAnswer nobody notice.
+    expect(dom.textContent).toContain(
+      "Your answer to the policy agent reached nobody: its thread was deleted",
+    );
+  });
+
+  it("renders the shield icon in sent bubbles only for questions asked by the policy agent", async () => {
+    const lookalikeAgentQuestion: OpenMailQuestion = {
+      id: "agent-lookalike",
+      header: "Policy agent",
+      question: "Confirm manual policy check?",
+      options: [{ label: "Confirmed" }, { label: "Wait" }],
+    };
+    const realPolicy = policyQuestion({ id: "policy-agent:shield", header: "Standing rule" });
+    const messages: MailDetail["messages"] = [
+      {
+        id: msgId(1),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Two questions.",
+        files: [],
+        questions: [lookalikeAgentQuestion, realPolicy],
+      },
+      {
+        id: msgId(2),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: {
+            [lookalikeAgentQuestion.id]: { picked: ["Confirmed"] },
+            [realPolicy.id]: { picked: ["Always"] },
+          },
+        },
+        delivery: { reached: "thread", at: AT },
+        policyAnswer: { reached: "thread", at: AT },
+      },
+    ];
+    const mail = makeMailDetail({ messages });
+    const dom = await renderNode(<MailConversation control={makeControl(mail)} machine="desk" />);
+
+    const shields = dom.querySelectorAll('[data-symbol="shield"]');
+    expect(shields).toHaveLength(1);
+    const shieldRow = shields[0]!.parentElement?.parentElement;
+    expect(shieldRow?.textContent).toContain("Policy agent · Standing rule");
+    expect(dom.textContent).toContain("Confirmed");
+    expect(dom.textContent).toContain("Always");
+  });
+});
+
+describe("MailBody spend guidelines for mailIsMoney", () => {
+  const renderMailBody = async (mail: MailDetail, guidelinesText: string) => {
+    const registry = makeRegistry({ mail, guidelinesText });
+    const control = makeControl(mail);
+    return renderNode(
+      <MailPinsProvider
+        mailRef={control.mailRef}
+        machine="desk"
+        messages={mail.messages}
+        comments={control.reply.comments}
+        canComment={false}
+        onChange={() => false}
+      >
+        <MailTextCommentsProvider
+          mailId={mail.id}
+          messages={mail.messages}
+          comments={control.reply.comments}
+          canComment={false}
+          onChange={() => false}
+        >
+          <MailBody
+            mail={mail}
+            control={control}
+            machine="desk"
+            showOriginal={false}
+            onShowSummary={vi.fn()}
+          />
+        </MailTextCommentsProvider>
+      </MailPinsProvider>,
+      registry,
+    );
+  };
+
+  it("shows spend guidelines when a non-money mail carries an amount and hides them without one", async () => {
+    const decisionWithAmount = makeMailDetail({
+      kind: "decision",
+      amount: "$42.00",
+    });
+
+    const domWithAmount = await renderMailBody(
+      decisionWithAmount,
+      "Approve recurring vendor renewals under $100.",
+    );
+    expect(domWithAmount.textContent).toContain("Spend guidelines");
+    expect(domWithAmount.textContent).toContain("Approve recurring vendor renewals under $100.");
+
+    const plainDecision = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000302"),
+      kind: "decision",
+    });
+
+    const domPlain = await renderMailBody(
+      plainDecision,
+      "Approve recurring vendor renewals under $100.",
+    );
+    expect(domPlain.textContent).not.toContain("Spend guidelines");
+  });
+});
+
+function ClosedNoticeHarness(props: { readonly mail: MailDetail; readonly onDismiss: () => void }) {
+  const closed = useMailClosedMeanwhile(props.mail);
+  if (closed === null) return null;
+  return <MailClosedNotice mail={props.mail} closed={closed} onDismiss={props.onDismiss} />;
+}
+
+describe("MailClosedNotice withdrawal reason", () => {
+  it("shows the agent's withdrawal reason attributed as the agent's note and omits it when absent", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-25T20:05:00.000Z"));
+
+    const withdrawnWithReason = makeMailDetail({
+      status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: AT,
+        reason: "CI check failed after merge",
+      },
+    });
+    const domWithReason = await renderNode(
+      <ClosedNoticeHarness mail={withdrawnWithReason} onDismiss={vi.fn()} />,
+    );
+    expect(domWithReason.textContent).toContain("Withdrawn by Underwriting");
+    expect(domWithReason.textContent).toContain('Agent\'s note: "CI check failed after merge"');
+
+    const withdrawnWithoutReason = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000303"),
+      status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+      closing: {
+        outcome: "withdrawn",
+        closedAt: AT,
+      },
+    });
+    const domWithoutReason = await renderNode(
+      <ClosedNoticeHarness mail={withdrawnWithoutReason} onDismiss={vi.fn()} />,
+    );
+    expect(domWithoutReason.textContent).toContain("Withdrawn by Underwriting");
+    expect(domWithoutReason.textContent).not.toContain("Agent's note:");
+  });
+
+  it("omits policy answers from the closed banner and keeps the closing surface after a later policy-only reply", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-25T20:05:00.000Z"));
+
+    const policyQ = policyQuestion({ id: "policy-agent:closed-check" });
+    const agentMsg: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Approve staging deploy?",
+      files: [],
+      questions: [agentQuestion, policyQ],
+    };
+
+    // Case 1: Desktop reply had words + a policy answer — banner omits the policy pick.
+    const openWordsMail = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000315"),
+      messages: [agentMsg],
+      questions: [agentQuestion, policyQ],
+    });
+    const registry1 = makeRegistry({ mail: openWordsMail });
+    await renderNode(
+      <ClosedNoticeHarness key="words-policy" mail={openWordsMail} onDismiss={vi.fn()} />,
+      registry1,
+    );
+    const closedWordsPolicy = makeMailDetail({
+      ...openWordsMail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+      messages: [
+        agentMsg,
+        {
+          id: msgId(10),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "desktop",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            text: "Go ahead",
+            answers: { [policyQ.id]: { picked: ["Always"] } },
+          },
+          delivery: { reached: "thread", at: AT },
+        },
+      ],
+    });
+    const dom1 = await renderNode(
+      <ClosedNoticeHarness key="words-policy" mail={closedWordsPolicy} onDismiss={vi.fn()} />,
+      registry1,
+    );
+    expect(dom1.textContent).toContain("Answered in the desktop app");
+    expect(dom1.textContent).not.toContain("Always");
+
+    // Case 2: Desktop reply had agent pick + policy pick, then mobile sent a policy-only reply.
+    // Banner quotes the agent pick ("Yes"), omits the policy pick, and keeps the desktop surface.
+    const openMixedMail = makeMailDetail({
+      id: MailId.make("00000000-0000-4000-8000-000000000316"),
+      messages: [agentMsg],
+      questions: [agentQuestion, policyQ],
+    });
+    const registry2 = makeRegistry({ mail: openMixedMail });
+    await renderNode(
+      <ClosedNoticeHarness key="mixed-policy" mail={openMixedMail} onDismiss={vi.fn()} />,
+      registry2,
+    );
+    const closedWithTrailingPolicy = makeMailDetail({
+      ...openMixedMail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+      messages: [
+        agentMsg,
+        {
+          id: msgId(11),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "desktop",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: {
+              [agentQuestion.id]: { picked: ["Yes"] },
+              [policyQ.id]: { picked: ["Always"] },
+            },
+          },
+          delivery: { reached: "thread", at: AT },
+        },
+        {
+          id: msgId(12),
+          seq: 3,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: { [policyQ.id]: { picked: ["Ask me"] } },
+          },
+          delivery: { reached: "thread", at: AT },
+          policyAnswer: { reached: "thread", at: AT },
+        },
+      ],
+    });
+    const dom2 = await renderNode(
+      <ClosedNoticeHarness
+        key="mixed-policy"
+        mail={closedWithTrailingPolicy}
+        onDismiss={vi.fn()}
+      />,
+      registry2,
+    );
+    expect(dom2.textContent).toContain('Answered in the desktop app · "Yes"');
+    expect(dom2.textContent).not.toContain("Answered on your phone");
+    expect(dom2.textContent).not.toContain("Always");
+    expect(dom2.textContent).not.toContain("Ask me");
+  });
+});
+
+describe("MailConversation link-access waits", () => {
+  it("shows refused-link wait copy immediately with thread name when known, fallback when unknown, and policy-only waits", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(AT));
+
+    const remoteEnv = EnvironmentId.make("env-office");
+    const unknownEnv = EnvironmentId.make("env-unlinked");
+    const agentThreadId = ThreadId.make("thread-staging-rollout");
+    const policyThreadId = ThreadId.make("thread-policy-home");
+    const policyQ = policyQuestion();
+
+    const messages: MailDetail["messages"] = [
+      {
+        id: msgId(1),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Approve rollout?",
+        files: [],
+        questions: [agentQuestion, policyQ],
+      },
+      {
+        id: msgId(2),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Ship it" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: remoteEnv, threadId: agentThreadId },
+          },
+        },
+      },
+      {
+        id: msgId(3),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Follow-up" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: unknownEnv, threadId: ThreadId.make("thread-far") },
+          },
+        },
+      },
+      {
+        id: msgId(4),
+        seq: 4,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [policyQ.id]: { picked: ["Always"] } },
+        },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "link_access",
+            thread: { environmentId: remoteEnv, threadId: policyThreadId },
+          },
+        },
+        policyAnswer: { reached: "not_yet" },
+      },
+      {
+        id: msgId(5),
+        seq: 5,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Plain pending reply" },
+        delivery: { reached: "not_yet" },
+      },
+    ];
+
+    const mail = makeMailDetail({ messages });
+    const registry = makeRegistry({
+      knownEnvironments: [{ environmentId: remoteEnv, label: "Office" }],
+      threadTitles: [
+        { environmentId: remoteEnv, threadId: agentThreadId, title: "Staging rollout" },
+        { environmentId: remoteEnv, threadId: policyThreadId, title: "Policy home" },
+      ],
+    });
+    const navigate = vi.fn();
+    const dispatch = vi.fn();
+    const mockNav = makeTestNavigation({ navigate, dispatch });
+    const dom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailConversation control={makeControl(mail)} machine="desk" />
+      </NavigationContext>,
+      registry,
+    );
+
+    // Known linked machine: immediate wait notice with machine name, thread title, and Environments link.
+    expect(dom.textContent).toContain("Waiting: the link to Office refused this answer");
+    expect(dom.querySelector('[role="button"][aria-label="Staging rollout"]')).not.toBeNull();
+
+    // Unknown machine: immediate fallback notice without thread link, still with Environments link.
+    expect(dom.textContent).toContain("Waiting: another machine's link refused this answer");
+
+    // Policy-only reply whose wait was recorded on delivery: immediate policy wait notice with policy thread title.
+    expect(dom.textContent).toContain(
+      "Your answer to the policy agent waits: the link to Office refused it",
+    );
+    expect(dom.querySelector('[role="button"][aria-label="Policy home"]')).not.toBeNull();
+
+    // Environments settings buttons appear for all 3 link-access wait lines and push onto the stack.
+    const envButtons = dom.querySelectorAll<HTMLElement>(
+      '[role="button"][aria-label="Open environments"]',
+    );
+    expect(envButtons).toHaveLength(3);
+    await act(async () => {
+      envButtons[0]!.click();
+    });
+    expect(navigate).toHaveBeenCalledWith("SettingsEnvironments");
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // Plain pending reply stays quiet within the initial 60s window.
+    expect(dom.textContent).toContain("Plain pending reply");
+    expect(dom.textContent).not.toContain("Goes to desk when it's back");
+  });
+});
+
+interface AppRpcHandlers {
+  getMail: (mailId: MailId) => MailDetail;
+  reply: (input: {
+    readonly mails: ReadonlyArray<{
+      readonly mailId: MailId;
+      readonly messageId: MailMessageId;
+      readonly lastSeen: number;
+      readonly reply: MailReply;
+    }>;
+  }) => MailHeldResult;
+  undo: (input: {
+    readonly mails: ReadonlyArray<{
+      readonly mailId: MailId;
+      readonly messageId: MailMessageId | null;
+    }>;
+  }) => void;
+}
+
+function makeTestNavigation(overrides?: {
+  readonly navigate?: ReturnType<typeof vi.fn>;
+  readonly dispatch?: ReturnType<typeof vi.fn>;
+  readonly goBack?: ReturnType<typeof vi.fn>;
+  readonly state?: {
+    readonly index: number;
+    readonly routes: ReadonlyArray<{ readonly name: string; readonly params?: object }>;
+  };
+}): NavigationProp<ParamListBase> {
+  return {
+    addListener: () => () => undefined,
+    canGoBack: () => true,
+    isFocused: () => true,
+    getParent: () => undefined,
+    getState: () => overrides?.state ?? { index: 0, routes: [] },
+    dispatch: overrides?.dispatch ?? vi.fn(),
+    goBack: overrides?.goBack ?? vi.fn(),
+    navigate: overrides?.navigate ?? vi.fn(),
+    setOptions: vi.fn(),
+  } as unknown as NavigationProp<ParamListBase>;
+}
+
+const activeAppRpc: { current: AppRpcHandlers | null } = { current: null };
+let appRpcInstalled = false;
+
+async function installAppRpc(options: {
+  readonly mail: MailDetail;
+  readonly assets?: Readonly<Record<string, string>>;
+  readonly handlers: AppRpcHandlers;
+}) {
+  activeAppRpc.current = options.handlers;
+  if (!appRpcInstalled) {
+    appRpcInstalled = true;
+    const envRegistryLayer = Layer.effect(
+      EnvironmentRegistry.EnvironmentRegistry,
+      Effect.gen(function* () {
+        const target = new PrimaryConnectionTarget({
+          environmentId: ENV,
+          label: "desk",
+          httpBaseUrl: "https://desk.local",
+          wsBaseUrl: "wss://desk.local",
+        });
+        const state = yield* SubscriptionRef.make<SupervisorConnectionState>({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "connected" as const,
+          desired: true,
+          network: "online" as const,
+          attempt: 1,
+          generation: 1,
+        });
+        const session = yield* SubscriptionRef.make(
+          Option.some({
+            client: {
+              [WS_METHODS.mailboxSubscribe]: () => Stream.never,
+              [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
+                Effect.sync(() => activeAppRpc.current!.getMail(input.mailId)),
+              [WS_METHODS.mailboxReply]: (input: Parameters<AppRpcHandlers["reply"]>[0]) =>
+                Effect.sync(() => activeAppRpc.current!.reply(input)),
+              [WS_METHODS.mailboxUndo]: (input: Parameters<AppRpcHandlers["undo"]>[0]) =>
+                Effect.sync(() => {
+                  activeAppRpc.current!.undo(input);
+                  return { undone: true };
+                }),
+              [WS_METHODS.mailboxSaveDraft]: (input: { readonly reply: MailReply }) =>
+                Effect.succeed({
+                  outcome: "saved" as const,
+                  draft: { reply: input.reply, savedAt: AT },
+                }),
+              [WS_METHODS.mailboxOpened]: () => Effect.void,
+              [WS_METHODS.mailboxLeft]: () => Effect.void,
+            },
+            ready: Effect.void,
+          } as unknown as RpcSession),
+        );
+        const prepared = yield* SubscriptionRef.make(
+          Option.some({ httpBaseUrl: "https://desk.local" } as unknown as PreparedConnection),
+        );
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target,
+          state,
+          session,
+          prepared,
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const envRegistry = {
+          entries,
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          stateChanges: () => SubscriptionRef.changes(supervisor.state),
+        } satisfies Pick<
+          EnvironmentRegistry.EnvironmentRegistry["Service"],
+          "entries" | "run" | "followStream" | "stateChanges"
+        >;
+        return envRegistry as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+      }),
+    );
+
+    const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+      appAtomRegistry.ensureNode(atom).setInitialValue(value);
+      appAtomRegistry.mount(atom);
+    };
+    hold(
+      connectionAtomRuntime.layer,
+      Layer.mergeAll(
+        envRegistryLayer,
+        Layer.succeed(
+          EnvironmentSessions.EnvironmentSessions,
+          EnvironmentSessions.EnvironmentSessions.of({
+            initialConfig: () => Stream.make(Option.none()),
+            preparedConnection: () =>
+              Stream.make(
+                Option.some({
+                  httpBaseUrl: "https://desk.local",
+                } as unknown as PreparedConnection),
+              ),
+            transportSession: () => Stream.make(Option.none()),
+            sessionGeneration: () => Stream.make(1),
+            authorize: () => Effect.void,
+          }),
+        ),
+      ) as never,
+    );
+    hold(mobilePreferencesAtom, AsyncResult.success({}));
+    hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() });
+    hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+    hold(serverEnvironment.configValueAtom(ENV), {
+      environment: {
+        environmentId: ENV,
+        label: "desk",
+        capabilities: { mailbox: true, mailboxDelay: true },
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.0",
+      },
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [],
+    } as unknown as ServerConfig);
+    hold(
+      environmentSession.preparedConnectionValueAtom(ENV),
+      Option.some({ httpBaseUrl: "https://desk.local" } as unknown as PreparedConnection),
+    );
+    hold(
+      environmentSession.transportSessionAtom(ENV),
+      AsyncResult.success(Option.none<RpcSession>()),
+    );
+    hold(
+      environmentSession.sessionStateAtom(ENV),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+    hold(mailboxStateAtom, {
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: [],
+        counts: { open: 1, incoming: 0 },
+        icons: {},
+        closedRevision: 1,
+        stuck: [],
+      } as unknown as MailboxView,
+    });
+  }
+
+  for (const [sha256, relativeUrl] of Object.entries(options.assets ?? {})) {
+    const atom = assetEnvironment.createUrl({
+      environmentId: ENV,
+      input: {
+        resource: {
+          _tag: "mail-file",
+          mailId: options.mail.id,
+          sha256: MailFile.fields.sha256.make(sha256),
+        },
+      },
+    });
+    appAtomRegistry
+      .ensureNode(atom)
+      .setInitialValue(
+        AsyncResult.success({ relativeUrl, expiresAt: Date.UTC(2030, 0, 1) }) as never,
+      );
+    appAtomRegistry.mount(atom);
+  }
+}
+
+async function flushMicrotasks(turns = 6) {
+  for (let i = 0; i < turns; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+async function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+describe("MailRouteScreen policy-only stay-open and combined card/doc/text/policy reply", () => {
+  it("stays on the mail after a policy-only reply and leaves on a normal reply", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000321");
+    const policyQ = policyQuestion({ id: "policy-agent:stay-open" });
+    const agentMsg: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Approve staging deploy?",
+      files: [],
+      questions: [agentQuestion, policyQ],
+    };
+    let currentMail = makeMailDetail({
+      id: mailId,
+      messages: [agentMsg],
+      questions: [agentQuestion, policyQ],
+    });
+    const postedReplies: Array<MailReply> = [];
+
+    await installAppRpc({
+      mail: currentMail,
+      handlers: {
+        getMail: () => currentMail,
+        reply: (input) => {
+          const sent = input.mails[0]!;
+          postedReplies.push(sent.reply);
+          currentMail = {
+            ...currentMail,
+            messages: [
+              ...currentMail.messages,
+              {
+                id: sent.messageId,
+                seq: currentMail.messages.length + 1,
+                at: AT,
+                by: "user",
+                lastSeen: sent.lastSeen,
+                surface: "mobile",
+                reply: sent.reply,
+                delivery: { reached: "not_yet" },
+                undoUntil: UNDO_UNTIL,
+              },
+            ],
+          };
+          return HELD_RESULT;
+        },
+        undo: () => undefined,
+      },
+    });
+
+    const goBack = vi.fn();
+    const nav = makeTestNavigation({
+      goBack,
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+        ],
+      },
+    });
+
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-stay",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    // Pick ONLY the policy question and send: stays on the mail (goBack NOT called, no floating Sent toast).
+    const alwaysRadio = dom
+      .querySelector('[aria-label="Policy agent"]')!
+      .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!;
+    await act(async () => {
+      alwaysRadio.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(postedReplies).toHaveLength(1);
+    expect(postedReplies[0]!.answers).toEqual({ [policyQ.id]: { picked: ["Always"] } });
+    expect(goBack).not.toHaveBeenCalled();
+    expect(dom.textContent).not.toContain("Sent");
+
+    // Pick the agent question and send: leaves the mail via goBack.
+    const yesRadio = dom.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!;
+    await act(async () => {
+      yesRadio.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(postedReplies).toHaveLength(2);
+    expect(postedReplies[1]!.answers).toEqual({ [agentQuestion.id]: { picked: ["Yes"] } });
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a card row comment, a document text comment, a body text comment, and a policy answer in one reply and restores all four on undo", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000322");
+    const docSha = "a".repeat(64);
+    const docMarkdown = "## Drain step\n\nDrain the worker queue before switching traffic.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(docMarkdown, { status: 200 }));
+
+    const resultRows: [MailResultRow, ...MailResultRow[]] = [
+      {
+        id: "r1",
+        title: "Migration dry-run",
+        state: "failed",
+        group: "DB",
+        detail: "Timeout on step 2",
+      },
+    ];
+    const cards: MailCards = {
+      checks: {
+        title: "Release checks",
+        preview: { show: "bullets", bullets: ["1 failed"], badge: "1 failed" },
+        full: { preset: "results", rows: resultRows },
+      },
+    };
+    const docFile: MailFileView = {
+      sha256: docSha,
+      name: "runbook.md",
+      mimeType: "text/markdown",
+      bytes: docMarkdown.length,
+      state: "here",
+    } as MailFileView;
+    const policyQ = policyQuestion({ id: "policy-agent:combo-rule", header: "Standing rule" });
+    const agentMsg: AgentMailMessage = {
+      id: msgId(20),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Inspect [Release checks](card:checks) and verify the canary window before shipping.",
+      files: [docFile],
+      documents: [{ file: "runbook.md", title: "Rollout runbook" }],
+      cards,
+      questions: [policyQ],
+    } as unknown as AgentMailMessage;
+
+    const initialMail = makeMailDetail({
+      id: mailId,
+      messages: [agentMsg],
+      questions: [policyQ],
+    });
+    let currentMail = initialMail;
+    const postedReplies: Array<{
+      readonly messageId: MailMessageId;
+      readonly reply: MailReply;
+    }> = [];
+    const undoCalls: Array<MailMessageId | null> = [];
+
+    await installAppRpc({
+      mail: currentMail,
+      assets: { [docSha]: `/assets/${docSha}` },
+      handlers: {
+        getMail: () => currentMail,
+        reply: (input) => {
+          const sent = input.mails[0]!;
+          postedReplies.push({ messageId: sent.messageId, reply: sent.reply });
+          currentMail = {
+            ...currentMail,
+            status: { state: "held", outcome: "answered", undoUntil: UNDO_UNTIL },
+            messages: [
+              ...currentMail.messages,
+              {
+                id: sent.messageId,
+                seq: 2,
+                at: AT,
+                by: "user",
+                lastSeen: sent.lastSeen,
+                surface: "mobile",
+                reply: sent.reply,
+                delivery: { reached: "not_yet" },
+                undoUntil: UNDO_UNTIL,
+              },
+            ],
+          };
+          return HELD_RESULT;
+        },
+        undo: (input) => {
+          undoCalls.push(input.mails[0]!.messageId);
+          currentMail = initialMail;
+        },
+      },
+    });
+
+    const nav = makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+        ],
+      },
+    });
+
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-combo",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks(10);
+
+    // 1. Add a comment on a results card row.
+    const cardLink = Array.from(dom.querySelectorAll<HTMLAnchorElement>("a")).find(
+      (anchor) => anchor.textContent === "Release checks",
+    )!;
+    await act(async () => {
+      cardLink.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    const rowButton = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find((el) =>
+      el.textContent?.includes("Migration dry-run"),
+    )!;
+    await act(async () => {
+      rowButton.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+      "Check step 2 timeout",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+
+    // 2. Add a text comment on the document ("Rollout runbook").
+    const markdownNodes = Array.from(dom.querySelectorAll<HTMLElement>("[data-enriched-markdown]"));
+    const bodyNode = markdownNodes.find((node) => node.textContent?.includes("canary window"))!;
+    const docNode = markdownNodes.find((node) =>
+      node.textContent?.includes("Drain the worker queue"),
+    )!;
+    expect(bodyNode).toBeDefined();
+    expect(docNode).toBeDefined();
+
+    docNode.dataset.selectedText = "Drain the worker queue";
+    docNode.dataset.selectedStart = "0";
+    docNode.dataset.selectedEnd = "22";
+    await act(async () => {
+      docNode.querySelector<HTMLButtonElement>('[data-selection-menu-item="Comment"]')!.click();
+    });
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Wait 60s for drain",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+
+    // 3. Answer the policy question.
+    const policyRadio = dom
+      .querySelector('[aria-label="Policy agent"]')!
+      .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!;
+    await act(async () => {
+      policyRadio.click();
+    });
+
+    // 4. Open a text comment on the mail body and leave it open when Send is pressed.
+    bodyNode.dataset.selectedText = "canary window";
+    bodyNode.dataset.selectedStart = "35";
+    bodyNode.dataset.selectedEnd = "48";
+    await act(async () => {
+      bodyNode.querySelector<HTMLButtonElement>('[data-selection-menu-item="Comment"]')!.click();
+    });
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Extend canary window to 15m",
+    );
+
+    expect(dom.querySelector('input[aria-label^="Comment on"]')).not.toBeNull();
+    expect(readMailDraft({ environmentId: ENV, mailId }, initialMail).comments).toHaveLength(2);
+    expect(policyRadio.getAttribute("aria-selected")).toBe("true");
+
+    // 5. Send ONCE with the last text comment still open and verify all four go out together.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks(10);
+
+    expect(dom.querySelector('input[aria-label^="Comment on"]')).toBeNull();
+    expect(postedReplies).toHaveLength(1);
+    const sent = postedReplies[0]!;
+    expect(sent.reply.answers).toEqual({ [policyQ.id]: { picked: ["Always"] } });
+    expect(sent.reply.comments).toHaveLength(3);
+    expect(sent.reply.comments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          on: expect.objectContaining({ what: "result", card: "checks", row: "r1" }),
+          text: "Check step 2 timeout",
+        }),
+        expect.objectContaining({
+          on: expect.objectContaining({ what: "text", file: "runbook.md" }),
+          text: "Wait 60s for drain",
+        }),
+        expect.objectContaining({
+          on: expect.objectContaining({ what: "text", quote: "canary window" }),
+          text: "Extend canary window to 15m",
+        }),
+      ]),
+    );
+    const bodySentComment = sent.reply.comments.find(
+      (comment) => comment.on.what === "text" && comment.on.file === null,
+    );
+    expect(bodySentComment?.text).toBe("Extend canary window to 15m");
+
+    // 6. Undo the sent reply and verify all four return to the draft.
+    const undoButton = dom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!;
+    expect(undoButton).not.toBeNull();
+    await act(async () => {
+      undoButton.click();
+    });
+    await flushMicrotasks(10);
+
+    expect(undoCalls).toEqual([sent.messageId]);
+    const restoredDraft = readMailDraft({ environmentId: ENV, mailId }, initialMail);
+    expect(restoredDraft.answers).toEqual({ [policyQ.id]: { picked: ["Always"] } });
+    expect(restoredDraft.comments.map((comment) => comment.text)).toEqual([
+      "Check step 2 timeout",
+      "Wait 60s for drain",
+      "Extend canary window to 15m",
+    ]);
+    expect(dom.textContent).toContain("3 comments ready");
+    expect(
+      dom
+        .querySelector('[aria-label="Policy agent"]')!
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+});

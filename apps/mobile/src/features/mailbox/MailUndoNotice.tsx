@@ -7,7 +7,6 @@ import { Toast } from "../../components/ui/Toast";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { mailReturnTime } from "./MailDelay";
-import { isSelectedMailKey } from "./mailRouteParams";
 import { type UndoableMail, undoMail, useNewestHeldMail } from "./mailSend";
 
 export function useUndoMail() {
@@ -37,15 +36,9 @@ export function useUndoMail() {
 export function MailUndoNotice(props: { readonly openMailKey: string | null }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const held = useNewestHeldMail();
+  const held = useNewestHeldMail(props.openMailKey);
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
-  if (
-    held.kind === "delay" &&
-    isSelectedMailKey(props.openMailKey, String(held.environmentId), held.mailId)
-  ) {
-    return null;
-  }
   const label = held.kind === "reply" ? held.reply.action?.label : undefined;
   const message =
     held.kind === "delay"

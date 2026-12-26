@@ -17988,5 +17988,19 @@
   "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
   "359ff224b44b0637": ["Zeile: ", ["row"]],
   "7cc4f7bad77f0a3f": "Inhalt",
-  "c33e2667518bac9c": "Abschnitt"
+  "c33e2667518bac9c": "Abschnitt",
+  "13ff0625bd8c7b27": ["Wartet: Die Verknüpfung zu ", ["machine"], " hat diese Antwort abgelehnt"],
+  "240310f26ae3b334": "Deine Antwort an den Richtlinien-Agent wartet: Die Verknüpfung eines anderen Rechners hat sie abgelehnt",
+  "431f1273698d7f82": "Wartet: Die Verknüpfung eines anderen Rechners hat diese Antwort abgelehnt",
+  "4d8d489c65a0bca6": [
+    "Deine Antwort an den Richtlinien-Agent wartet: Die Verknüpfung zu ",
+    ["machine"],
+    " hat sie abgelehnt"
+  ],
+  "6d92cdcdc5fbbfdf": ["Geht an deinen Richtlinien-Thread, nicht an ", ["agent"]],
+  "78c914f97bf4e27a": "Wartet auf den Richtlinien-Thread",
+  "8e3e28d6ce0e1d95": ["Notiz des Agenten: „", ["reason"], "“"],
+  "a0d2096ba137d22e": "Richtlinien-Agent",
+  "ab95500267090c4c": "Deine Antwort an den Richtlinien-Agent hat niemanden erreicht: Sein Thread wurde gelöscht",
+  "c82ef99a8f6971aa": "Deine Antwort an den Richtlinien-Agent ging an den neuen Ort seines Threads"
 }

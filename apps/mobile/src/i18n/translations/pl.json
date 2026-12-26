@@ -19279,5 +19279,19 @@
   "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
   "359ff224b44b0637": ["Wiersz: ", ["row"]],
   "7cc4f7bad77f0a3f": "Spis treści",
-  "c33e2667518bac9c": "Sekcja"
+  "c33e2667518bac9c": "Sekcja",
+  "13ff0625bd8c7b27": ["Oczekuje: połączenie z ", ["machine"], " odrzuciło tę odpowiedź"],
+  "240310f26ae3b334": "Twoja odpowiedź dla agenta zasad czeka: połączenie innej maszyny ją odrzuciło",
+  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź",
+  "4d8d489c65a0bca6": [
+    "Twoja odpowiedź dla agenta zasad czeka: połączenie z ",
+    ["machine"],
+    " ją odrzuciło"
+  ],
+  "6d92cdcdc5fbbfdf": ["Trafia do Twojego wątku zasad, a nie do ", ["agent"]],
+  "78c914f97bf4e27a": "Oczekiwanie na wątek zasad",
+  "8e3e28d6ce0e1d95": ["Notatka agenta: „", ["reason"], "”"],
+  "a0d2096ba137d22e": "Agent zasad",
+  "ab95500267090c4c": "Nikt nie otrzymał Twojej odpowiedzi dla agenta zasad: jego wątek usunięto",
+  "c82ef99a8f6971aa": "Twoja odpowiedź dla agenta zasad trafiła w nowe miejsce jego wątku"
 }

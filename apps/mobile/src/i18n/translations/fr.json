@@ -17986,5 +17986,19 @@
   "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
   "359ff224b44b0637": ["Ligne : ", ["row"]],
   "7cc4f7bad77f0a3f": "Sommaire",
-  "c33e2667518bac9c": "Section"
+  "c33e2667518bac9c": "Section",
+  "13ff0625bd8c7b27": ["En attente : le lien vers ", ["machine"], " a refusé cette réponse"],
+  "240310f26ae3b334": "Votre réponse à l'agent de règles attend : le lien d'une autre machine l'a refusée",
+  "431f1273698d7f82": "En attente : le lien d'une autre machine a refusé cette réponse",
+  "4d8d489c65a0bca6": [
+    "Votre réponse à l'agent de règles attend : le lien vers ",
+    ["machine"],
+    " l'a refusée"
+  ],
+  "6d92cdcdc5fbbfdf": ["Envoyé à votre fil de règles, pas à ", ["agent"]],
+  "78c914f97bf4e27a": "En attente du fil de règles",
+  "8e3e28d6ce0e1d95": ["Note de l'agent : « ", ["reason"], " »"],
+  "a0d2096ba137d22e": "Agent de règles",
+  "ab95500267090c4c": "Votre réponse à l'agent de règles n'a été reçue par personne : son fil a été supprimé",
+  "c82ef99a8f6971aa": "Votre réponse à l'agent de règles a été envoyée au nouvel emplacement de son fil"
 }

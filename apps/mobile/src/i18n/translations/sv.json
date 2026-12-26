@@ -17670,5 +17670,19 @@
   "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
   "359ff224b44b0637": ["Rad: ", ["row"]],
   "7cc4f7bad77f0a3f": "Innehåll",
-  "c33e2667518bac9c": "Avsnitt"
+  "c33e2667518bac9c": "Avsnitt",
+  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret",
+  "4d8d489c65a0bca6": [
+    "Ditt svar till policyagenten väntar: länken till ",
+    ["machine"],
+    " nekade det"
+  ],
+  "6d92cdcdc5fbbfdf": ["Går till din policytråd, inte till ", ["agent"]],
+  "78c914f97bf4e27a": "Väntar på policytråden",
+  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "a0d2096ba137d22e": "Policyagent",
+  "ab95500267090c4c": "Ditt svar till policyagenten nådde ingen: dess tråd är borttagen",
+  "c82ef99a8f6971aa": "Ditt svar till policyagenten gick till trådens nya plats"
 }

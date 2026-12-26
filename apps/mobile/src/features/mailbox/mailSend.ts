@@ -18,6 +18,7 @@ import {
   doneId,
   type HeldMail,
   type MailCommandOutcome,
+  newestHeldMailNotice,
   type UndoableMail,
   type MailSendResult,
   UnclearSendSchema,
@@ -94,10 +95,12 @@ const sender = createMailSender({
   onSendStateChange: setMailDraftSendState,
 });
 
-export const useNewestHeldMail = (): HeldMail | null =>
+const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
+
+export const useNewestHeldMail = (openMailKey: string | null = null): HeldMail | null =>
   useSyncExternalStore(
     sender.subscribeHeld,
-    () => sender.getHeldList().at(-1) ?? null,
+    () => newestHeldMailNotice(sender.getHeldRecords(), openMailKey),
     () => null,
   );
 
@@ -107,7 +110,7 @@ export const useHeldMailIds = (): ReadonlySet<string> => {
     () => sender.getHeldList(),
     () => sender.getHeldList(),
   );
-  return new Set(held.map(({ mailId }) => mailId));
+  return new Set(held.filter(leavesQueue).map(({ mailId }) => mailId));
 };
 
 export const useWasSentHere = (id: string | null): boolean =>

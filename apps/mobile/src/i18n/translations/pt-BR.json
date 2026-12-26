@@ -17872,5 +17872,19 @@
   "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
   "359ff224b44b0637": ["Linha: ", ["row"]],
   "7cc4f7bad77f0a3f": "Sumário",
-  "c33e2667518bac9c": "Seção"
+  "c33e2667518bac9c": "Seção",
+  "13ff0625bd8c7b27": ["Aguardando: o vínculo com ", ["machine"], " recusou esta resposta"],
+  "240310f26ae3b334": "Sua resposta ao agente de regras aguarda: o vínculo de outra máquina a recusou",
+  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta",
+  "4d8d489c65a0bca6": [
+    "Sua resposta ao agente de regras aguarda: o vínculo com ",
+    ["machine"],
+    " a recusou"
+  ],
+  "6d92cdcdc5fbbfdf": ["Vai para a sua thread de regras, não para ", ["agent"]],
+  "78c914f97bf4e27a": "Aguardando a thread de regras",
+  "8e3e28d6ce0e1d95": ["Nota do agente: \"", ["reason"], "\""],
+  "a0d2096ba137d22e": "Agente de regras",
+  "ab95500267090c4c": "Sua resposta ao agente de regras não chegou a ninguém: a thread dele foi excluída",
+  "c82ef99a8f6971aa": "Sua resposta ao agente de regras foi para o novo local da thread dele"
 }

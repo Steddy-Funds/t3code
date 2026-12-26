@@ -1,5 +1,5 @@
 import type { CSSProperties, ElementType, ReactNode, Ref } from "react";
-import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type AccessibilityState = {
   readonly busy?: boolean;
@@ -99,6 +99,9 @@ function attachHostRef(
         if (y !== undefined) element.dataset.scrollY = String(y);
       };
       element.scrollTo = scrollTo as HTMLDivElement["scrollTo"];
+      (element as HTMLDivElement & { scrollToEnd?: () => void }).scrollToEnd = () => {
+        element.dataset.scrolledToEnd = "true";
+      };
       if (onMomentumScrollEnd !== undefined) {
         const scrollHandler = (event: Event) => {
           const detail = (event as CustomEvent<ScrollEventDetail>).detail;
@@ -535,8 +538,15 @@ export {
   Nothing as SvgAst,
   Nothing as SvgXml,
   Nothing as Switch,
-  Nothing as SymbolView,
 };
+
+export function SymbolView(props: {
+  readonly name?: string | { readonly ios?: string; readonly android?: string };
+}) {
+  const symbol =
+    typeof props.name === "string" ? props.name : (props.name?.ios ?? props.name?.android ?? "");
+  return <span data-symbol={symbol} aria-hidden="true" />;
+}
 
 export function Button(props: { readonly label: string; readonly onPress: () => void }) {
   return <Pressable accessibilityLabel={props.label} onPress={props.onPress} />;
@@ -692,11 +702,16 @@ export const HeaderHeightContext = createContext(0);
 export const DefaultTheme = { colors: {}, fonts: {} };
 export const DarkTheme = DefaultTheme;
 const isFocused = () => true;
+function focusEffect(callback: () => void | (() => void)) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors React Navigation's focus lifecycle in screen tests.
+  useEffect(() => callback(), [callback]);
+}
 const route = () => ({ key: "route", name: "Route", params: undefined });
 const navigationState = () => undefined;
 const navigation = () => ({
   addListener: () => noop,
   canGoBack: () => true,
+  isFocused: () => true,
   getParent: () => undefined,
   getState: () => ({ index: 0, routes: [] }),
   dispatch: noop,
@@ -704,6 +719,7 @@ const navigation = () => ({
   navigate: noop,
   setOptions: noop,
 });
+const useNavigationFromContext = () => use(NavigationContext) ?? navigation();
 export const createNavigationContainerRef = () => ({ isReady: () => false, addListener: listen });
 type HeaderItem = {
   readonly type: string;
@@ -782,9 +798,10 @@ export {
   colorScheme as useColorScheme,
   identity as useNativeGesture,
   identity as usePanGesture,
+  focusEffect as useFocusEffect,
   isFocused as useIsFocused,
   keyboardState as useKeyboardState,
-  navigation as useNavigation,
+  useNavigationFromContext as useNavigation,
   navigationState as useNavigationState,
   reducedMotion as useReducedMotion,
   resolveClassNames as useResolveClassNames,

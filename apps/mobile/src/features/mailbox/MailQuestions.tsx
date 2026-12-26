@@ -1,7 +1,9 @@
 import {
   answeredMailQuestions,
+  canAnswerMailQuestion,
   isNoneOfThese,
   isPicked,
+  isPolicyAgentQuestion,
   mailOptionDescription,
   mailOptionValue,
   mailQuestionsAreRows,
@@ -42,10 +44,18 @@ import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
 
+const isPolicyAgentHeading = (header: string, label: string) => {
+  const normalized = header.trim().toLowerCase();
+  return (
+    normalized === "" || normalized === "policy agent" || normalized === label.trim().toLowerCase()
+  );
+};
+
 export function MailQuestions(props: {
   readonly control: MailReplyControl;
   readonly message: AgentMailMessage;
 }) {
+  const gt = useGT();
   const { control, message } = props;
   const { questions = [] } = message;
   const answered = answeredMailQuestions(message, control.messages);
@@ -54,67 +64,124 @@ export function MailQuestions(props: {
       control.questions.includes(question) || answered.some((each) => each.question === question),
   );
   if (shown.length === 0) return null;
-  const asRows = mailQuestionsAreRows(shown);
-  const disabled = !control.usersTurn || !control.canReply || control.sending;
+  const agentQuestions = shown.filter((question) => !isPolicyAgentQuestion(question));
+  const policyQuestions = shown.filter(isPolicyAgentQuestion);
+  const asRows = mailQuestionsAreRows(agentQuestions);
+  const locked = !control.canReply || control.sending;
+  const isQuestionDisabled = (question: OpenMailQuestion) =>
+    locked || !canAnswerMailQuestion(control.mail, question);
+  const policyAgentLabel = gt`Policy agent`;
+
+  const renderSection = (question: OpenMailQuestion, place: string | null, omitHeader: boolean) => {
+    const said = answered.find((each) => each.question === question)?.answer;
+    const answer = said ?? control.reply.answers[question.id];
+    const disabled = isQuestionDisabled(question);
+    const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
+    return (
+      <QuestionSection
+        environmentId={control.mailRef.environmentId}
+        mailId={control.mailRef.mailId}
+        message={message}
+        question={question}
+        place={place}
+        omitHeader={omitHeader}
+      >
+        {said === undefined ? (
+          <OpenQuestion
+            question={question}
+            answer={answer}
+            disabled={disabled}
+            setAnswer={setAnswer}
+          />
+        ) : (
+          <View className="mt-2 flex-row items-start gap-2">
+            <View
+              className="pt-0.5"
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <SymbolView name="checkmark" size={15} tintColorClassName="accent-primary" />
+            </View>
+            <View className="min-w-0 flex-1">
+              <AnswerWords question={question} answer={said} />
+            </View>
+          </View>
+        )}
+      </QuestionSection>
+    );
+  };
 
   return (
-    <View className="overflow-hidden rounded-2xl border border-border bg-card">
-      {shown.map((question, index) => {
-        const said = answered.find((each) => each.question === question)?.answer;
-        const answer = said ?? control.reply.answers[question.id];
-        const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
-        return (
-          <View
-            key={question.id}
-            style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
-            className={index > 0 ? "border-border" : undefined}
-          >
-            {asRows ? (
-              <QuestionRow
-                environmentId={control.mailRef.environmentId}
-                mailId={control.mailRef.mailId}
-                message={message}
-                question={question}
-                answer={answer}
-                isSaid={said !== undefined}
-                disabled={disabled}
-                setAnswer={setAnswer}
-              />
-            ) : (
-              <QuestionSection
-                environmentId={control.mailRef.environmentId}
-                mailId={control.mailRef.mailId}
-                message={message}
-                question={question}
-                place={shown.length > 1 ? `${index + 1}/${shown.length}` : null}
+    <>
+      {agentQuestions.length > 0 ? (
+        <View className="overflow-hidden rounded-2xl border border-border bg-card">
+          {agentQuestions.map((question, index) => {
+            const said = answered.find((each) => each.question === question)?.answer;
+            const answer = said ?? control.reply.answers[question.id];
+            const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
+            return (
+              <View
+                key={question.id}
+                style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
+                className={index > 0 ? "border-border" : undefined}
               >
-                {said === undefined ? (
-                  <OpenQuestion
+                {asRows ? (
+                  <QuestionRow
+                    environmentId={control.mailRef.environmentId}
+                    mailId={control.mailRef.mailId}
+                    message={message}
                     question={question}
                     answer={answer}
-                    disabled={disabled}
+                    isSaid={said !== undefined}
+                    disabled={isQuestionDisabled(question)}
                     setAnswer={setAnswer}
                   />
                 ) : (
-                  <View className="mt-2 flex-row items-start gap-2">
-                    <View
-                      className="pt-0.5"
-                      accessible={false}
-                      importantForAccessibility="no-hide-descendants"
-                    >
-                      <SymbolView name="checkmark" size={15} tintColorClassName="accent-primary" />
-                    </View>
-                    <View className="min-w-0 flex-1">
-                      <AnswerWords question={question} answer={said} />
-                    </View>
-                  </View>
+                  renderSection(
+                    question,
+                    agentQuestions.length > 1 ? `${index + 1}/${agentQuestions.length}` : null,
+                    false,
+                  )
                 )}
-              </QuestionSection>
-            )}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      {policyQuestions.length > 0 ? (
+        <View
+          accessibilityLabel={policyAgentLabel}
+          className="overflow-hidden rounded-2xl border border-border bg-card"
+        >
+          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-subtle/60 px-4 py-2.5">
+            <View className="flex-row items-center gap-1.5">
+              <View accessible={false} importantForAccessibility="no-hide-descendants">
+                <SymbolView name="shield" size={14} tintColorClassName="accent-icon-muted" />
+              </View>
+              <Text textRole="caption" className="font-t3-semibold text-foreground">
+                {policyAgentLabel}
+              </Text>
+            </View>
+            <Text textRole="caption" className="min-w-0 shrink text-foreground-muted">
+              {gt`Goes to your policy thread, not ${{ agent: control.agent }}`}
+            </Text>
           </View>
-        );
-      })}
-    </View>
+          {policyQuestions.map((question, index) => (
+            <View
+              key={question.id}
+              style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+              className="border-border"
+            >
+              {renderSection(
+                question,
+                policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null,
+                isPolicyAgentHeading(question.header, policyAgentLabel),
+              )}
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -383,10 +450,11 @@ function QuestionSection(props: {
   readonly message: AgentMailMessage;
   readonly question: OpenMailQuestion;
   readonly place: string | null;
+  readonly omitHeader?: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { environmentId, mailId, message, question, place, children } = props;
+  const { environmentId, mailId, message, question, place, omitHeader = false, children } = props;
   const { header, multiSelect, minSelections = 1 } = question;
   const howMany =
     multiSelect !== true
@@ -394,30 +462,42 @@ function QuestionSection(props: {
       : minSelections > 1
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
+  const heading = omitHeader ? howMany : howMany === null ? header : `${header} · ${howMany}`;
+  const showMeta = heading !== null || place !== null;
 
   return (
     <View className="px-4 py-3.5">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text textRole="caption" numberOfLines={1} className="min-w-0 flex-1 text-foreground-muted">
-          {howMany === null ? header : `${header} · ${howMany}`}
-        </Text>
-        {place === null ? null : (
-          <Text
-            textRole="caption"
-            numberOfLines={1}
-            className="shrink-0 tabular-nums text-foreground-muted"
-          >
-            {place}
-          </Text>
-        )}
-      </View>
+      {showMeta ? (
+        <View className="flex-row items-baseline justify-between gap-3">
+          {heading === null ? (
+            <View className="flex-1" />
+          ) : (
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="min-w-0 flex-1 text-foreground-muted"
+            >
+              {heading}
+            </Text>
+          )}
+          {place === null ? null : (
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="shrink-0 tabular-nums text-foreground-muted"
+            >
+              {place}
+            </Text>
+          )}
+        </View>
+      ) : null}
       <QuestionPrompt
         environmentId={environmentId}
         mailId={mailId}
         message={message}
         question={question}
         textClassName="font-t3-semibold text-foreground"
-        containerClassName="mt-1.5"
+        containerClassName={showMeta ? "mt-1.5" : undefined}
       />
       {children}
     </View>

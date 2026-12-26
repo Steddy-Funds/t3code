@@ -17912,5 +17912,19 @@
   "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
   "359ff224b44b0637": ["Fila: ", ["row"]],
   "7cc4f7bad77f0a3f": "Contenido",
-  "c33e2667518bac9c": "Sección"
+  "c33e2667518bac9c": "Sección",
+  "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
+  "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta",
+  "4d8d489c65a0bca6": [
+    "Tu respuesta al agente de políticas espera: el enlace con ",
+    ["machine"],
+    " la rechazó"
+  ],
+  "6d92cdcdc5fbbfdf": ["Va a tu hilo de políticas, no a ", ["agent"]],
+  "78c914f97bf4e27a": "Esperando al hilo de políticas",
+  "8e3e28d6ce0e1d95": ["Nota del agente: «", ["reason"], "»"],
+  "a0d2096ba137d22e": "Agente de políticas",
+  "ab95500267090c4c": "Tu respuesta al agente de políticas no le llegó a nadie: se eliminó su hilo",
+  "c82ef99a8f6971aa": "Tu respuesta al agente de políticas fue al nuevo lugar de su hilo"
 }

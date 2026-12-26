@@ -17,6 +17,7 @@ import { replyProblem } from "./mailReplyProblem";
 import {
   createMailSender,
   type MailCommandOutcome,
+  newestHeldMailNotice,
   type OneMail,
   UnclearSendSchema,
 } from "./mailSendCore";
@@ -464,6 +465,143 @@ describe("finishMail and undo", () => {
     expect(undoCalls).toEqual([null]);
     expect(sender.getHeldList()).toEqual([]);
     expect(putBackCalls).toBe(0);
+  });
+
+  it("marks policy-only replies as staying open while mixed replies leave the queue", async () => {
+    let nextId = 70;
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailDetail(),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailWithPolicy = mailDetail([
+      {
+        id: MailMessageId.make(uuidOf(1)),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Ship to staging?",
+        files: [],
+        questions: [
+          {
+            id: "deploy",
+            header: "Deploy",
+            question: "Ship to staging?",
+            options: [{ label: "Yes" }, { label: "No" }],
+          },
+          {
+            id: "policy-agent:rule-1",
+            header: "Standing rule",
+            question: "Allow staging deploys without asking next time?",
+            options: [{ label: "Always" }, { label: "Ask me" }],
+            askedBy: "policy_agent",
+          },
+        ],
+      } as unknown as MailMessageView,
+    ]);
+
+    expect(
+      await sender.sendMailReply(ref, mailWithPolicy, 1, {
+        ...baseReply,
+        answers: { "policy-agent:rule-1": { picked: ["Always"] } },
+      }),
+    ).toEqual({ state: "sent" });
+    expect(sender.getHeldList().at(-1)).toMatchObject({ kind: "reply", staysOpen: true });
+
+    expect(
+      await sender.sendMailReply(ref, mailWithPolicy, 1, {
+        ...baseReply,
+        answers: {
+          deploy: { picked: ["Yes"] },
+          "policy-agent:rule-1": { picked: ["Always"] },
+        },
+      }),
+    ).toEqual({ state: "sent" });
+    expect(sender.getHeldList().at(-1)).toMatchObject({ kind: "reply", staysOpen: false });
+  });
+
+  it("dismisses an earlier mail's Undo notice when another mail sends a policy-only reply while keeping the first mail held", async () => {
+    let nextId = 80;
+    const mailARef: MailRef = {
+      environmentId: ref.environmentId,
+      mailId: MailId.make(uuidOf(101)),
+    };
+    const mailBRef: MailRef = {
+      environmentId: ref.environmentId,
+      mailId: MailId.make(uuidOf(102)),
+    };
+    const mailA = { ...mailDetail(), id: mailARef.mailId };
+    const mailB = {
+      ...mailDetail([
+        {
+          id: MailMessageId.make(uuidOf(2)),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Confirm policy?",
+          files: [],
+          questions: [
+            {
+              id: "policy-agent:rule-b",
+              header: "Standing rule",
+              question: "Always allow?",
+              options: [{ label: "Always" }, { label: "Ask me" }],
+              askedBy: "policy_agent",
+            },
+          ],
+        } as unknown as MailMessageView,
+      ]),
+      id: mailBRef.mailId,
+    };
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailA,
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const openMailBKey = `${mailBRef.environmentId}:${mailBRef.mailId}`;
+    // Send mail A: A is held and owns the toast notice.
+    expect(
+      await sender.sendMailReply(mailARef, mailA, 1, { ...baseReply, text: "Approved A" }),
+    ).toEqual({ state: "sent" });
+    expect(newestHeldMailNotice(sender.getHeldRecords(), openMailBKey)?.mailId).toBe(
+      mailARef.mailId,
+    );
+
+    // Send a policy-only reply on mail B: A stays in getHeldList (hidden from queue),
+    // but A's toast notice is dismissed so it never shows on B.
+    expect(
+      await sender.sendMailReply(mailBRef, mailB, 1, {
+        ...baseReply,
+        answers: { "policy-agent:rule-b": { picked: ["Always"] } },
+      }),
+    ).toEqual({ state: "sent" });
+    expect(sender.getHeldList().map(({ mailId }) => mailId)).toEqual([
+      mailARef.mailId,
+      mailBRef.mailId,
+    ]);
+    // While staying on mail B, B's own toast is suppressed (inline Undo shows in conversation)
+    // and A's dismissed notice does NOT resurface.
+    expect(newestHeldMailNotice(sender.getHeldRecords(), openMailBKey)).toBeNull();
+    // Leaving mail B shows B's Undo toast.
+    expect(newestHeldMailNotice(sender.getHeldRecords(), null)?.mailId).toBe(mailBRef.mailId);
   });
 });
 

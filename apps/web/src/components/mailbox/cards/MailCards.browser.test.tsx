@@ -522,8 +522,10 @@ function QuestionSubject({
   };
   const control = {
     mailRef: { environmentId, mailId },
+    mail: questionMail,
     messages: questionMail.messages,
     questions: first.questions ?? [],
+    answerableQuestions: first.questions ?? [],
     reply,
     usersTurn: true,
     canReply: true,

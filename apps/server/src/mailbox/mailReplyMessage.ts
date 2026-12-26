@@ -68,6 +68,7 @@ export interface MailReplyMessageInput {
   readonly writtenBy: "agent" | "t3" | "policy_agent";
   readonly mailId: MailId;
   readonly title: string;
+  readonly takesNoAnswer?: "returned" | "withdrawn" | null;
   readonly firstMessageSummarized?: boolean;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
@@ -376,10 +377,17 @@ export const clickedAction = (
   action &&
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
-const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) => {
+const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;
   switch (writtenBy) {
     case "agent":
+      if (takesNoAnswer !== null) {
+        const isReturned = takesNoAnswer === "returned";
+        return [
+          `The user wrote to you in your mail ${mail}, which ${isReturned ? "the policy agent had returned" : "had been withdrawn"}.`,
+          `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Something is left open: send a new mail with \`t3_mail_send\`.`,
+        ];
+      }
       return [
         `The user answered your mail ${mail}.`,
         "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",

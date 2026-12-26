@@ -233,11 +233,20 @@ describe("a mail the policy agent screens", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
-  it.effect("goes back to its sender with the words that answer it, unseen by the user", () =>
+  it.effect("goes back with the words that answer it, and the page has the very same ones", () =>
     Effect.gen(function* () {
       const world = yield* withScreener;
       yield* arrives(world, mailId, decision);
       yield* Queue.take(world.woken);
+      const changedSince = Effect.succeed({
+        ...found,
+        message: "No door is blue.",
+        at: at("09:00:00"),
+      });
+      world.lookUp.is = Effect.sync(() => {
+        world.lookUp.is = changedSince;
+        return found;
+      });
       yield* world.screening.decide({ by: chat, mailId, verdict: giveBack });
       const { mails, counts } = yield* snapshotWhere(world.mailbox, () => true);
       assert.deepStrictEqual([mails, counts], [[], { open: 0, incoming: 0 }]);
@@ -252,6 +261,53 @@ describe("a mail the policy agent screens", () => {
           "The policy agent's own note, not the user's words: It asks for a door's colour.",
         ].join("\n\n"),
       });
+      const { closing, returnedWith } = yield* world.mailbox.get({ mailId });
+      assert.deepStrictEqual(closing, news?.closing);
+      assert.deepStrictEqual(returnedWith, {
+        userWords: "is blue",
+        message: "Every door is blue.",
+        at: at("08:00:00"),
+        saidIn: {
+          environmentId: desk,
+          threadId: ThreadId.make("thread-doors"),
+          messageId: MessageId.make("message-doors"),
+        },
+        threadTitle: "Doors",
+        machine: "environment-desk",
+        note: "It asks for a door's colour.",
+      });
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("still opens as returned when the words stored with it can't be read", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(world.woken);
+      yield* world.screening.decide({ by: chat, mailId, verdict: giveBack });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE mailbox_mail
+        SET standing_json = json_set(standing_json, '$.returnedWith.saidIn', 'elsewhere')
+      `;
+      const { closing, returnedWith } = yield* world.mailbox.get({ mailId });
+      assert.strictEqual(closing?.outcome, "returned");
+      assert.isUndefined(returnedWith);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("gives its sender all the words the policy agent went by, however long", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(world.woken);
+      const userWords = `Every door is blue${", and so is every hinge".repeat(20)}.`;
+      world.lookUp.is = Effect.succeed({ ...found, message: `Listen. ${userWords}` });
+      yield* world.screening.decide({ by: chat, mailId, verdict: { ...giveBack, userWords } });
+      const { closing, returnedWith } = yield* world.mailbox.get({ mailId });
+      assert.strictEqual(returnedWith?.userWords, userWords);
+      const told = closing?.outcome === "returned" ? closing.policyAgentWords : "";
+      assert.include(told, `went by these words in it: "${userWords}"`);
     }).pipe(Effect.provide(layerMachine)),
   );
 

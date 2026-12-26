@@ -1,7 +1,9 @@
 import {
+  ForwardCompatibleOptional,
   IsoDateTime,
   type MailClosing,
   MailMessageId,
+  MailReturnedWith,
   type MailStatus,
   MailSurface,
   MailWithdrawReason,
@@ -51,6 +53,7 @@ const Closed = Schema.Union([
     ...closedAs,
     outcome: Schema.Literal("returned"),
     policyAgentWords: Schema.NonEmptyString,
+    returnedWith: ForwardCompatibleOptional(MailReturnedWith),
   }),
 ]);
 
@@ -169,9 +172,18 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
 
 export const mailClosingOf = (standing: StoredStanding): MailClosing | null => {
   if (standing.state !== "closed" || standing.outcome === "answered") return null;
+  if (standing.outcome === "returned") {
+    const { outcome, closedAt, policyAgentWords } = standing;
+    return { outcome, closedAt, policyAgentWords };
+  }
   const { state: _, ...closing } = standing;
   return closing;
 };
+
+export const returnedWithOf = (standing: StoredStanding): MailReturnedWith | undefined =>
+  standing.state === "closed" && standing.outcome === "returned"
+    ? standing.returnedWith
+    : undefined;
 
 export const closingKnownToSender = (standing: StoredStanding): MailClosing | null =>
   standing.state === "held" ? closingKnownToSender(standing.before) : mailClosingOf(standing);

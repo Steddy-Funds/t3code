@@ -658,7 +658,12 @@ describe("the user's words on a linked machine", () => {
         const closing = returned?.closing;
         const policyAgentWords = closing?.outcome === "returned" ? closing.policyAgentWords : "";
         assert.include(policyAgentWords, "> Every door is blue.");
-        assert.match(policyAgentWords, /"environment-desk"\), says the linked machine "[^"]+":/);
+        const { returnedWith } = yield* mailbox.get({ mailId: first.mailId });
+        assert.deepInclude(returnedWith?.saidIn, { environmentId });
+        assert.include(
+          policyAgentWords,
+          `"environment-desk"), says the linked machine "${returnedWith?.machine}":`,
+        );
         assert.deepStrictEqual(asked, [{ ...saidIn, words: "door is blue" }]);
 
         laptop.wire.state = "down";

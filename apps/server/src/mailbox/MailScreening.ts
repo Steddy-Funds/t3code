@@ -7,6 +7,7 @@ import {
   type MailBundle,
   MailId,
   type MailQuestion,
+  type MailReturnedWith,
   mailWriteBackProblem,
   ThreadId,
 } from "@t3tools/contracts";
@@ -27,7 +28,7 @@ import {
   type PolicyQuestion,
   senderKindOf,
 } from "./mailRecord.ts";
-import { type MessageOfUser, wordsForSender } from "./mailReturnedMessage.ts";
+import { wordsForSender } from "./mailReturnedMessage.ts";
 import { incomingOf } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 import { hasWordsOutsideQuotes } from "./userWordsIn.ts";
@@ -89,7 +90,7 @@ export interface BundleVerdict extends Omit<MailBundle, "id"> {
 export interface ReturnVerdict {
   readonly action: "return";
   readonly userWords: string;
-  readonly saidIn: MessageOfUser;
+  readonly saidIn: MailReturnedWith["saidIn"];
   readonly note?: string;
 }
 
@@ -258,7 +259,7 @@ const make = Effect.gen(function* () {
   const lookUp = Effect.fn("MailScreening.lookUp")(function* (
     mailId: MailId,
     { userWords, saidIn, note }: ReturnVerdict,
-  ) {
+  ): Effect.fn.Return<MailReturnedWith, MailNotToReturnError> {
     const { environmentId, threadId, messageId } = saidIn;
     const refused = (problem: string) => new MailNotToReturnError({ mailId, problem });
     const said = yield* carriers
@@ -275,15 +276,16 @@ const make = Effect.gen(function* () {
     switch (said.found) {
       case "words": {
         if (!hasWordsOutsideQuotes(said.message, userWords)) return yield* otherWords;
-        const confirmedBy =
-          environmentId === carriers.here ? null : yield* carriers.nameOf(environmentId);
-        return wordsForSender({
-          ...said,
+        const { message, threadTitle, at } = said;
+        return {
           userWords,
-          saidIn,
-          confirmedBy,
+          message,
+          at,
+          saidIn: { environmentId, threadId, messageId },
+          threadTitle,
+          machine: yield* carriers.nameOf(environmentId),
           ...(note === undefined ? {} : { note }),
-        });
+        };
       }
       case "no_message":
         return yield* refused(
@@ -305,15 +307,21 @@ const make = Effect.gen(function* () {
   const giveBack = Effect.fn("MailScreening.giveBack")(function* (
     by: ThreadId,
     mailId: MailId,
-    policyAgentWords: string,
+    returnedWith: MailReturnedWith,
   ) {
     const now = yield* nowIso;
     const record = yield* toReturn(by, mailId, now);
-    yield* store.update(
-      record,
-      { standing: { state: "closed", outcome: "returned", closedAt: now, policyAgentWords } },
-      now,
-    );
+    const policyAgentWords = wordsForSender(returnedWith, {
+      isLinkedMachine: returnedWith.saidIn.environmentId !== carriers.here,
+    });
+    const standing = {
+      state: "closed",
+      outcome: "returned",
+      closedAt: now,
+      policyAgentWords,
+      returnedWith,
+    } as const;
+    yield* store.update(record, { standing }, now);
     yield* store.event(mailId, "returned", now);
   }, store.change("screening.giveBack"));
 

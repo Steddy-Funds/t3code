@@ -1,0 +1,53 @@
+import type { MailId, MailQuestion, MailReply } from "@t3tools/contracts";
+import { truncate } from "@t3tools/shared/String";
+
+import { inert, named, quoted } from "./mailReplyMessage.ts";
+
+const WORDS_MAX_CHARS = 2_000;
+const ALL_WORDS_MAX_CHARS = 10_000;
+
+export interface UnansweredMail {
+  readonly mailId: MailId;
+  readonly title: string;
+  readonly questions: ReadonlyArray<MailQuestion>;
+  readonly replies: ReadonlyArray<MailReply>;
+}
+
+interface Words {
+  readonly from: string;
+  readonly words: string;
+}
+
+const wordsOf = (
+  { text, comments, answers }: MailReply,
+  questions: ReadonlyArray<MailQuestion>,
+): ReadonlyArray<Words> => [
+  ...Object.entries(answers).flatMap(([id, answer]) => {
+    if (!("typed" in answer)) return [];
+    const question = questions.find((each) => each.id === id)?.question ?? id;
+    return [{ from: `To ${named(question)}:`, words: answer.typed }];
+  }),
+  ...comments.map((comment) => ({ from: "In a comment:", words: comment.text })),
+  ...(text.trim() === "" ? [] : [{ from: "They wrote:", words: text }]),
+];
+
+export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>) => {
+  const told = mails.map(({ mailId, title, questions, replies }) => ({
+    mail: `${named(title)} (\`${mailId}\`)`,
+    said: replies.flatMap((reply) => wordsOf(reply, questions)),
+  }));
+  const maxChars = Math.min(
+    WORDS_MAX_CHARS,
+    Math.floor(ALL_WORDS_MAX_CHARS / Math.max(1, told.flatMap(({ said }) => said).length)),
+  );
+  return [
+    `This is a reminder from T3 Code, not a message from the user. They answered ${mails.length === 1 ? "a mail of yours" : `${mails.length} mails of yours`}, and you haven't written there since:`,
+    ...told.map(({ mail, said }) =>
+      [
+        mail,
+        ...said.map(({ from, words }) => `${from}\n${quoted(inert(truncate(words, maxChars)))}`),
+      ].join("\n"),
+    ),
+    "Did they ask something, decide something you have since carried out or can't, or do they have to know or decide something new? Then write it there, with `t3_mail`, action `reply`: they read the mail, not this thread. Only a thanks or an ok to what the mail already says needs no answer: then do nothing. T3 Code won't remind you of this again.",
+  ].join("\n\n");
+};

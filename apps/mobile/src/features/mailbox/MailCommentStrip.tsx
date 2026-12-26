@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useOpenMailComment } from "./cards/MailCardsContext";
 import { useMailCommentPlaceName, useMailPins } from "./MailPins";
 import { useWaitingTextComment } from "./MailTextComments";
 
@@ -149,13 +150,14 @@ function HiddenComments(props: { readonly hidden: ReadonlyArray<MailComment> }) 
 
 function WaitingComment(props: { readonly comment: MailComment; readonly divider: boolean }) {
   const gt = useGT();
-  const { open, remove, canComment } = useMailPins();
+  const { remove, canComment } = useMailPins();
   const { comment, divider } = props;
+  const openCardOrPicture = useOpenMailComment(comment);
   const place = useMailCommentPlaceName(comment);
   const textTarget = useWaitingTextComment(comment);
-  const about = textTarget?.label ?? place;
-  const { id, seq, text, on } = comment;
-  const onOpen = on.what === "picture" ? () => open(seq, on.file, id) : textTarget?.open;
+  const onOpen = openCardOrPicture ?? textTarget?.open ?? null;
+  const about = openCardOrPicture !== null ? place : (textTarget?.label ?? place);
+  const { id, text } = comment;
   const direction = textDirection(text);
   const aboutDirection = textDirection(about);
 
@@ -189,7 +191,7 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
           : "flex-row items-center gap-2 px-3.5 py-2"
       }
     >
-      {onOpen ? (
+      {onOpen !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${about}: ${text}`}

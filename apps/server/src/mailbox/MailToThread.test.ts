@@ -8,6 +8,7 @@ import {
   MailFileName,
   type ComposerAction,
   type MailDelivery,
+  type MailDraft,
   type MailReply,
   type MailUserMessage,
   type MailWait,
@@ -28,6 +29,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -56,10 +58,13 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as QuickActions from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { isUserMessage } from "../threadRecords/userWords.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
 import { colour, messageIdOf, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
@@ -214,6 +219,12 @@ const there = ThreadId.make("thread-there");
 const policyThreadId = ThreadId.make("thread-policy");
 const doors = ThreadId.make("thread-doors");
 
+type TurnTerminal =
+  | { readonly status: "completed" | "interrupted"; readonly failure: null }
+  | Pick<
+      Extract<ProviderAdapter.ProviderAdapterEvent, { type: "turn.terminal"; status: "failed" }>,
+      "status" | "failure" | "failureItemOrdinal"
+    >;
 type PeerCall = Parameters<PeerMcpClient.PeerMcpClient["Service"]["call"]>[0];
 type MessageCommand = QuickActions.MessageDispatchCommand;
 
@@ -319,7 +330,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     });
   yield* createThread(threadId, "Paint the door");
   const command = (
-    type: "thread.archive" | "thread.settle" | "thread.delete",
+    type: "thread.archive" | "thread.settle" | "thread.stop" | "thread.delete",
     of: ThreadId = threadId,
   ) => orchestrator.dispatch({ type, commandId: commandId(), threadId: of });
   const move = (
@@ -341,7 +352,10 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   });
   const moveAway = moveAwayOf(threadId);
 
-  const userSays = (text: string) =>
+  const userSays = (
+    text: string,
+    mode: "start_immediately" | "queue_after_active" = "start_immediately",
+  ) =>
     orchestrator.dispatch({
       type: "message.dispatch",
       commandId: commandId(),
@@ -349,8 +363,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       messageId: MessageId.make(`message:test:${++ids}`),
       text,
       attachments: [],
-      deliveryIntent: "auto",
-      dispatchMode: { type: "start_immediately" },
+      ...(mode === "start_immediately" ? { deliveryIntent: "auto" as const } : {}),
+      dispatchMode: { type: mode },
       createdBy: "user",
       creationSource: "web",
     });
@@ -430,11 +444,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     yield* Fiber.join(said);
   });
 
-  const handsWorkOn = Effect.gen(function* () {
+  const handsOn = Effect.fnUntraced(function* (kind: "subagent" | "command") {
     yield* worker.drain();
     const { runs, providerThreads } = yield* orchestrator.getThreadProjection(threadId);
     const { id: runId } = runs.at(-1)!;
-    const work = { taskId: "check", runId, kind: "subagent" } as const;
+    const work = { taskId: "check", runId, kind } as const;
     const withWork = { ...providerThreads[0]!, pendingBackgroundTasks: [work] };
     const isOpen = yield* orchestrator.streamDomainEvents.pipe(
       Stream.filter(({ type }) => type === "provider-thread.updated"),
@@ -447,6 +461,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       providerThread: withWork,
     });
     yield* Fiber.join(isOpen);
+    const withoutWork = { ...withWork, pendingBackgroundTasks: [] };
     const closes = Effect.gen(function* () {
       yield* eventSink.write({
         events: [
@@ -455,12 +470,26 @@ const makeWorld = Effect.fn("makeWorld")(function* (
             type: "provider-thread.updated",
             threadId,
             occurredAt: yield* DateTime.now,
-            payload: { ...withWork, pendingBackgroundTasks: [] },
+            payload: withoutWork,
           },
         ],
       });
     });
+    const closesInTheRunningTurn = Effect.gen(function* () {
+      const isClosed = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(({ type }) => type === "provider-thread.updated"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* Queue.offer(provider.events, {
+        type: "provider_thread.updated",
+        driver,
+        providerThread: withoutWork,
+      });
+      yield* Fiber.join(isClosed);
+    });
     const reports = Effect.gen(function* () {
+      yield* closes;
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: commandId(),
@@ -478,7 +507,6 @@ const makeWorld = Effect.fn("makeWorld")(function* (
         createdBy: "agent",
         creationSource: "provider",
       });
-      yield* closes;
     });
     const reportsIntoTheRunningTurn = Effect.gen(function* () {
       const { runs } = yield* orchestrator.getThreadProjection(threadId);
@@ -514,31 +542,45 @@ const makeWorld = Effect.fn("makeWorld")(function* (
           },
         ],
       });
-      yield* closes;
+      yield* closesInTheRunningTurn;
     });
-    return { reports, reportsIntoTheRunningTurn };
+    return { reports, reportsIntoTheRunningTurn, closes, closesInTheRunningTurn };
   });
+  const handsWorkOn = handsOn("subagent");
+
+  const t3Reminds = (reminder: string) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:mail-reminder:${reminder}`),
+      threadId,
+      messageId: MessageId.make(`mail-reminder:${reminder}`),
+      text: "A reminder from T3 Code.",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
 
   const ended = new Set<string>();
-  const endTurn = Effect.fnUntraced(function* (
-    says: string | null,
-    status: "completed" | "interrupted" = "completed",
-  ) {
+  const first = <Found>(found: (event: OrchestrationV2DomainEvent) => Found | null) =>
+    orchestrator.streamDomainEventsFrom(0).pipe(
+      Stream.map(found),
+      Stream.filter((each) => each !== null),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+  const nextTurn = Effect.gen(function* () {
     yield* Stream.runForEach(orchestrator.streamDomainEventsFrom(0), () => worker.drain()).pipe(
       Effect.forkScoped,
     );
-    const first = <Found>(found: (event: OrchestrationV2DomainEvent) => Found | null) =>
-      orchestrator.streamDomainEventsFrom(0).pipe(
-        Stream.map(found),
-        Stream.filter((each) => each !== null),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
-    const turn = yield* first(({ type, payload }) =>
+    return yield* first(({ type, payload }) =>
       type === "provider-turn.updated" && payload.status === "running" && !ended.has(payload.id)
         ? payload
         : null,
     );
+  });
+  const endTurnWith = Effect.fnUntraced(function* (says: string | null, end: TurnTerminal) {
+    const turn = yield* nextTurn;
     ended.add(turn.id);
     const { runs } = yield* orchestrator.getThreadProjection(threadId);
     const run = runs.find(({ activeAttemptId }) => activeAttemptId === turn.runAttemptId)!;
@@ -549,14 +591,56 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       providerThreadId: turn.providerThreadId,
       providerTurnId: turn.id,
       runOrdinal: run.ordinal,
-      status,
-      failure: null,
       threadDisposition: "reusable",
+      ...end,
     });
     yield* first(({ type, payload }) =>
-      type === "run.updated" && payload.id === run.id && payload.status === status ? run : null,
+      type === "run.updated" && payload.id === run.id && payload.status === end.status ? run : null,
     );
     return run.id;
+  });
+  const endTurn = (says: string | null, status: "completed" | "interrupted" = "completed") =>
+    endTurnWith(says, { status, failure: null });
+
+  const checkpointed = Effect.gen(function* () {
+    yield* worker.drain();
+    yield* first(({ type, payload }) =>
+      type === "turn-item.updated" && payload.type === "checkpoint" ? payload : null,
+    );
+  });
+
+  const endTurnAtItsLimit = Effect.fnUntraced(function* (resetAt: DateTime.Utc) {
+    yield* endTurnWith(null, {
+      status: "failed",
+      failureItemOrdinal: 1,
+      failure: makeProviderFailure({
+        message: "The usage limit is reached.",
+        class: "usage_limit",
+        resetAt: DateTime.formatIso(resetAt),
+      }),
+    });
+  });
+
+  const limitRecovery = Effect.gen(function* () {
+    const sweeps: Array<Effect.Effect<void>> = [];
+    yield* Layer.build(
+      UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest({ autoResumeLimitedThreads: true }),
+            Layer.succeed(ThreadManagementService.ThreadManagementService, management),
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  const context = yield* Effect.context<R>();
+                  sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    return Effect.suspend(() => sweeps[0]!);
   });
 
   const openRequest = Effect.fnUntraced(function* (kind: OrchestrationV2RuntimeRequest["kind"]) {
@@ -661,13 +745,18 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   const inThread = messagesOf("mail-reply:");
   const inPolicyThread = messagesOf("mail-reply:", policyThreadId);
   const toldReturned = messagesOf("mail-returned:");
+  const reminded = messagesOf("mail-reminder:");
+  const resumedAfterItsLimit = messagesOf("limit-resume:");
 
   const start = Effect.gen(function* () {
     const services = yield* laptop.start;
     const { outbox, mailbox, screening, store, until, fromT3 } = services;
     goOn.findMail = findMailIn(store);
-    const send = Effect.fnUntraced(function* (caller: MailCaller = agent) {
-      const { id } = yield* outbox.send({ caller, draft: inADraft });
+    const send = Effect.fnUntraced(function* (
+      caller: MailCaller = agent,
+      draft: MailDraft = inADraft,
+    ) {
+      const { id } = yield* outbox.send({ caller, draft });
       yield* until(outbox.read({ caller, mailId: id }), ({ status }) => status.state === "open");
       yield* untilMailIs(mailbox, "open", id);
       return id;
@@ -802,14 +891,22 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     userSays,
     startTurn,
     agentSays,
+    handsOn,
     handsWorkOn,
+    nextTurn,
     endTurn,
+    checkpointed,
+    endTurnAtItsLimit,
+    limitRecovery,
     openRequest,
     cameWithDoors,
     userSaysInDoors,
     inThread,
     inPolicyThread,
     toldReturned,
+    reminded,
+    resumedAfterItsLimit,
+    t3Reminds,
     next,
     calls,
     sent,
@@ -820,8 +917,10 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   };
 });
 
+type World = Effect.Success<ReturnType<typeof makeWorld>>;
+
 const inAWorld = <A, E, R>(
-  body: (world: Effect.Success<ReturnType<typeof makeWorld>>) => Effect.Effect<A, E, R>,
+  body: (world: World) => Effect.Effect<A, E, R>,
   options?: Parameters<typeof makeWorld>[2],
 ) => {
   const running = Effect.gen(function* () {
@@ -966,7 +1065,7 @@ describe("the user's message in the thread that sent the mail", () => {
   it.effect("stays in the outbox of a client outside T3 Code, which reads it itself", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { send, reply, arrived, outbox } = yield* world.start;
+        const { send, reply, arrived, outbox, turns } = yield* world.start;
         const caller = {
           origin: "external",
           client: "Terminal",
@@ -981,6 +1080,7 @@ describe("the user's message in the thread that sent the mail", () => {
         assert.deepStrictEqual(world.sent, []);
         const { messages } = yield* outbox.read({ caller, mailId: id });
         assert.deepInclude(messages.at(-1), { by: "user", reply: blue("Hello") });
+        assert.deepStrictEqual(yield* turns, []);
       }),
     ),
   );
@@ -1947,10 +2047,11 @@ describe("an answer the agent gave only in its thread", () => {
         yield* arrived(id);
         const work = yield* world.handsWorkOn;
         yield* world.endTurn("I look and will report.");
-        yield* settled();
+        yield* TestClock.adjust("10 seconds");
         yield* work.reports;
         yield* world.endTurn("Navy and sky.");
         yield* TestClock.adjust("10 seconds");
+        yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
       }),
     ),
@@ -1977,6 +2078,24 @@ describe("an answer the agent gave only in its thread", () => {
     ),
   );
 
+  it.effect("stays there while a command its turn started still runs, also once that ends", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Do the tests pass?"));
+        yield* arrived(id);
+        const command = yield* world.handsOn("command");
+        yield* world.endTurn("They are running, I'll report back.");
+        yield* TestClock.adjust("10 seconds");
+        yield* command.closes;
+        yield* TestClock.adjust("10 minutes");
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(id), []);
+      }),
+    ),
+  );
+
   it.effect("isn't waited for when the user only picked, or T3 wrote the mail", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -1988,6 +2107,281 @@ describe("an answer the agent gave only in its thread", () => {
         yield* reply(fromT3, "words", words("Why so much?"));
         yield* arrived(fromT3);
         assert.deepStrictEqual(yield* turns, []);
+      }),
+    ),
+  );
+});
+
+describe("the reminder of a reply that the agent didn't answer in its mail", () => {
+  const steeredIn = Effect.fnUntraced(function* (world: World) {
+    yield* world.startTurn();
+    const services = yield* world.start;
+    const id = yield* services.send();
+    yield* services.reply(id, "question", words("Which blue do you have?"));
+    yield* services.arrived(id);
+    return { ...services, id };
+  });
+
+  it.effect("goes to its thread once, from T3 and never as the user", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, settled, answers, turns } = yield* steeredIn(world);
+        yield* world.endTurn("Navy and sky.");
+        yield* settled();
+        const [reminder, ...more] = yield* world.reminded;
+        assert.deepStrictEqual(more, []);
+        assert.deepInclude(reminder, { by: "agent", source: "server" });
+        assert.include(reminder!.text, "not a message from the user");
+        assert.include(reminder!.text, `(\`${id}\`)\nThey wrote:\n  > Which blue do you have?`);
+        const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+        const kept = messages.find((each) => each.id.startsWith("mail-reminder:"))!;
+        assert.isFalse(isUserMessage(kept));
+        assert.notInclude(kept.text, "Navy and sky.");
+
+        yield* world.endTurn("They know it already.");
+        yield* TestClock.adjust("1 hour");
+        assert.deepStrictEqual(yield* turns, []);
+        assert.strictEqual((yield* world.reminded).length, 1);
+        assert.deepStrictEqual(yield* answers(id), []);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    ["isn't sent again when the server stopped right after it", true],
+    ["still goes when the server stopped right before it", false],
+  ] as const)("%s", ([, wasSent]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* steeredIn(world);
+        yield* first.stop;
+        const claim = wasSent ? "sent" : "claimed";
+        yield* world.laptop.sql`UPDATE mailbox_outbox_turn SET reminder = ${claim}`;
+        yield* world.endTurn("Navy and sky.");
+        if (wasSent) yield* world.t3Reminds("sent");
+
+        const second = yield* world.start;
+        yield* second.settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("names every mail of the thread that waits, in one message", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.startTurn();
+        const { send, reply, arrived, settled } = yield* world.start;
+        const door = yield* send();
+        const gate = yield* send();
+        yield* reply(door, "door", words("Which blue do you have?"));
+        yield* reply(door, "more", words("And how much?"));
+        yield* reply(gate, "gate", words("Which red do you have?"));
+        yield* arrived(door, 2);
+        yield* arrived(gate);
+        yield* world.endTurn("Navy, and brick.");
+        yield* settled();
+        const [reminder, ...more] = yield* world.reminded;
+        assert.deepStrictEqual(more, []);
+        assert.include(reminder!.text, "2 mails of yours");
+        for (const said of [door, gate, "blue do you have?", "And how much?", "red do you have?"]) {
+          assert.strictEqual(reminder!.text.split(said).length, 2, said);
+        }
+      }),
+    ),
+  );
+
+  it.effect("isn't sent once the agent answered with its tool", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, outbox, settled } = yield* steeredIn(world);
+        yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
+        yield* world.endTurn("I answered your mail.");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+      }),
+    ),
+  );
+
+  it.effect.each(["done", "withdrawn"] as const)("isn't sent for a mail that is %s", (outcome) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.startTurn({ supportsActiveSteering: false });
+        const { mailbox, outbox, store, until, send, reply, arrived, settled } = yield* world.start;
+        const id = yield* send(agent, { ...inADraft, questions: [] });
+        yield* reply(id, "first", words("Which blue do you have?"));
+        yield* reply(id, "second", words("Thanks, that's all."));
+        yield* arrived(id, 2);
+        yield* world.endTurn("The door is painted.");
+        yield* world.endTurn("Navy and sky.");
+        yield* settled(1);
+        yield* TestClock.adjust("10 seconds");
+        yield* untilMailIs(mailbox, "open", id);
+        if (outcome === "done") {
+          const { messages } = yield* mailbox.get({ mailId: id });
+          const lastSeen = messages.at(-1)!.seq;
+          yield* mailbox.done({ surface: "web", mails: [{ mailId: id, lastSeen }] });
+        } else {
+          yield* outbox.withdraw({ caller: agent, mailId: id });
+        }
+        yield* TestClock.adjust("1 minute");
+        yield* until(
+          store.mail(id).pipe(store.read("test")),
+          (mail) => mail?.closing?.outcome === outcome,
+        );
+        yield* world.endTurn(null);
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+      }),
+    ),
+  );
+
+  it.effect("isn't sent when the turn was cut off", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        yield* world.endTurn("Navy and", "interrupted");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+      }),
+    ),
+  );
+
+  it.effect("waits until the work that the turn handed on is over", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        const work = yield* world.handsWorkOn;
+        yield* world.endTurn("I look and will report.");
+        yield* TestClock.adjust("2 hours");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        yield* work.reports;
+        yield* world.endTurn("Navy and sky.");
+        yield* TestClock.adjust("10 seconds");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("waits ten minutes at most for a command that doesn't end", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled, turns } = yield* steeredIn(world);
+        yield* world.handsOn("command");
+        yield* world.endTurn("The site is up.");
+        yield* TestClock.adjust("9 minutes");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        assert.strictEqual((yield* turns).length, 1);
+        yield* TestClock.adjust("1 minute");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect.each([true, false])(
+    "waits for a turn that runs after it, however long, and the agent answers there: %s",
+    (answersThere) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { id, outbox, settled } = yield* steeredIn(world);
+          yield* world.userSays("And the window?", "queue_after_active");
+          yield* world.endTurn("Navy and sky.");
+          yield* world.nextTurn;
+          yield* TestClock.adjust("90 minutes");
+          assert.deepStrictEqual(yield* world.reminded, []);
+          if (answersThere) {
+            yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
+          }
+          yield* world.endTurn("The window is done.");
+          yield* settled();
+          assert.strictEqual((yield* world.reminded).length, answersThere ? 0 : 1);
+        }),
+      ),
+  );
+
+  it.effect("goes, and not the agent's last words, when a turn ran after open work", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Do the tests pass?"));
+        yield* arrived(id);
+        const command = yield* world.handsOn("command");
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("They are running, I'll report back.");
+        yield* world.nextTurn;
+        yield* TestClock.adjust("11 minutes");
+        yield* command.closesInTheRunningTurn;
+        yield* world.endTurn("The window is done.");
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("isn't sent when the user stopped the turn that ran after it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("Navy and sky.");
+        yield* world.nextTurn;
+        yield* world.command("thread.stop");
+        yield* world.endTurn(null, "interrupted");
+        yield* TestClock.adjust("10 minutes");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+      }),
+    ),
+  );
+
+  it.effect.each(["thread.stop", "thread.archive", "thread.settle"] as const)(
+    "isn't sent after a %s while the turn's command still runs",
+    (type) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { settled } = yield* steeredIn(world);
+          yield* world.handsOn("command");
+          yield* world.endTurn("The site is up.");
+          yield* world.checkpointed;
+          yield* TestClock.adjust("1 minute");
+          yield* world.command(type);
+          const left = yield* world.orchestrator.getThreadShell(threadId);
+          yield* TestClock.adjust("10 minutes");
+          yield* settled();
+          assert.deepStrictEqual(yield* world.reminded, []);
+          const { archivedAt, settledAt, latestRunId } =
+            (yield* world.orchestrator.getThreadShell(threadId))!;
+          assert.deepStrictEqual(
+            { archivedAt, settledAt, latestRunId },
+            {
+              archivedAt: left!.archivedAt,
+              settledAt: left!.settledAt,
+              latestRunId: left!.latestRunId,
+            },
+          );
+        }),
+      ),
+  );
+
+  it.effect("leaves a thread at its usage limit to its own resume", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        const recovers = yield* world.limitRecovery;
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("Navy and sky.");
+        yield* world.endTurnAtItsLimit(DateTime.add(yield* DateTime.now, { hours: 1 }));
+        yield* recovers;
+        yield* TestClock.adjust("10 minutes");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+        yield* TestClock.adjust("1 hour");
+        yield* recovers;
+        assert.strictEqual((yield* world.resumedAfterItsLimit).length, 1);
       }),
     ),
   );

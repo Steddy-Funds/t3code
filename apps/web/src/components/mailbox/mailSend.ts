@@ -1,6 +1,6 @@
 import type { Marked } from "@t3tools/client-runtime/errors";
 import { errorI18nMessage } from "@t3tools/client-runtime/errors";
-import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
+import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -46,6 +46,7 @@ export type HeldMail =
       readonly kind: "reply";
       readonly messageId: MailMessageId;
       readonly reply: MailReply;
+      readonly staysOpen?: boolean;
       readonly undoUntil: number;
     })
   | (MailRef & {
@@ -73,22 +74,33 @@ const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
 const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
 const delayWatchers = new Map<EnvironmentId, () => void>();
 
+const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
+
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
     ({ held }) =>
       held.findLast(
         (entry) =>
-          !(entry.kind === "delay" && entry.previousUntil === null && entry.mailId === openMailId),
+          !(
+            entry.mailId === openMailId &&
+            ((entry.kind === "delay" && entry.previousUntil === null) ||
+              (entry.kind === "reply" && entry.staysOpen === true))
+          ),
       ) ?? null,
   );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useHeldMails((state) => state.held);
-  return new Set(held.map(({ mailId }) => mailId));
+  return new Set(held.filter(leavesQueue).map(({ mailId }) => mailId));
 };
 
 export const getHeldMailIds = (): ReadonlySet<string> =>
-  new Set(useHeldMails.getState().held.map(({ mailId }) => mailId));
+  new Set(
+    useHeldMails
+      .getState()
+      .held.filter(leavesQueue)
+      .map(({ mailId }) => mailId),
+  );
 
 function dropHeld(predicate: (entry: HeldMail) => boolean) {
   let droppedDelay = false;
@@ -318,7 +330,16 @@ export const sendMailReply = (
       unclearSends.write(key, null);
       if (result.state !== "taken") return result;
       clearSentMailDraft(ref, mail);
-      hold({ ...ref, kind: "reply", messageId: message.messageId, reply: typed }, result.held);
+      hold(
+        {
+          ...ref,
+          kind: "reply",
+          messageId: message.messageId,
+          reply: typed,
+          staysOpen: isPolicyOnlyReply(mail.messages, typed),
+        },
+        result.held,
+      );
       return { state: "sent" };
     };
 

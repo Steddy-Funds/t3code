@@ -123,7 +123,15 @@ export function withMailTextComment(
 ): MailReply {
   if (!canCommentOnMailTextTarget(messages, input)) return reply;
   const text = clampStart(input.text.trim(), MAIL_COMMENT_MAX_CHARS);
-  if (text === "") return reply;
+  if (
+    text === "" ||
+    messages.some(
+      (message) =>
+        message.by === "user" && message.reply.comments.some((comment) => comment.id === input.id),
+    )
+  ) {
+    return reply;
+  }
   if (reply.comments.some((comment) => comment.id === input.id)) {
     return {
       ...reply,

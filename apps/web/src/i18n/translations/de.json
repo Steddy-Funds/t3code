@@ -13462,11 +13462,15 @@
   "e3ab2e2511c53475": "Wird gesendet",
   "fa0a5b9eecf63d72": "Dateien werden noch hochgeladen",
   "f31917b6fa995267": "Senden",
+  "a0d2096ba137d22e": "Richtlinien-Agent",
   "cd510d9826cff631": "Frage",
   "cd3b0a50129211f8": ["Geht an ", ["machine"], ", sobald der Rechner wieder da ist"],
   "ae71490018d87d78": "Ging an den neuen Ort des Threads",
   "b71e29e3014e6d88": "Das hat niemanden erreicht: Der Thread wurde gelöscht",
   "0635f8341438f70c": ["Wartet hier, bis ", ["agent"], " nachsieht"],
+  "78c914f97bf4e27a": "Wartet auf den Richtlinien-Thread",
+  "c82ef99a8f6971aa": "Deine Antwort an den Richtlinien-Agent ging an den neuen Ort seines Threads",
+  "ab95500267090c4c": "Deine Antwort an den Richtlinien-Agent hat niemanden erreicht: Sein Thread wurde gelöscht",
   "b54f1f020eab0cbe": "Details zur Anfrage",
   "7f8c6929439f7ed5": "Extern",
   "98c079c44da88468": ["nennt sich ", ["name"]],
@@ -13508,6 +13512,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Geht an deinen Richtlinien-Thread, nicht an ", ["agent"]],
   "d81bca7296f8b278": "Nichts davon",
   "b5f87080ee35357e": ["Wähle mindestens ", ["count"]],
   "65ad422d24f5314e": "Wähle alles Zutreffende",
@@ -28599,5 +28604,15 @@
   "dd02fa6f15d1ff8c": "Geprüft von",
   "c7ef6e2f465cc849": "Prüft neue Mails anhand deiner Regeln, bevor sie dich erreichen.",
   "5aab6ca9e6fb8c2e": "Prüfung für neue Mails konnte nicht geändert werden",
-  "fac64c9c5fd171df": "mail postfach richtlinien agent prüfer thread regeln"
+  "fac64c9c5fd171df": "mail postfach richtlinien agent prüfer thread regeln",
+  "57290c1c3d7b91ee": "mail postfach push benachrichtigungen iphone home-bildschirm hinweis",
+  "8e3e28d6ce0e1d95": ["Notiz des Agenten: „", ["reason"], "“"],
+  "4d8d489c65a0bca6": [
+    "Deine Antwort an den Richtlinien-Agent wartet: Die Verknüpfung zu ",
+    ["machine"],
+    " hat sie abgelehnt"
+  ],
+  "240310f26ae3b334": "Deine Antwort an den Richtlinien-Agent wartet: Die Verknüpfung eines anderen Rechners hat sie abgelehnt",
+  "13ff0625bd8c7b27": ["Wartet: Die Verknüpfung zu ", ["machine"], " hat diese Antwort abgelehnt"],
+  "431f1273698d7f82": "Wartet: Die Verknüpfung eines anderen Rechners hat diese Antwort abgelehnt"
 }

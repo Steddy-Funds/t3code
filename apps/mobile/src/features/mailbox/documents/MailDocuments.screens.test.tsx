@@ -442,12 +442,17 @@ describe("MailDocuments on phone", () => {
   });
 
   it("supports standalone MailDocumentBody with allowPlainText and custom onOpenPicture", async () => {
-    const shaNotes = hexHash("7");
+    const shaPlain = hexHash("7");
+    const shaNotes = hexHash("9");
     const shaPic = hexHash("8");
     const onOpenPicture = vi.fn();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("Plain release note with [shot](shot.png).", { status: 200 }),
-    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes(shaPlain)) {
+        return new Response("Plain_release_note without markdown parsing.", { status: 200 });
+      }
+      return new Response("Markdown release note with [shot](shot.png).", { status: 200 });
+    });
     const message: AgentMailMessage = {
       id: MailMessageId.make("00000000-0000-4000-8000-000000000214"),
       seq: 1,
@@ -455,13 +460,15 @@ describe("MailDocuments on phone", () => {
       by: "agent",
       body: "",
       files: [
-        makeDocFile("notes.txt", shaNotes, "here", "text/plain"),
+        makeDocFile("notes.txt", shaPlain, "here", "text/plain"),
+        makeDocFile("notes.md", shaNotes, "here", "text/markdown"),
         makeDocFile("shot.png", shaPic, "here", "image/png"),
       ],
       documents: [],
     } as unknown as AgentMailMessage;
 
     const registry = makeRegistry({
+      [shaPlain]: { url: `/assets/${shaPlain}` },
       [shaNotes]: { url: `/assets/${shaNotes}` },
       [shaPic]: { url: `/assets/${shaPic}` },
     });
@@ -483,12 +490,22 @@ describe("MailDocuments on phone", () => {
           allowPlainText
           onOpenPicture={onOpenPicture}
         />
+        <MailDocumentBody
+          environmentId={ENV}
+          mailId={MAIL_ID}
+          machine="desk"
+          message={message}
+          fileName="notes.md"
+          allowPlainText
+          onOpenPicture={onOpenPicture}
+        />
       </MailPinsProvider>,
       registry,
     );
     await flush();
 
-    expect(dom.textContent).toContain("Plain release note");
+    expect(dom.textContent).toContain("Plain_release_note without markdown parsing.");
+    expect(dom.textContent).toContain("Markdown release note");
     const link = dom.querySelector<HTMLAnchorElement>("a");
     expect(link).not.toBeNull();
     await act(async () => {

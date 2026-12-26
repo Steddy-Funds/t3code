@@ -2,6 +2,7 @@ import {
   answeredMailQuestions,
   isNoneOfThese,
   isPicked,
+  isPolicyAgentQuestion,
   mailOptionDescription,
   mailOptionValue,
   mailQuestionsAreRows,
@@ -21,7 +22,7 @@ import {
   mailCardOf,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon, ImageIcon } from "lucide-react";
+import { CheckIcon, ImageIcon, ShieldIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
@@ -49,6 +50,13 @@ import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
 
+const isPolicyAgentHeading = (header: string, label: string) => {
+  const normalized = header.trim().toLowerCase();
+  return (
+    normalized === "" || normalized === "policy agent" || normalized === label.trim().toLowerCase()
+  );
+};
+
 export function MailQuestions({
   control,
   message,
@@ -56,6 +64,7 @@ export function MailQuestions({
   control: MailReplyControl;
   message: AgentMailMessage;
 }) {
+  const gt = useGT();
   const { questions = [] } = message;
   const answered = answeredMailQuestions(message, control.messages);
   const shown = questions.filter(
@@ -63,59 +72,101 @@ export function MailQuestions({
       control.questions.includes(question) || answered.some((each) => each.question === question),
   );
   if (shown.length === 0) return null;
-  const asRows = mailQuestionsAreRows(shown);
+  const agentQuestions = shown.filter((question) => !isPolicyAgentQuestion(question));
+  const policyQuestions = shown.filter(isPolicyAgentQuestion);
+  const asRows = mailQuestionsAreRows(agentQuestions);
   const disabled = !control.usersTurn || !control.canReply || control.sending;
-  return (
-    <div className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-      {shown.map((question, index) => {
-        const said = answered.find((each) => each.question === question)?.answer;
-        const answer = said ?? control.reply.answers[question.id];
-        const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
-        if (asRows) {
-          return (
-            <QuestionRow
-              key={question.id}
-              environmentId={control.mailRef.environmentId}
-              mailId={control.mailRef.mailId}
-              message={message}
-              question={question}
-              answer={answer}
-              isSaid={said !== undefined}
-              disabled={disabled}
-              setAnswer={setAnswer}
-            />
-          );
-        }
-        return (
-          <QuestionSection
-            key={question.id}
+  const policyAgentLabel = gt`Policy agent`;
+
+  const renderSection = (question: OpenMailQuestion, place: string | null, omitHeader: boolean) => {
+    const said = answered.find((each) => each.question === question)?.answer;
+    const answer = said ?? control.reply.answers[question.id];
+    const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
+    return (
+      <QuestionSection
+        key={question.id}
+        environmentId={control.mailRef.environmentId}
+        mailId={control.mailRef.mailId}
+        message={message}
+        question={question}
+        place={place}
+        omitHeader={omitHeader}
+      >
+        {said === undefined ? (
+          <OpenQuestion
             environmentId={control.mailRef.environmentId}
-            mailId={control.mailRef.mailId}
-            message={message}
             question={question}
-            place={shown.length > 1 ? `${index + 1}/${shown.length}` : null}
-          >
-            {said === undefined ? (
-              <OpenQuestion
-                environmentId={control.mailRef.environmentId}
-                question={question}
-                answer={answer}
-                disabled={disabled}
-                isOnlyOne={control.questions.length === 1}
-                setAnswer={setAnswer}
-              />
-            ) : (
-              <p className="mt-1.5 flex items-start gap-2 text-sm">
-                <span className="flex h-5 shrink-0 items-center">
-                  <CheckIcon aria-hidden className="size-4 text-primary" />
-                </span>
-                <AnswerWords question={question} answer={said} />
-              </p>
-            )}
-          </QuestionSection>
-        );
-      })}
-    </div>
+            answer={answer}
+            disabled={disabled}
+            isOnlyOne={control.questions.length === 1}
+            setAnswer={setAnswer}
+          />
+        ) : (
+          <p className="mt-1.5 flex items-start gap-2 text-sm">
+            <span className="flex h-5 shrink-0 items-center">
+              <CheckIcon aria-hidden className="size-4 text-primary" />
+            </span>
+            <AnswerWords question={question} answer={said} />
+          </p>
+        )}
+      </QuestionSection>
+    );
+  };
+
+  return (
+    <>
+      {agentQuestions.length > 0 ? (
+        <div className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {agentQuestions.map((question, index) => {
+            if (asRows) {
+              const said = answered.find((each) => each.question === question)?.answer;
+              const answer = said ?? control.reply.answers[question.id];
+              return (
+                <QuestionRow
+                  key={question.id}
+                  environmentId={control.mailRef.environmentId}
+                  mailId={control.mailRef.mailId}
+                  message={message}
+                  question={question}
+                  answer={answer}
+                  isSaid={said !== undefined}
+                  disabled={disabled}
+                  setAnswer={(next) => control.setAnswer(question.id, next)}
+                />
+              );
+            }
+            return renderSection(
+              question,
+              agentQuestions.length > 1 ? `${index + 1}/${agentQuestions.length}` : null,
+              false,
+            );
+          })}
+        </div>
+      ) : null}
+      {policyQuestions.length > 0 ? (
+        <section
+          aria-label={policyAgentLabel}
+          className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-muted/25 px-4 py-2 text-xs">
+            <span className="flex shrink-0 items-center gap-1.5 font-medium whitespace-nowrap text-foreground">
+              <ShieldIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              {policyAgentLabel}
+            </span>
+            <span className="min-w-0 text-muted-foreground wrap-anywhere">
+              {gt`Goes to your policy thread, not ${{ agent: control.agent }}`}
+            </span>
+          </div>
+          {policyQuestions.map((question, index) =>
+            renderSection(
+              question,
+              policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null,
+              isPolicyAgentHeading(question.header, policyAgentLabel),
+            ),
+          )}
+        </section>
+      ) : null}
+    </>
   );
 }
 
@@ -318,6 +369,7 @@ function QuestionSection({
   message,
   question,
   place,
+  omitHeader = false,
   children,
 }: {
   environmentId: EnvironmentId;
@@ -325,6 +377,7 @@ function QuestionSection({
   message: AgentMailMessage;
   question: OpenMailQuestion;
   place: string | null;
+  omitHeader?: boolean;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -335,6 +388,8 @@ function QuestionSection({
       : minSelections > 1
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
+  const heading = omitHeader ? howMany : howMany === null ? header : `${header} · ${howMany}`;
+  const showMeta = heading !== null || place !== null;
   const card = question.card === undefined ? undefined : mailCardOf(message.cards, question.card);
   const promptContent = (
     <>
@@ -354,25 +409,28 @@ function QuestionSection({
   );
   return (
     <section {...mailQuestionAnchor(question.id)} className="group/mail-question px-4 pt-3 pb-3.5">
-      <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
-        <span className="min-w-0 truncate">
-          {howMany === null ? header : `${header} · ${howMany}`}
-        </span>
-        {place === null ? null : <span className="shrink-0 tabular-nums">{place}</span>}
-      </p>
+      {showMeta ? (
+        <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
+          {heading === null ? <span /> : <span className="min-w-0 truncate">{heading}</span>}
+          {place === null ? null : <span className="shrink-0 tabular-nums">{place}</span>}
+        </p>
+      ) : null}
       {card !== undefined && question.card !== undefined ? (
         <MailCardTrigger
           message={message}
           cardId={question.card}
           card={card}
           data-mail-question-card={question.card}
-          className="mt-1.5 -ms-1.5 flex w-full cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-start transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className={cn(
+            "-ms-1.5 flex w-full cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-start transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            showMeta && "mt-1.5",
+          )}
           openClassName="bg-muted/40"
         >
           {promptContent}
         </MailCardTrigger>
       ) : (
-        <div className="mt-1.5 flex items-center gap-3">{promptContent}</div>
+        <div className={cn("flex items-center gap-3", showMeta && "mt-1.5")}>{promptContent}</div>
       )}
       {children}
     </section>

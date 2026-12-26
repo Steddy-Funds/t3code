@@ -14491,11 +14491,15 @@
   "e3ab2e2511c53475": "Wysyłanie",
   "fa0a5b9eecf63d72": "Pliki są jeszcze przesyłane",
   "f31917b6fa995267": "Wyślij",
+  "a0d2096ba137d22e": "Agent zasad",
   "cd510d9826cff631": "Pytanie",
   "cd3b0a50129211f8": ["Trafi do ", ["machine"], ", gdy znów będzie dostępny"],
   "ae71490018d87d78": "Trafiło w nowe miejsce wątku",
   "b71e29e3014e6d88": "Nikt tego nie otrzymał: wątek usunięto",
   "0635f8341438f70c": ["Czeka tu, aż ", ["agent"], " zajrzy"],
+  "78c914f97bf4e27a": "Oczekiwanie na wątek zasad",
+  "c82ef99a8f6971aa": "Twoja odpowiedź dla agenta zasad trafiła w nowe miejsce jego wątku",
+  "ab95500267090c4c": "Nikt nie otrzymał Twojej odpowiedzi dla agenta zasad: jego wątek usunięto",
   "b54f1f020eab0cbe": "Szczegóły prośby",
   "7f8c6929439f7ed5": "Zewnętrzny",
   "98c079c44da88468": ["przedstawia się jako ", ["name"]],
@@ -14543,6 +14547,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Trafia do Twojego wątku zasad, a nie do ", ["agent"]],
   "d81bca7296f8b278": "Żadne z tych",
   "b5f87080ee35357e": ["Wybierz co najmniej ", ["count"]],
   "65ad422d24f5314e": "Wybierz wszystkie pasujące",
@@ -30482,5 +30487,15 @@
   "dd02fa6f15d1ff8c": "Wstępnie sprawdza",
   "c7ef6e2f465cc849": "Sprawdza nową pocztę według Twoich zasad, zanim do Ciebie trafi.",
   "5aab6ca9e6fb8c2e": "Nie udało się zmienić, kto wstępnie sprawdza pocztę",
-  "fac64c9c5fd171df": "poczta skrzynka agent zasad przesiewanie wątek zasady reguły"
+  "fac64c9c5fd171df": "poczta skrzynka agent zasad przesiewanie wątek zasady reguły",
+  "57290c1c3d7b91ee": "poczta skrzynka push powiadomienia iphone ekran główny alert",
+  "8e3e28d6ce0e1d95": ["Notatka agenta: „", ["reason"], "”"],
+  "4d8d489c65a0bca6": [
+    "Twoja odpowiedź dla agenta zasad czeka: połączenie z ",
+    ["machine"],
+    " ją odrzuciło"
+  ],
+  "240310f26ae3b334": "Twoja odpowiedź dla agenta zasad czeka: połączenie innej maszyny ją odrzuciło",
+  "13ff0625bd8c7b27": ["Oczekuje: połączenie z ", ["machine"], " odrzuciło tę odpowiedź"],
+  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź"
 }

@@ -1,11 +1,16 @@
 import { RegistryContext } from "@effect/atom-react";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import { withMailTextComment } from "@t3tools/client-runtime/state/mailTextComments";
+import {
+  isMailTextComment,
+  markdownTableQuotesMatch,
+  withMailTextComment,
+} from "@t3tools/client-runtime/state/mailTextComments";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
   IsoDateTime,
+  MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_COMMENTS,
   type MailComment,
   type MailDetail,
@@ -16,15 +21,17 @@ import {
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
+import { findAssistantCitationText } from "@t3tools/shared/assistantCitations";
+import { serializeRenderedMarkdownBlock } from "@t3tools/shared/markdownClipboard";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
-import { act, useRef, useState, type ReactNode } from "react";
+import { act, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -147,8 +154,8 @@ async function renderNode(node: ReactNode, registry = makeRegistry()) {
   return container;
 }
 
-async function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+async function setTextareaValue(textarea: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   await act(async () => {
     setter?.call(textarea, value);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
@@ -179,8 +186,12 @@ function InteractiveMailHarness(props: {
   readonly mailId?: MailId;
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly initialComments?: ReadonlyArray<MailComment>;
+  readonly controlledComments?: ReadonlyArray<MailComment>;
   readonly canComment?: boolean;
+  readonly sending?: boolean;
   readonly onReplyChange?: (reply: MailReply) => void;
+  readonly onFlushDraft?: () => void;
+  readonly onRegisterEditor?: (flush: () => void) => () => void;
   readonly composer?: {
     readonly onSend: (reply: MailReply) => void;
     readonly chipLabel?: string;
@@ -188,14 +199,22 @@ function InteractiveMailHarness(props: {
 }) {
   const mailId = props.mailId ?? MAIL_A;
   const canComment = props.canComment ?? true;
+  const sending = props.sending ?? false;
   const [reply, setReply] = useState<MailReply>({
     ...EMPTY_MAIL_REPLY,
     comments: props.initialComments ?? [],
   });
 
-  const latestReplyRef = useRef(reply);
+  const effectiveReply: MailReply =
+    props.controlledComments !== undefined
+      ? { ...reply, comments: props.controlledComments }
+      : reply;
+  const latestReplyRef = useRef(effectiveReply);
+  useEffect(() => {
+    latestReplyRef.current = effectiveReply;
+  }, [effectiveReply]);
   const updateReply = (change: (current: MailReply) => MailReply) => {
-    if (!canComment) return false;
+    if (sending) return false;
     const next = change(latestReplyRef.current);
     latestReplyRef.current = next;
     setReply(next);
@@ -248,8 +267,8 @@ function InteractiveMailHarness(props: {
     canReply: canComment,
     awayReason: null,
     sending: false,
-    reply,
-    isEmpty: reply.text.trim() === "" && reply.comments.length === 0,
+    reply: effectiveReply,
+    isEmpty: effectiveReply.text.trim() === "" && effectiveReply.comments.length === 0,
     uploads: [],
     notice: null,
     dismissNotice: () => undefined,
@@ -272,16 +291,18 @@ function InteractiveMailHarness(props: {
       mailRef={{ environmentId: ENV, mailId }}
       machine="desk"
       messages={props.messages}
-      comments={reply.comments}
+      comments={effectiveReply.comments}
       canComment={canComment}
       onChange={updateReply}
     >
       <MailTextCommentsProvider
         mailId={mailId}
         messages={props.messages}
-        comments={reply.comments}
+        comments={effectiveReply.comments}
         canComment={canComment}
         onChange={updateReply}
+        onFlushDraft={props.onFlushDraft}
+        onRegisterEditor={props.onRegisterEditor}
       >
         {agentMessages.map((msg) => (
           <MailText key={msg.id} message={msg} />
@@ -329,7 +350,7 @@ describe("MailTextComments on phone", () => {
     expect(hapticSpy).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
     expect(dom.textContent).toContain("Add comment");
 
-    const input = dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]');
+    const input = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
     await setTextareaValue(input!, "Keep the canary window at 30 minutes");
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
@@ -377,7 +398,7 @@ describe("MailTextComments on phone", () => {
       choices[1]!.click();
     });
     expect(dom.textContent).toContain("Add comment");
-    const input = dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]');
+    const input = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
     await setTextareaValue(input!, "Skip the second check");
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
@@ -396,18 +417,19 @@ describe("MailTextComments on phone", () => {
   it("comments on both stacked table row cards (wide table) and compact table rows (narrow table)", async () => {
     const dom = await renderNode(<InteractiveMailHarness messages={[baseMessage]} />);
 
-    // Wide table rendered as stacked cards with first column as title and Header: Value lines
+    // Wide table rendered as stacked cards with first column header + title and Header: Value lines
+    expect(dom.textContent).toContain("Plan");
     expect(dom.textContent).toContain("Scope:");
     expect(dom.textContent).toContain("Risk:");
     const wideRow = dom.querySelector<HTMLElement>(
-      '[aria-label^="Option B — Split by type,"][data-long-pressable="true"]',
+      '[aria-label^="Plan: Option B — Split by type,"][data-long-pressable="true"]',
     );
     expect(wideRow).not.toBeNull();
     await act(async () => {
       wideRow!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Prefer Option B",
     );
     await act(async () => {
@@ -427,7 +449,7 @@ describe("MailTextComments on phone", () => {
       );
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Make it $5",
     );
     await act(async () => {
@@ -606,7 +628,7 @@ describe("MailTextComments on phone", () => {
       dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Updated note",
     );
     await act(async () => {
@@ -688,7 +710,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Unsaved note settled on send",
     );
 
@@ -860,5 +882,786 @@ describe("MailTextComments on phone", () => {
     expect(onCite).toHaveBeenCalledTimes(1);
     expect(onRead).toHaveBeenCalledTimes(1);
     expect(onCopyThought).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders links, files, and pictures inside headings and tables while keeping long-press commenting", async () => {
+    const shaImg = "1".repeat(64);
+    const shaPdf = "2".repeat(64);
+    const richMessage: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000401"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: [
+        "## ![diagram](a.png)",
+        "",
+        "| Option | Look | Details | Web |",
+        "| --- | --- | --- | --- |",
+        "| A | ![a](a.png) | [report](report.pdf) | [docs](https://example.com) |",
+      ].join("\n"),
+      files: [
+        {
+          sha256: shaImg,
+          name: "a.png",
+          mimeType: "image/png",
+          bytes: 512,
+          state: "here",
+        },
+        {
+          sha256: shaPdf,
+          name: "report.pdf",
+          mimeType: "application/pdf",
+          bytes: 1024,
+          state: "here",
+        },
+      ],
+    } as unknown as AgentMailMessage;
+
+    const registry = makeRegistry({
+      [shaImg]: `/assets/${shaImg}`,
+      [shaPdf]: `/assets/${shaPdf}`,
+    });
+    const dom = await renderNode(<InteractiveMailHarness messages={[richMessage]} />, registry);
+
+    // Image-only heading renders its picture and stays long-pressable
+    const heading = dom.querySelector<HTMLElement>('[role="header"]');
+    expect(heading).not.toBeNull();
+    expect(heading!.querySelector('[aria-label="Open a.png"]')).not.toBeNull();
+    await act(async () => {
+      heading!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(dom.textContent).toContain("Add comment");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+
+    // Table renders inline picture, mail-file link, and web link, and row stays long-pressable
+    const tableRow = dom.querySelector<HTMLElement>(
+      '[data-long-pressable="true"]:not([role="header"])',
+    );
+    expect(tableRow).not.toBeNull();
+    expect(tableRow!.querySelector('[aria-label="Open a.png"]')).not.toBeNull();
+    const fileLink = tableRow!.querySelector<HTMLAnchorElement>(
+      'a[href^="t3-context://v1/mail-file/"]',
+    );
+    expect(fileLink?.textContent).toBe("report");
+    const webLink = tableRow!.querySelector<HTMLAnchorElement>('a[href="https://example.com"]');
+    expect(webLink?.textContent).toBe("docs");
+
+    await act(async () => {
+      tableRow!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(dom.textContent).toContain("Add comment");
+  });
+
+  it("keeps editor text across failed session read, flushes on background and mail switch, and Cancel undoes autosave", async () => {
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const idx = appStateListeners.indexOf(listener as (state: string) => void);
+          if (idx >= 0) appStateListeners.splice(idx, 1);
+        },
+      };
+    });
+
+    const repliesA: Array<MailReply> = [];
+    const dom = await renderNode(
+      <InteractiveMailHarness
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        onReplyChange={(reply) => repliesA.push(reply)}
+      />,
+    );
+
+    // 1. Failed session read (canComment flips false): editor stays open, text kept, Save disabled
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Keep during reconnect",
+    );
+    await renderNode(
+      <InteractiveMailHarness
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        canComment={false}
+        onReplyChange={(reply) => repliesA.push(reply)}
+      />,
+    );
+    const reconnectInput = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
+    expect(reconnectInput?.value).toBe("Keep during reconnect");
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    // Reconnect restores Save, and Cancel discards cleanly
+    await renderNode(
+      <InteractiveMailHarness
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        canComment
+        onReplyChange={(reply) => repliesA.push(reply)}
+      />,
+    );
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
+    ).toBeNull();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(repliesA).toHaveLength(0);
+
+    // 2. Background flush on a NEW comment, followed by Cancel removing the autosaved comment
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Autosaved new note",
+    );
+    await act(async () => {
+      for (const listener of appStateListeners.slice()) listener("background");
+    });
+    expect(repliesA.at(-1)?.comments.map((c) => c.text)).toEqual(["Autosaved new note"]);
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(repliesA.at(-1)?.comments).toEqual([]);
+
+    // 3. Background flush on an EDIT comment, followed by Cancel restoring the old text
+    const existingComment: MailComment = {
+      id: "c-bg-edit",
+      seq: 1,
+      on: {
+        what: "text",
+        file: null,
+        heading: "Rollout plan",
+        quote: "Rollout plan",
+        start: 0,
+        end: 12,
+        prefix: "",
+        suffix: "",
+      },
+      text: "Original note",
+    };
+    const editReplies: Array<MailReply> = [];
+    await renderNode(
+      <InteractiveMailHarness
+        key="bg-edit"
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        initialComments={[existingComment]}
+        onReplyChange={(reply) => editReplies.push(reply)}
+      />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Edited before background",
+    );
+    await act(async () => {
+      for (const listener of appStateListeners.slice()) listener("background");
+    });
+    expect(editReplies.at(-1)?.comments.map((c) => c.text)).toEqual(["Edited before background"]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(editReplies.at(-1)?.comments.map((c) => c.text)).toEqual(["Original note"]);
+
+    // 4. Registered draft editor flush (e.g. Put off) saves open editor and Cancel still undoes it
+    const registeredFlushers = new Set<() => void>();
+    const putOffReplies: Array<MailReply> = [];
+    await renderNode(
+      <InteractiveMailHarness
+        key="put-off"
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        onReplyChange={(reply) => putOffReplies.push(reply)}
+        onRegisterEditor={(flush) => {
+          registeredFlushers.add(flush);
+          return () => registeredFlushers.delete(flush);
+        }}
+      />,
+    );
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Saved before put off",
+    );
+    await act(async () => {
+      for (const flusher of registeredFlushers) flusher();
+    });
+    expect(putOffReplies.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved before put off"]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(putOffReplies.at(-1)?.comments).toEqual([]);
+
+    // 5. Switching to another mail flushes the open editor to the first mail's draft
+    const switchRepliesA: Array<MailReply> = [];
+    await renderNode(
+      <InteractiveMailHarness
+        key="switch-a"
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        onReplyChange={(reply) => switchRepliesA.push(reply)}
+      />,
+    );
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Flushed before switching mails",
+    );
+    await renderNode(
+      <InteractiveMailHarness key="switch-b" mailId={MAIL_B} messages={[baseMessage]} />,
+    );
+    expect(switchRepliesA.at(-1)?.comments.map((c) => c.text)).toEqual([
+      "Flushed before switching mails",
+    ]);
+  });
+
+  it("omits web-button mail-file link labels from phone quotes and matches web prose and table row serializers", async () => {
+    const shaDoc = "3".repeat(64);
+    const linkBody = [
+      "See [plan.md](plan.md) for the steps.",
+      "",
+      "| Option | Details |",
+      "| --- | --- |",
+      "| A | See [plan.md](plan.md) for the steps. |",
+    ].join("\n");
+    const linkMessage: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000402"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: linkBody,
+      files: [
+        {
+          sha256: shaDoc,
+          name: "plan.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+      ],
+      documents: [{ file: "plan.md", title: "Architecture" }],
+    } as unknown as AgentMailMessage;
+
+    let latestReply: MailReply = EMPTY_MAIL_REPLY;
+    const dom = await renderNode(
+      <InteractiveMailHarness
+        messages={[linkMessage]}
+        onReplyChange={(reply) => {
+          latestReply = reply;
+        }}
+      />,
+    );
+
+    // Comment on the whole sentence spanning the document link on phone
+    const proseNode = dom.querySelector<HTMLElement>("[data-enriched-markdown]")!;
+    proseNode.dataset.selectedText = "See Architecture for the steps.";
+    proseNode.dataset.selectedStart = "0";
+    proseNode.dataset.selectedEnd = "31";
+    await act(async () => {
+      proseNode.querySelector<HTMLButtonElement>('[data-selection-menu-item="Comment"]')!.click();
+    });
+    expect(dom.textContent).toContain("Add comment");
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Sentence comment",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+
+    const proseComment = latestReply.comments.find(isMailTextComment);
+    expect(proseComment).toBeDefined();
+    // Web omits <button>Architecture</button> from readAssistantText -> "See  for the steps."
+    const webProsePlain = "See  for the steps.";
+    expect(
+      findAssistantCitationText(webProsePlain, {
+        text: proseComment!.on.quote,
+        start: proseComment!.on.start,
+        end: proseComment!.on.end,
+        prefix: proseComment!.on.prefix,
+        suffix: proseComment!.on.suffix,
+      }),
+    ).not.toBeNull();
+
+    // Comment on the table row containing the same file link
+    const rowEl = dom.querySelector<HTMLElement>('[data-long-pressable="true"]')!;
+    await act(async () => {
+      rowEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Row comment",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+
+    const rowComment = latestReply.comments.filter(isMailTextComment)[1];
+    expect(rowComment).toBeDefined();
+    // Compare directly against web's serializeRenderedMarkdownBlock on a DOM row with <button>
+    const webTable = document.createElement("table");
+    webTable.innerHTML =
+      '<thead><tr><th>Option</th><th>Details</th></tr></thead><tbody><tr><td>A</td><td>See <button type="button">Architecture</button> for the steps.</td></tr></tbody>';
+    const webRowQuote = serializeRenderedMarkdownBlock(webTable.querySelector("tbody > tr")!);
+    expect(markdownTableQuotesMatch(rowComment!.on.quote, webRowQuote)).toBe(true);
+  });
+
+  it("prevents Sheet dismissal while a comment is too long or at the reply limit, keeping Cancel as the way out", async () => {
+    const dom = await renderNode(<InteractiveMailHarness messages={[baseMessage]} />);
+
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const overlong = "a".repeat(MAIL_COMMENT_MAX_CHARS + 40);
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      overlong,
+    );
+    expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
+      "true",
+    );
+    const closeBtn = dom.querySelector<HTMLElement>('[aria-label="Close Add comment"]')!;
+    expect(closeBtn.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      closeBtn.click();
+    });
+    expect(dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')?.value).toBe(
+      overlong,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+
+    // At comment limit while editor is already open
+    const makeExisting = (idx: number): MailComment => ({
+      id: `limit-${idx}`,
+      seq: 1,
+      on: {
+        what: "text",
+        file: null,
+        heading: "Rollout plan",
+        quote: "Rollout plan",
+        start: 0,
+        end: 12,
+        prefix: "",
+        suffix: "",
+      },
+      text: `Note ${idx}`,
+    });
+    const almostFull = Array.from({ length: MAIL_REPLY_MAX_COMMENTS - 1 }, (_, i) =>
+      makeExisting(i),
+    );
+    await renderNode(
+      <InteractiveMailHarness
+        key="limit-dismiss"
+        messages={[baseMessage]}
+        controlledComments={almostFull}
+      />,
+    );
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Waiting to save",
+    );
+    await renderNode(
+      <InteractiveMailHarness
+        key="limit-dismiss"
+        messages={[baseMessage]}
+        controlledComments={[...almostFull, makeExisting(MAIL_REPLY_MAX_COMMENTS)]}
+      />,
+    );
+    expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
+      "true",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+  });
+
+  it("keeps text in editor and alerts if the edited comment was removed elsewhere before Save", async () => {
+    const existing: MailComment = {
+      id: "c-gone",
+      seq: 1,
+      on: {
+        what: "text",
+        file: null,
+        heading: "Rollout plan",
+        quote: "Rollout plan",
+        start: 0,
+        end: 12,
+        prefix: "",
+        suffix: "",
+      },
+      text: "Original note",
+    };
+    const dom = await renderNode(
+      <InteractiveMailHarness messages={[baseMessage]} controlledComments={[existing]} />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Careful rewrite",
+    );
+
+    // Comment removed on another device
+    await renderNode(<InteractiveMailHarness messages={[baseMessage]} controlledComments={[]} />);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    expect(dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')?.value).toBe(
+      "Careful rewrite",
+    );
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("removed");
+  });
+
+  it("renders 4+ column header-only tables, shows the first column header on stacked cards, and drops selectable on headings and tables so long press wins", async () => {
+    const tableMessage: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000403"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: [
+        "## Rollout plan",
+        "",
+        "Prose stays selectable.",
+        "",
+        "| Alpha | Beta | Gamma | Delta |",
+        "| --- | --- | --- | --- |",
+        "",
+        "| Plan | Scope | Risk |",
+        "| --- | --- | --- |",
+        "| Option A — Single pass | One worker, 4 files | Low |",
+        "",
+        "| Item | Cost |",
+        "| --- | ---: |",
+        "| Tea | $6 |",
+      ].join("\n"),
+      files: [],
+    } as unknown as AgentMailMessage;
+
+    const dom = await renderNode(<InteractiveMailHarness messages={[tableMessage]} />);
+
+    // 4-column header-only table renders all four headers
+    expect(dom.textContent).toContain("Alpha");
+    expect(dom.textContent).toContain("Beta");
+    expect(dom.textContent).toContain("Gamma");
+    expect(dom.textContent).toContain("Delta");
+
+    // Stacked card shows the first column's header ("Plan")
+    expect(dom.textContent).toContain("Plan");
+
+    // Headings and table cells drop selectable so long press opens commenting; prose keeps it
+    const selectableTexts = Array.from(
+      dom.querySelectorAll<HTMLElement>('[data-selectable="true"]'),
+    ).map((el) => el.textContent ?? "");
+    expect(selectableTexts).toHaveLength(1);
+    expect(selectableTexts[0]).toContain("Prose stays selectable.");
+    expect(selectableTexts.some((text) => text.includes("Rollout plan"))).toBe(false);
+    expect(selectableTexts.some((text) => text.includes("Option A — Single pass"))).toBe(false);
+    expect(selectableTexts.some((text) => text.includes("Tea"))).toBe(false);
+  });
+
+  it("opens the comment editor when tapping a strip comment for a document that fails to load", async () => {
+    const shaFail = "4".repeat(64);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("boom", { status: 500 }));
+    const docMessage: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000404"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Message body.",
+      files: [
+        {
+          sha256: shaFail,
+          name: "broken.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+        {
+          sha256: "5".repeat(64),
+          name: "missing.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "failed",
+        },
+      ],
+      documents: [
+        { file: "broken.md", title: "Broken doc" },
+        { file: "missing.md", title: "Missing doc" },
+      ],
+    } as unknown as AgentMailMessage;
+
+    const brokenComment: MailComment = {
+      id: "c-broken-doc",
+      seq: 1,
+      on: {
+        what: "text",
+        file: "broken.md",
+        heading: "Overview",
+        quote: "Overview",
+        start: 0,
+        end: 8,
+        prefix: "",
+        suffix: "",
+      },
+      text: "Check broken doc",
+    };
+    const missingComment: MailComment = {
+      id: "c-missing-doc",
+      seq: 1,
+      on: {
+        what: "text",
+        file: "missing.md",
+        heading: "Details",
+        quote: "Details",
+        start: 0,
+        end: 7,
+        prefix: "",
+        suffix: "",
+      },
+      text: "Check missing doc",
+    };
+
+    const registry = makeRegistry({ [shaFail]: `/assets/${shaFail}` });
+    const dom = await renderNode(
+      <InteractiveMailHarness
+        messages={[docMessage]}
+        initialComments={[brokenComment, missingComment]}
+      />,
+      registry,
+    );
+    await flush();
+
+    // Document fetch failed -> tapping strip comment still opens Edit comment
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[aria-label="Broken doc · Overview: Check broken doc"]')!
+        .click();
+    });
+    expect(dom.textContent).toContain("Edit comment");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+
+    // Document with state="failed" -> tapping strip comment switches and opens Edit comment
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[aria-label="Missing doc · Details: Check missing doc"]')!
+        .click();
+    });
+    expect(dom.textContent).toContain("Edit comment");
+  });
+
+  it("flushes and cancels to the local draft while locked, blocks swipe after autosave, closes on sent elsewhere, distinguishes refused from removed, and exposes heading/row link actions", async () => {
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const idx = appStateListeners.indexOf(listener as (state: string) => void);
+          if (idx >= 0) appStateListeners.splice(idx, 1);
+        },
+      };
+    });
+
+    const replies: Array<MailReply> = [];
+    const dom = await renderNode(
+      <InteractiveMailHarness
+        messages={[baseMessage]}
+        onReplyChange={(reply) => replies.push(reply)}
+      />,
+    );
+
+    // 1. Type while online, flip canComment=false, background flushes to local draft
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Saved while locked",
+    );
+    await renderNode(
+      <InteractiveMailHarness
+        messages={[baseMessage]}
+        canComment={false}
+        onReplyChange={(reply) => replies.push(reply)}
+      />,
+    );
+    await act(async () => {
+      for (const listener of appStateListeners.slice()) listener("background");
+    });
+    expect(replies.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved while locked"]);
+    // Swipe dismiss stays disabled while !canComment && wasAutosaved (no hidden open editor)
+    expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
+      "true",
+    );
+
+    // 2. While sending=true, Cancel refuses to close and keeps comment intact (and shows no "removed elsewhere" alert)
+    await renderNode(
+      <InteractiveMailHarness
+        messages={[baseMessage]}
+        canComment={false}
+        sending
+        onReplyChange={(reply) => replies.push(reply)}
+      />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    expect(dom.querySelector('[role="alert"]')).toBeNull();
+    expect(replies.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved while locked"]);
+
+    // 3. Once sending ends (still canComment=false), Cancel removes the autosaved comment and closes
+    await renderNode(
+      <InteractiveMailHarness
+        messages={[baseMessage]}
+        canComment={false}
+        onReplyChange={(reply) => replies.push(reply)}
+      />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+    expect(replies.at(-1)?.comments).toEqual([]);
+
+    // 4. Autosaved new comment removed on desktop -> alerts "removed elsewhere"; once sent -> auto-closes
+    let latestDraft: MailReply = EMPTY_MAIL_REPLY;
+    await renderNode(
+      <InteractiveMailHarness
+        key="sent-elsewhere"
+        messages={[baseMessage]}
+        controlledComments={latestDraft.comments}
+        onReplyChange={(reply) => {
+          latestDraft = reply;
+        }}
+      />,
+    );
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>('[role="header"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Autosaved then sent",
+    );
+    await act(async () => {
+      for (const listener of appStateListeners.slice()) listener("background");
+    });
+    expect(latestDraft.comments).toHaveLength(1);
+    const autosavedComment = latestDraft.comments[0]!;
+
+    // Deleted on desktop (not sent) -> stays open and alerts
+    await renderNode(
+      <InteractiveMailHarness
+        key="sent-elsewhere"
+        messages={[baseMessage]}
+        controlledComments={[]}
+      />,
+    );
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("removed elsewhere");
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    // Arrives in a sent user message -> closes automatically without re-adding
+    const sentMessage: MailMessageView = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000499"),
+      seq: 2,
+      at: AT,
+      by: "user",
+      reply: {
+        text: "",
+        answers: {},
+        comments: [autosavedComment],
+        files: [],
+      },
+    } as unknown as MailMessageView;
+    await renderNode(
+      <InteractiveMailHarness
+        key="sent-elsewhere"
+        messages={[baseMessage, sentMessage]}
+        controlledComments={[]}
+      />,
+    );
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+
+    // 5. Screen reader accessibility actions expose inline links in headings and rows
+    const shaDoc = "6".repeat(64);
+    const linkedMsg: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000410"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: [
+        "## 1. See [plan.md](plan.md)",
+        "",
+        "| Option | Details |",
+        "| --- | --- |",
+        "| A | Open [plan.md](plan.md) |",
+      ].join("\n"),
+      files: [
+        {
+          sha256: shaDoc,
+          name: "plan.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+      ],
+      documents: [{ file: "plan.md", title: "Rollout Plan" }],
+    } as unknown as AgentMailMessage;
+    await renderNode(<InteractiveMailHarness key="sr-links" messages={[linkedMsg]} />);
+    const headingEl = dom.querySelector<HTMLElement>('[role="header"]')!;
+    expect(headingEl.getAttribute("data-accessibility-actions")).toContain(
+      "open-link-0:Open Rollout Plan",
+    );
+    const rowEl = dom.querySelector<HTMLElement>(
+      '[data-long-pressable="true"]:not([role="header"])',
+    )!;
+    expect(rowEl.getAttribute("data-accessibility-actions")).toContain(
+      "open-link-0:Open Rollout Plan",
+    );
   });
 });

@@ -12,14 +12,17 @@ import {
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { mailTextSourceKey } from "@t3tools/client-runtime/state/mailTextComments";
 import {
   isMarkdownDocumentName,
   MAIL_DOCUMENT_MAX_BYTES,
+  mailCardOf,
   type EnvironmentId,
   type MailFileView,
   type MailId,
 } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
+import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -33,6 +36,8 @@ import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import type { MarkdownImageRenderer } from "../../../native/SelectableMarkdownText";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../../state/assets";
 import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
+import { useOptionalMailCards } from "../cards/MailCardsContext";
+import { isMailCardHref, parseMailCardHref, stripUnknownCardLinks } from "../cards/mailCardsLogic";
 import { rewriteDocumentLinkLabels } from "../mailCommentBlocks";
 import { MailDownloadRow, MailInlinePicture } from "../MailPictures";
 import { useMailPins } from "../MailPins";
@@ -48,6 +53,10 @@ function cacheDocumentText(key: string, text: string) {
     const oldest = documentTextCache.keys().next().value;
     if (oldest !== undefined) documentTextCache.delete(oldest);
   }
+}
+
+export function clearMailDocumentTextCache() {
+  documentTextCache.clear();
 }
 
 export interface MailDocumentBodyProps {
@@ -68,8 +77,8 @@ export function MailDocumentBody(props: MailDocumentBodyProps) {
   const canRenderText =
     file === undefined ||
     (file.bytes <= MAIL_DOCUMENT_MAX_BYTES &&
-      (isMarkdownDocumentName(file.name) ||
-        (props.allowPlainText === true && mailFileShows(file) === "download")));
+      mailFileShows(file) === "download" &&
+      (isMarkdownDocumentName(file.name) || props.allowPlainText === true));
   if (file !== undefined && !canRenderText) {
     return (
       <>
@@ -111,6 +120,7 @@ function MailDocumentContent(
   } = props;
   const { open } = useMailPins();
   const openPicture = onOpenPicture ?? open;
+  const cards = useOptionalMailCards();
   const textComments = useOptionalMailTextComments();
   const messages = textComments?.messages ?? [message];
   const comments = textComments?.comments ?? [];
@@ -168,6 +178,23 @@ function MailDocumentContent(
     return () => controller.abort();
   }, [cacheKey, hasLoaded, refreshingUrl, resolvedUrl]);
 
+  const failed =
+    file !== undefined &&
+    file.state === "here" &&
+    !hasLoaded &&
+    !refreshingUrl &&
+    (fetchFailedKey === cacheKey || (!hasFreshOverride && urlState._tag === "Failure"));
+  const isUnavailable = file === undefined || file.state !== "here" || failed;
+  const sourceKey = mailTextSourceKey({ seq: message.seq, file: props.fileName });
+  const reportSourceUnavailable = textComments?.reportSourceUnavailable;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notifies text comments when a document cannot load so strip taps fall back to editing
+  useEffect(() => {
+    if (!reportSourceUnavailable) return;
+    reportSourceUnavailable(sourceKey, isUnavailable);
+    return () => reportSourceUnavailable(sourceKey, false);
+  }, [isUnavailable, reportSourceUnavailable, sourceKey]);
+
   const retry = () => {
     if (cacheKey === null) return;
     documentTextCache.delete(cacheKey);
@@ -202,41 +229,20 @@ function MailDocumentContent(
 
   if (file.state === "arriving") {
     return (
-      <View
-        accessibilityLiveRegion="polite"
-        className="flex-row items-center gap-2.5 rounded-xl border border-border bg-subtle/40 px-3.5 py-3"
-      >
-        <Text textRole="footnote" className="text-foreground-muted">
-          <T>This document is still arriving.</T>
-        </Text>
-      </View>
+      <DocumentStatusCard>
+        <T>This document is still arriving.</T>
+      </DocumentStatusCard>
     );
   }
 
   if (file.state === "left_with_sender") {
     return (
-      <View
-        accessibilityLiveRegion="polite"
-        className="flex-row items-center gap-2.5 rounded-xl border border-border bg-subtle/40 px-3.5 py-3"
-      >
-        <View accessible={false} importantForAccessibility="no-hide-descendants">
-          <SymbolView
-            name="exclamationmark.circle"
-            size={15}
-            tintColorClassName="accent-icon-muted"
-          />
-        </View>
-        <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
-          {gt`Still on ${{ machine }}: no room here`}
-        </Text>
-      </View>
+      <DocumentStatusCard icon="exclamationmark.circle">
+        {gt`Still on ${{ machine }}: no room here`}
+      </DocumentStatusCard>
     );
   }
 
-  const failed =
-    !hasLoaded &&
-    !refreshingUrl &&
-    (fetchFailedKey === cacheKey || (!hasFreshOverride && urlState._tag === "Failure"));
   if (failed) {
     return (
       <DocumentErrorCard
@@ -265,10 +271,28 @@ function MailDocumentContent(
   const split = expanded
     ? { shown: loaded.text, truncated: false }
     : splitLongDocument(loaded.text, VERY_LONG_DOCUMENT_CHARS, minCommentOffset);
+
+  if (!isMarkdownDocumentName(file.name)) {
+    return (
+      <View className="gap-3">
+        <Text
+          selectable
+          textRole="footnote"
+          className="text-foreground"
+          style={{ writingDirection: markdownProseDirection(split.shown) }}
+        >
+          {split.shown}
+        </Text>
+        {split.truncated ? <TruncatedDocumentBar onExpand={() => setExpanded(true)} /> : null}
+      </View>
+    );
+  }
+
+  const sanitized = stripUnknownCardLinks(split.shown, cards === null ? undefined : message.cards);
   const documents = mailDocumentsOf(message);
   const inDocuments = documents.some((entry) => entry.file === file.name);
   const linked = linkMailFiles(
-    split.shown,
+    sanitized,
     message.files,
     inDocuments && onOpenDocument !== undefined ? file.name : undefined,
   );
@@ -282,6 +306,12 @@ function MailDocumentContent(
   };
 
   const openFileLink = (href: string) => {
+    const cardId = parseMailCardHref(href);
+    if (cardId !== null && cards !== null && mailCardOf(message.cards, cardId) !== undefined) {
+      cards.openPreview(message.seq, cardId);
+      return;
+    }
+    if (isMailCardHref(href)) return;
     const { parsed, linkedFile } = fileForHref(href);
     if (linkedFile === undefined) {
       void tryOpenWebLink(href, "markdown-link");
@@ -339,10 +369,25 @@ function MailDocumentContent(
       <MailCommentableMarkdown
         seq={message.seq}
         file={file.name}
+        message={message}
+        hasDocumentOpener={onOpenDocument !== undefined}
         markdown={markdown}
         onLinkPress={openFileLink}
         renderImage={renderImage}
         fileContextMenu={(href) => {
+          const cardId = parseMailCardHref(href);
+          if (cardId !== null && cards !== null) {
+            const card = mailCardOf(message.cards, cardId);
+            if (card !== undefined) {
+              return {
+                title: card.title,
+                actions: [
+                  { id: "open-mail-card-preview", title: gt`Preview` },
+                  { id: "open-mail-card-full", title: gt`Open` },
+                ],
+              };
+            }
+          }
           const { linkedFile } = fileForHref(href);
           if (linkedFile === undefined) return undefined;
           const targetDocument = documents.find((entry) => entry.file === linkedFile.name);
@@ -361,24 +406,43 @@ function MailDocumentContent(
           };
         }}
         onFileContextMenuAction={(href, actionId) => {
+          const cardId = parseMailCardHref(href);
+          if (
+            cardId !== null &&
+            cards !== null &&
+            mailCardOf(message.cards, cardId) !== undefined
+          ) {
+            if (actionId === "open-mail-card-preview") cards.openPreview(message.seq, cardId);
+            else if (actionId === "open-mail-card-full") cards.openFull(message.seq, cardId);
+            return;
+          }
           if (actionId === "open-mail-file") openFileLink(href);
         }}
         onHashNotFound={onScrollToToc}
       />
-      {split.truncated ? (
-        <View className="mt-4 flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/40 px-3.5 py-2.5">
-          <Text textRole="footnote" className="min-w-36 flex-1 text-foreground-muted">
-            <T>Showing the first part of a long document.</T>
-          </Text>
-          <Button
-            label={gt`Show the rest`}
-            size="compact"
-            tone="secondary"
-            onPress={() => setExpanded(true)}
-          />
+      {split.truncated ? <TruncatedDocumentBar onExpand={() => setExpanded(true)} /> : null}
+      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
+    </View>
+  );
+}
+
+function DocumentStatusCard(props: {
+  readonly icon?: "exclamationmark.circle";
+  readonly children: ReactNode;
+}) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      className="flex-row items-center gap-2.5 rounded-xl border border-border bg-subtle/40 px-3.5 py-3"
+    >
+      {props.icon ? (
+        <View accessible={false} importantForAccessibility="no-hide-descendants">
+          <SymbolView name={props.icon} size={15} tintColorClassName="accent-icon-muted" />
         </View>
       ) : null}
-      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
+      <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
+        {props.children}
+      </Text>
     </View>
   );
 }
@@ -401,7 +465,19 @@ function DocumentErrorCard(props: { readonly action?: ReactNode; readonly childr
           {props.children}
         </Text>
       </View>
-      {props.action}
+      {props.action ?? null}
+    </View>
+  );
+}
+
+function TruncatedDocumentBar(props: { readonly onExpand: () => void }) {
+  const gt = useGT();
+  return (
+    <View className="mt-4 flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-subtle/40 px-3.5 py-2.5">
+      <Text textRole="footnote" className="min-w-36 flex-1 text-foreground-muted">
+        <T>Showing the first part of a long document.</T>
+      </Text>
+      <Button label={gt`Show the rest`} size="compact" tone="secondary" onPress={props.onExpand} />
     </View>
   );
 }

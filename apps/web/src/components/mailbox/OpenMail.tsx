@@ -5,6 +5,7 @@ import {
   mailCardOf,
   type MailDetail,
   type MailId,
+  mailIsMoney,
   type MailReply,
   type MailSummary,
 } from "@t3tools/contracts";
@@ -205,7 +206,8 @@ function MailPage({
   const mailRef = { environmentId, mailId: mail.id };
   const control = useMailReply(mailRef, mail, {
     refresh,
-    onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
+    onSent: (staysOpen) =>
+      !staysOpen && control.usersTurn ? goOn() : void showNewestMailMessage(),
   });
   const canDelay = useCanDelayMail(environmentId);
   const machine = mailMachine(mail.origin);
@@ -462,7 +464,7 @@ function MailBody({
         {first.by === "agent" ? (
           <>
             <MailText environmentId={environmentId} message={first} text={bodyText} />
-            {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
+            {mailIsMoney(mail) ? <MailGuidelines environmentId={environmentId} /> : null}
             <MailQuestions control={control} message={first} />
           </>
         ) : null}

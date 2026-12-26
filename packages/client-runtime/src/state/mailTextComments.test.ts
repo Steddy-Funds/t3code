@@ -223,6 +223,20 @@ describe("mailTextComments", () => {
       });
     }
     expect(full.comments).toHaveLength(MAIL_REPLY_MAX_COMMENTS);
+
+    // Refuses to re-add a comment id that already landed in a sent user reply
+    const dupAttempt = withMailTextComment(messages, emptyReply, {
+      id: "sent-1",
+      seq: 1,
+      file: null,
+      quote: "Body",
+      start: 0,
+      end: 4,
+      prefix: "",
+      suffix: "",
+      text: "Already sent",
+    });
+    expect(dupAttempt.comments).toEqual([]);
   });
 
   it("serializes, parses, and matches table-row quotes and formats row, heading, and passage labels", () => {

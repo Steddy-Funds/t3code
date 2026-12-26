@@ -104,7 +104,13 @@ const FileRow = Schema.Struct({
   bytes: NonNegativeInt,
 });
 export type WaitingFile = typeof FileRow.Type;
-const TurnRow = Schema.Struct({ messageId: MailMessageId, news: NonNegativeInt });
+const TurnRow = Schema.Struct({
+  mailId: MailId,
+  messageId: MailMessageId,
+  news: NonNegativeInt,
+  lookAt: Schema.NullOr(IsoDateTime),
+  reminder: Schema.NullOr(Schema.String),
+});
 export type AwaitedTurn = typeof TurnRow.Type;
 
 const decodeMails = Schema.decodeUnknownEffect(Schema.Array(MailRow));
@@ -234,10 +240,14 @@ export class OutboxStore extends Context.Service<
     readonly awaitTurn: (mailId: MailId, messageId: MailMessageId) => Rows<void>;
     readonly awaitsTurnIn: (threadId: ThreadId) => Rows<boolean>;
     readonly turnsMayHaveEnded: (threadId: ThreadId | null) => Rows<void>;
-    readonly mailsWithTurnNews: Rows<ReadonlyArray<MailId>>;
-    readonly awaitedTurns: (mailId: MailId) => Rows<ReadonlyArray<AwaitedTurn>>;
-    readonly turnGoesOn: (turn: AwaitedTurn) => Rows<void>;
-    readonly turnSettled: (turn: AwaitedTurn) => Rows<void>;
+    readonly threadsWithTurnNews: (now: IsoDateTime) => Rows<{
+      readonly ready: ReadonlyArray<ThreadId>;
+      readonly nextAt: IsoDateTime | null;
+    }>;
+    readonly awaitedTurns: (threadId: ThreadId) => Rows<ReadonlyArray<AwaitedTurn>>;
+    readonly turnGoesOn: (turn: AwaitedTurn, lookAt: IsoDateTime | null) => Rows<void>;
+    readonly claimReminder: (turns: ReadonlyArray<AwaitedTurn>, reminder: string) => Rows<void>;
+    readonly turnsSettled: (turns: ReadonlyArray<AwaitedTurn>) => Rows<void>;
     readonly agentRepliedSince: (mailId: MailId, messageId: MailMessageId) => Rows<boolean>;
 
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
@@ -376,9 +386,16 @@ const make = Effect.gen(function* () {
       message_id TEXT PRIMARY KEY,
       mail_id TEXT NOT NULL,
       news INTEGER NOT NULL DEFAULT 1,
-      looked INTEGER NOT NULL DEFAULT 0
+      looked INTEGER NOT NULL DEFAULT 0,
+      look_at TEXT,
+      reminder TEXT
     )
   `;
+  const turnColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_outbox_turn)`;
+  if (!turnColumns.some(({ name }) => name === "reminder")) {
+    yield* sql`ALTER TABLE mailbox_outbox_turn ADD COLUMN look_at TEXT`;
+    yield* sql`ALTER TABLE mailbox_outbox_turn ADD COLUMN reminder TEXT`;
+  }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_turn_mail ON mailbox_outbox_turn (mail_id)`;
 
   const mailColumns = sql.literal(`
@@ -729,26 +746,59 @@ const make = Effect.gen(function* () {
         )
       `;
     }),
-    mailsWithTurnNews: sql<{ readonly mailId: string }>`
-      SELECT DISTINCT mail_id AS "mailId" FROM mailbox_outbox_turn
-      WHERE news > looked
-    `.pipe(Effect.map((rows) => rows.map(({ mailId }) => MailId.make(mailId)))),
-    awaitedTurns: Effect.fn("OutboxStore.awaitedTurns")(function* (mailId) {
-      return yield* sql`
-        SELECT turn.message_id AS "messageId", turn.news AS "news"
+    threadsWithTurnNews: Effect.fn("OutboxStore.threadsWithTurnNews")(function* (now) {
+      const rows = yield* sql<{ readonly threadId: string; readonly nextAt: string | null }>`
+        SELECT mail.thread_id AS "threadId",
+          CASE WHEN MAX(turn.news > turn.looked) THEN NULL ELSE MIN(turn.look_at) END AS "nextAt"
         FROM mailbox_outbox_turn turn
+        JOIN mailbox_outbox mail ON mail.mail_id = turn.mail_id
+        WHERE turn.news > turn.looked OR turn.look_at IS NOT NULL
+        GROUP BY mail.thread_id
+      `;
+      const isReady = ({ nextAt }: (typeof rows)[number]) => nextAt === null || nextAt <= now;
+      return {
+        ready: rows.filter(isReady).map(({ threadId }) => ThreadId.make(threadId)),
+        nextAt:
+          rows
+            .flatMap((row) => (isReady(row) ? [] : (row.nextAt ?? [])))
+            .toSorted()
+            .at(0) ?? null,
+      };
+    }),
+    awaitedTurns: Effect.fn("OutboxStore.awaitedTurns")(function* (threadId) {
+      return yield* sql`
+        SELECT turn.mail_id AS "mailId", turn.message_id AS "messageId", turn.news AS "news",
+          turn.look_at AS "lookAt", turn.reminder AS "reminder"
+        FROM mailbox_outbox_turn turn
+        JOIN mailbox_outbox mail ON mail.mail_id = turn.mail_id
         JOIN mailbox_outbox_message said ON said.message_id = turn.message_id
-        WHERE turn.mail_id = ${mailId} AND turn.news > turn.looked
-        ORDER BY said.seq
+        WHERE mail.thread_id = ${threadId}
+        ORDER BY said.position
       `.pipe(Effect.flatMap(decodeTurns));
     }),
-    turnGoesOn: Effect.fn("OutboxStore.turnGoesOn")(function* ({ messageId, news }) {
+    turnGoesOn: Effect.fn("OutboxStore.turnGoesOn")(function* ({ messageId, news }, lookAt) {
       yield* sql`
-        UPDATE mailbox_outbox_turn SET looked = ${news} WHERE message_id = ${messageId}
+        UPDATE mailbox_outbox_turn SET looked = ${news}, look_at = ${lookAt}
+        WHERE message_id = ${messageId}
       `;
     }),
-    turnSettled: Effect.fn("OutboxStore.turnSettled")(function* ({ messageId }) {
-      yield* sql`DELETE FROM mailbox_outbox_turn WHERE message_id = ${messageId}`;
+    claimReminder: Effect.fn("OutboxStore.claimReminder")(function* (turns, reminder) {
+      yield* sql`
+        UPDATE mailbox_outbox_turn SET reminder = ${reminder}
+        WHERE ${sql.in(
+          "message_id",
+          turns.map(({ messageId }) => messageId),
+        )}
+      `;
+    }),
+    turnsSettled: Effect.fn("OutboxStore.turnsSettled")(function* (turns) {
+      yield* sql`
+        DELETE FROM mailbox_outbox_turn
+        WHERE ${sql.in(
+          "message_id",
+          turns.map(({ messageId }) => messageId),
+        )}
+      `;
     }),
     agentRepliedSince: Effect.fn("OutboxStore.agentRepliedSince")(function* (mailId, messageId) {
       const rows = yield* sql`

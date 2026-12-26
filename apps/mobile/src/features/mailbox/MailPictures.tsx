@@ -275,9 +275,14 @@ export function MailDownloadRow(props: {
 export function MailFiles(props: {
   readonly message: AgentMailMessage;
   readonly named: ReadonlySet<string>;
+  readonly inCards?: ReadonlySet<string> | undefined;
 }) {
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const { groups, pictures, downloads } = mailFilesToShow(props.message.files, props.named);
+  const { groups, pictures, downloads } = mailFilesToShow(
+    props.message.files,
+    props.named,
+    props.inCards,
+  );
   const [only] = pictures;
   if (pictures.length + downloads.length === 0) return null;
 

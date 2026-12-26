@@ -19,6 +19,7 @@ import { T, useGT } from "gt-react";
 import { ChevronDownIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
+import { canShowMailPushSetting, type MailPushEnvironment } from "~/mailboxPush";
 import {
   useDelegatedUnderParent,
   useDestinationThreadShells,
@@ -40,6 +41,7 @@ import { threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
+import { MailPushSetting } from "../mailbox/MailPushSetting";
 import { useStuckMailWords } from "../mailbox/StuckMailNotice";
 import { Button } from "../ui/button";
 import {
@@ -62,11 +64,16 @@ type ScreenerChoice = ThreadId | typeof NONE_VALUE;
 
 const shellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() || null;
 
-export function MailboxSettings() {
+export function MailboxSettings({
+  pushEnv,
+}: {
+  readonly pushEnv?: MailPushEnvironment;
+} = {}) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { id, title } = searchableSetting("mailbox");
   const screenerSetting = searchableSetting("mailbox-screener");
+  const notifySetting = searchableSetting("mailbox-notify");
   const machines = useMailboxMachines();
   const chosen = useMailboxEnvironmentId();
   const canChoose = useCanChooseMailbox();
@@ -85,8 +92,11 @@ export function MailboxSettings() {
 
   const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
   const canScreen = mailboxMachine?.canScreen === true;
+  const canNotify = mailboxMachine?.canPush === true && canShowMailPushSetting(pushEnv);
   const differing = machinesWithAnotherMailbox(connected, chosen);
-  if (!canChoose && !canScreen && differing.length === 0 && stuck.length === 0) return null;
+  if (!canChoose && !canScreen && !canNotify && differing.length === 0 && stuck.length === 0) {
+    return null;
+  }
 
   const canChange = connected.some(
     ({ environmentId }) => writable.has(environmentId) && operable.has(environmentId),
@@ -223,6 +233,14 @@ export function MailboxSettings() {
               }}
             />
           }
+        />
+      ) : null}
+      {canNotify ? (
+        <MailPushSetting
+          {...notifySetting}
+          environmentId={chosen}
+          connected={mailboxMachine?.connected === true}
+          {...(pushEnv === undefined ? {} : { env: pushEnv })}
         />
       ) : null}
       {stuck.map((entry) => (

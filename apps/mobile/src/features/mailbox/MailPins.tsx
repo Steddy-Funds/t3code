@@ -1,3 +1,4 @@
+import { useIsFocused } from "@react-navigation/native";
 import {
   type MailPicturePlace,
   type MailPin,
@@ -15,6 +16,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import type { MailRef } from "./mailDraft";
 import { MailPictureViewer } from "./MailPictureViewer";
 
@@ -28,7 +30,11 @@ export interface MailPins {
   readonly countOf: (place: MailPicturePlace) => MailPinCounts;
   readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
+  readonly saveDraft: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
+  readonly removeDraft: (ids: ReadonlyArray<string>) => boolean;
   readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
+  readonly flushDraft?: (() => void) | undefined;
+  readonly registerEditor?: ((flush: () => void) => () => void) | undefined;
 }
 
 export interface OpenedMailPicture extends MailPicturePlace {
@@ -48,13 +54,27 @@ export function useMailPins(): MailPins {
 export function MailPinsProvider(
   props: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
     readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
+    readonly onFlushDraft?: (() => void) | undefined;
+    readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
     readonly children: ReactNode;
   },
 ) {
-  const { mailRef, machine, messages, comments, canComment, onChange, children } = props;
+  const {
+    mailRef,
+    machine,
+    messages,
+    comments,
+    canComment,
+    onChange,
+    onFlushDraft,
+    onRegisterEditor,
+    children,
+  } = props;
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const screenActive = useIsFocused() && (tabActivity?.active ?? true);
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
   const { mailId } = mailRef;
-  if (opened !== null && opened.mailId !== mailId) setOpened(null);
+  if (opened !== null && (opened.mailId !== mailId || !screenActive)) setOpened(null);
 
   const pins: MailPins = {
     mailRef,
@@ -62,19 +82,25 @@ export function MailPinsProvider(
     messages,
     comments,
     canComment,
-    open: (seq, file, pinId) =>
-      setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 })),
+    open: (seq, file, pinId) => {
+      if (!screenActive) return;
+      setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 }));
+    },
     countOf: mailPinCounts(messages, comments),
     save: (pin) => canComment && onChange((reply) => withMailPin(messages, reply, pin)),
     remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
+    saveDraft: (pin) => onChange((reply) => withMailPin(messages, reply, pin)),
+    removeDraft: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
     putBack: (removed) =>
       canComment && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
+    flushDraft: onFlushDraft,
+    registerEditor: onRegisterEditor,
   };
 
   return (
     <MailPinsContext value={pins}>
       {children}
-      {opened?.mailId === mailId ? (
+      {screenActive && opened?.mailId === mailId ? (
         <MailPictureViewer
           key={opened.opening}
           pins={pins}

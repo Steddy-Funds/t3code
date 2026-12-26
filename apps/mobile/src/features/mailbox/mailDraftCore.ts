@@ -13,11 +13,13 @@ import {
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
+  IsoDateTime,
   type MailDetail,
   type MailMessageId,
   MailReply,
   type MailSaveDraftResult,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
 import { type KeptPerMail, mailKey, type MailRef, mailRefFromKey } from "./mailStorage";
@@ -55,6 +57,28 @@ const isMailGone = (error: unknown) =>
   "_tag" in error &&
   error._tag === "MailNotFoundError";
 
+const MERGE_SENTINEL_AT = IsoDateTime.make("2026-01-01T00:00:00.000Z");
+
+function mergeStoredIntoLocal(
+  current: LocalMailDraft,
+  stored: LocalMailDraft,
+  mail: MailDetail | null,
+): LocalMailDraft {
+  const storedOnMail = mailDraftReply(stored, mail);
+  const reply = mailDraftReply(
+    { ...current, basedOn: null, unsaved: true, saved: [] },
+    { messages: [], draft: { reply: storedOnMail, savedAt: MERGE_SENTINEL_AT } },
+  );
+  return {
+    ...current,
+    reply,
+    newest: Math.max(current.newest, stored.newest),
+    basedOn: current.basedOn ?? stored.basedOn,
+    base: current.basedOn !== null ? current.base : stored.base,
+    unsaved: true,
+  };
+}
+
 export function createMailDraftStore(deps: MailDraftStoreDeps) {
   const saveAfterMs = deps.saveAfterMs ?? 800;
   const retryAfterMs = deps.retryAfterMs ?? 5_000;
@@ -62,8 +86,11 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
 
   let drafts: Readonly<Record<string, LocalMailDraft>> = {};
   let hydrated = false;
+  let loadedFromKept = false;
   const awaitingHydrate = new Set<string>();
+  const clearedBeforeLoad = new Set<string>();
   const listeners = new Set<() => void>();
+  const editors = new Map<string, Set<() => void>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const saving = new Set<string>();
   const failures = new Map<string, number>();
@@ -105,7 +132,32 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     );
   };
 
+  const flushMailDraftEditors = (ref?: MailRef): void => {
+    if (ref !== undefined) {
+      for (const flush of Array.from(editors.get(mailKey(ref)) ?? [])) flush();
+      return;
+    }
+    for (const group of Array.from(editors.values())) {
+      for (const flush of Array.from(group)) flush();
+    }
+  };
+
+  const registerMailDraftEditor = (ref: MailRef, flush: () => void): (() => void) => {
+    const key = mailKey(ref);
+    let group = editors.get(key);
+    if (group === undefined) {
+      group = new Set();
+      editors.set(key, group);
+    }
+    group.add(flush);
+    return () => {
+      group.delete(flush);
+      if (group.size === 0) editors.delete(key);
+    };
+  };
+
   const saveMailDraft = async (ref: MailRef): Promise<void> => {
+    flushMailDraftEditors(ref);
     const key = mailKey(ref);
     clearTimeout(timers.get(key));
     timers.delete(key);
@@ -145,9 +197,17 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     if (next.unsaved) saveIn(ref, saveAfterMs);
   };
 
-  const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): void => {
-    writeLocal(ref, editedMailDraft(readLocal(ref), deps.readMail(ref), change));
+  const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): boolean => {
+    let applied = false;
+    const next = editedMailDraft(readLocal(ref), deps.readMail(ref), (reply) => {
+      const updated = change(reply);
+      applied = updated !== reply;
+      return updated;
+    });
+    if (!applied) return false;
+    writeLocal(ref, next);
     saveIn(ref, saveAfterMs);
+    return true;
   };
 
   const resumeMailDraft = (ref: MailRef): void => {
@@ -159,11 +219,18 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     if (readLocal(ref)?.restored !== true) return;
     const savedElsewhere = deps.kept.read()[key] === undefined;
     if (savedElsewhere) writeLocal(ref, null);
-    else changeMailDraft(ref, (reply) => reply);
+    else {
+      writeLocal(
+        ref,
+        editedMailDraft(readLocal(ref), deps.readMail(ref), (reply) => reply),
+      );
+      saveIn(ref, saveAfterMs);
+    }
   };
 
   const clearSentMailDraft = (ref: MailRef, mail: MailDetail): void => {
     const key = mailKey(ref);
+    if (!deps.kept.isLoaded()) clearedBeforeLoad.add(key);
     clearTimeout(timers.get(key));
     timers.delete(key);
     writeLocal(ref, sentMailDraft(mail));
@@ -180,21 +247,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     saveIn(ref, saveAfterMs);
   };
 
-  const hydrate = async (): Promise<void> => {
-    await deps.kept.ready();
-    hydrated = true;
-    const stored = deps.kept.read();
-    const loaded: Record<string, LocalMailDraft> = {};
-    for (const [key, entry] of Object.entries(stored)) {
-      if (drafts[key] === undefined) {
-        loaded[key] = restoredMailDraft(entry);
-      }
-    }
-    if (Object.keys(loaded).length > 0) {
-      drafts = { ...loaded, ...drafts };
-      notify();
-    }
-    for (const key of awaitingHydrate) {
+  const resumeAwaiting = (): void => {
+    for (const key of Array.from(awaitingHydrate)) {
       awaitingHydrate.delete(key);
       const ref = mailRefFromKey(key);
       if (ref !== null && drafts[key]?.restored === true && deps.readMail(ref) !== null) {
@@ -203,7 +257,50 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     }
   };
 
+  const reconcileLoaded = (stored: Readonly<Record<string, StoredMailDraft>>): void => {
+    loadedFromKept = true;
+    const loaded: Record<string, LocalMailDraft> = {};
+    for (const [key, entry] of Object.entries(stored)) {
+      const current = drafts[key];
+      if (current === undefined) {
+        loaded[key] = restoredMailDraft(entry);
+        continue;
+      }
+      if (clearedBeforeLoad.has(key)) continue;
+      const ref = mailRefFromKey(key);
+      if (ref === null) continue;
+      const restored = restoredMailDraft(entry);
+      const mail = deps.readMail(ref);
+      if (mail !== null && !localMailDraftStands(restored, mail)) continue;
+      const merged = mergeStoredIntoLocal(current, restored, mail);
+      if (
+        !Equal.equals(merged.reply, current.reply) ||
+        merged.basedOn !== current.basedOn ||
+        merged.newest !== current.newest
+      ) {
+        writeLocal(ref, merged);
+        saveIn(ref, saveAfterMs);
+      }
+    }
+    clearedBeforeLoad.clear();
+    if (Object.keys(loaded).length > 0) {
+      drafts = { ...loaded, ...drafts };
+      notify();
+    }
+    if (hydrated) resumeAwaiting();
+  };
+
+  const unsubscribeLoaded = deps.kept.onLoaded(reconcileLoaded);
+
+  const hydrate = async (): Promise<void> => {
+    await deps.kept.ready();
+    hydrated = true;
+    if (!loadedFromKept && deps.kept.isLoaded()) reconcileLoaded(deps.kept.read());
+    resumeAwaiting();
+  };
+
   const flushAllMailDrafts = (): void => {
+    flushMailDraftEditors();
     for (const [key, local] of Object.entries(drafts)) {
       if (!local.unsaved || local.restored === true) continue;
       const ref = mailRefFromKey(key);
@@ -219,6 +316,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   };
 
   const dispose = (): void => {
+    unsubscribeLoaded();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
   };
@@ -234,6 +332,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     saveMailDraft,
     clearSentMailDraft,
     putBackUndoneMail,
+    registerMailDraftEditor,
+    flushMailDraftEditors,
     flushAllMailDrafts,
     dispose,
   };

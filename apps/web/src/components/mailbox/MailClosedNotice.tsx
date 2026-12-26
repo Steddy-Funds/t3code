@@ -11,19 +11,26 @@ import { CircleAlertIcon, GlobeIcon, MonitorIcon, SmartphoneIcon } from "lucide-
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { textDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
-import { Alert, AlertAction, AlertDescription } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { doneId, useWasSentHere } from "./mailSend";
 
 type ClosedMeanwhile =
-  | { readonly how: "withdrawn"; readonly at: string }
+  | { readonly how: "withdrawn"; readonly at: string; readonly reason?: string }
   | { readonly how: "done"; readonly at: string; readonly surface: MailSurface }
   | { readonly how: "answered"; readonly message: UserMailMessage };
 
 const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
-  if (closing?.outcome === "withdrawn") return { how: "withdrawn", at: closing.closedAt };
+  if (closing?.outcome === "withdrawn") {
+    return {
+      how: "withdrawn",
+      at: closing.closedAt,
+      ...(closing.reason === undefined ? {} : { reason: closing.reason }),
+    };
+  }
   if (closing?.outcome === "done") {
     return { how: "done", at: closing.closedAt, surface: closing.surface };
   }
@@ -69,12 +76,28 @@ export function MailClosedNotice({
     </AlertAction>
   );
   if (closed.how === "withdrawn") {
+    const summary = `${gt`Withdrawn by ${{ agent: mailAgentName(mail.origin) }}`} · ${formatRelativeTimeLabel(closed.at, now, m)}`;
+    const reason = closed.reason?.trim() || null;
     return (
       <div className="mb-4">
-        <Alert variant="warning" size="compact">
+        <Alert
+          variant="warning"
+          size="compact"
+          controlAlignment={reason === null ? "center" : "first-line"}
+        >
           <CircleAlertIcon />
+          {reason === null ? null : <AlertTitle>{summary}</AlertTitle>}
           <AlertDescription>
-            {`${gt`Withdrawn by ${{ agent: mailAgentName(mail.origin) }}`} · ${formatRelativeTimeLabel(closed.at, now, m)}`}
+            {reason === null ? (
+              summary
+            ) : (
+              <p
+                className="border-s-2 border-warning/40 ps-2 wrap-anywhere"
+                dir={textDirection(reason)}
+              >
+                {gt`Agent's note: "${{ reason }}"`}
+              </p>
+            )}
           </AlertDescription>
           {dismiss}
         </Alert>

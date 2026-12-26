@@ -593,4 +593,103 @@ describe("createKeptPerMail storage safety", () => {
       b: { text: "from-disk" },
     });
   });
+
+  it("retries reading on a later write after a failed first read without a manual ready call", async () => {
+    const existingRaw = JSON.stringify({
+      b: { text: "keep-b" },
+      c: { text: "keep-c" },
+    });
+    let disk: string | null = existingRaw;
+    let shouldFailRead = true;
+    let writeCalls = 0;
+
+    const kept = createKeptPerMail(
+      {
+        read: async () => {
+          if (shouldFailRead) throw new Error("EIO");
+          return disk;
+        },
+        write: async (text) => {
+          writeCalls += 1;
+          disk = text;
+        },
+      },
+      EntrySchema,
+    );
+
+    await kept.ready();
+    kept.write("a", { text: "while-down" });
+    await kept.flush();
+    expect(writeCalls).toBe(0);
+    expect(disk).toBe(existingRaw);
+
+    shouldFailRead = false;
+    kept.write("a", { text: "after-recovery" });
+    await kept.flush();
+    expect(writeCalls).toBe(1);
+    expect(kept.read()).toEqual({
+      a: { text: "after-recovery" },
+      b: { text: "keep-b" },
+      c: { text: "keep-c" },
+    });
+    expect(JSON.parse(disk ?? "{}")).toEqual({
+      a: { text: "after-recovery" },
+      b: { text: "keep-b" },
+      c: { text: "keep-c" },
+    });
+  });
+
+  it("keeps valid entries when another entry fails decode or encode", async () => {
+    const backing = memoryBacking();
+    backing.raw = JSON.stringify({
+      good: { text: "from-disk" },
+      corrupt: { notText: 123 },
+    });
+    const kept = createKeptPerMail(backing, EntrySchema);
+    await kept.ready();
+    expect(kept.read()).toEqual({ good: { text: "from-disk" } });
+
+    kept.write("bad", { text: 42 as unknown as string });
+    kept.write("added", { text: "still-saved" });
+    await kept.flush();
+
+    expect(JSON.parse(backing.raw ?? "{}")).toEqual({
+      good: { text: "from-disk" },
+      added: { text: "still-saved" },
+    });
+  });
+
+  it("merges a key written before load with its stored entry while keeping pre-load deletes", async () => {
+    const backing = memoryBacking();
+    backing.raw = JSON.stringify({
+      a: { text: "from-disk" },
+      b: { text: "keep-b" },
+      c: { text: "drop-c" },
+    });
+    let releaseRead!: (raw: string | null) => void;
+    const delayedBacking: MailStorageBacking = {
+      read: () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+      write: backing.write,
+    };
+
+    const kept = createKeptPerMail(delayedBacking, EntrySchema, {
+      merge: (stored, current) => ({ text: `${stored.text}\n${current.text}` }),
+    });
+    kept.write("a", { text: "from-memory" });
+    kept.write("c", null);
+    releaseRead(backing.raw);
+    await kept.flush();
+
+    expect(kept.read()).toEqual({
+      a: { text: "from-disk\nfrom-memory" },
+      b: { text: "keep-b" },
+    });
+    expect(JSON.parse(backing.raw ?? "{}")).toEqual({
+      a: { text: "from-disk\nfrom-memory" },
+      b: { text: "keep-b" },
+    });
+  });
 });

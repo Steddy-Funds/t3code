@@ -57,6 +57,7 @@ import {
   SnoozeWakeLabel,
   TopStatusIcon,
   resolveThreadStatusPresentation,
+  threadStoppedLabel,
 } from "./SidebarThreadRow";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -92,6 +93,7 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   approval: 1,
   request: 2,
   limited: 2,
+  stopped: 2,
   failed: 3,
   preparing: 4,
   working: 4,
@@ -106,8 +108,13 @@ function resolveHeadingStatus(
   members: readonly Thread[],
   localLastVisitedAtById: Readonly<Record<string, string>>,
 ) {
-  let best: { status: ThreadListStatus; unread: boolean; goal: boolean; rank: number } | null =
-    null;
+  let best: {
+    status: ThreadListStatus;
+    unread: boolean;
+    goal: boolean;
+    rank: number;
+    thread: Thread;
+  } | null = null;
   for (const thread of members) {
     const lastVisitedAt = resolveThreadLastVisitedAt(
       thread.lastVisitedAt,
@@ -119,7 +126,7 @@ function resolveHeadingStatus(
     const rank =
       status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
     if (rank !== undefined && (best === null || rank < best.rank)) {
-      best = { status, unread, goal: thread.goal?.status === "active", rank };
+      best = { status, unread, goal: thread.goal?.status === "active", rank, thread };
     }
   }
   return best;
@@ -320,7 +327,11 @@ export function SidebarThreadGroup(props: {
     ? resolveHeadingStatus(members, localLastVisitedAtById)
     : null;
   const status = headingStatus
-    ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+    ? resolveThreadStatusPresentation(gt, {
+        ...headingStatus,
+        woke: false,
+        stoppedLabel: threadStoppedLabel(headingStatus.thread, m),
+      })
     : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;

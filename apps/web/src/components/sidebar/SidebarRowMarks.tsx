@@ -1,11 +1,12 @@
 import { lineageParentRef } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { loadPauseCauseOf, type ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CornerLeftUpIcon, PauseIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { useThreadLiveSiteLines } from "../../state/servedSites";
 import type { SidebarThreadSummary } from "../../types";
+import { ThreadBudgetRowMark } from "../ThreadBudgetMark";
 import { ThreadSitesIndicator } from "../ThreadStatusIndicators";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -41,7 +42,7 @@ export function ParentThreadLink(props: {
 
 const LoadPauseMark: RowMark = ({ thread }) => {
   const gt = useGT();
-  if (!thread.loadPause) return null;
+  if (loadPauseCauseOf(thread) === undefined) return null;
   return (
     <SharedTooltipTrigger
       render={
@@ -58,6 +59,14 @@ const LoadPauseMark: RowMark = ({ thread }) => {
 const LiveSitesMark: RowMark = ({ thread }) => (
   <ThreadSitesIndicator
     lines={useThreadLiveSiteLines({ environmentId: thread.environmentId, threadId: thread.id })}
+  />
+);
+
+export const SidebarBudgetMark: RowMark = ({ thread }) => (
+  <ThreadBudgetRowMark
+    threadRef={{ environmentId: thread.environmentId, threadId: thread.id }}
+    thread={thread.source}
+    isSettled={thread.settledOverride === "settled"}
   />
 );
 

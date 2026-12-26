@@ -51,7 +51,6 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
@@ -276,29 +275,6 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
-const NAMED_INSTANCE_FIELDS = ["childrenInstanceId", "userInstanceId"] as const;
-
-function keepNamedInstancesOlderClientsOmit(
-  current: ServerSettings,
-  next: ServerSettings,
-): ServerSettings {
-  const kept = Object.entries(next.providerInstances).flatMap(([id, instance]) => {
-    const saved = Object.hasOwn(current.providerInstances, id)
-      ? current.providerInstances[ProviderInstanceId.make(id)]
-      : undefined;
-    if (saved === undefined || saved.driver !== instance.driver) return [];
-    const omitted = NAMED_INSTANCE_FIELDS.filter(
-      (field) => saved[field] !== undefined && instance[field] === undefined,
-    );
-    return omitted.length === 0
-      ? []
-      : [[id, { ...instance, ...Struct.pick(saved, omitted) }] as const];
-  });
-  return kept.length === 0
-    ? next
-    : { ...next, providerInstances: { ...next.providerInstances, ...Object.fromEntries(kept) } };
-}
-
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
@@ -306,7 +282,7 @@ export function applyProviderInstanceMutation(
   const providerInstances = { ...settings.providerInstances };
   if (mutation.operation === "upsert" || mutation.operation === "create") {
     providerInstances[mutation.instanceId] = mutation.instance;
-    return keepNamedInstancesOlderClientsOmit(settings, { ...settings, providerInstances });
+    return { ...settings, providerInstances };
   }
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
@@ -474,12 +450,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     getSettings,
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(
-          keepNamedInstancesOlderClientsOmit(
-            currentSettings,
-            applyServerSettingsPatch(currentSettings, patch),
-          ),
-        ),
+        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
@@ -2021,9 +1992,7 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(
-            keepNamedInstancesOlderClientsOmit(current, applyServerSettingsPatch(current, patch)),
-          ),
+          Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>

@@ -33,7 +33,6 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
@@ -77,13 +76,11 @@ import {
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import {
-  type MessageRoute,
-  messageRoute,
   modelOutage,
   modelOutageLabel,
   outageTone,
-  providerForMessage,
-  providerOutageForMessage,
+  providerOutageLabel,
+  providerOutageTone,
 } from "@t3tools/client-runtime/provider-outages";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
@@ -93,6 +90,8 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
+import { ThreadBudgetLines, type ThreadBudgetFold } from "./ThreadBudgetLines";
+import { useBudgetedThread } from "../../state/threadBudgets";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -316,7 +315,6 @@ type ThreadSettingsSessionProps = {
   /** The thread works in a sandbox, or this draft starts in one. */
   readonly sandboxed?: boolean;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
-  readonly sentByUser?: boolean;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly prompt: string;
@@ -342,7 +340,6 @@ type ThreadSettingsSessionValue = {
   readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly messageRoute: MessageRoute | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -436,8 +433,7 @@ function ThreadSettingsSessionProvider(
     settings,
   ]);
   // A favorite saved under an alias sits on its catalog row, in the catalog the rows come from.
-  const workspaceConfig = serverConfigForCwd(config, props.cwd);
-  const catalogProviders = workspaceConfig?.providers ?? [];
+  const catalogProviders = serverConfigForCwd(config, props.cwd)?.providers ?? [];
   const favoriteKeys = new Set(
     modelFavorites.map((favorite) =>
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
@@ -613,7 +609,6 @@ function ThreadSettingsSessionProvider(
     threadId: props.threadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providers: catalogProviders,
-    messageRoute: messageRoute(workspaceConfig, props.projectId, props.sentByUser === true),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
@@ -712,11 +707,7 @@ function ThreadSettingsModelListRow(props: {
   const format = useOutageFormat();
   const onPress = () => session.pressModel(props.option);
   const { instanceId, model } = props.option.selection;
-  const provider = providerForMessage(
-    session.providers.find((entry) => entry.instanceId === instanceId),
-    model,
-    session.messageRoute,
-  );
+  const provider = session.providers.find((entry) => entry.instanceId === instanceId);
   const outage = modelOutage(provider, model);
 
   return (
@@ -866,6 +857,7 @@ function buildThreadSettingsCatalogItems(
 function ThreadSettingsOptionsItem(props: {
   readonly animationsReady: boolean;
   readonly showModel: boolean;
+  readonly budgetLines: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -981,6 +973,7 @@ function ThreadSettingsOptionsItem(props: {
           />
         </Animated.View>
       </Animated.View>
+      {props.budgetLines}
       <ThreadUsageLine environmentId={session.environmentId} threadId={session.threadId} />
     </View>
   );
@@ -1043,12 +1036,13 @@ function ModelRail() {
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
           const provider = session.providers.find(({ instanceId }) => instanceId === key);
-          const outage = provider && providerOutageForMessage(provider, session.messageRoute);
+          const tone = provider ? providerOutageTone(provider) : null;
+          const outage = provider && tone ? providerOutageLabel(provider) : null;
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
-              accessibilityLabel={outage ? `${label}, ${m(outage.label)}` : label}
+              accessibilityLabel={outage ? `${label}, ${m(outage)}` : label}
               accessibilityState={{ selected }}
               className={cn(
                 "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
@@ -1057,7 +1051,7 @@ function ModelRail() {
               onPress={() => session.selectRail(key)}
             >
               {model ? (
-                <WithOutageDot tone={outage?.tone ?? null}>
+                <WithOutageDot tone={tone}>
                   <View style={{ opacity: selected ? 1 : 0.72 }}>
                     {model.providerBadge?.showBadge ? (
                       <ProviderInstanceIcon
@@ -1113,6 +1107,9 @@ const PickerFade = withUniwind(
   },
   { color: { fromClassName: "colorClassName", styleProperty: "accentColor" } },
 );
+
+const BUDGET_LINES_HEIGHT = 150;
+const STOPPED_ABOVE_LINE_HEIGHT = 28;
 
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
@@ -1171,8 +1168,14 @@ function ThreadSettingsMainContent(props: {
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
   const [height, setHeight] = useState(0);
   const searching = session.searchQuery.trim().length > 0;
-  const pinsOptions =
-    !searching && height >= Math.max(400, 200 + session.displayedDescriptors.length * 50);
+  const [budgetFold, setBudgetFold] = useState<ThreadBudgetFold>("folded");
+  const budgeted = useBudgetedThread(session.environmentId, session.threadId);
+  const optionsHeight =
+    200 +
+    session.displayedDescriptors.length * 50 +
+    (budgeted === null ? 0 : BUDGET_LINES_HEIGHT) +
+    (budgeted?.isStoppedAbove ? STOPPED_ABOVE_LINE_HEIGHT : 0);
+  const pinsOptions = !searching && height >= Math.max(400, optionsHeight);
   const showModel = !catalogItems.some(
     (item) => item.kind === "model" && session.isApplied(item.option),
   );
@@ -1181,7 +1184,24 @@ function ThreadSettingsMainContent(props: {
       ? catalogItems
       : [...catalogItems, { kind: "options", key: "options" } as const];
   const options = (
-    <ThreadSettingsOptionsItem animationsReady={animationsReady} showModel={showModel} />
+    <ThreadSettingsOptionsItem
+      animationsReady={animationsReady}
+      showModel={showModel}
+      budgetLines={
+        budgeted === null ? null : (
+          <ThreadBudgetLines
+            key={scopedThreadKey(budgeted.thread.environmentId, budgeted.thread.threadId)}
+            thread={budgeted.thread}
+            budget={budgeted.budget}
+            isSettled={budgeted.isSettled}
+            isStoppedAbove={budgeted.isStoppedAbove}
+            fold={budgetFold}
+            onFold={setBudgetFold}
+            agentsMaxHeight={Math.min(280, Math.max(132, height - optionsHeight))}
+          />
+        )
+      }
+    />
   );
   // Rows recycle without an entering fade: keyed fades remounted every row scrolled into view and
   // showed it half transparent. The list's item layout animation still moves rows on filter changes.
@@ -1265,7 +1285,7 @@ function ThreadSettingsMainContent(props: {
       <ModelRail />
       <View className="my-2 w-px bg-foreground/[0.08]" />
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-        <View className="flex-1">
+        <View className={cn("flex-1", pinsOptions && "min-h-[80px]")}>
           {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
             <AnimatedLegendList
@@ -1301,7 +1321,16 @@ function ThreadSettingsMainContent(props: {
           {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
-        {pinsOptions ? options : null}
+        {pinsOptions ? (
+          <ScrollView
+            alwaysBounceVertical={false}
+            className="shrink grow-0"
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+          >
+            {options}
+          </ScrollView>
+        ) : null}
       </View>
     </View>
   );
@@ -1414,7 +1443,6 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       sandboxed={sandboxed}
-      sentByUser={threadStartedByUser(selectedThread.source)}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
@@ -1448,7 +1476,6 @@ export function NewTaskThreadSettingsRouteScreen() {
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}
       sandboxed={flow.place === "sandbox"}
-      sentByUser
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}

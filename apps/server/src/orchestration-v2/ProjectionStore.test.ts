@@ -32,6 +32,8 @@ import {
   RuntimeRequestId,
   RunAttemptId,
   RunId,
+  type ThreadBudget,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
   isLiveSubagentShell,
@@ -2587,6 +2589,8 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       threadId: departed.threadId,
       label: "Box",
       relation: "moved",
+      isOver: false,
+      startedAt: null,
     },
   ]);
   const alone = yield* store.getThreadUsageRecords([active.id], { alone: true });
@@ -10554,7 +10558,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             settledOverride: sqlShell.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: sqlShell.limitRecovery,
-            loadPause: null,
+            pause: null,
             snoozedUntil: sqlShell.snoozedUntil,
           });
         } else assert.isUndefined(candidate);
@@ -13671,6 +13675,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             readonly relationshipToParent: "subagent" | null;
             readonly rootThreadId: ThreadId;
           },
+          budget: ThreadBudget | null = null,
         ) =>
           store.apply({
             id: EventId.make(`event:awareness-catchup:thread:${id}`),
@@ -13691,6 +13696,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               worktreePath: null,
               activeProviderThreadId: null,
               lineage,
+              budget,
               forkedFrom: null,
               createdAt: at,
               updatedAt: at,
@@ -13890,6 +13896,29 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
 
+        const budgetedId = ThreadId.make("thread:awareness-catchup:budgeted");
+        const budget: ThreadBudget = {
+          id: ThreadBudgetId.make("budget:awareness-catchup"),
+          startedAt: beforeCutoff,
+          changedAt: beforeCutoff,
+          offsetUsd: 0,
+          usd: 10,
+          dueAt: null,
+          hard: false,
+          wentOnTo: {},
+          usedUsd: 13,
+          warnedPercent: { usd: 25, due: 0 },
+          linked: [],
+          alerts: { stopped: { key: "budget:stopped", at: beforeCutoff } },
+        };
+        yield* createThread(
+          budgetedId,
+          beforeCutoff,
+          { parentThreadId: null, relationshipToParent: null, rootThreadId: budgetedId },
+          budget,
+        );
+        yield* createRun(budgetedId, "completed", beforeCutoff);
+
         const awarenessStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
         const filtered = yield* store
           .getAgentAwarenessSnapshot(undefined, {
@@ -13904,8 +13933,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const matched = filtered.threads.filter((thread) => thread.projectId === projectId);
         assert.deepEqual(
           matched.map((thread) => thread.id),
-          [delegatedDeliveryParentId, recentCompletedId, runningParentId, liveChildId],
+          [budgetedId, delegatedDeliveryParentId, recentCompletedId, runningParentId, liveChildId],
         );
+        assert.deepEqual(matched.find((thread) => thread.id === budgetedId)?.budget, budget);
         const delegatedParent = matched.find((thread) => thread.id === delegatedDeliveryParentId);
         assert.isNotEmpty(delegatedParent?.pendingBackgroundTasks ?? []);
 

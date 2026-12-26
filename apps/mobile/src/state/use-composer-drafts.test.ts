@@ -20,7 +20,6 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -179,7 +178,6 @@ vi.mock("../features/sharing/incoming-share-storage", () => ({
 
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import type { ProviderInstances } from "@t3tools/shared/namedProviderInstance";
 import { appAtomRegistry } from "./atom-registry";
 import { moveQuestionAttachmentsToThread } from "./question-attachment-preparation";
 import { threadOutboxManager } from "./thread-outbox";
@@ -257,7 +255,6 @@ function modelReconciliationHarness(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   initialStatus: EnvironmentShellStatus = "live",
-  instances: ProviderInstances | null = null,
 ) {
   const tasks: Array<() => void> = [];
   const registry = AtomRegistry.make({
@@ -313,7 +310,6 @@ function modelReconciliationHarness(
     hiddenThreadTagsAtom: () => Atom.make(null),
     threadGroupsEnabledAtom: () => Atom.make(true),
   });
-  const providerInstancesAtom = Atom.make(instances);
   const selectedShell = shells.threadShellAtom({ environmentId, threadId: selectedThreadId });
   onTestFinished(registry.mount(selectedShell));
   onTestFinished(
@@ -323,7 +319,6 @@ function modelReconciliationHarness(
       threadRefsAtom: shells.threadRefsAtom,
       shellStateAtom: () => shellResultAtom,
       pendingThreadIdsAtom: () => noPendingThreadIdsAtom,
-      providerInstancesAtom: () => providerInstancesAtom,
     }),
   );
   flush();
@@ -495,46 +490,6 @@ describe("mobile composer drafts", () => {
     });
     expect(getComposerDraftSnapshot(key).modelSelection ?? h.model()).toEqual(h.model());
     expect(getComposerDraftSnapshot(key)).toEqual({ ...before, modelSelection: undefined });
-  });
-
-  it("releases a pick once the thread runs on the instance its messages go to", () => {
-    const environmentId = EnvironmentId.make("environment-1");
-    const threadId = ThreadId.make("thread-1");
-    const key = `${environmentId}:${threadId}`;
-    const picked = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
-    const mine = ProviderInstanceId.make("codex_mine");
-    const driver = ProviderDriverKind.make("codex");
-    const provider = {
-      driver,
-      enabled: true,
-      installed: true,
-      version: null,
-      status: "ready",
-      auth: { status: "authenticated" },
-      checkedAt: "2026-01-01T00:00:00.000Z",
-      models: [],
-      slashCommands: [],
-      skills: [],
-    } as const;
-    updateComposerDraftSettings(key, { modelSelection: picked });
-    const h = modelReconciliationHarness(environmentId, threadId, "live", {
-      settings: {
-        providerInstances: {
-          [picked.instanceId]: { driver, userInstanceId: mine },
-          [mine]: { driver },
-        },
-        projectSettingsOverrides: {},
-      },
-      providers: [
-        { ...provider, instanceId: picked.instanceId },
-        { ...provider, instanceId: mine },
-      ],
-    });
-
-    h.update({ modelSelection: { ...picked, instanceId: mine, model: "gpt-5.4" } });
-    expect(getComposerDraftSnapshot(key).modelSelection).toEqual(picked);
-    h.update({ modelSelection: { ...picked, instanceId: mine } });
-    expect(getComposerDraftSnapshot(key).modelSelection).toBeUndefined();
   });
 
   it("retains an unavailable provider pick through differing durable model updates", () => {

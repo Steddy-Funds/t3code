@@ -45,7 +45,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { showMailQueue } from "./MailAnswered";
 
 const machineLabel = "Office";
-const environmentId = EnvironmentId.make("environment:mail");
+export const environmentId = EnvironmentId.make("environment:mail");
 
 const emptySnapshot: MailboxSnapshot = {
   now: "2026-12-25T12:00:00.000Z",

@@ -62,6 +62,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import { BudgetBeforeTurn, BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
@@ -147,6 +148,7 @@ import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { sandboxAttachmentPath } from "../compute/workspace/Attach.ts";
 import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
+import * as ThreadPause from "./ThreadPause.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -563,6 +565,8 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+    const budgetTurnLine = yield* BudgetTurnLine;
+    const budgetBeforeTurn = yield* BudgetBeforeTurn;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const policyOnUsedKey = Effect.fn("ProviderTurnStartService.policyOnUsedKey")(function* (
       run: OrchestrationV2Run,
@@ -1049,6 +1053,7 @@ export const layer: Layer.Layer<
     ) {
       const { runId, threadId } = input;
       yield* compute.settled(threadId);
+      yield* budgetBeforeTurn(threadId);
       const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const storedRun = projection.runs.find((candidate) => candidate.id === runId);
@@ -2482,6 +2487,23 @@ export const layer: Layer.Layer<
         if (isNews(takenBack)) return takenBackText(takenBack);
         return problem && isNews(problem) ? returnProblemText(problem) : "";
       });
+      const cutRun = projection.runs.find(({ id }) => id === run.pauseContinuationOfRunId);
+      const cutByPause =
+        cutRun === undefined
+          ? []
+          : ThreadPause.workCutByPause(
+              (yield* projectionStore.getThreadRecords(projection.thread.id, ["turnItems"], {
+                turnItemRunIds: projection.runs.flatMap(({ id, ordinal }) =>
+                  ordinal >= cutRun.ordinal && ordinal < run.ordinal ? [id] : [],
+                ),
+                turnItemTypes: [
+                  "run_interrupt_request",
+                  "subagent",
+                  "command_execution",
+                  "dynamic_tool",
+                ],
+              })).turnItems,
+            );
       const turnContext = [
         yield* leftSandboxNote,
         yield* stayedOnMachineNote,
@@ -2505,12 +2527,14 @@ export const layer: Layer.Layer<
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
+        cutByPause.length === 0 ? "" : restartCancelledBackgroundWorkNote(cutByPause, "pause"),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
         elsewhereCommands.length === 0 ? "" : elsewhereCommandsNote(elsewhereCommands),
         scheduledContext,
+        slashCommandMessageIds.has(run.userMessageId) ? "" : yield* budgetTurnLine(threadId),
       ]
         .filter((part) => part !== "")
         .join("\n\n");

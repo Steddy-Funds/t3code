@@ -6,9 +6,10 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
-import { createMailboxHarness, mail } from "./mailbox.browser.testkit";
+import { createMailboxHarness, environmentId, mail } from "./mailbox.browser.testkit";
 import { MailboxPage } from "./MailboxPage";
 import { MailQueue } from "./MailQueue";
+import { OpenMail } from "./OpenMail";
 
 function stubManualIntersectionObserver() {
   let active: {
@@ -233,4 +234,26 @@ describe("MailAnswered", () => {
       .element(screen.getByRole("link", { name: /Database cutover/ }))
       .toBeInTheDocument();
   });
+});
+
+it("shows an open mail's amount when its text leaves the amount out", async () => {
+  const summary = mail(
+    "00000000-0000-4000-8000-000000000020",
+    "Run the full evaluation?",
+    { state: "open" },
+    { kind: "money", amount: "$420" },
+  );
+  using harness = createMailboxHarness({ mails: [summary], counts: { open: 1, incoming: 0 } });
+
+  await using screen = await render(
+    <RegistryContext.Provider value={harness.registry}>
+      <SidebarProvider>
+        <OpenMail environmentId={environmentId} mailId={summary.id} queue={[summary]} />
+      </SidebarProvider>
+    </RegistryContext.Provider>,
+    { router: "/mailbox" },
+  );
+
+  await expect.element(screen.getByText("Check the release notes.")).toBeVisible();
+  await expect.element(screen.getByText(/ · \$420$/)).toBeVisible();
 });

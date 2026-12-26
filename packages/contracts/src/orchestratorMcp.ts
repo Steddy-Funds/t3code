@@ -38,7 +38,9 @@ import {
   ThreadPullRequestLinkSource,
 } from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
+import { ThreadBudget, ThreadManagedFrom } from "./threadBudget.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
+import { ThreadBudgetDueAbove } from "./threadBudget.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   ThreadGatewayKey,
@@ -220,6 +222,32 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
+export const OrchestratorMcpBudgetUsd = Schema.Finite.check(
+  Schema.isGreaterThan(0),
+  Schema.isLessThanOrEqualTo(1_000_000_000),
+);
+
+const OrchestratorMcpChildBudget = {
+  usd: Schema.optional(
+    OrchestratorMcpBudgetUsd.annotate({
+      description: "US dollars for it and its agents. Only for work the user gave a budget.",
+    }),
+  ),
+  due: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Due date: a time on the user's clock as they said it, such as '18:00' (add no offset), or a span such as '90 minutes'. Only for work the user gave one, and never later than yours. Late, it goes on and you are woken.",
+    }),
+  ),
+};
+
+export const OrchestratorMcpLaunchedBudget = {
+  usd: Schema.optional(
+    OrchestratorMcpBudgetUsd.annotate({ description: "As in `delegate_task`." }),
+  ),
+  due: Schema.optional(Schema.String.annotate({ description: "As in `delegate_task`." })),
+};
+
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
@@ -258,6 +286,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  ...OrchestratorMcpChildBudget,
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -403,6 +432,7 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
   place: OrchestratorMcpPlace,
+  ...OrchestratorMcpLaunchedBudget,
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -606,6 +636,19 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
 });
 export type OrchestratorMcpThreadReadInput = typeof OrchestratorMcpThreadReadInput.Type;
 
+const OrchestratorMcpThreadBudget = Schema.optional(
+  Schema.Struct({
+    usd: Schema.NullOr(Schema.Finite),
+    usedUsd: Schema.Finite,
+    stopUsd: Schema.optional(Schema.Finite),
+    dueAt: Schema.NullOr(Schema.String),
+    hard: Schema.Boolean,
+    startedAt: Schema.String,
+  }),
+).annotate({
+  description: "The thread's own budget, for it and every agent under it. Absent when it has none.",
+});
+
 export const OrchestratorMcpThreadDetail = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -649,6 +692,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
+  budget: OrchestratorMcpThreadBudget,
   /** Load management may pause only low-priority threads. Absent from older servers. */
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
@@ -853,7 +897,6 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
   displayName: Schema.NullOr(Schema.String),
-  runsOnProviderInstanceId: Schema.optional(ProviderInstanceId),
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -928,6 +971,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       }),
     ).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES)),
   ),
+  budget: Schema.optional(ThreadBudget),
+  managedFrom: Schema.optional(ThreadManagedFrom),
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Sent as the thread's first message here, so its agent picks up where it left off. */
   continuationPrompt: Schema.optional(OrchestratorMcpPrompt),
@@ -1374,5 +1419,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "target_required",
     ]),
     message: Schema.String,
+    dueAbove: Schema.optional(ThreadBudgetDueAbove),
   },
 ) {}

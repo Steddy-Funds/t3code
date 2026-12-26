@@ -15,11 +15,9 @@ import {
   providerUpdateChannelLags,
 } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import {
-  type MessageRoute,
   modelOutage,
   modelOutageLabel,
   outageTone,
-  providerForMessage,
 } from "@t3tools/client-runtime/provider-outages";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { useNavigate } from "@tanstack/react-router";
@@ -367,7 +365,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  messageRoute: MessageRoute | null;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   terminalOpen: boolean;
@@ -1010,7 +1007,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
-            messageRoute={props.messageRoute}
             badgeTextByInstanceId={badgeTextByInstanceId}
             showFavorites
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
@@ -1242,11 +1238,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
-                const provider = providerForMessage(
-                  entryByInstanceId.get(model.instanceId)?.snapshot,
-                  model.slug,
-                  props.messageRoute,
-                );
+                const provider = entryByInstanceId.get(model.instanceId)?.snapshot;
                 const outage = modelOutage(provider, model.slug);
                 return (
                   <ModelListRow

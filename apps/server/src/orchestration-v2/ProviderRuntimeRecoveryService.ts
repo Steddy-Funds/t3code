@@ -11,6 +11,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
+  pauseOf,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -527,7 +528,7 @@ export const make = Effect.gen(function* () {
                 ),
               )).turnItems.filter((item) => item.type === "user_message");
       // Nobody reviews a delegated, agent-sent or scheduled prompt, so it is sent again instead.
-      const unattendedRuns = unstartedRuns.filter((run) =>
+      const sentAgainRuns = unstartedRuns.filter((run) =>
         queuedMessages.some(
           (message) =>
             message.id === run.userMessageId &&
@@ -538,8 +539,14 @@ export const make = Effect.gen(function* () {
                   (message.notification === undefined || isOwnNext(run)) &&
                   message.delegatedCompletion === undefined &&
                   (message.scheduledTaskId !== undefined || message.creationSource === "mcp")))) ||
-              waitsForBudget(run, message)),
+              waitsForBudget(run, message) ||
+              run.pauseContinuationOfRunId !== undefined),
         ),
+      );
+      const pause = pauseOf(projection.thread);
+      const unattendedRuns = pause === null ? sentAgainRuns : [];
+      const waitForPauseEndRunIds = new Set(
+        sentAgainRuns.flatMap((run) => (run.id === pause?.cutRunId ? [run.id] : [])),
       );
       const stopRequested = (run: OrchestrationV2Run) =>
         restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
@@ -632,7 +639,9 @@ export const make = Effect.gen(function* () {
       const retryableRuns = unstartedRuns.filter(
         (run) =>
           !resentRuns.some((resent) => resent.id === run.id) &&
-          (retryableMessageIds.has(run.userMessageId) || mergedBatchRunIds.has(run.id)),
+          (retryableMessageIds.has(run.userMessageId) ||
+            mergedBatchRunIds.has(run.id) ||
+            waitForPauseEndRunIds.has(run.id)),
       );
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
@@ -668,7 +677,11 @@ export const make = Effect.gen(function* () {
       for (const item of unstartedItems) {
         if (item.type !== "user_message" || item.runId === null) continue;
         if (resentRuns.some((run) => run.id === item.runId)) continue;
-        if (!retryableMessageIds.has(item.messageId) && !mergedBatchRunIds.has(item.runId)) {
+        if (
+          !retryableMessageIds.has(item.messageId) &&
+          !mergedBatchRunIds.has(item.runId) &&
+          !waitForPauseEndRunIds.has(item.runId)
+        ) {
           continue;
         }
         events.push({
@@ -693,7 +706,11 @@ export const make = Effect.gen(function* () {
       // It is what a cut turn goes on with too, instead of a continuation.
       const nextRun =
         keptRuns.length === 0
-          ? queuedRuns.find((run) => run.queueHeld !== true && isOwnNext(run))
+          ? queuedRuns.find(
+              (run) =>
+                run.queueHeld !== true &&
+                (isOwnNext(run) || (run.pauseContinuationOfRunId !== undefined && pause === null)),
+            )
           : undefined;
       const heldRuns = [
         ...retryableRuns,

@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   type OrchestrationV2ThreadShell,
   RuntimeRequestId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -60,6 +61,38 @@ describe("lineageAgentItems", () => {
       ["test", 2, "done", 0, 0],
       ["reviewer", 1, "working", 0, 30],
     ]);
+  });
+
+  it("says stopped for a thread out of budget whose run had ended", () => {
+    const budget = {
+      id: ThreadBudgetId.make("budget"),
+      startedAt: DateTime.makeUnsafe(0),
+      changedAt: DateTime.makeUnsafe(0),
+      dueFrom: DateTime.makeUnsafe(0),
+      offsetUsd: 0,
+      usd: 100,
+      dueAt: null,
+      hard: true,
+      wentOnTo: {},
+      usedUsd: 100,
+      warnedPercent: { usd: 100, due: 0 },
+      linked: [],
+    };
+    const pause = {
+      cutRunId: null,
+      causes: [{ type: "budget" as const, id: budget.id, at: "2026-06-20T00:00:30.000Z" }],
+    };
+    const statusOf = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+      lineageAgentItems(
+        buildAgentTree<AgentLineageNode>(
+          node("agent", { status: "completed", ...overrides }),
+          () => [],
+        ),
+        "lineage",
+        rates,
+      ).map(({ status }) => status);
+    expect(statusOf({ budget, pause })).toEqual(["stopped"]);
+    expect(statusOf({ budget })).toEqual(["done"]);
   });
 
   it("runs each rail past a nested agent to its parent's next sibling", () => {

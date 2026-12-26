@@ -56,6 +56,8 @@ import {
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "@t3tools/client-runtime/state/thread-notifications";
+import { budgetAlertWords } from "@t3tools/client-runtime/state/threadBudget";
+import type { ThreadBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import { resolveThreadAlertPresentation } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
@@ -73,6 +75,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  readonly budgetAlert: ThreadBudgetAlert["kind"] | null;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -244,7 +247,7 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
     m: MessageResolver,
   ) => {
-    const { thread, status } = state;
+    const { thread, status, budgetAlert } = state;
     const threadRef = { environmentId, threadId: thread.id };
     const key = threadKey(threadRef);
     if (
@@ -278,15 +281,17 @@ export function startThreadNotifications(
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+        : budgetAlert !== null
+          ? budgetAlertWords(budgetAlert, m)
+          : status === "approval"
+            ? m(msg("Approval needed"))
+            : status === "limited"
+              ? m(msg("Usage limit reached"))
+              : status === "failed"
+                ? m(msg("Thread failed"))
+                : status === "request"
+                  ? m(msg("Guest request"))
+                  : m(msg("Input needed"));
     const sound = presentation.sound
       ? resolveThreadAlertSound(kind, pinClass?.sound ?? "default")
       : null;
@@ -305,7 +310,12 @@ export function startThreadNotifications(
           forgetToast(key, toastId);
           if (!openToasts.has(key)) urgentToastKeys.delete(key);
         },
-        type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
+        type:
+          kind === "completion"
+            ? "success"
+            : status === "failed" && budgetAlert === null
+              ? "error"
+              : "warning",
         title,
         description: thread.title,
         ...(sticky ? { timeout: 0 } : {}),
@@ -314,6 +324,8 @@ export function startThreadNotifications(
           leadingIcon:
             kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
+            ) : budgetAlert !== null ? (
+              <CircleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
             ) : status === "approval" ? (
               <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
             ) : status === "limited" ? (

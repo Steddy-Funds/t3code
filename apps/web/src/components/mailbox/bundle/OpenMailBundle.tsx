@@ -24,7 +24,10 @@ import { MailboxShell } from "../MailboxShell";
 import { MailDelayButton } from "../MailDelay";
 import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
-import { nextMailAfterBundle, type OpenMailBundleSummary } from "./mailBundle.logic";
+import {
+  nextMailAfterBundle,
+  type OpenMailBundleSummary,
+} from "@t3tools/client-runtime/state/mailBundle";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsButton } from "./MailBundleDetailsButton";
 import { MailBundleItemRow } from "./MailBundleItemRow";

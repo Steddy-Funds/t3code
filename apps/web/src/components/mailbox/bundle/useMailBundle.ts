@@ -70,7 +70,7 @@ import {
   type OpenMailBundleSummary,
   splitBundleDraftTexts,
   stripSharedSuffix,
-} from "./mailBundle.logic";
+} from "@t3tools/client-runtime/state/mailBundle";
 
 export interface BundleRowState {
   readonly index: number;

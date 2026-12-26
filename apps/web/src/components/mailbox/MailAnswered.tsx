@@ -26,7 +26,7 @@ import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { BringBackMailButton, MailReturnTime } from "./MailDelay";
 import { LoadingRows, MailRow, moveBetweenRows, useOpenMailId } from "./MailQueue";
-import { mailQueueRows } from "./bundle/mailBundle.logic";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 
 const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
 

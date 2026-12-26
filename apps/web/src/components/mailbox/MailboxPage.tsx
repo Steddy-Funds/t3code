@@ -27,7 +27,7 @@ import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
-import { leadMailIdForOpenMail, openBundleForMail } from "./bundle/mailBundle.logic";
+import { leadMailIdForOpenMail, openBundleForMail } from "@t3tools/client-runtime/state/mailBundle";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
 export function MailboxPage({

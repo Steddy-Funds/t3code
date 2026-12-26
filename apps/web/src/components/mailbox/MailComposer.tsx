@@ -30,7 +30,7 @@ import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerS
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
-import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import type { MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
 import { useMailTextCommentsSettlement } from "./MailTextComments";

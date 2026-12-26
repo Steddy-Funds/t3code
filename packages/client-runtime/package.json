@@ -1065,6 +1065,10 @@
       "types": "./src/state/mailbox.ts",
       "default": "./src/state/mailbox.ts"
     },
+    "./state/mailBundle": {
+      "types": "./src/state/mailBundle.ts",
+      "default": "./src/state/mailBundle.ts"
+    },
     "./state/mailDocuments": {
       "types": "./src/state/mailDocuments.ts",
       "default": "./src/state/mailDocuments.ts"

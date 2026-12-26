@@ -7,7 +7,7 @@ import { textDirection } from "~/textDirection";
 
 import { RelativeTimeLabel } from "../../sidebar/SidebarThreadRow";
 import { useSidebarMobile } from "../../ui/sidebar";
-import type { OpenMailBundleSummary } from "./mailBundle.logic";
+import type { OpenMailBundleSummary } from "@t3tools/client-runtime/state/mailBundle";
 
 export function MailBundleRow({
   bundle,

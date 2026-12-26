@@ -1,9 +1,10 @@
 import { useAtomRefresh } from "@effect/atom-react";
 import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailId } from "@t3tools/contracts";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
@@ -27,7 +28,11 @@ import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
-import { leadMailIdForOpenMail, openBundleForMail } from "./bundle/mailBundle.logic";
+import {
+  leadMailIdForOpenMail,
+  type RememberedMailBundle,
+  resolveMailRouteTarget,
+} from "./bundle/mailBundle.logic";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
 export function MailboxPage({
@@ -38,11 +43,57 @@ export function MailboxPage({
   workspaceCard?: WorkspaceMailCardTarget;
 }) {
   useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
+  const router = useRouter();
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
   const list = useEffectiveMailList(mailbox);
   const held = useHeldMailIds();
+  const [rememberedState, setRememberedState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly remembered: RememberedMailBundle;
+  } | null>(null);
+
+  const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
+  const activeRemembered =
+    mailbox.state === "ready" && rememberedState?.environmentId === mailbox.environmentId
+      ? rememberedState.remembered
+      : null;
+  const resolved =
+    mailbox.state === "ready" && mailId !== undefined && workspaceCard === undefined
+      ? resolveMailRouteTarget(queue, mailId, activeRemembered)
+      : null;
+
+  if (mailbox.state === "ready") {
+    const nextRememberedState =
+      resolved?.nextRemembered == null
+        ? null
+        : { environmentId: mailbox.environmentId, remembered: resolved.nextRemembered };
+    if (
+      rememberedState?.environmentId !== nextRememberedState?.environmentId ||
+      rememberedState?.remembered.routeMailId !== nextRememberedState?.remembered.routeMailId ||
+      rememberedState?.remembered.targetMailId !== nextRememberedState?.remembered.targetMailId ||
+      rememberedState?.remembered.bundleId !== nextRememberedState?.remembered.bundleId
+    ) {
+      setRememberedState(nextRememberedState);
+    }
+  }
+
+  const replaceToMailId =
+    resolved !== null && mailId !== undefined && resolved.target.mailId !== mailId
+      ? resolved.target.mailId
+      : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the browser address to the new bundle lead or last open mail without pushing a history entry
+  useEffect(() => {
+    if (replaceToMailId === null) return;
+    void router.navigate({
+      to: "/mailbox/$mailId",
+      params: { mailId: replaceToMailId },
+      replace: true,
+    });
+  }, [replaceToMailId, router]);
+
   if (mailbox.state !== "ready") {
     return (
       <MailboxShell isLoading={mailbox.state === "loading"}>
@@ -50,25 +101,24 @@ export function MailboxPage({
       </MailboxShell>
     );
   }
-  const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
-    const bundle = workspaceCard === undefined ? openBundleForMail(queue, mailId) : null;
-    if (bundle !== null) {
+    if (resolved?.target.kind === "bundle") {
       return (
         <OpenMailBundle
-          key={bundle.id}
+          key={resolved.target.bundle.id}
           environmentId={mailbox.environmentId}
-          bundle={bundle}
+          bundle={resolved.target.bundle}
           icons={mailbox.view.icons}
           queue={queue}
         />
       );
     }
+    const targetMailId = resolved?.target.mailId ?? mailId;
     return (
       <OpenMail
-        key={mailId}
+        key={targetMailId}
         environmentId={mailbox.environmentId}
-        mailId={mailId}
+        mailId={targetMailId}
         queue={queue}
         workspaceCard={workspaceCard}
       />

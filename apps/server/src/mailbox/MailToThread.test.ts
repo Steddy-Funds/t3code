@@ -27,6 +27,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -176,6 +177,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     threads: {
       getThreadShell: (id) =>
         Effect.tap(orchestrator.getThreadShell(id), () => Queue.offer(looks, undefined)),
+      hasReceipt: (commandId) =>
+        receipts.getByCommandId(commandId).pipe(
+          Effect.orElseSucceed(() => Option.none()),
+          Effect.map(Option.isSome),
+        ),
       dispatch: (command) => {
         if (command.type !== "message.dispatch") return orchestrator.dispatch(command);
         sent.push(command.commandId);

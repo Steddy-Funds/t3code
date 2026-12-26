@@ -105,6 +105,7 @@ const threadsTitled = (named: { title: string }, received: Array<Command>) =>
         archivedAt: null,
         pendingRuntimeRequest: null,
       }),
+    hasReceipt: () => Effect.succeed(false),
     dispatch: (command: Command) =>
       Effect.sync(() => {
         received.push(command);
@@ -114,7 +115,7 @@ const threadsTitled = (named: { title: string }, received: Array<Command>) =>
 
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
-  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
+  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch" | "hasReceipt">;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
 }

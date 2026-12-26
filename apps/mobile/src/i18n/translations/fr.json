@@ -8567,6 +8567,8 @@
   "b1214a64d0cb4cde": ["Arrêté à l’échéance : ", ["time"]],
   "48e23fa68262519e": "Arrêté avec le fil au-dessus.",
   "477f02c1490be56c": ["Arrêté avec ", ["thread"], "."],
+  "9d1793e9b72e852a": "Posez une question ou dites-lui de continuer",
+  "ed3a3a1d8afc1858": "Posez-lui une question",
   "d603ebcea143e3a6": ["Arrêté : ", ["used"], " dépensés sur un budget de ", ["limit"]],
   "e885333e4a220d54": [
     "Arrêté : ",

@@ -3649,6 +3649,8 @@
   "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
   "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
   "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
+  "9d1793e9b72e852a": "Fråga något eller säg åt den att fortsätta",
+  "ed3a3a1d8afc1858": "Fråga den något",
   "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
   "e885333e4a220d54": [
     "Stoppad: ",

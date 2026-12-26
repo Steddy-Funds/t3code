@@ -229,6 +229,7 @@ describe("GuestPage", () => {
     // Expanding the command shows its output, read through the guest route.
     await userEvent.click(screen.getByText("vp run check:changed"));
     await expect.element(screen.getByText("4 files checked")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Open Chart" }));
     await expect
       .element(screen.getByTitle("Chart"))
       .toHaveAttribute(

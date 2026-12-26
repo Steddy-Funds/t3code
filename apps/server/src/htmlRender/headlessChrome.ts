@@ -1,3 +1,12 @@
+import {
+  HTML_RENDER_MAX_FIT_HEIGHT,
+  HTML_RENDER_STILL_LAYOUTS,
+  HTML_RENDER_STILL_SCRIPT,
+  htmlRenderStillDocument,
+  htmlRenderThemeFragment,
+  type HtmlRenderStill,
+  type HtmlRenderTheme,
+} from "@t3tools/shared/htmlRender";
 import type { ThemeAppearance } from "@t3tools/shared/themePalettes";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -162,7 +171,12 @@ const MEASURE_EXPRESSION =
 
 const Ignored = Schema.Unknown;
 const Navigation = Schema.Struct({ errorText: Schema.optional(Schema.String) });
-const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite }) });
+const Box = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
 
 // Effect's spawner names the signal that ended a child only in its error message.
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
@@ -425,7 +439,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     Schema.Struct({ browserContextId: Schema.String }),
   );
 
-  const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
+  const openPage = Effect.fnUntraced(function* (
+    width: number,
+    appearance: ThemeAppearance,
+    still?: "draw" | "measure",
+  ) {
     const { targetId } = yield* send(
       "Target.createTarget",
       { url: "about:blank", browserContextId },
@@ -459,7 +477,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     yield* send(
       "Page.addScriptToEvaluateOnNewDocument",
       {
-        source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+        source: `delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;${still === "draw" ? HTML_RENDER_STILL_SCRIPT : ""}`,
         runImmediately: true,
       },
       Ignored,
@@ -477,12 +495,32 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Ignored,
       sessionId,
     );
-    yield* send(
-      "Emulation.setDeviceMetricsOverride",
-      { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
-      Ignored,
-      sessionId,
-    );
+    const resize = (width: number, height: number) =>
+      send(
+        "Emulation.setDeviceMetricsOverride",
+        { width, height, deviceScaleFactor: still === "draw" ? 2 : 1, mobile: false },
+        Ignored,
+        sessionId,
+      );
+    yield* resize(width, VIEWPORT_HEIGHT);
+
+    const evaluate = <A>(expression: string, value: Schema.Decoder<A>) =>
+      send(
+        "Runtime.evaluate",
+        { expression, awaitPromise: true, returnByValue: true },
+        Schema.Struct({ result: Schema.Struct({ value }) }),
+        sessionId,
+      ).pipe(Effect.map(({ result }) => result.value));
+
+    const measure = Effect.gen(function* () {
+      yield* send(
+        "Runtime.evaluate",
+        { expression: SETTLE_EXPRESSION, awaitPromise: true },
+        Ignored,
+        sessionId,
+      );
+      return Math.max(0, Math.ceil(yield* evaluate(MEASURE_EXPRESSION, Schema.Finite)));
+    });
 
     const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
       const loaded = yield* Deferred.make<void, BrowserFailure>();
@@ -498,29 +536,13 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
       }
       yield* Deferred.await(loaded);
-      yield* send(
-        "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
-        Ignored,
-        sessionId,
-      );
-      const measured = yield* send(
-        "Runtime.evaluate",
-        { expression: MEASURE_EXPRESSION, returnByValue: true },
-        Measured,
-        sessionId,
-      );
-      return Math.max(0, Math.ceil(measured.result.value));
+      return yield* measure;
     });
 
-    const screenshot = (height: number) =>
+    const screenshot = (box: typeof Box.Type) =>
       send(
         "Page.captureScreenshot",
-        {
-          format: "png",
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height, scale: 1 },
-        },
+        { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } },
         Schema.Struct({ data: Schema.String }),
         sessionId,
       ).pipe(Effect.map(({ data }) => data));
@@ -541,7 +563,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    return { load, resize, measure, evaluate, screenshot, consoleMessages, close };
   });
 
   // Each capture opens one page per browser, so this note belongs to that page alone.
@@ -588,7 +610,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
     const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
-    const png = yield* page.screenshot(capturedHeight);
+    const png = yield* page.screenshot({ x: 0, y: 0, width: input.width, height: capturedHeight });
     return {
       png,
       contentHeight,
@@ -636,3 +658,111 @@ export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")
     { concurrency: MEASURE_CONCURRENCY },
   );
 }, Effect.scoped);
+
+const STILL_TIMEOUT = "40 seconds";
+const MAX_STILL_BYTES = 8 * 1024 * 1024;
+const MAX_STILL_PICTURES = 24;
+const WIDER_TEXT_EXPRESSION = "document.documentElement.style.letterSpacing = '0.012em'";
+const NORMAL_TEXT_EXPRESSION = "document.documentElement.style.letterSpacing = ''";
+
+export interface DrawnStill extends HtmlRenderStill {
+  readonly copies: ReadonlyArray<string>;
+}
+
+const copyExpression = (pictures: ReadonlyArray<string | null>) =>
+  `t3Still.copy(${JSON.stringify(pictures)})`;
+const stillThemeText = (theme: HtmlRenderTheme) => JSON.stringify(theme);
+
+export const drawStill = Effect.fn("headlessChrome.drawStill")(
+  function* (input: {
+    readonly executable: string;
+    readonly noSandbox: boolean;
+    readonly html: string;
+    readonly widths: ReadonlyArray<number>;
+    readonly themes: Readonly<Record<ThemeAppearance, HtmlRenderTheme>>;
+  }) {
+    const path = yield* Path.Path;
+    const directory = yield* scratchDirectory;
+    const browser = yield* launchBrowser({
+      executable: input.executable,
+      noSandbox: input.noSandbox,
+      profileDirectory: path.join(directory, "profile"),
+    });
+    const body = pageBody(input.html);
+
+    const draw = Effect.fnUntraced(function* (appearance: ThemeAppearance, width: number) {
+      const page = yield* browser.openPage(width, appearance, "draw");
+      return yield* Effect.gen(function* () {
+        const height = yield* page.load(body, htmlRenderThemeFragment(input.themes[appearance]));
+        yield* page.resize(
+          width,
+          Math.min(HTML_RENDER_MAX_FIT_HEIGHT, Math.max(VIEWPORT_HEIGHT, height)),
+        );
+        yield* page.evaluate("t3Still.settled()", Schema.Boolean);
+        const boxes = yield* page.evaluate("t3Still.freeze()", Schema.Array(Box));
+        const pictures = yield* Effect.forEach(boxes.slice(0, MAX_STILL_PICTURES), (box) =>
+          box.width > 0 && box.height > 0 ? page.screenshot(box) : Effect.succeed(null),
+        );
+        return yield* page.evaluate(copyExpression(pictures), Schema.String);
+      }).pipe(Effect.ensuring(page.close));
+    });
+
+    const measure = Effect.fnUntraced(function* (copy: string) {
+      const page = yield* browser.openPage(input.widths[0]!, "dark", "measure");
+      return yield* Effect.gen(function* () {
+        const theme = stillThemeText(input.themes.dark);
+        yield* page.load(pageBody(htmlRenderStillDocument(copy, theme)), "");
+        const heights: Array<readonly [number, number]> = [];
+        for (const width of input.widths) {
+          yield* page.resize(width, VIEWPORT_HEIGHT);
+          const height = yield* page.measure;
+          yield* page.evaluate(WIDER_TEXT_EXPRESSION, Schema.Unknown);
+          heights.push([width, Math.max(1, height, yield* page.measure)]);
+          yield* page.evaluate(NORMAL_TEXT_EXPRESSION, Schema.Unknown);
+        }
+        return heights;
+      }).pipe(Effect.ensuring(page.close));
+    });
+
+    const drawAll = (layouts: typeof HTML_RENDER_STILL_LAYOUTS) =>
+      Effect.forEach(
+        layouts,
+        ([appearance, width]) =>
+          draw(appearance, width).pipe(Effect.map((copy) => ({ appearance, width, copy }))),
+        { concurrency: MEASURE_CONCURRENCY },
+      );
+    const first = yield* drawAll(HTML_RENDER_STILL_LAYOUTS.slice(0, 2));
+    const all =
+      first[0]!.copy === first[1]!.copy
+        ? first
+        : [...first, ...(yield* drawAll(HTML_RENDER_STILL_LAYOUTS.slice(2)))];
+
+    const copies: Array<string> = [];
+    const drawn: Array<HtmlRenderStill["drawn"][number]> = [];
+    let bytes = 0;
+    for (const { appearance, width, copy } of all) {
+      if (!copies.includes(copy)) {
+        const size = Buffer.byteLength(copy);
+        if (bytes + size > MAX_STILL_BYTES) continue;
+        bytes += size;
+        copies.push(copy);
+      }
+      drawn.push([appearance, width, copies.indexOf(copy)]);
+    }
+    if (copies.length === 0) {
+      return yield* new HtmlRenderBrowserError({ reason: "its still copy is too large to keep" });
+    }
+    const heights = yield* Effect.forEach(copies, measure, { concurrency: MEASURE_CONCURRENCY });
+    return { drawn, heights, copies } satisfies DrawnStill;
+  },
+  Effect.scoped,
+  Effect.timeoutOrElse({
+    duration: STILL_TIMEOUT,
+    orElse: () =>
+      Effect.fail(
+        new HtmlRenderBrowserError({
+          reason: `its still copy was not drawn within ${STILL_TIMEOUT}`,
+        }),
+      ),
+  }),
+);

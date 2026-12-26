@@ -16,6 +16,7 @@ const unsaved = {
   "data-1p-ignore": true,
   "data-lpignore": "true",
   "data-bwignore": true,
+  "data-secret-field": true,
 };
 
 type SecretInputProps = Omit<InputProps, "type" | "autoComplete" | "defaultValue" | "value"> & {

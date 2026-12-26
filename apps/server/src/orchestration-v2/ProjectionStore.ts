@@ -127,6 +127,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { approvalRequestIdFromMessageId } from "@t3tools/shared/questionAnswers";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -639,6 +640,7 @@ export interface ProjectionRecordFilter {
   readonly latestProviderTurnOnly?: true;
   /** Only the provider turn whose token usage was updated last. */
   readonly latestProviderTurnUsageOnly?: true;
+  readonly runtimeRequestIds?: ReadonlyArray<RuntimeRequestId>;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
@@ -1724,7 +1726,8 @@ export function applyToProjection(
         ...base,
         messages: upsertById(base.messages, event.payload),
       };
-    case "message.signature-attached":
+    case "message.signature-attached": {
+      const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
       return {
         ...projection,
         messages: projection.messages.map((message) =>
@@ -1732,6 +1735,15 @@ export function applyToProjection(
             ? { ...message, signature: event.payload.signature }
             : message,
         ),
+        ...(approvalRequestId === undefined
+          ? {}
+          : {
+              runtimeRequests: projection.runtimeRequests.map((request) =>
+                request.id === approvalRequestId
+                  ? { ...request, signature: event.payload.signature }
+                  : request,
+              ),
+            }),
         turnItems: projection.turnItems.map((item) =>
           (item.type === "user_message" && item.messageId === event.payload.messageId) ||
           (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
@@ -1750,6 +1762,7 @@ export function applyToProjection(
             : projected,
         ),
       };
+    }
     case "turn-item.updated":
       return withLocalVisibleTurnItems({
         ...base,
@@ -4076,6 +4089,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             }
             case "message.signature-attached": {
               const signatureJson = yield* encodeMessageSignature(event.payload.signature);
+              const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
               writes.push(
                 sql`
                 UPDATE orchestration_v2_projection_messages
@@ -4091,6 +4105,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     OR (type = 'notification' AND json_extract(payload_json, '$.resumeMessageId') = ${event.payload.messageId}))
               `,
               );
+              if (approvalRequestId !== undefined) {
+                writes.push(sql`
+                UPDATE orchestration_v2_projection_runtime_requests
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE runtime_request_id = ${approvalRequestId}
+                  AND thread_id = ${event.threadId}
+              `);
+              }
               break;
             }
             case "plan.updated": {
@@ -6330,13 +6352,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY provider_thread_id ASC, ordinal ASC
           `,
           (fields !== undefined && !fields.includes("runtimeRequests")) ||
-          (window === undefined && matchesNothing(filter?.runtimeRequestStatuses))
+          (window === undefined &&
+            matchesNothing(filter?.runtimeRequestIds, filter?.runtimeRequestStatuses))
             ? Effect.succeed([])
             : window === undefined
               ? sql<PayloadRow>`
             SELECT payload_json
             FROM orchestration_v2_projection_runtime_requests
             WHERE thread_id = ${threadId}
+              ${filter?.runtimeRequestIds === undefined ? sql`` : sql`AND runtime_request_id IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestIds)}))`}
               ${filter?.runtimeRequestStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestStatuses)}))`}
             ORDER BY created_at ASC, runtime_request_id ASC
           `

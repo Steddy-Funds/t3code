@@ -1,4 +1,8 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isMessageSigningFailedError,
+  type UpsertScheduledTaskCommandInput,
+} from "@t3tools/client-runtime/operations";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
@@ -22,17 +26,20 @@ import {
   GitBranchIcon,
   PlusIcon,
   Trash2Icon,
+  TriangleAlertIcon,
+  UserCheckIcon,
+  UserIcon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   EnvironmentId,
+  IdentityRosterSnapshot,
+  MessageSignature,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   ScheduledTask,
-  ScheduledTaskId,
   ScheduledTaskThreadMode,
   ScheduledTaskSendMode,
-  ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
   ThreadId,
 } from "@t3tools/contracts";
@@ -74,6 +81,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ProviderInstanceId,
+  ScheduledTaskId,
   reportedScheduledRunStatus,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
@@ -104,6 +112,7 @@ import {
 } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
+import { randomUUID } from "../../lib/utils";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
@@ -127,6 +136,7 @@ import { environmentAtomList, environmentIdsKey } from "../../state/environmentA
 import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
+import { identityEnvironment, readRosterSnapshotResult } from "../../state/identity";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SandboxItemContent } from "../BranchToolbarSandbox";
@@ -966,6 +976,138 @@ function ScheduledTaskRowsSkeleton() {
   );
 }
 
+function ScheduledTaskSignatureMark({
+  environmentId,
+  signature,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly signature: MessageSignature | undefined;
+}) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const supportsSignedMessages = config?.environment.capabilities.signedMessages === true;
+  if (!supportsSignedMessages && signature === undefined) return null;
+  return <ScheduledTaskSignatureMarkBadge environmentId={environmentId} signature={signature} />;
+}
+
+function ScheduledTaskSignatureMarkBadge({
+  environmentId,
+  signature,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly signature: MessageSignature | undefined;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const rosterResult = useAtomValue(identityEnvironment.roster(environmentId));
+  const { snapshot } = readRosterSnapshotResult(rosterResult);
+  const activeRosterKeys = snapshot?.keys.filter((key) => key.removedAt === undefined) ?? [];
+  if (signature === undefined) {
+    if (activeRosterKeys.length === 0) return null;
+    const label = gt`Prompt is not signed`;
+    return (
+      <SharedTooltipTrigger
+        label={label}
+        render={
+          <span
+            aria-label={label}
+            className="inline-flex shrink-0 items-center text-muted-foreground/70"
+          />
+        }
+      >
+        <UserIcon className="size-3.5" aria-hidden />
+      </SharedTooltipTrigger>
+    );
+  }
+
+  const formatDate = (iso: string) => {
+    const parsed = Date.parse(iso);
+    if (!Number.isFinite(parsed)) return iso;
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(new Date(parsed));
+  };
+
+  const findRosterKey = (roster: IdentityRosterSnapshot | null) =>
+    signature.fingerprint === undefined
+      ? undefined
+      : roster?.keys.find((entry) => entry.fingerprint === signature.fingerprint);
+
+  const resolveRosterLabel = (roster: IdentityRosterSnapshot | null) => {
+    const keyMatch = findRosterKey(roster);
+    if (keyMatch !== undefined) {
+      const github = keyMatch.github[0];
+      return github ? `${keyMatch.person} (@${github})` : keyMatch.person;
+    }
+    return signature.statement.signers[0] ?? gt`Unknown signer`;
+  };
+
+  const verdict = signature.verdict;
+  if (verdict.is === "valid") {
+    const signer = resolveRosterLabel(snapshot);
+    const label = gt`Prompt signed by ${{ signer }} on ${{ date: formatDate(signature.statement.date) }}`;
+    return (
+      <SharedTooltipTrigger
+        label={label}
+        render={
+          <span
+            aria-label={label}
+            className="inline-flex shrink-0 items-center text-muted-foreground"
+          />
+        }
+      >
+        <UserCheckIcon className="size-3.5" aria-hidden />
+      </SharedTooltipTrigger>
+    );
+  }
+
+  if (verdict.is === "bad" && verdict.why === "key_removed") {
+    const keyMatch = findRosterKey(snapshot);
+    const signer = resolveRosterLabel(snapshot);
+    const label =
+      keyMatch?.removedAt !== undefined
+        ? gt`Prompt signed by ${{ signer }}; key was removed on ${{ date: formatDate(keyMatch.removedAt) }}`
+        : gt`Prompt signed by ${{ signer }}; key was removed`;
+    return (
+      <SharedTooltipTrigger
+        label={label}
+        render={
+          <span aria-label={label} className="inline-flex shrink-0 items-center text-warning" />
+        }
+      >
+        <TriangleAlertIcon className="size-3.5" aria-hidden />
+      </SharedTooltipTrigger>
+    );
+  }
+
+  if (verdict.is === "unknown_key") {
+    const label = gt`Prompt signed with a key not in this environment's roster`;
+    return (
+      <SharedTooltipTrigger
+        label={label}
+        render={
+          <span aria-label={label} className="inline-flex shrink-0 items-center text-warning" />
+        }
+      >
+        <TriangleAlertIcon className="size-3.5" aria-hidden />
+      </SharedTooltipTrigger>
+    );
+  }
+
+  const label = gt`Prompt signature is invalid`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <span aria-label={label} className="inline-flex shrink-0 items-center text-destructive" />
+      }
+    >
+      <TriangleAlertIcon className="size-3.5" aria-hidden />
+    </SharedTooltipTrigger>
+  );
+}
+
 function ScheduledTaskRow({
   environmentId,
   task,
@@ -1031,7 +1173,14 @@ function ScheduledTaskRow({
   };
   return (
     <SettingsRow
-      title={<span dir={textDirection(task.title)}>{task.title}</span>}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          <span dir={textDirection(task.title)}>{task.title}</span>
+          {builtIn ? null : (
+            <ScheduledTaskSignatureMark environmentId={environmentId} signature={task.signature} />
+          )}
+        </span>
+      }
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
@@ -1894,6 +2043,33 @@ function ScheduledTaskEditorForm({
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts =
     environment?.serverConfig?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersSignedMessages =
+    environment?.serverConfig?.environment.capabilities.signedMessages === true;
+  const [clientCanSign, setClientCanSign] = useState<boolean | null>(() =>
+    typeof window !== "undefined" && window.desktopBridge?.identity !== undefined ? null : false,
+  );
+  const [signingError, setSigningError] = useState<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads whether this desktop client holds a signing key from the Electron bridge
+  useEffect(() => {
+    const bridge = typeof window === "undefined" ? undefined : window.desktopBridge?.identity;
+    if (bridge === undefined) {
+      return;
+    }
+    let active = true;
+    void bridge
+      .getKeysState()
+      .then((state) => {
+        if (!active) return;
+        setClientCanSign(state.supported && state.keys.length > 0);
+      })
+      .catch(() => {
+        if (!active) return;
+        setClientCanSign(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
   const tasksQuery = useEnvironmentQuery(
@@ -1938,6 +2114,7 @@ function ScheduledTaskEditorForm({
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const submissionPending = useRef(false);
+  const pendingCreateIdRef = useRef<ScheduledTaskId | null>(null);
   const editingTaskMissing =
     draft.editingId !== null &&
     tasksQuery.data !== null &&
@@ -2030,7 +2207,7 @@ function ScheduledTaskEditorForm({
     );
   };
 
-  const submit = async () => {
+  const submit = async (submitOptions?: { readonly sendUnsigned?: boolean }) => {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       submissionPending.current ||
@@ -2104,10 +2281,23 @@ function ScheduledTaskEditorForm({
               baseRef: worktreeBaseRef,
               startFromOrigin: draft.startFromOrigin,
             };
-    const input: ScheduledTaskUpsertInput = {
-      ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
+    const trimmedPrompt = draft.prompt.trim();
+    const keepExistingSignature =
+      draft.editingId !== null &&
+      liveTask?.signature?.verdict.is === "valid" &&
+      trimmedPrompt === liveTask.prompt;
+    const createId =
+      draft.editingId === null
+        ? (pendingCreateIdRef.current ??= ScheduledTaskId.make(`scheduled-task:${randomUUID()}`))
+        : null;
+    const input: UpsertScheduledTaskCommandInput = {
+      ...(draft.editingId
+        ? { id: draft.editingId as ScheduledTaskId, requireExisting: true }
+        : createId !== null
+          ? { id: createId }
+          : {}),
       title: draft.title.trim(),
-      prompt: draft.prompt.trim(),
+      prompt: trimmedPrompt,
       enabled: draft.enabled,
       schedule,
       projectId: selectedProjectId as ProjectId,
@@ -2123,7 +2313,10 @@ function ScheduledTaskEditorForm({
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
+      ...(keepExistingSignature ? { keepExistingSignature: true } : {}),
+      ...(submitOptions?.sendUnsigned === true ? { sendUnsigned: true } : {}),
     };
+    setSigningError(null);
     // Lock before React renders, and keep successful creates locked until the form closes.
     submissionPending.current = true;
     setSaving(true);
@@ -2132,7 +2325,14 @@ function ScheduledTaskEditorForm({
     if (result._tag === "Failure") {
       submissionPending.current = false;
       if (!isAtomCommandInterrupted(result)) {
-        reportFailure(gt`Could not save scheduled task`, squashAtomCommandFailure(result));
+        const failure = squashAtomCommandFailure(result);
+        if (isMessageSigningFailedError(failure)) {
+          setSigningError(
+            errorDisplayMessage(failure, messages) ?? messages(msg("Could not sign this message.")),
+          );
+        } else {
+          reportFailure(gt`Could not save scheduled task`, failure);
+        }
       }
       return;
     }
@@ -2166,6 +2366,7 @@ function ScheduledTaskEditorForm({
               onValueChange={(id) => {
                 const next = connectedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
+                pendingCreateIdRef.current = null;
                 setEnvironmentId(next.environmentId);
                 const nextOffersLoad =
                   next.serverConfig?.environment.capabilities.loadSchedules === true;
@@ -2436,10 +2637,51 @@ function ScheduledTaskEditorForm({
               placeholder={gt`What should the agent do each time this runs?`}
               dir={markdownProseDirection(draft.prompt)}
               value={draft.prompt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, prompt: event.target.value }))
-              }
+              onChange={(event) => {
+                setSigningError(null);
+                setDraft((current) => ({ ...current, prompt: event.target.value }));
+              }}
             />
+            {offersSignedMessages &&
+            clientCanSign === false &&
+            liveTask?.signature?.verdict.is === "valid" ? (
+              <p role="status" className="flex items-center gap-1.5 text-xs text-warning">
+                <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden />
+                <span>
+                  {draft.prompt.trim() !== liveTask.prompt ? (
+                    <T>Saving this prompt edit from this client will drop its signature.</T>
+                  ) : (
+                    <T>Editing the prompt from this client will drop its signature.</T>
+                  )}
+                </span>
+              </p>
+            ) : null}
+            {signingError !== null ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
+              >
+                <span className="min-w-0 flex-1 wrap-anywhere">{signingError}</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={() => void submit()}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => void submit({ sendUnsigned: true })}
+                  >
+                    <T>Save unsigned</T>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </Field>
 
           <Field label={gt`Model`}>

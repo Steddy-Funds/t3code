@@ -1818,6 +1818,7 @@ export default function ChatView(props: ChatViewProps) {
     activePendingUserInput,
     activePendingIsResponding,
     respondingRequestIds,
+    signingFailures,
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,
@@ -4551,6 +4552,7 @@ export default function ChatView(props: ChatViewProps) {
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
+                  signingFailures={signingFailures}
                   onRespondToApproval={onRespondToApprovalStable}
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
@@ -4877,6 +4879,11 @@ export default function ChatView(props: ChatViewProps) {
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
+                                userInputSigningFailure={
+                                  activePendingUserInput
+                                    ? signingFailures[activePendingUserInput.requestId]
+                                    : undefined
+                                }
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}

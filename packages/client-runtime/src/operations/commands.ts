@@ -27,20 +27,28 @@ import {
   type PinTagSlug,
   type OrchestrationV2GetThreadProjectionInput,
   type OrchestrationV2SendQuickActionInput,
+  type OrchestrationV2UserInputQuestion,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
   type ProjectScript,
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
+  type ProviderApprovalFullAccessOverride,
+  type ProviderApprovalOption,
+  type ProviderApprovalPushHooks,
   type ProviderInteractionMode,
+  type ProviderRequestKind,
   type ProviderUserInputAnswers,
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
+  ScheduledTaskId,
+  type ScheduledTaskUpsertInput,
   type Sha256Hex,
   type SignedAnswerRef,
   type SignedStatement,
+  type SignedStatementKind,
   type ThreadGroup,
   ThreadId,
   type ReaderClock,
@@ -51,6 +59,15 @@ import {
   type GuestMessageId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import { quickActionMessageForClick } from "@t3tools/shared/quickActions";
 import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -336,10 +353,24 @@ export interface InterruptThreadTurnInput extends ThreadCommandInput {
   readonly turnId?: string;
 }
 
+export interface ApprovalSigningMetadata {
+  readonly requestKind: ProviderRequestKind;
+  readonly prompt?: string | undefined;
+  readonly title?: string | null | undefined;
+  readonly reason?: string | undefined;
+  readonly fullAccessOverride?: ProviderApprovalFullAccessOverride | undefined;
+  readonly appName?: string | undefined;
+  readonly pushHooks?: ProviderApprovalPushHooks | undefined;
+  readonly options?: ReadonlyArray<ProviderApprovalOption> | undefined;
+}
+
 export interface RespondToThreadApprovalInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly decision: ProviderApprovalDecision;
   readonly feedback?: string;
+  readonly projectId?: ProjectId;
+  readonly approval?: ApprovalSigningMetadata;
+  readonly sendUnsigned?: boolean;
 }
 
 export interface RespondToThreadUserInputInput extends ThreadCommandInput {
@@ -347,7 +378,17 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
   readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
+  readonly projectId?: ProjectId;
+  readonly questions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly responseMode?: "live" | "message";
+  readonly attachmentHashes?: AttachmentHashes;
+  readonly sendUnsigned?: boolean;
 }
+
+export type UpsertScheduledTaskCommandInput = ScheduledTaskUpsertInput & {
+  readonly sendUnsigned?: boolean;
+  readonly keepExistingSignature?: boolean;
+};
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
@@ -1085,7 +1126,7 @@ function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string)
 
 const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
   function* (input: {
-    readonly kind: "message" | "edit";
+    readonly kind: SignedStatementKind;
     readonly threadId: ThreadId;
     readonly messageId: MessageId;
     readonly text: string;
@@ -1096,6 +1137,9 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly persistedAttachments: ReadonlyArray<ChatAttachment>;
     readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+    readonly contextSha256Override?: (
+      hashMap: ReadonlyMap<string, Sha256Hex>,
+    ) => Sha256Hex | undefined;
     readonly sendUnsigned?: boolean | undefined;
     readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
     readonly signingFingerprint?: string | undefined;
@@ -1171,7 +1215,10 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     }
     const digest = yield* Effect.result(
       Effect.try({
-        try: () => computeContextSha256(input.context?.records ?? [], hashMap),
+        try: () =>
+          input.contextSha256Override !== undefined
+            ? input.contextSha256Override(hashMap)
+            : computeContextSha256(input.context?.records ?? [], hashMap),
         catch: () => "context-hash-failed",
       }),
     );
@@ -1179,6 +1226,11 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       return yield* new MessageSigningFailedError(
         translatableMessage(msg("Could not hash message context for signing.")),
       );
+    if (input.contextSha256Override !== undefined && digest.success === undefined) {
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not compute file hash for signing.")),
+      );
+    }
     const contextSha256 = digest.success;
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const statement: SignedStatement = {
@@ -1578,6 +1630,32 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
 
 export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToThreadApproval")(
   function* (input: RespondToThreadApprovalInput) {
+    const date = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
+    const signedText = formatApprovalSignedText({
+      decision: input.decision,
+      options: input.approval?.options,
+      ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+    });
+    const answerRefs: ReadonlyArray<SignedAnswerRef> = [
+      {
+        id: input.requestId,
+        ...(input.approval !== undefined
+          ? { sha256: approvalRequestAnswerValue(input.approval).sha256 }
+          : {}),
+      },
+    ];
+    const signature = yield* maybeSignUserSubmission({
+      kind: "approval",
+      threadId: input.threadId,
+      messageId: approvalMessageId(input.requestId),
+      text: signedText,
+      date,
+      projectId: input.projectId,
+      answers: answerRefs,
+      originalAttachments: [],
+      persistedAttachments: [],
+      sendUnsigned: input.sendUnsigned,
+    });
     return yield* dispatch({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
@@ -1585,12 +1663,58 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
       requestId: input.requestId,
       decision: input.decision,
       ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+      ...(signature === undefined ? {} : { signature }),
     });
   },
 );
 
 export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondToThreadUserInput")(
   function* (input: RespondToThreadUserInputInput) {
+    const date = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
+    const flatAttachments =
+      input.attachmentsByQuestionId !== undefined
+        ? Object.values(input.attachmentsByQuestionId).flat()
+        : [];
+    const composed = composeUserInputAnswerText({
+      mode: input.responseMode ?? "live",
+      questions: input.questions ?? [],
+      answers: input.answers,
+      ...(input.attachmentsByQuestionId === undefined
+        ? {}
+        : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+    });
+    const answerRefs: ReadonlyArray<SignedAnswerRef> = [
+      {
+        id: input.requestId,
+        ...(input.questions !== undefined && input.questions.length > 0
+          ? { sha256: userInputRequestAnswerValue(input.questions).sha256 }
+          : {}),
+      },
+    ];
+    const signature = yield* maybeSignUserSubmission({
+      kind: "answer",
+      threadId: input.threadId,
+      messageId: asyncAnswerMessageId(input.requestId),
+      text: composed.ok ? composed.text : "",
+      date,
+      projectId: input.projectId,
+      answers: answerRefs,
+      originalAttachments: flatAttachments,
+      persistedAttachments: flatAttachments,
+      attachmentHashes: input.attachmentHashes,
+      ...(input.questions !== undefined && input.questions.length > 0
+        ? {
+            contextSha256Override: (hashMap) =>
+              computeUserInputAnswerContextSha256({
+                questions: input.questions ?? [],
+                answers: input.answers,
+                attachmentsByQuestionId: input.attachmentsByQuestionId,
+                attachmentHashes: hashMap,
+              }),
+          }
+        : {}),
+      sendUnsigned: input.sendUnsigned,
+    });
     return yield* dispatch({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
@@ -1601,7 +1725,61 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       ...(input.attachmentsByQuestionId === undefined
         ? {}
         : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+      ...(signature === undefined ? {} : { signature }),
     });
+  },
+);
+
+export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signScheduledTaskUpsert")(
+  function* (input: UpsertScheduledTaskCommandInput) {
+    const { sendUnsigned, keepExistingSignature, ...wireInput } = input;
+    if (
+      sendUnsigned === true ||
+      keepExistingSignature === true ||
+      wireInput.signature !== undefined
+    ) {
+      return wireInput;
+    }
+    const maybeSigner = yield* Effect.serviceOption(MessageSigner.MessageSigner);
+    if (Option.isNone(maybeSigner) || maybeSigner.value === MessageSigner.unavailable) {
+      return wireInput;
+    }
+    const config = yield* getInitialServerConfig();
+    if (config.environment.capabilities.signedMessages !== true) {
+      return wireInput;
+    }
+    const existingRandom = yield* Effect.serviceOption(SecureRandom.SecureRandom);
+    const taskId =
+      wireInput.id ??
+      ScheduledTaskId.make(
+        `scheduled-task:${yield* Option.match(existingRandom, {
+          onNone: () =>
+            Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4()).pipe(
+              Effect.provide(SecureRandom.layerWebCrypto),
+            ),
+          onSome: (random) => random.uuidV4(),
+        })}`,
+      );
+    const date = DateTime.formatIso(yield* DateTime.now);
+    const signature = yield* maybeSignUserSubmission({
+      kind: "schedule",
+      threadId: ThreadId.make(taskId),
+      messageId: MessageId.make(taskId),
+      text: wireInput.prompt,
+      date,
+      projectId: wireInput.projectId,
+      originalAttachments: [],
+      persistedAttachments: [],
+      sendUnsigned,
+    }).pipe(Effect.provideService(MessageSigner.MessageSigner, maybeSigner.value));
+    if (signature === undefined) {
+      return wireInput;
+    }
+    return {
+      ...wireInput,
+      id: taskId,
+      signature,
+    };
   },
 );
 

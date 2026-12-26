@@ -35,6 +35,7 @@ import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./Messages
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
+import type { PendingRequestSigningFailure } from "./usePendingThreadRequests";
 
 /** `edit` drops the prompt into the composer; `keep` keeps it and its reply. */
 export type TimelineRevertMode = "edit" | "keep";
@@ -55,6 +56,7 @@ export interface TurnItemSource {
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  signingFailures?: Readonly<Record<string, PendingRequestSigningFailure>> | undefined;
   canOperateThread: boolean;
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)

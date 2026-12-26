@@ -84,6 +84,11 @@ import { mSource, msg, select, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
+import {
+  type MessageSigningFailedError,
+  signScheduledTaskUpsert,
+  type UpsertScheduledTaskCommandInput,
+} from "../operations/commands.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 import * as EnvironmentServers from "./environmentServers.ts";
 import {
@@ -2129,11 +2134,24 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
-    upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
+    upsertScheduledTask: createEnvironmentRpcCommand<
+      R,
+      E,
+      typeof WS_METHODS.scheduledTasksUpsert,
+      UpsertScheduledTaskCommandInput,
+      undefined,
+      MessageSigningFailedError | import("../connection/model.ts").ConnectionAttemptError
+    >(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
       tag: WS_METHODS.scheduledTasksUpsert,
       scheduler: configScheduler,
       concurrency: configConcurrency,
+      execute: (input) =>
+        signScheduledTaskUpsert(input).pipe(
+          Effect.flatMap((signedInput) =>
+            requestGuarded(WS_METHODS.scheduledTasksUpsert, signedInput),
+          ),
+        ),
     }),
     setScheduledTaskEnabled: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:set-enabled",

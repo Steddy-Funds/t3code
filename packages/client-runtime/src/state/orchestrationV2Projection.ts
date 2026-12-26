@@ -1,4 +1,5 @@
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
+import { approvalRequestIdFromMessageId } from "@t3tools/shared/questionAnswers";
 import {
   applyOrchestrationV2ThreadVisit,
   isQueuedProviderThreadPlaceholder,
@@ -479,7 +480,8 @@ export function applyOrchestrationV2ProjectionEvent(
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };
-    case "message.signature-attached":
+    case "message.signature-attached": {
+      const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
       return {
         ...projection,
         messages: projection.messages.map((message) =>
@@ -487,6 +489,15 @@ export function applyOrchestrationV2ProjectionEvent(
             ? { ...message, signature: event.payload.signature }
             : message,
         ),
+        ...(approvalRequestId === undefined
+          ? {}
+          : {
+              runtimeRequests: projection.runtimeRequests.map((request) =>
+                request.id === approvalRequestId
+                  ? { ...request, signature: event.payload.signature }
+                  : request,
+              ),
+            }),
         turnItems: projection.turnItems.map((item) =>
           (item.type === "user_message" && item.messageId === event.payload.messageId) ||
           (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
@@ -505,6 +516,7 @@ export function applyOrchestrationV2ProjectionEvent(
             : projected,
         ),
       };
+    }
     case "plan.updated":
       return { ...base, plans: upsertEntity(base.plans, event.payload) };
     case "turn-item.updated": {

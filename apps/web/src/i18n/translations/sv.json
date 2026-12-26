@@ -9880,6 +9880,7 @@
     }
   ],
   "1b1131295f62c44c": "Leverantörsprocessen finns inte längre. Avbryt eller starta om undertråden för att svara.",
+  "a2275bcd62ba9730": "Skicka osignerat",
   "410ca2b79a82f31f": [
     "Kunde inte läsa in utdata: ",
     {
@@ -19620,6 +19621,13 @@
   "6b8a454421a668d0": ["Återanslut ", ["label"], " för att se dess schemalagda uppgifter."],
   "fc29cdce9f0c7403": "Kunde inte läsa in schemalagda uppgifter",
   "cb7082b43eca91e3": "Läser in schemalagda uppgifter…",
+  "c2316d51c8ec08a3": "Prompten är inte signerad",
+  "2d3598e8d1146f50": "Okänd undertecknare",
+  "a6595affbbfb0d68": ["Prompt signerad av ", ["signer"], " den ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt signerad av ", ["signer"], "; nyckeln togs bort den ", ["date"]],
+  "2c82068ffc542815": ["Prompt signerad av ", ["signer"], "; nyckeln har tagits bort"],
+  "a3df8c76afc75162": "Prompt signerad med en nyckel som inte finns i den här miljöns lista",
+  "4f361da09f2cf468": "Promptens signatur är ogiltig",
   "5c31830a0107114a": ["Ta bort ”", ["title"], "”?"],
   "916cac37cfe13e64": "Det går inte att ångra.",
   "b0526919863fa87e": "Kunde inte uppdatera den schemalagda uppgiften",
@@ -19786,6 +19794,9 @@
   "5a3f881a6bc1c4ff": "Skapa en ny worktree",
   "3b91d2c532294f88": "Använd projektets utcheckning",
   "08dfe6dcf5ae8c40": "Använd en specifik utcheckning",
+  "19020a22474bf864": "Att spara den här ändringen av prompten från den här klienten tar bort dess signatur.",
+  "b36288d860ec4625": "Att redigera prompten från den här klienten tar bort dess signatur.",
+  "84062051e9897366": "Spara osignerat",
   "038b86fd8ba9a6aa": "Uppgiften använder ett äldre intervall under en minut. När du sparar uppdateras det till minst en minut.",
   "2f3f300a16007bd8": "Schema",
   "ce1b005dfc83db03": "Vid en tid",

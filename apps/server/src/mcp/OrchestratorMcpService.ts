@@ -72,6 +72,7 @@ import {
   type ProviderOptionSelection,
   ProviderRequestKind,
   type RuntimeMode,
+  type RuntimeRequestId,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   scheduledTaskEffectiveSendMode,
@@ -106,6 +107,13 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import {
+  approvalFeedbackRequestId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  checkRequestAnswerHash,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -1589,18 +1597,16 @@ function timelineItem(input: {
   readonly maxQuotes?: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
+  readonly runtimeRequestsByThreadId?: ReadonlyMap<
+    ThreadId,
+    OrchestrationV2ThreadProjection["runtimeRequests"]
+  >;
   readonly roster?: IdentityRosterSnapshot;
   readonly peerRead?: boolean;
   readonly signedBlockByItemId?: ReadonlyMap<TurnItemId, string>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
-  const itemText = turnItemText(item);
-  const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
-  const offset = textPageStart(text, input.textOffset ?? 0);
-  const end = textPageEnd(text, offset, input.maxChars);
-  const textTruncated = text !== null && text.length > end;
-  const operation =
-    input.row.item.type === "file_change" ? fileChangeOperation(input.row.item) : undefined;
+  const rawItemText = turnItemText(item);
   const messageId =
     input.row.item.type === "user_message" || input.row.item.type === "assistant_message"
       ? input.row.item.messageId
@@ -1611,6 +1617,65 @@ function timelineItem(input: {
       : input.messagesByThreadId
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
+  const threadRuntimeRequests = input.runtimeRequestsByThreadId?.get(input.row.sourceThreadId);
+  const feedbackRequestId = messageId === null ? undefined : approvalFeedbackRequestId(messageId);
+  const approvalFeedbackRequest =
+    feedbackRequestId === undefined
+      ? undefined
+      : threadRuntimeRequests?.find((candidate) => candidate.id === feedbackRequestId);
+  const requestRuntimeRequest =
+    item.type === "user_input_request" || item.type === "approval_request"
+      ? threadRuntimeRequests?.find((candidate) => candidate.id === item.requestId)
+      : undefined;
+  const answerMessage =
+    item.type === "user_input_request"
+      ? input.messagesByThreadId
+          .get(input.row.sourceThreadId)
+          ?.find((candidate) => candidate.id === asyncAnswerMessageId(item.requestId))
+      : undefined;
+  const answerSignature =
+    item.type === "user_input_request"
+      ? (() => {
+          const candidate = answerMessage?.signature;
+          return candidate !== undefined &&
+            candidate.statement.kind === "answer" &&
+            candidate.statement.answers?.some((entry) => entry.id === item.requestId)
+            ? candidate
+            : undefined;
+        })()
+      : undefined;
+  const effectiveSignature =
+    message !== undefined
+      ? (message.signature ?? approvalFeedbackRequest?.signature)
+      : item.type === "user_input_request"
+        ? answerSignature
+        : item.type === "approval_request"
+          ? requestRuntimeRequest?.signature
+          : undefined;
+  const requestAnswerHashMismatch =
+    item.type === "user_input_request"
+      ? checkRequestAnswerHash(
+          effectiveSignature,
+          item.requestId,
+          userInputRequestAnswerValue(item.questions).sha256,
+        ) === "mismatch"
+      : item.type === "approval_request"
+        ? checkRequestAnswerHash(
+            effectiveSignature,
+            item.requestId,
+            approvalRequestAnswerValue(item).sha256,
+          ) === "mismatch"
+        : false;
+  const itemText =
+    requestAnswerHashMismatch && rawItemText !== null
+      ? `${rawItemText}\n[T3 Code: answered a different text than the one here.]`
+      : rawItemText;
+  const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
+  const offset = textPageStart(text, input.textOffset ?? 0);
+  const end = textPageEnd(text, offset, input.maxChars);
+  const textTruncated = text !== null && text.length > end;
+  const operation =
+    input.row.item.type === "file_change" ? fileChangeOperation(input.row.item) : undefined;
   const activity = input.row.item;
   const description =
     offset === 0 && activity.type === "command_execution" && activity.description !== undefined
@@ -1618,7 +1683,7 @@ function timelineItem(input: {
       : undefined;
   const descriptionEnd = textPageEnd(description ?? null, 0, input.maxChars);
 
-  const signers = message?.signature?.statement.signers;
+  const signers = effectiveSignature?.statement.signers;
   const signedBlock = input.signedBlockByItemId?.get(input.row.sourceItemId);
   const allQuotes =
     message?.context?.records.flatMap((record) =>
@@ -1626,14 +1691,42 @@ function timelineItem(input: {
         ? [record.quote]
         : [],
     ) ?? [];
-  const annotated =
+  const rosterKeysPresent = (input.roster?.keys.length ?? 0) > 0;
+  const answeredUserInput =
+    item.type === "user_input_request" &&
+    (item.questionAnswer !== undefined || requestRuntimeRequest?.status === "resolved");
+  const resolvedApproval =
+    item.type === "approval_request" &&
+    (requestRuntimeRequest?.status === "resolved" ||
+      item.status === "completed" ||
+      item.status === "cancelled");
+  const annotatedMessage =
     message !== undefined &&
-    (message.signature !== undefined ||
-      allQuotes.length > 0 ||
-      (input.roster?.keys.length ?? 0) > 0);
-  const standing = annotated
-    ? messageStanding(message, input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT)
-    : undefined;
+    (effectiveSignature !== undefined || allQuotes.length > 0 || rosterKeysPresent);
+  const annotatedRequest =
+    (answeredUserInput || resolvedApproval) &&
+    (effectiveSignature !== undefined || rosterKeysPresent);
+  const annotated = annotatedMessage || annotatedRequest;
+  const standing = annotatedMessage
+    ? messageStanding(
+        {
+          createdBy: message.createdBy,
+          ...(effectiveSignature === undefined ? {} : { signature: effectiveSignature }),
+        },
+        input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+      )
+    : annotatedRequest
+      ? messageStanding(
+          {
+            createdBy:
+              item.type === "user_input_request"
+                ? (item.questionAnswer?.answeredBy ?? answerMessage?.createdBy ?? "user")
+                : "user",
+            ...(effectiveSignature === undefined ? {} : { signature: effectiveSignature }),
+          },
+          input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+        )
+      : undefined;
   const cappedQuotes =
     input.maxQuotes === undefined ? allQuotes : allQuotes.slice(0, input.maxQuotes);
   const quotes =
@@ -3441,7 +3534,7 @@ const make = Effect.gen(function* () {
           runtimeMode: start.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
-          creationSource: existing.creationSource,
+          creationSource: "mcp",
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
@@ -4859,11 +4952,33 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(threadManagementFailure));
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
+      const requestIdsByThread = new Map<ThreadId, Array<RuntimeRequestId>>();
+      const addRequestId = (threadId: ThreadId, requestId: RuntimeRequestId) => {
+        const ids = requestIdsByThread.get(threadId) ?? [];
+        if (!ids.includes(requestId)) ids.push(requestId);
+        requestIdsByThread.set(threadId, ids);
+      };
       for (const row of timeline.items) {
-        if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;
-        const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
-        ids.push(row.item.messageId);
-        messageIdsByThread.set(row.sourceThreadId, ids);
+        if (row.item.type === "user_message" || row.item.type === "assistant_message") {
+          const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
+          ids.push(row.item.messageId);
+          messageIdsByThread.set(row.sourceThreadId, ids);
+          if (row.item.type === "user_message") {
+            const feedbackReqId = approvalFeedbackRequestId(row.item.messageId);
+            if (feedbackReqId !== undefined) {
+              addRequestId(row.sourceThreadId, feedbackReqId);
+            }
+          }
+          continue;
+        }
+        if (row.item.type === "user_input_request") {
+          const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
+          ids.push(asyncAnswerMessageId(row.item.requestId));
+          messageIdsByThread.set(row.sourceThreadId, ids);
+          addRequestId(row.sourceThreadId, row.item.requestId);
+        } else if (row.item.type === "approval_request") {
+          addRequestId(row.sourceThreadId, row.item.requestId);
+        }
       }
       const sourceMessages = yield* Effect.forEach(
         [...messageIdsByThread],
@@ -4875,6 +4990,18 @@ const make = Effect.gen(function* () {
         { concurrency: 1 },
       );
       const messagesByThreadId = new Map(sourceMessages);
+      const sourceRuntimeRequests = yield* Effect.forEach(
+        [...requestIdsByThread],
+        ([threadId, runtimeRequestIds]) =>
+          threadManagement
+            .getThreadRecords(threadId, ["runtimeRequests"], { runtimeRequestIds })
+            .pipe(
+              Effect.map((records) => [threadId, records.runtimeRequests] as const),
+              Effect.mapError(threadManagementFailure),
+            ),
+        { concurrency: 1 },
+      );
+      const runtimeRequestsByThreadId = new Map(sourceRuntimeRequests);
       const roster = yield* identityRoster.current.pipe(
         Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
       );
@@ -4937,6 +5064,7 @@ const make = Effect.gen(function* () {
           row,
           maxChars,
           messagesByThreadId,
+          runtimeRequestsByThreadId,
           peerRead: scope.client?.linked === true,
           roster,
           ...(signedBlockByItemId === undefined ? {} : { signedBlockByItemId }),

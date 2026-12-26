@@ -18,6 +18,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { serverEnvironment } from "../../state/server";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { mailboxEnvironment } from "./mailboxState";
+import { saveMailDraft } from "./mailDraft";
 import { delayMail, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { useMailboxAway } from "./useMailboxAway";
@@ -57,6 +58,7 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
     (preset) => !isIndefiniteSnooze(preset.snoozedUntil),
   );
   const apply = async (until: string) => {
+    void saveMailDraft(mailRef);
     const result = await delayMail(mailRef, until);
     if (result.state === "delayed") onDelayed();
     else if (result.state === "refused")

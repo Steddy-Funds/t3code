@@ -9,6 +9,18 @@ type AccessibilityState = {
   readonly selected?: boolean;
 };
 
+type LayoutRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+type ScrollEventDetail = {
+  readonly contentOffset: { readonly x: number; readonly y: number };
+  readonly layoutMeasurement: { readonly width: number; readonly height: number };
+};
+
 type HostProps = {
   readonly accessibilityElementsHidden?: boolean;
   readonly accessibilityLabel?: string;
@@ -16,7 +28,11 @@ type HostProps = {
   readonly accessibilityState?: AccessibilityState;
   readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode);
   readonly disabled?: boolean;
-  readonly onPress?: () => void;
+  readonly onLayout?: (event: { readonly nativeEvent: { readonly layout: LayoutRect } }) => void;
+  readonly onMomentumScrollEnd?: (event: { readonly nativeEvent: ScrollEventDetail }) => void;
+  readonly onPress?: (event?: {
+    readonly nativeEvent: { readonly locationX: number; readonly locationY: number };
+  }) => void;
   readonly ref?: Ref<HTMLElement>;
 };
 
@@ -35,8 +51,90 @@ const hostAttributes = (props: HostProps) => ({
 const content = ({ children }: HostProps) =>
   typeof children === "function" ? children({ pressed: false }) : children;
 
+function attachHostRef(
+  element: HTMLDivElement | null,
+  ref: Ref<HTMLElement> | undefined,
+  onLayout: HostProps["onLayout"],
+  asScrollView: boolean,
+  onMomentumScrollEnd?: HostProps["onMomentumScrollEnd"],
+) {
+  const cleanups: Array<() => void> = [];
+  if (element !== null) {
+    if (asScrollView) {
+      const scrollTo = (
+        first?:
+          | number
+          | (ScrollToOptions & {
+              readonly x?: number | undefined;
+              readonly y?: number | undefined;
+            }),
+        second?: number,
+      ) => {
+        if (typeof first === "number") {
+          element.dataset.scrollX = String(first);
+          if (second !== undefined) element.dataset.scrollY = String(second);
+          return;
+        }
+        const x = first?.x ?? first?.left;
+        const y = first?.y ?? first?.top;
+        if (x !== undefined) element.dataset.scrollX = String(x);
+        if (y !== undefined) element.dataset.scrollY = String(y);
+      };
+      element.scrollTo = scrollTo as HTMLDivElement["scrollTo"];
+      if (onMomentumScrollEnd !== undefined) {
+        const scrollHandler = (event: Event) => {
+          const detail = (event as CustomEvent<ScrollEventDetail>).detail;
+          if (detail !== undefined) onMomentumScrollEnd({ nativeEvent: detail });
+        };
+        element.addEventListener("t3-momentum-scroll-end", scrollHandler);
+        cleanups.push(() => element.removeEventListener("t3-momentum-scroll-end", scrollHandler));
+      }
+    }
+    if (onLayout !== undefined) {
+      const handler = (event: Event) => {
+        const detail = (event as CustomEvent<LayoutRect>).detail;
+        if (detail !== undefined) onLayout({ nativeEvent: { layout: detail } });
+      };
+      element.addEventListener("t3-layout", handler);
+      cleanups.push(() => element.removeEventListener("t3-layout", handler));
+    }
+  }
+  if (typeof ref === "function") {
+    const cleanup = ref(element);
+    if (typeof cleanup === "function") cleanups.push(cleanup);
+  } else if (ref !== undefined && ref !== null) {
+    (ref as { current: HTMLElement | null }).current = element;
+  }
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
+}
+
 export function View(props: HostProps) {
-  return <div {...hostAttributes(props)}>{content(props)}</div>;
+  const { ref, onLayout, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, false)}
+      data-has-layout={onLayout ? "" : undefined}
+    >
+      {content(props)}
+    </div>
+  );
+}
+
+export function ScrollView(props: HostProps) {
+  const { ref, onLayout, onMomentumScrollEnd, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, true, onMomentumScrollEnd)}
+      data-scroll-view=""
+      data-has-layout={onLayout ? "" : undefined}
+    >
+      {content(props)}
+    </div>
+  );
 }
 
 export function Text(props: HostProps) {
@@ -45,10 +143,129 @@ export function Text(props: HostProps) {
 
 export function Pressable(props: HostProps) {
   return (
-    <div {...hostAttributes(props)} onClick={props.disabled ? undefined : props.onPress}>
+    <div
+      {...hostAttributes(props)}
+      onClick={
+        props.disabled
+          ? undefined
+          : (event) =>
+              props.onPress?.({
+                nativeEvent: { locationX: event.clientX, locationY: event.clientY },
+              })
+      }
+    >
       {content(props)}
     </div>
   );
+}
+
+export function Image(props: {
+  readonly source?: { readonly uri?: string } | string;
+  readonly onLoad?: (event: {
+    readonly source: { readonly width: number; readonly height: number };
+  }) => void;
+  readonly onError?: () => void;
+}) {
+  const uri = typeof props.source === "string" ? props.source : props.source?.uri;
+  return (
+    <img
+      data-image=""
+      alt=""
+      src={uri}
+      ref={(element) => {
+        if (element === null) return;
+        const cleanups: Array<() => void> = [];
+        if (props.onLoad !== undefined) {
+          const onLoad = props.onLoad;
+          const handler = (event: Event) => {
+            const detail = (
+              event as CustomEvent<{ readonly width: number; readonly height: number }>
+            ).detail;
+            if (detail !== undefined) onLoad({ source: detail });
+          };
+          element.addEventListener("t3-image-load", handler);
+          cleanups.push(() => element.removeEventListener("t3-image-load", handler));
+        }
+        if (props.onError !== undefined) {
+          const onError = props.onError;
+          const handler = () => onError();
+          element.addEventListener("t3-image-error", handler);
+          cleanups.push(() => element.removeEventListener("t3-image-error", handler));
+        }
+        return () => {
+          for (const cleanup of cleanups) cleanup();
+        };
+      }}
+    />
+  );
+}
+
+export function Modal(props: {
+  readonly visible?: boolean;
+  readonly children?: ReactNode;
+  readonly onRequestClose?: () => void;
+}) {
+  if (props.visible === false) return null;
+  return (
+    <div
+      data-modal=""
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onRequestClose?.();
+      }}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+export function TextInput(props: {
+  readonly accessibilityLabel?: string;
+  readonly editable?: boolean;
+  readonly placeholder?: string;
+  readonly value?: string;
+  readonly onChangeText?: (text: string) => void;
+}) {
+  return (
+    <input
+      aria-label={props.accessibilityLabel}
+      placeholder={props.placeholder}
+      disabled={props.editable === false}
+      value={props.value ?? ""}
+      onChange={(event) => props.onChangeText?.(event.currentTarget.value)}
+    />
+  );
+}
+
+const MARKDOWN_LINK = /\[([^[\]\n]+)\]\(([^)\n]+)\)/g;
+
+export function EnrichedMarkdownText(props: {
+  readonly markdown: string;
+  readonly onLinkPress?: (event: { readonly url: string }) => void;
+}) {
+  const parts: Array<ReactNode> = [];
+  let lastIndex = 0;
+  let tokenIndex = 0;
+  for (const match of props.markdown.matchAll(MARKDOWN_LINK)) {
+    const start = match.index;
+    if (start > lastIndex) parts.push(props.markdown.slice(lastIndex, start));
+    const label = match[1] ?? "";
+    const url = match[2] ?? "";
+    parts.push(
+      <a
+        key={tokenIndex++}
+        href={url}
+        onClick={(event) => {
+          event.preventDefault();
+          props.onLinkPress?.({ url });
+        }}
+      >
+        {label}
+      </a>,
+    );
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < props.markdown.length) parts.push(props.markdown.slice(lastIndex));
+  return <div>{parts}</div>;
 }
 
 const Nothing = () => null;
@@ -62,13 +279,13 @@ export {
   View as Host,
   View as HStack,
   View as KeyboardAvoidingView,
+  View as KeyboardStickyView,
   View as MenuView,
   View as Picker,
   View as RNHostView,
   View as SafeAreaView,
   View as Screen,
   View as ScreenStack,
-  View as ScrollView,
   View as ScrollViewMarker,
   View as Split,
   View as Stack,
@@ -81,19 +298,19 @@ export {
   Children as ScopedVariables,
   Nothing as ActivityIndicator,
   Nothing as Defs,
-  Nothing as Image,
   Nothing as LinearGradient,
   Nothing as Path,
+  Nothing as Rect,
   Nothing as RefreshControl,
   Nothing as ScreenStackHeaderConfig,
   Nothing as SearchBar,
   Nothing as Spacer,
   Nothing as Stop,
   Nothing as Svg,
+  Nothing as SvgAst,
   Nothing as SvgXml,
   Nothing as Switch,
   Nothing as SymbolView,
-  Nothing as TextInput,
 };
 
 export function Button(props: { readonly label: string; readonly onPress: () => void }) {
@@ -160,6 +377,31 @@ export const I18nManager = { isRTL: false };
 export const Keyboard = { addListener: listen, dismiss: noop, isVisible: () => false };
 export const KeyboardController = { dismiss: noop };
 export const Linking = { addEventListener: listen, openURL: async () => undefined };
+export const NitroModules = {
+  hasHybridObject: () => false,
+  createHybridObject: () => undefined,
+};
+export const PixelRatio = {
+  get: () => 1,
+  getFontScale: () => 1,
+  getPixelSizeForLayoutSize: identity,
+  roundToNearestPixel: identity,
+};
+export const Share = { share: async () => ({ action: "sharedAction" }) };
+
+function NativeSourceRun(props: { readonly text?: string; readonly children?: ReactNode }) {
+  return <span>{props.text ?? props.children}</span>;
+}
+
+export const codegenNativeComponent = () => NativeSourceRun;
+export const parse = () => null;
+export const inlineStyles = identity;
+
+const gestureBuilder: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {};
+const gestureProxy: unknown = new Proxy(gestureBuilder, {
+  get: () => () => gestureProxy,
+});
+export const Gesture = gestureProxy;
 export const Uniwind = { currentTheme: "light", setTheme: noop, updateCSSVariables: noop };
 const colorScheme = () => "light";
 const windowDimensions = () => ({ width: 402, height: 874, scale: 3, fontScale: 1 });
@@ -283,6 +525,8 @@ export const getItemAsync = async () => null;
 export const setItemAsync = async () => undefined;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+let nextUuid = 1;
+export const randomUUID = () => `00000000-0000-4000-8000-${String(nextUuid++).padStart(12, "0")}`;
 const auth = () => ({ isLoaded: true, isSignedIn: false });
 
 const defaults: Readonly<Record<string, unknown>> = {

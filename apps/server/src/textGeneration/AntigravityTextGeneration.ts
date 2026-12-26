@@ -7,9 +7,11 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import type * as AcpSchema from "effect-acp/compat";
 import { type AcpError, AcpRequestError } from "effect-acp/errors";
 
 import {
@@ -17,6 +19,7 @@ import {
   applyAntigravityAcpModelSelection,
 } from "../provider/acp/AntigravityAcpSupport.ts";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
+import { watchAntigravityPromptOutcome } from "../provider/acp/AntigravityTurnOutcome.ts";
 import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   isAntigravitySignInRequiredError,
@@ -256,6 +259,27 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
               }
             }
 
+            const outcomeOf = yield* watchAntigravityPromptOutcome(
+              options.profileDirectory,
+              sessionId,
+              undefined,
+              options.gateway,
+            );
+            const failIfRefused = Effect.fnUntraced(function* (result: AcpSchema.PromptResponse) {
+              const outcome = yield* outcomeOf(result);
+              if (outcome === undefined || outcome === "completed") return;
+              const { message, resetAt } = outcome.failure;
+              return yield* new TextGenerationError({
+                operation,
+                detail: message,
+                cause: outcome.failure,
+                ...(resetAt && { resetAt }),
+              });
+            });
+            const firstRefusal = failIfRefused({ stopReason: "end_turn" }).pipe(
+              Effect.repeat(Schedule.spaced("1 second")),
+              Effect.andThen(Effect.never),
+            );
             const prompt = runtime.prompt({
               prompt: [
                 {
@@ -275,6 +299,8 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
               ),
               // Cold runtime startup and session-file cleanup can outlast the answer; only it is timed.
               TextGenerationOperations.timeoutResponse(input),
+              (answer) =>
+                input.isAvailabilityCheck ? Effect.raceFirst(answer, firstRefusal) : answer,
             );
             if (yield* Deferred.isDone(rejected)) {
               return yield* Deferred.await(rejected);
@@ -285,6 +311,7 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
                 detail: "Antigravity text generation was cancelled.",
               });
             }
+            yield* failIfRefused(result);
             return (yield* Ref.get(output)).trim();
           }).pipe(Effect.raceFirst(Deferred.await(rejected)));
         }).pipe(Effect.scoped);

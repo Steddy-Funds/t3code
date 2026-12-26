@@ -24,6 +24,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatMailboxIndexRouteImport } from './routes/_chat.mailbox.index'
 import { Route as ChatMachinesIndexRouteImport } from './routes/_chat.machines.index'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
@@ -58,6 +59,7 @@ import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
+import { Route as ChatMailboxMailIdRouteImport } from './routes/_chat.mailbox.$mailId'
 import { Route as ChatMachinesEnvironmentIdRouteImport } from './routes/_chat.machines.$environmentId'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -135,6 +137,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatMailboxIndexRoute = ChatMailboxIndexRouteImport.update({
+  id: '/mailbox/',
+  path: '/mailbox/',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatMachinesIndexRoute = ChatMachinesIndexRouteImport.update({
@@ -312,6 +319,11 @@ const ChatSettingsAboutRoute = ChatSettingsAboutRouteImport.update({
   path: '/about',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatMailboxMailIdRoute = ChatMailboxMailIdRouteImport.update({
+  id: '/mailbox/$mailId',
+  path: '/mailbox/$mailId',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatMachinesEnvironmentIdRoute =
   ChatMachinesEnvironmentIdRouteImport.update({
     id: '/machines/$environmentId',
@@ -356,6 +368,7 @@ export interface FileRoutesByFullPath {
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/machines/$environmentId': typeof ChatMachinesEnvironmentIdRoute
+  '/mailbox/$mailId': typeof ChatMailboxMailIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -390,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/machines/': typeof ChatMachinesIndexRoute
+  '/mailbox/': typeof ChatMailboxIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 export interface FileRoutesByTo {
@@ -410,6 +424,7 @@ export interface FileRoutesByTo {
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/machines/$environmentId': typeof ChatMachinesEnvironmentIdRoute
+  '/mailbox/$mailId': typeof ChatMailboxMailIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -444,6 +459,7 @@ export interface FileRoutesByTo {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/machines': typeof ChatMachinesIndexRoute
+  '/mailbox': typeof ChatMailboxIndexRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 export interface FileRoutesById {
@@ -466,6 +482,7 @@ export interface FileRoutesById {
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/machines/$environmentId': typeof ChatMachinesEnvironmentIdRoute
+  '/_chat/mailbox/$mailId': typeof ChatMailboxMailIdRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -500,6 +517,7 @@ export interface FileRoutesById {
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/machines/': typeof ChatMachinesIndexRoute
+  '/_chat/mailbox/': typeof ChatMailboxIndexRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 export interface FileRouteTypes {
@@ -522,6 +540,7 @@ export interface FileRouteTypes {
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/machines/$environmentId'
+    | '/mailbox/$mailId'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -556,6 +575,7 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/machines/'
+    | '/mailbox/'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -576,6 +596,7 @@ export interface FileRouteTypes {
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/machines/$environmentId'
+    | '/mailbox/$mailId'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -610,6 +631,7 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/machines'
+    | '/mailbox'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
     | '__root__'
@@ -631,6 +653,7 @@ export interface FileRouteTypes {
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
     | '/_chat/machines/$environmentId'
+    | '/_chat/mailbox/$mailId'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
     | '/_chat/settings/appearance'
@@ -665,6 +688,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/_chat/machines/'
+    | '/_chat/mailbox/'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
 }
@@ -785,6 +809,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/mailbox/': {
+      id: '/_chat/mailbox/'
+      path: '/mailbox'
+      fullPath: '/mailbox/'
+      preLoaderRoute: typeof ChatMailboxIndexRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/machines/': {
@@ -1025,6 +1056,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsAboutRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/mailbox/$mailId': {
+      id: '/_chat/mailbox/$mailId'
+      path: '/mailbox/$mailId'
+      fullPath: '/mailbox/$mailId'
+      preLoaderRoute: typeof ChatMailboxMailIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/machines/$environmentId': {
       id: '/_chat/machines/$environmentId'
       path: '/machines/$environmentId'
@@ -1141,7 +1179,9 @@ interface ChatRouteChildren {
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatMachinesEnvironmentIdRoute: typeof ChatMachinesEnvironmentIdRoute
+  ChatMailboxMailIdRoute: typeof ChatMailboxMailIdRoute
   ChatMachinesIndexRoute: typeof ChatMachinesIndexRoute
+  ChatMailboxIndexRoute: typeof ChatMailboxIndexRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
 
@@ -1156,7 +1196,9 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatMachinesEnvironmentIdRoute: ChatMachinesEnvironmentIdRoute,
+  ChatMailboxMailIdRoute: ChatMailboxMailIdRoute,
   ChatMachinesIndexRoute: ChatMachinesIndexRoute,
+  ChatMailboxIndexRoute: ChatMailboxIndexRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
 }

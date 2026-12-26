@@ -2042,7 +2042,7 @@ it.effect.each([
   { provider: "restarts its turn", restarts: true },
 ])("starts a steer to another instance exactly once when the provider $provider", ({ restarts }) =>
   Effect.gen(function* () {
-    const otherInstance = ProviderInstanceId.make("codex_mine");
+    const otherInstance = ProviderInstanceId.make("codex_other");
     const { events, started, steered, interrupted, layer, startFirstTurn } =
       yield* nextTurnSelectionHarness(
         `steer-to-instance-${restarts}`,

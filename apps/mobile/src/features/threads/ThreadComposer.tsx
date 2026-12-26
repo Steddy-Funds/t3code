@@ -31,7 +31,6 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
@@ -90,10 +89,8 @@ import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import type { QueuedQuickAction } from "../../state/thread-outbox-model";
 import {
-  messageRoute,
   modelOutage,
   outageTone,
-  providerForMessage,
   threadOutageText,
 } from "@t3tools/client-runtime/provider-outages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -165,6 +162,8 @@ import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { ComposerActionRow } from "./ComposerActionRow";
+import { ThreadBudgetRow } from "./ThreadBudgetRow";
+import { useReaderClock } from "./useMessageTimeFormatter";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -325,6 +324,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const acceptedSuggestionRef = useRef<string | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const settingsRoutePresentedRef = useRef(false);
+  const opensAtBudgetRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,
     onPresent: () => {
@@ -338,6 +338,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               environmentId: props.environmentId,
               threadId: props.selectedThread.id,
               draftKey: composerDraftKey,
+              opensAtBudget: opensAtBudgetRef.current,
             } satisfies ExistingThreadSettingsRouteParams),
       );
     },
@@ -407,24 +408,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId) ??
     null;
   const outageFormat = useOutageFormat();
-  const runningProvider = providerForMessage(
-    selectedProviderStatus,
-    currentModelSelection.model,
-    messageRoute(
-      workspaceConfig,
-      props.selectedThread.projectId,
-      threadStartedByUser(props.selectedThread.source),
-    ),
-  );
-  const outage = modelOutage(runningProvider, currentModelSelection.model);
+  const outage = modelOutage(selectedProviderStatus, currentModelSelection.model);
   const modelOutageMark =
-    workspaceConfig && runningProvider && outage
+    workspaceConfig && selectedProviderStatus && outage
       ? {
           tone: outageTone(outage),
           text: messages(
             threadOutageText(
               {
-                provider: runningProvider,
+                provider: selectedProviderStatus,
                 machine: workspaceConfig.environment.label,
                 outage,
               },
@@ -530,7 +522,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     offersUsageLimits: usageLimitsOffered,
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
-    onOpenModelPicker: settingsSheetPresentation.open,
+    onOpenModelPicker: () => {
+      opensAtBudgetRef.current = false;
+      settingsSheetPresentation.open();
+    },
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
@@ -707,6 +702,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const clock = useReaderClock();
   const quickActions =
     !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
       ? (props.quickActions ?? null)
@@ -880,6 +876,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.model === currentModelSelection.model,
     ) ?? null;
   const openSettings = () => {
+    opensAtBudgetRef.current = false;
+    settingsSheetPresentation.open();
+  };
+  const openBudget = () => {
+    opensAtBudgetRef.current = true;
     settingsSheetPresentation.open();
   };
 
@@ -1098,14 +1099,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        {props.isDraft ? null : (
+          <ThreadBudgetRow thread={props.selectedThread} onPress={openBudget} />
+        )}
         {quickActions ? (
           <View className="gap-2 pb-2">
             <ComposerActionRow
               actions={quickActions.actions}
+              clock={clock}
               onAction={(action) =>
                 void handleSend(undefined, {
                   offer: quickActions,
                   action,
+                  clock,
                   reading: quickActionReading(),
                 })
               }

@@ -85,6 +85,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.servedSitesSubscribe
   | typeof WS_METHODS.identitySubscribeRoster
   | typeof WS_METHODS.identitySubscribeOverrides
+  | typeof WS_METHODS.mailboxSubscribe
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry
   | typeof WS_METHODS.subscribeMachine
@@ -92,6 +93,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.computeSubscribeProviders
   | typeof WS_METHODS.computeSubscribeSandboxes
   | typeof WS_METHODS.subscribeTokenBurnRates
+  | typeof WS_METHODS.subscribeThreadBudgets
   | typeof WS_METHODS.subscribeMachineProcesses
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes

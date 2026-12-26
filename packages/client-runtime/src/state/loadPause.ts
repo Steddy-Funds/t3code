@@ -3,7 +3,7 @@ import {
   LOW_PRIORITY_THREAD_TAG,
   MachineVerdictRule,
   NORMAL_PRIORITY_THREAD_TAG,
-  type OrchestrationV2LoadPause,
+  type OrchestrationV2LoadPauseCause,
   type OrchestrationV2LoadPauseReason,
   type ServerConfig,
 } from "@t3tools/contracts";
@@ -26,8 +26,8 @@ export function loadPriorityControlsShown(config: LoadConfig | null | undefined)
 /** Resume needs only a server that pauses: a pause can outlive the lane switch by a moment. */
 export function loadPauseResumeShown(
   config: LoadConfig | null | undefined,
-  pause: OrchestrationV2LoadPause | null | undefined,
-): pause is OrchestrationV2LoadPause {
+  pause: OrchestrationV2LoadPauseCause | null | undefined,
+): pause is OrchestrationV2LoadPauseCause {
   return pause != null && config?.environment.capabilities.loadPause === true;
 }
 
@@ -42,8 +42,8 @@ export function threadPriorityChoice(thread: {
   return "default";
 }
 
-export function loadPauseDeadlineMs(pause: OrchestrationV2LoadPause): number {
-  return Date.parse(pause.pausedAt) + LOAD_PAUSE_MAX_MS;
+export function loadPauseDeadlineMs(pause: OrchestrationV2LoadPauseCause): number {
+  return Date.parse(pause.at) + LOAD_PAUSE_MAX_MS;
 }
 
 export function formatLoadPauseReason(reason: OrchestrationV2LoadPauseReason): string {
@@ -55,13 +55,15 @@ export function formatLoadPauseReason(reason: OrchestrationV2LoadPauseReason): s
 }
 
 /** Docker ids shorten to the 12 characters `docker ps` shows; names stay whole. */
-export function loadPausedContainerNames(pause: OrchestrationV2LoadPause): ReadonlyArray<string> {
+export function loadPausedContainerNames(
+  pause: OrchestrationV2LoadPauseCause,
+): ReadonlyArray<string> {
   return pause.containersPaused.map(({ id }) => (/^[0-9a-f]{64}$/.test(id) ? id.slice(0, 12) : id));
 }
 
 /** The banner and card body; `deadline` is the caller's formatted `loadPauseDeadlineMs`. */
 export function loadPauseDescription(input: {
-  readonly pause: OrchestrationV2LoadPause;
+  readonly pause: OrchestrationV2LoadPauseCause;
   readonly deadline: string;
   readonly heldRuns: number;
 }): string {

@@ -596,6 +596,7 @@ describe("V2 environment commands", () => {
           offer,
           actionId: "merge",
           typed: "after lunch",
+          clock: "12-hour",
           readAt: "2026-12-25T23:59:59.000Z",
           timeZone: "Europe/Warsaw",
         },
@@ -617,6 +618,7 @@ describe("V2 environment commands", () => {
         offer,
         actionId: "merge",
         typed: "after lunch",
+        clock: "12-hour",
         readAt: "2026-12-25T23:59:59.000Z",
         timeZone: "Europe/Warsaw",
       });

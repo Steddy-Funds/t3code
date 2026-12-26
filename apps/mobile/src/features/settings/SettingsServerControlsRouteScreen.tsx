@@ -27,6 +27,7 @@ import {
 } from "../threads/thread-settings-options";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { BudgetSettingsSection } from "./components/BudgetSettingsSection";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -180,22 +181,44 @@ const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "snoozeLimitedThreads",
 ]);
 
+function acceptsSetting(environment: ScopedMobileSettingsTarget["environment"], key: string) {
+  if (key === "budgets")
+    return environment.serverConfig?.environment.capabilities.threadBudgets === true;
+  return !AUTO_SETTLE_SETTING_KEYS.has(key) || supportsSharedSettingsSync(environment);
+}
+
 function planServerSettingsWrites(
   targets: readonly ScopedMobileSettingsTarget[],
   projectSelected: boolean,
   patch: ServerSettingsPatch,
 ) {
-  const capable = targets.filter((target) => supportsSharedSettingsSync(target.environment));
-  const others = targets.filter((target) => !supportsSharedSettingsSync(target.environment));
-  const othersPatch = Object.fromEntries(
-    Object.entries(patch).filter(([key]) => !AUTO_SETTLE_SETTING_KEYS.has(key)),
-  ) as ServerSettingsPatch;
-  return [
-    ...planMobileScopedSettingsPatch(capable, projectSelected, patch),
-    ...(Object.keys(othersPatch).length > 0
-      ? planMobileScopedSettingsPatch(others, projectSelected, othersPatch)
-      : []),
-  ];
+  const environments = new Map(
+    targets.map(({ environment }) => [environment.environmentId, environment]),
+  );
+  return [...environments.values()].flatMap((environment) => {
+    const accepted: ServerSettingsPatch = Object.fromEntries(
+      Object.entries(patch).filter(([key]) => acceptsSetting(environment, key)),
+    );
+    if (Object.keys(accepted).length === 0) return [];
+    return planMobileScopedSettingsPatch(
+      targets.filter((target) => target.environment.environmentId === environment.environmentId),
+      projectSelected,
+      accepted,
+    );
+  });
+}
+
+function mergeSettingsPatches(
+  earlier: ServerSettingsPatch,
+  later: ServerSettingsPatch,
+): ServerSettingsPatch {
+  return {
+    ...earlier,
+    ...later,
+    ...(earlier.budgets && later.budgets
+      ? { budgets: { ...earlier.budgets, ...later.budgets } }
+      : {}),
+  };
 }
 
 export function SettingsThreadsRouteScreen() {
@@ -303,7 +326,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
         key: targetsKey,
-        patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
+        patch: queued?.key === targetsKey ? mergeSettingsPatches(queued.patch, patch) : patch,
       };
       return;
     }
@@ -327,7 +350,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       queuedPatch.current = null;
       // These targets may not show this write yet, so send it again with the
       // queued patch; project overrides are replaced whole.
-      if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
+      if (queued?.key === targetsKey) write(mergeSettingsPatches(patch, queued.patch));
     });
   };
   const clearProjectOverrides = () => {
@@ -614,6 +637,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {projectSelected ? null : (
+                  <BudgetSettingsSection
+                    targets={displayTargets}
+                    disabled={disabled}
+                    pending={pendingWrites > 0}
+                    write={write}
+                  />
+                )}
                 {rememberedApprovals.length > 0 ? (
                   <SettingsSection>
                     <Pressable

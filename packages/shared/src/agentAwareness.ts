@@ -14,6 +14,7 @@ import {
   backgroundWorkNeedsUserAction,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
+import { hasResultSince, type ThreadBudgetAlert, unseenBudgetAlert } from "./threadBudgetAlert.ts";
 
 export type AgentAwarenessPhase =
   | "starting"
@@ -117,12 +118,15 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "budget"
     | "budgetStop"
     | "delegatedFrom"
     | "promotedAt"
     | "id"
     | "lineage"
+    | "lastVisitedAt"
     | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
     | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
@@ -143,7 +147,9 @@ export function projectThreadAwarenessV2(
   const { environmentId, project, thread } = input;
   if (!isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
-  const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
+  const waitOrWorkPhase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
+  const budgetAlert = budgetAlertOver(waitOrWorkPhase, thread);
+  const phase = budgetAlert === null ? waitOrWorkPhase : "waiting_for_input";
   if (phase === null) {
     return null;
   }
@@ -185,18 +191,36 @@ export function projectThreadAwarenessV2(
     projectTitle: project.title,
     threadTitle: thread.title,
     phase,
-    headline: headlineForPhase(phase),
+    headline:
+      budgetAlert === null ? headlineForPhase(phase) : BUDGET_ALERT_HEADLINES[budgetAlert.kind],
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are
     // keyed by phase and time, so a second wait needs the child's time.
     updatedAt: DateTime.formatIso(
-      subagentRequest === null
-        ? thread.updatedAt
-        : DateTime.max(thread.updatedAt, subagentRequest.updatedAt),
+      budgetAlert?.at ??
+        DateTime.max(thread.updatedAt, subagentRequest?.updatedAt ?? thread.updatedAt),
     ),
     deepLink: buildAgentAwarenessDeepLink({ environmentId, threadId: thread.id }),
   };
+}
+
+const BUDGET_ALERT_HEADLINES: Record<ThreadBudgetAlert["kind"], string> = {
+  over: "Over its budget",
+  late: "Past its due date",
+  stopped: "Stopped by its budget",
+};
+
+function budgetAlertOver(
+  phase: AgentAwarenessPhase | null,
+  thread: ProjectThreadAwarenessV2Input["thread"],
+): ThreadBudgetAlert | null {
+  if (phase === "waiting_for_approval" || phase === "waiting_for_input") return null;
+  const alert = unseenBudgetAlert(thread);
+  const showsResult = phase === "completed" || phase === "failed";
+  return alert !== null && showsResult && hasResultSince(alert, thread.latestRunCompletedAt)
+    ? null
+    : alert;
 }
 
 function resolveThreadAwarenessPhaseV2(

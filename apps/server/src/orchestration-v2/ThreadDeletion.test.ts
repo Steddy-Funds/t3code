@@ -316,12 +316,17 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
           ...projection,
           thread: {
             ...projection.thread,
-            loadPause: {
-              runId: RunId.make("run:paused"),
-              episodeId: "episode:1",
-              pausedAt: "2026-01-01T00:00:00.000Z",
-              reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
-              containersPaused,
+            pause: {
+              cutRunId: RunId.make("run:paused"),
+              causes: [
+                {
+                  type: "load",
+                  id: "episode:1",
+                  at: "2026-01-01T00:00:00.000Z",
+                  reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+                  containersPaused,
+                },
+              ],
             },
           },
         },
@@ -329,7 +334,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         now: deletedAt,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
       });
-      assert.isNull(paused.events.reduce(applyToProjection, projection).thread.loadPause ?? null);
+      assert.isNull(paused.events.reduce(applyToProjection, projection).thread.pause ?? null);
       assert.deepEqual(
         paused.effects
           .map((effect) => effect.request)

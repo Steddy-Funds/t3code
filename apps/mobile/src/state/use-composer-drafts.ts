@@ -35,10 +35,7 @@ import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import {
-  draftModelPickRunsOnThread,
-  type ProviderInstances,
-} from "@t3tools/shared/namedProviderInstance";
+import { draftModelPickMatchesThread } from "@t3tools/shared/model";
 
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
@@ -1779,9 +1776,6 @@ export function subscribeComposerDraftModelReconciliation(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, unknown>>;
   readonly pendingThreadIdsAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
-  readonly providerInstancesAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<ProviderInstances | null>;
 }): () => void {
   const draftsAtom = Atom.make(appAtomRegistry.get(composerDraftsAtom));
   const unsubscribeDrafts = appAtomRegistry.subscribe(composerDraftsAtom, (drafts) =>
@@ -1796,8 +1790,7 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const ref = parseScopedThreadKey(key);
       if (!ref || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      const instances = get(input.providerInstancesAtom(ref.environmentId));
-      if (!thread || !draftModelPickRunsOnThread(draft.modelSelection, thread.source, instances))
+      if (!thread || !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
         continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
@@ -1809,7 +1802,7 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickRunsOnThread(draft.modelSelection, authoritativeThread, instances)
+        draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection)
       ) {
         matches.push([key, draft]);
       }

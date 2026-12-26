@@ -144,8 +144,14 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
 
 const MAX_NOTE_ENTRIES = 10;
 
-/** Why background work stopped: a T3 server restart, or the provider process exiting under a live server. */
-export type BackgroundWorkLossCause = "server_restart" | "provider_exit";
+/** Why background work stopped: a T3 server restart, the provider process exiting under a live server, or a pause. */
+export type BackgroundWorkLossCause = "server_restart" | "provider_exit" | "pause";
+
+const lossInWords: Record<BackgroundWorkLossCause, string> = {
+  server_restart: "the T3 server restarted",
+  provider_exit: "the agent runtime process exited",
+  pause: "this thread was paused",
+};
 
 /** Bounds entries and labels to protect the context budget. */
 export function restartCancelledBackgroundWorkNote(
@@ -166,7 +172,7 @@ export function restartCancelledBackgroundWorkNote(
   };
   return [
     ...said(
-      `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+      `Note: ${lossInWords[cause]}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
       work.filter(({ moved }) => !moved),
     ),
     ...said(
@@ -692,8 +698,14 @@ export function delegatedDeliveryStartRetry(
 }
 
 export const continuedRunId = (
-  run: Pick<OrchestrationV2Run, "restartContinuationOfRunId" | "usageLimitContinuationOfRunId">,
-) => run.restartContinuationOfRunId ?? run.usageLimitContinuationOfRunId;
+  run: Pick<
+    OrchestrationV2Run,
+    "restartContinuationOfRunId" | "usageLimitContinuationOfRunId" | "pauseContinuationOfRunId"
+  >,
+) =>
+  run.restartContinuationOfRunId ??
+  run.usageLimitContinuationOfRunId ??
+  run.pauseContinuationOfRunId;
 
 export function latestRestartContinuation(
   runs: ReadonlyArray<OrchestrationV2Run>,

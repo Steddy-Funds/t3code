@@ -15,7 +15,7 @@ export const runsCommands = (
   providerThread: OrchestrationV2ProviderThread,
 ) => runtime.hasLiveCommands?.(providerThread) ?? Effect.succeed(false);
 
-export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(function* (
+const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(function* (
   sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"],
   session: OrchestrationV2ProviderSession,
   providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>,

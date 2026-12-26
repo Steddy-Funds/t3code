@@ -43,6 +43,7 @@ import {
   type SignedStatement,
   type ThreadGroup,
   ThreadId,
+  type ReaderClock,
   type ThreadQuickActions,
   type ThreadToolOverrides,
   type ThreadEnvMode,
@@ -259,6 +260,7 @@ export interface QuickActionClickInput extends QuickActionReading {
   readonly offer: ThreadQuickActions;
   readonly actionId: string;
   readonly typed: string;
+  readonly clock?: ReaderClock;
 }
 
 export class QuickActionStaleError extends Schema.TaggedError<QuickActionStaleError>()(

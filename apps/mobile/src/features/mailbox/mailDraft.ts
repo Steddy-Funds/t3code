@@ -54,7 +54,7 @@ export const saveMailDraft = (ref: MailRef): Promise<void> => store.saveMailDraf
 
 export const flushAllMailDrafts = (): void => store.flushAllMailDrafts();
 
-export const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): void =>
+export const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): boolean =>
   store.changeMailDraft(ref, change);
 
 export const resumeMailDraft = (ref: MailRef): void => store.resumeMailDraft(ref);

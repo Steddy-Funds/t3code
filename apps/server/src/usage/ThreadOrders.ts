@@ -194,6 +194,7 @@ const readOrders = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   threadIds: ReadonlyArray<ThreadId>,
   from?: OrderSenders,
+  timesOnly = false,
 ) {
   if (threadIds.length === 0 || from?.threadIds.length === 0) return [];
   const isFromHere = from === undefined || from.environmentId === null;
@@ -232,7 +233,7 @@ const readOrders = Effect.fnUntraced(function* (
     const runs = orderOf(row);
     if (row.run_id !== null) openerOf.set(RunId.make(row.run_id), runs);
   }
-  if (openerOf.size > 0) {
+  if (openerOf.size > 0 && !timesOnly) {
     const continued = new Map(
       (yield* continuedRuns(sql, [
         ...new Set([...orders.values()].map((one) => one.threadId)),
@@ -293,6 +294,10 @@ export class ThreadOrders extends Context.Service<
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly from: OrderSenders;
     }) => Effect.Effect<ReadonlyArray<ThreadOrder>, SqlError | Schema.SchemaError>;
+    readonly timesOf: (input: {
+      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly from: OrderSenders;
+    }) => Effect.Effect<ReadonlyArray<Omit<ThreadOrder, "runIds">>, SqlError | Schema.SchemaError>;
     readonly turnsOf: (
       runIds: ReadonlyArray<RunId>,
     ) => Effect.Effect<ReadonlyMap<RunId, ReadonlyArray<string>>, SqlError>;
@@ -480,6 +485,9 @@ const make = Effect.gen(function* () {
     placesOf,
     read: Effect.fn("ThreadOrders.read")(function* ({ threadIds, from }) {
       return yield* readOrders(sql, threadIds, from);
+    }, NodeSqliteClient.readOnly),
+    timesOf: Effect.fn("ThreadOrders.timesOf")(function* ({ threadIds, from }) {
+      return yield* readOrders(sql, threadIds, from, true);
     }, NodeSqliteClient.readOnly),
     turnsOf,
     managersOf,

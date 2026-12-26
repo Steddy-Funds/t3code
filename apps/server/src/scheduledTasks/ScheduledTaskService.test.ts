@@ -6,7 +6,6 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ScheduledTaskError,
@@ -1713,55 +1712,4 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
-);
-
-it.effect("a user's own task keeps its instance when that names another for its children", () =>
-  Effect.gen(function* () {
-    const driver = ProviderDriverKind.make("claudeAgent");
-    const mine = ProviderInstanceId.make("claudeAgent_mine");
-    const swarm = ProviderInstanceId.make("claudeAgent");
-    const modelSelection = { instanceId: mine, model: "claude-opus" };
-    const launched = yield* Ref.make<ReadonlyArray<unknown>>([]);
-    const layer = makeScheduledTaskServiceLayer({
-      sql: yield* SqlClient.SqlClient,
-      scheduler: { register: () => Effect.void },
-      settings: {
-        defaultModelSelection: modelSelection,
-        providerInstances: {
-          [mine]: { driver, enabled: true, childrenInstanceId: swarm },
-          [swarm]: { driver, enabled: true },
-        },
-      },
-      decorateLaunch: (real) => ({
-        ...real,
-        launch: (input) =>
-          Ref.update(launched, (all) => [...all, input.modelSelection]).pipe(
-            Effect.as(makeStubLaunchResult(ThreadId.make("thread:own-instance"), input)),
-          ),
-      }),
-      decorateManagedFolders: (real) => ({
-        ...real,
-        isScratchProject: () => Effect.succeed(false),
-      }),
-    });
-    yield* Effect.gen(function* () {
-      const service = yield* ScheduledTaskService.ScheduledTaskService;
-      const { task } = yield* service.upsert({
-        id: ScheduledTaskId.make("task:own-instance"),
-        title: "Nightly check",
-        prompt: "Check the repositories.",
-        enabled: true,
-        schedule: { type: "interval", everyMs: 60_000 },
-        projectId: ProjectId.make("project:own-instance"),
-        workspaceStrategy: { type: "root" },
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* service.runNow({ id: task.id });
-      assert.deepEqual(yield* Ref.get(launched), [modelSelection]);
-    }).pipe(Effect.provide(layer));
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

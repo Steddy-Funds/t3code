@@ -126,6 +126,7 @@ export const layer = Layer.effect(
     return yield* rememberingLast((asks) =>
       usage
         .readTrees({
+          costOnly: true,
           threads: asks.map(({ threadId, since }) => ({
             threadId,
             ...(since !== null && { since: DateTime.formatIso(since) }),

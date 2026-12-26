@@ -389,6 +389,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
         orders: {
           placesOf: () => Effect.succeed([]),
           read: () => Effect.succeed([]),
+          timesOf: () => Effect.succeed([]),
           turnsOf: () => Effect.succeed(new Map()),
           managersOf: () => Effect.succeed(new Map()),
         },

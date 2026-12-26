@@ -16739,41 +16739,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " est désactivé, les agents ne peuvent donc pas en lancer d’autres ici."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " n’existe plus, vos messages restent donc sur ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " n’existe plus, les agents ne peuvent donc pas en lancer d’autres ici."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " ne propose pas ",
-    ["models"],
-    ". Les messages avec un modèle non proposé restent sur ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Les agents lancés ici s’exécutent sur",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " n’est pas installé ou connecté, vos messages restent donc sur ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " est désactivé, vos messages restent donc sur ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "Impossible d’installer t3",
   "53d25c6a8148e181": "Impossible de supprimer t3",
   "c5e4d388ae5d901d": "Impossible d’ajouter t3 au PATH",
@@ -18451,7 +18416,6 @@
       "c": "En savoir plus"
     }
   ],
-  "e2f95efd342f60f1": "Vos messages ici s’exécutent sur",
   "b98758fde5f1896b": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que T3 Code est ouvert.",
   "8f3543ce0f2efc8f": "Les notifications nécessitent un navigateur compatible via HTTPS, ou l’app de bureau. Le son seul reste disponible.",
   "ef17f1556922239b": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",

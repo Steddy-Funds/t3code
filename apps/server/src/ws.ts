@@ -3315,6 +3315,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.thread_id": input.threadId,
           }).pipe(
+            Effect.andThen(input.typed.trim() === "" ? Effect.void : device.typedOn),
             Effect.andThen(
               startup.enqueueCommand(
                 sendQuickAction(input, {

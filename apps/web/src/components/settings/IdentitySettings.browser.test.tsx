@@ -3,9 +3,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import { PinKeysDialog } from "./IdentityDialogs";
-import { RemovalStatus, MissingPersonMachines, SignedOnlySwitch } from "./IdentitySettings";
+import {
+  IdentitySettingsView,
+  RemovalStatus,
+  MissingPersonMachines,
+  SignedOnlySwitch,
+} from "./IdentitySettings";
 import { classifySignedOnlyLock } from "./IdentitySettings.logic";
 
 const studio = EnvironmentId.make("studio");
@@ -205,5 +210,65 @@ describe("Identity settings", () => {
     expect(retry).toHaveBeenCalledOnce();
     expect(pin).not.toHaveBeenCalled();
     await screen.unmount();
+  });
+  it("keeps the local key and offers retry when Touch ID is cancelled", async () => {
+    const key = {
+      fingerprint,
+      keyId: fingerprint.slice(-16),
+      person: "Maya Chen",
+      github: "maya-chen-dev",
+      publicKey: "public",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      isDefault: true,
+      projectIds: [],
+    };
+    const deleteKey = vi.fn();
+    using _desktop = stubGlobal("desktopBridge", {
+      identity: {
+        getKeysState: async () => ({
+          supported: true,
+          keys: [key],
+          defaultFingerprint: fingerprint,
+          projectKeyOverrides: {},
+        }),
+        getLocalRoster: async () => ({
+          ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+          keys: [
+            {
+              ...key,
+              github: [key.github],
+              role: "person",
+              pinnedAt: key.createdAt,
+              manuallyPinned: true,
+            },
+          ],
+        }),
+        signRosterEntry: async () => ({
+          is: "failed",
+          message: "Touch ID authorization was cancelled or denied.",
+        }),
+        deleteKey,
+      },
+    });
+    await using screen = await render(
+      <IdentitySettingsView
+        environments={[]}
+        projects={[]}
+        accessWritableIds={new Set()}
+        settingsWritableIds={new Set()}
+        operateWritableIds={new Set()}
+        capableConnectedEnvironments={[]}
+        rosterResults={[]}
+      />,
+    );
+    const remove = screen.getByRole("button", { name: "Remove key for maya-chen-dev" });
+    await remove.click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Remove key" }).click();
+    await expect.element(dialog.getByRole("status")).toHaveTextContent("Key kept on this Mac.");
+    await expect.element(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(deleteKey).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(remove).toBeVisible();
   });
 });

@@ -1,4 +1,4 @@
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryContext } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
@@ -46,6 +46,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { RpcSchema } from "effect/rpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -53,7 +54,6 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
 import {
   base64UrlToBytes,
@@ -507,9 +507,9 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
 
   const layer = Layer.mergeAll(
     Runtime.layer,
-    ConnectionStorage.layer,
+    cacheLayer,
     sessionsLayer,
-    EnvironmentServers.layer().pipe(
+    EnvironmentServers.layer({}).pipe(
       Layer.provide(Layer.mergeAll(registryLayer, cacheLayer, sessionsLayer)),
     ),
     shellsLayer,
@@ -559,12 +559,15 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
   };
 }
 
-function renderMailboxSettings(
+async function renderMailboxSettings(
   harness: ReturnType<typeof createSettingsHarness>,
   pushEnv?: MailPushEnvironment,
 ) {
-  return render(
-    <RegistryProvider initialValues={[[connectionAtomRuntime.layer, harness.layer as never]]}>
+  const registry = AtomRegistry.make({
+    initialValues: [Atom.initialValue(connectionAtomRuntime.layer, harness.layer as never)],
+  });
+  const screen = await render(
+    <RegistryContext.Provider value={registry}>
       <TooltipProvider>
         <ToastProvider>
           <AnchoredToastProvider>
@@ -572,8 +575,15 @@ function renderMailboxSettings(
           </AnchoredToastProvider>
         </ToastProvider>
       </TooltipProvider>
-    </RegistryProvider>,
+    </RegistryContext.Provider>,
   );
+  return {
+    ...screen,
+    async [Symbol.asyncDispose]() {
+      await screen[Symbol.asyncDispose]();
+      registry.dispose();
+    },
+  };
 }
 
 describe("MailboxSettings Screened by", () => {

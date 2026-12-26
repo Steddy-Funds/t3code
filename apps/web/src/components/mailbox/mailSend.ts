@@ -1,6 +1,7 @@
 import type { Marked } from "@t3tools/client-runtime/errors";
 import { errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
+import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
   isAtomCommandOutcomeUnknown,
@@ -8,6 +9,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_CHARS,
   MAIL_REPLY_MAX_COMMENTS,
@@ -22,7 +24,9 @@ import {
   type MailSurface,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { create } from "zustand";
 
@@ -37,39 +41,165 @@ import { withMarkedCopies } from "./markedMailCopies";
 
 export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 
-export interface HeldMail extends MailRef {
-  readonly messageId: MailMessageId | null;
-  readonly reply: MailReply | null;
-  readonly undoUntil: number;
-}
+export type HeldMail =
+  | (MailRef & {
+      readonly kind: "reply";
+      readonly messageId: MailMessageId;
+      readonly reply: MailReply;
+      readonly undoUntil: number;
+    })
+  | (MailRef & {
+      readonly kind: "done";
+      readonly messageId: null;
+      readonly reply: null;
+      readonly undoUntil: number;
+    })
+  | (MailRef & {
+      readonly kind: "delay";
+      readonly until: string;
+      readonly previousUntil: string | null;
+      readonly undoUntil: number;
+    });
+
+export type UndoableMail =
+  | Omit<Extract<HeldMail, { kind: "reply" }>, "undoUntil">
+  | Omit<Extract<HeldMail, { kind: "done" }>, "undoUntil">
+  | Omit<Extract<HeldMail, { kind: "delay" }>, "undoUntil">;
+
+const DELAY_UNDO_MS = 10_000;
 
 const useHeldMails = create<{ readonly held: ReadonlyArray<HeldMail> }>(() => ({ held: [] }));
+const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
+const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
+const delayWatchers = new Map<EnvironmentId, () => void>();
 
-export const useNewestHeldMail = (): HeldMail | null =>
-  useHeldMails(({ held }) => held.at(-1) ?? null);
+export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
+  useHeldMails(
+    ({ held }) =>
+      held.findLast(
+        (entry) =>
+          !(entry.kind === "delay" && entry.previousUntil === null && entry.mailId === openMailId),
+      ) ?? null,
+  );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useHeldMails((state) => state.held);
   return new Set(held.map(({ mailId }) => mailId));
 };
 
-function hold(mail: Omit<HeldMail, "undoUntil">, { now, undoUntil }: MailHeldResult) {
-  const left = Date.parse(undoUntil) - Date.parse(now);
-  if (left <= 0) return;
-  const held = { ...mail, undoUntil: Date.now() + left };
-  useHeldMails.setState(({ held: before }) => ({ held: [...before, held] }));
-  setTimeout(() => letGo(held), left);
+export const getHeldMailIds = (): ReadonlySet<string> =>
+  new Set(useHeldMails.getState().held.map(({ mailId }) => mailId));
+
+function dropHeld(predicate: (entry: HeldMail) => boolean) {
+  let droppedDelay = false;
+  useHeldMails.setState(({ held }) => {
+    const kept: Array<HeldMail> = [];
+    for (const entry of held) {
+      if (predicate(entry)) {
+        if (entry.kind === "delay") droppedDelay = true;
+        const timer = holdTimers.get(entry);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          holdTimers.delete(entry);
+        }
+      } else {
+        kept.push(entry);
+      }
+    }
+    return kept.length === held.length ? { held } : { held: kept };
+  });
+  if (droppedDelay) syncDelayWatchers();
 }
 
-const letGo = (gone: Pick<HeldMail, "environmentId" | "mailId" | "messageId">) =>
-  useHeldMails.setState(({ held }) => ({
-    held: held.filter(
-      (each) =>
-        each.environmentId !== gone.environmentId ||
-        each.mailId !== gone.mailId ||
-        each.messageId !== gone.messageId,
-    ),
-  }));
+export const clearHeldMails = () => dropHeld(() => true);
+
+function reconcileHeldDelays(environmentId: EnvironmentId, view: MailboxView | null) {
+  if (view === null) return;
+  const nowMs = Date.parse(view.now);
+  dropHeld((entry) => {
+    if (entry.kind !== "delay" || entry.environmentId !== environmentId) return false;
+    const current = view.mails.find(({ id }) => id === entry.mailId);
+    if (current === undefined) return true;
+    if (current.status.state === "delayed") {
+      const track = delayTracks.get(entry);
+      if (track !== undefined) track.seenDelayed = true;
+      return false;
+    }
+    if (current.status.state !== "open") return true;
+    if (delayTracks.get(entry)?.seenDelayed) return true;
+    const untilMs = Date.parse(entry.until);
+    if (Number.isNaN(untilMs)) return true;
+    if (!Number.isNaN(nowMs) && nowMs >= untilMs) return true;
+    const queuedMs = current.queuedAt === undefined ? Number.NaN : Date.parse(current.queuedAt);
+    return !Number.isNaN(queuedMs) && queuedMs >= untilMs;
+  });
+}
+
+function syncDelayWatchers() {
+  const active = new Set<EnvironmentId>();
+  for (const entry of useHeldMails.getState().held) {
+    if (entry.kind === "delay") active.add(entry.environmentId);
+  }
+  for (const [environmentId, unsubscribe] of delayWatchers) {
+    if (!active.has(environmentId)) {
+      unsubscribe();
+      delayWatchers.delete(environmentId);
+    }
+  }
+  for (const environmentId of active) {
+    const atom = mailboxEnvironment.mailbox(environmentId);
+    if (!delayWatchers.has(environmentId)) {
+      const unsubscribe = appAtomRegistry.subscribe(atom, (result) =>
+        reconcileHeldDelays(environmentId, Option.getOrNull(AsyncResult.value(result))),
+      );
+      delayWatchers.set(environmentId, unsubscribe);
+    }
+    reconcileHeldDelays(
+      environmentId,
+      Option.getOrNull(AsyncResult.value(appAtomRegistry.get(atom))),
+    );
+  }
+}
+
+const clearHeldDelay = ({ environmentId, mailId }: MailRef) =>
+  dropHeld(
+    (entry) =>
+      entry.kind === "delay" && entry.environmentId === environmentId && entry.mailId === mailId,
+  );
+
+function keepHeld(held: HeldMail, durationMs: number) {
+  if (durationMs <= 0) return;
+  useHeldMails.setState(({ held: before }) => ({ held: [...before, held] }));
+  holdTimers.set(
+    held,
+    setTimeout(() => dropHeld((entry) => entry === held), durationMs),
+  );
+  if (held.kind === "delay") syncDelayWatchers();
+}
+
+function hold(
+  mail:
+    | Omit<Extract<HeldMail, { kind: "reply" }>, "undoUntil">
+    | Omit<Extract<HeldMail, { kind: "done" }>, "undoUntil">,
+  { now, undoUntil }: MailHeldResult,
+) {
+  clearHeldDelay(mail);
+  const left = Date.parse(undoUntil) - Date.parse(now);
+  keepHeld({ ...mail, undoUntil: Date.now() + left }, left);
+}
+
+const letGo = (gone: UndoableMail) =>
+  dropHeld((each) => {
+    if (each.environmentId !== gone.environmentId || each.mailId !== gone.mailId) return false;
+    if (gone.kind === "delay") {
+      return (
+        each.kind === "delay" &&
+        each.until === gone.until &&
+        each.previousUntil === gone.previousUntil
+      );
+    }
+    return each.kind === gone.kind && each.messageId === gone.messageId;
+  });
 
 const useSentHere = create<{ readonly ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
 
@@ -109,13 +239,22 @@ export type MailSendResult =
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
   | { readonly state: "refused"; readonly why: Marked };
 
-async function oneAtATime(
-  ref: MailRef,
-  send: () => Promise<MailSendResult>,
-): Promise<MailSendResult> {
+export type MailDelayResult =
+  | { readonly state: "delayed" }
+  | { readonly state: "sending" }
+  | { readonly state: "unclear" }
+  | { readonly state: "refused"; readonly why: Marked };
+
+export type MailUndoResult =
+  | { readonly state: "undone" }
+  | { readonly state: "busy" }
+  | { readonly state: "unclear" }
+  | { readonly state: "refused"; readonly why: Marked };
+
+async function oneAtATime<T>(ref: MailRef, busy: T, send: () => Promise<T>): Promise<T> {
   const key = mailKey(ref);
   const { mails } = useSendingMails.getState();
-  if (isMailSending(ref)) return { state: "sending" };
+  if (isMailSending(ref)) return busy;
   useSendingMails.setState({ mails: new Set([...mails, key]) });
   try {
     return await send();
@@ -171,7 +310,7 @@ export const sendMailReply = (
   lastSeen: number,
   typed: MailReply,
 ): Promise<MailSendResult> =>
-  oneAtATime(ref, async () => {
+  oneAtATime<MailSendResult>(ref, { state: "sending" }, async () => {
     const key = mailKey(ref);
     const settle = (message: OneMail, result: PostResult): MailSendResult => {
       if (result.state === "unclear") return result;
@@ -179,7 +318,7 @@ export const sendMailReply = (
       unclearSends.write(key, null);
       if (result.state !== "taken") return result;
       clearSentMailDraft(ref, mail);
-      hold({ ...ref, messageId: message.messageId, reply: typed }, result.held);
+      hold({ ...ref, kind: "reply", messageId: message.messageId, reply: typed }, result.held);
       return { state: "sent" };
     };
 
@@ -217,7 +356,7 @@ export const sendMailReply = (
 export const doneId = (mailId: MailId, lastSeen: number): string => `${mailId}@${lastSeen}`;
 
 export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
-  oneAtATime(ref, async () => {
+  oneAtATime<MailSendResult>(ref, { state: "sending" }, async () => {
     const { environmentId, mailId } = ref;
     sendsHere(doneId(mailId, lastSeen));
     const result = await runAtomCommand(
@@ -228,28 +367,93 @@ export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResu
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear", what: "done" };
     if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
-    hold({ ...ref, messageId: null, reply: null }, result.value);
+    hold({ ...ref, kind: "done", messageId: null, reply: null }, result.value);
     return { state: "sent" };
   });
 
-export async function undoMail({
-  environmentId,
-  mailId,
-  messageId,
-  reply,
-}: Omit<HeldMail, "undoUntil">): Promise<Marked | null> {
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    mailboxEnvironment.undo,
-    { environmentId, input: { mails: [{ mailId, messageId }] } },
-    { reportFailure: false },
-  );
-  if (result._tag === "Failure") return mailProblem(squashAtomCommandFailure(result));
-  letGo({ environmentId, mailId, messageId });
-  if (messageId !== null && reply !== null) {
-    putBackUndoneMail({ environmentId, mailId }, { messageId, reply });
-  }
-  return null;
+export const delayMail = (
+  ref: MailRef,
+  until: string | null,
+  previousUntil: string | null = null,
+): Promise<MailDelayResult> =>
+  oneAtATime<MailDelayResult>(ref, { state: "sending" }, async () => {
+    const { environmentId, mailId } = ref;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.delay,
+      { environmentId, input: { mailIds: [mailId], until } },
+      { reportFailure: false },
+    );
+    if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
+    if (result._tag === "Failure") {
+      return { state: "refused", why: mailProblem(squashAtomCommandFailure(result)) };
+    }
+    clearHeldDelay(ref);
+    if (until !== null) {
+      const remainingMs = Math.min(DELAY_UNDO_MS, Date.parse(until) - Date.now());
+      if (remainingMs > 0) {
+        const entry: Extract<HeldMail, { kind: "delay" }> = {
+          ...ref,
+          kind: "delay",
+          until,
+          previousUntil,
+          undoUntil: Date.now() + remainingMs,
+        };
+        delayTracks.set(entry, { seenDelayed: false });
+        keepHeld(entry, remainingMs);
+      }
+    }
+    return { state: "delayed" };
+  });
+
+const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
+  "MailNotFoundError",
+  "MailAlreadyClosedError",
+  "MailNotYourTurnError",
+  "MailUndoTooLateError",
+  "MailboxNotAvailableError",
+]);
+
+export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
+  return oneAtATime<MailUndoResult>(held, { state: "busy" }, async () => {
+    if (held.kind === "delay") {
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.delay,
+        {
+          environmentId: held.environmentId,
+          input: { mailIds: [held.mailId], until: held.previousUntil },
+        },
+        { reportFailure: false },
+      );
+      if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
+      if (result._tag === "Failure") {
+        const error = squashAtomCommandFailure(result);
+        if (TERMINAL_UNDO_ERRORS.has(tagOf(error))) letGo(held);
+        return { state: "refused", why: mailProblem(error) };
+      }
+      letGo(held);
+      return { state: "undone" };
+    }
+    const { environmentId, mailId, messageId, reply } = held;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.undo,
+      { environmentId, input: { mails: [{ mailId, messageId }] } },
+      { reportFailure: false },
+    );
+    if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      if (TERMINAL_UNDO_ERRORS.has(tagOf(error))) letGo(held);
+      return { state: "refused", why: mailProblem(error) };
+    }
+    letGo(held);
+    if (messageId !== null && reply !== null) {
+      putBackUndoneMail({ environmentId, mailId }, { messageId, reply });
+    }
+    return { state: "undone" };
+  });
 }
 
 const tagOf = (error: unknown): string | null =>
@@ -280,6 +484,7 @@ const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailUndoTooLateError: msg("It's too late to undo this."),
   MailUndoNotNewestError: msg("You wrote again after this. Undo the newer message first."),
   MailboxUnreachableError: msg("The mailbox machine can't be reached."),
+  MailboxNotAvailableError: msg("This mailbox machine needs a newer T3 Code for that."),
 };
 
 function mailProblem(error: unknown): Marked {

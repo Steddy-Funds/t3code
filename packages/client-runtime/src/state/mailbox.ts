@@ -96,8 +96,20 @@ export function mailThreads({
 
 const mailQueueTime = ({ queuedAt, sentAt }: MailSummary): string => queuedAt ?? sentAt;
 
-export const mailRowTime = (mail: MailSummary): string =>
-  mail.status.state === "closed" ? mail.status.closedAt : mailQueueTime(mail);
+const compareInstants = (left: string, right: string): number => {
+  const leftMs = Date.parse(left);
+  const rightMs = Date.parse(right);
+  if (!Number.isNaN(leftMs) && !Number.isNaN(rightMs) && leftMs !== rightMs) {
+    return leftMs - rightMs;
+  }
+  return left.localeCompare(right);
+};
+
+export const mailRowTime = (mail: MailSummary): string => {
+  if (mail.status.state === "closed") return mail.status.closedAt;
+  if (mail.status.state === "delayed") return mail.status.until;
+  return mailQueueTime(mail);
+};
 
 export interface ClosedMailList {
   readonly mails: ReadonlyArray<MailSummary>;
@@ -124,7 +136,27 @@ export function mergeClosedMailPages(pages: ReadonlyArray<MailClosedPage>): Clos
   };
 }
 
-export const isMailWaiting = ({ status }: MailSummary): boolean =>
+export type DelayedMailSummary = MailSummary & {
+  readonly status: Extract<MailSummary["status"], { readonly state: "delayed" }>;
+};
+
+export const isMailDelayed = (mail: MailSummary): mail is DelayedMailSummary =>
+  mail.status.state === "delayed";
+
+export const mailDelayed = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<DelayedMailSummary> =>
+  mails
+    .filter(isMailDelayed)
+    .sort(
+      (left, right) =>
+        compareInstants(left.status.until, right.status.until) ||
+        mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
+        left.id.localeCompare(right.id),
+    );
+
+export const mailDelayedCount = (mails: ReadonlyArray<MailSummary>): number =>
+  mails.reduce((count, mail) => count + (isMailDelayed(mail) ? 1 : 0), 0);
+
+export const isMailWaiting = ({ status }: Pick<MailSummary, "status">): boolean =>
   status.state === "open" || status.state === "incoming";
 
 export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
@@ -268,6 +300,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
     saveDraft: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:save-draft",
       tag: WS_METHODS.mailboxSaveDraft,
+    }),
+    delay: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:delay",
+      tag: WS_METHODS.mailboxDelay,
     }),
     addFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:add-file",

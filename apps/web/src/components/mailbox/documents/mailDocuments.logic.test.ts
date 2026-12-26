@@ -1,10 +1,18 @@
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { MailComment, MailDocument, MailFileView, MailMessageView } from "@t3tools/contracts";
+import {
+  MAIL_DOCUMENT_MAX_BYTES,
+  type MailComment,
+  type MailDocument,
+  type MailFileView,
+  type MailMessageView,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   adjacentMailDocuments,
+  headingSlug,
   highestDocumentCommentOffset,
+  isDisplayableMailDocument,
   mailDocumentCommentCounts,
   mailDocumentFile,
   mailDocumentsOf,
@@ -13,12 +21,12 @@ import {
   withoutDocumentFiles,
 } from "./mailDocuments.logic";
 
-const fileView = (name: string, mimeType = "text/markdown"): MailFileView =>
+const fileView = (name: string, mimeType = "text/markdown", bytes = 120): MailFileView =>
   ({
     sha256: "a".repeat(64),
     name,
     mimeType,
-    bytes: 120,
+    bytes,
     state: "here",
   }) as unknown as MailFileView;
 
@@ -187,6 +195,49 @@ describe("mailDocuments.logic", () => {
     expect(split.truncated).toBe(true);
     expect(split.shown.length).toBe(50);
     expect([...split.shown]).toHaveLength(25);
+  });
+
+  it("excludes non-Markdown and oversized files from documents and keeps them in mail files", () => {
+    const message = agentMessage({
+      files: [
+        fileView("plan.markdown"),
+        fileView("exact.md", "text/markdown", MAIL_DOCUMENT_MAX_BYTES),
+        fileView("huge.md", "text/markdown", MAIL_DOCUMENT_MAX_BYTES + 1),
+        fileView("report.pdf", "application/pdf"),
+        fileView("shot.png", "image/png"),
+      ],
+      documents: [
+        { title: "Plan", file: "plan.markdown" },
+        { title: "Exact", file: "exact.md" },
+        { title: "Huge", file: "huge.md" },
+        { title: "Report", file: "report.pdf" },
+        { title: "Shot", file: "shot.png" },
+      ],
+    });
+
+    expect(mailDocumentsOf(message).map(({ file }) => file)).toEqual(["plan.markdown", "exact.md"]);
+    expect(withoutDocumentFiles(message).files.map(({ name }) => name)).toEqual([
+      "huge.md",
+      "report.pdf",
+      "shot.png",
+    ]);
+    expect(
+      isDisplayableMailDocument(
+        { title: "Report", file: "report.pdf" },
+        fileView("report.pdf", "application/pdf"),
+      ),
+    ).toBe(false);
+    expect(
+      isDisplayableMailDocument(
+        { title: "Huge", file: "huge.md" },
+        fileView("huge.md", "text/markdown", MAIL_DOCUMENT_MAX_BYTES + 1),
+      ),
+    ).toBe(false);
+  });
+
+  it("slugifies headings for fragment matching", () => {
+    expect(headingSlug("2. Phase 2: Risks & Rollback")).toBe("2-phase-2-risks-rollback");
+    expect(headingSlug("  Dual-Write Rollout  ")).toBe("dual-write-rollout");
   });
 
   it("never requires more than title and file on MailDocument", () => {

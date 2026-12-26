@@ -123,7 +123,17 @@ export interface MailTextCommentsContextValue {
   ) => void;
   readonly openComment: (commentId: string) => void;
   readonly selectedDocuments: ReadonlyMap<number, string>;
-  readonly selectDocument: (seq: number, file: string) => void;
+  readonly documentScrollRequest: {
+    readonly seq: number;
+    readonly file: string;
+    readonly hash: string | null;
+    readonly nonce: number;
+  } | null;
+  readonly selectDocument: (
+    seq: number,
+    file: string,
+    options?: { readonly scroll?: boolean | undefined; readonly hash?: string | null | undefined },
+  ) => void;
   readonly closeComposer: (restoreFocus?: boolean) => void;
   readonly registerSource: (key: string, element: HTMLElement | null) => void;
 }
@@ -189,10 +199,36 @@ function formatAnchorLabel(
   return preferHeading && on.heading?.trim() ? on.heading : parsed.label;
 }
 
-export function useMailTextCommentLabel(comment: MailComment): string | null {
+function documentTitleForComment(
+  messages: ReadonlyArray<MailMessageView>,
+  comment: MailTextComment,
+): string | null {
+  const file = comment.on.file;
+  if (file === null) return null;
+  const message = messages.find((entry) => entry.by === "agent" && entry.seq === comment.seq);
+  if (message?.by !== "agent") return null;
+  return (
+    message.documents?.find((document) => document.file === file)?.title ??
+    Object.values(message.cards ?? {}).find(
+      ({ full }) => full.preset === "document" && full.file === file,
+    )?.title ??
+    null
+  );
+}
+
+export function useMailTextCommentLabel(
+  comment: MailComment,
+  fallbackMessages?: ReadonlyArray<MailMessageView>,
+): string | null {
+  const ctx = use(MailTextCommentsContext);
   const gt = useGT();
   if (!isMailTextComment(comment)) return null;
-  return formatAnchorLabel(gt, comment.on, true);
+  const base = formatAnchorLabel(gt, comment.on, true);
+  const messages = ctx?.messages ?? fallbackMessages;
+  const docTitle = messages ? documentTitleForComment(messages, comment) : null;
+  if (!docTitle) return base;
+  if (!base || base.trim() === docTitle.trim()) return docTitle;
+  return `${docTitle} · ${base}`;
 }
 
 export function useMailTextCommentsSettlement(): {
@@ -245,11 +281,29 @@ export function MailTextCommentsProvider({
   const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(
     new Map(),
   );
+  const [documentScrollRequest, setDocumentScrollRequest] =
+    useState<MailTextCommentsContextValue["documentScrollRequest"]>(null);
+  const scrollNonceRef = useRef(0);
   const pendingJump = useRef<{ key: string; id: string } | null>(null);
 
-  const selectDocument = (seq: number, file: string) => {
+  const selectDocument = (
+    seq: number,
+    file: string,
+    options?: { readonly scroll?: boolean | undefined; readonly hash?: string | null | undefined },
+  ) => {
     pendingJump.current = null;
     setSelectedDocuments((current) => new Map(current).set(seq, file));
+    if (options?.scroll || options?.hash) {
+      scrollNonceRef.current += 1;
+      setDocumentScrollRequest({
+        seq,
+        file,
+        hash: options.hash ?? null,
+        nonce: scrollNonceRef.current,
+      });
+    } else {
+      setDocumentScrollRequest((current) => (current?.seq === seq ? null : current));
+    }
   };
 
   const closeComposer = (restoreFocus = true) => {
@@ -400,6 +454,7 @@ export function MailTextCommentsProvider({
     openEdit,
     openComment,
     selectedDocuments,
+    documentScrollRequest,
     selectDocument,
     closeComposer,
     registerSource: (key, element) => {

@@ -28,8 +28,10 @@ export function MailText({
           text={linked.text}
           cwd={undefined}
           environmentId={environmentId}
-          renderContextReference={mailFileRenderer(message, (file) =>
-            selectDocument(message.seq, file),
+          renderContextReference={mailFileRenderer(
+            message,
+            (file, hash) => selectDocument(message.seq, file, { scroll: true, hash }),
+            linked.hashes,
           )}
         />
       </MailCommentableText>

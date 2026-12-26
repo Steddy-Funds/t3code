@@ -1,6 +1,15 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import { EnvironmentId, MailFile, MailId, MailMessageId, type MailReply } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MAIL_DOCUMENT_MAX_BYTES,
+  type MailComment,
+  MailFile,
+  MailId,
+  MailMessageId,
+  type MailMessageView,
+  type MailReply,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -16,6 +25,7 @@ import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "../MailTextComments";
 import { MailText } from "../MailText";
+import { SentMailComments } from "../SentMailComments";
 import { MailDocumentBody } from "./MailDocuments";
 import { VERY_LONG_DOCUMENT_CHARS } from "./mailDocuments.logic";
 
@@ -66,18 +76,36 @@ function Subject({
   mailId,
   message,
   later,
+  sentComments,
   fileName,
   onReply,
 }: {
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
   readonly later?: AgentMailMessage;
+  readonly sentComments?: ReadonlyArray<MailComment>;
   readonly fileName?: string;
   readonly onReply?: (reply: MailReply) => void;
 }) {
   const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const messages = later ? [message, later] : [message];
+  const agentMessages = later ? [message, later] : [message];
+  const messages: ReadonlyArray<MailMessageView> =
+    sentComments && sentComments.length > 0
+      ? [
+          ...agentMessages,
+          {
+            id: MailMessageId.make("3f2b8c1e-5d4a-4c6b-9e7f-000000000099"),
+            seq: agentMessages.length + 1,
+            at: "2026-12-25T20:10:00.000Z",
+            by: "user",
+            lastSeen: 1,
+            surface: "web",
+            reply: { text: "", answers: {}, comments: [...sentComments], files: [] },
+            delivery: { reached: "thread", at: "2026-12-25T20:10:01.000Z" },
+          },
+        ]
+      : agentMessages;
   const change = (update: (current: MailReply) => MailReply) => {
     setReply((current) => {
       const next = update(current);
@@ -114,11 +142,16 @@ function Subject({
                 fileName={fileName}
               />
             ) : (
-              messages.map((said) => (
+              agentMessages.map((said) => (
                 <MailText key={said.id} environmentId={environmentId} message={said} />
               ))
             )}
           </MailTextCommentViewport>
+          {sentComments && sentComments.length > 0 ? (
+            <div className="mt-4" data-test-sent-comments="">
+              <SentMailComments comments={sentComments} />
+            </div>
+          ) : null}
           <div className="mt-6">
             <MailCommentStrip />
           </div>
@@ -554,7 +587,7 @@ describe("MailDocuments", () => {
     await expect.element(screen.getByText("Stage by stage.")).toBeVisible();
     await screen
       .getByRole("button", {
-        name: "Row: Range by region Keep region routing out of Q1",
+        name: "Partitioning strategy · Row: Range by region Keep region routing out of Q1",
         exact: true,
       })
       .click();
@@ -687,6 +720,222 @@ describe("MailDocuments", () => {
     const contents = screen.getByRole("navigation", { name: "Contents" });
     await expect.element(contents.last().getByRole("img", { name: "1 comment" })).toBeVisible();
     await expect.element(contents.first().getByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("leaves non-Markdown and oversized files listed in documents among downloads without fetching them", async () => {
+    await page.viewport(1280, 800);
+    using _connection = mockConnection();
+    const hPlan = makeHash("8a");
+    const hPdf = makeHash("8b");
+    const hHuge = makeHash("8c");
+    const urls = new Map<string, string>([
+      [hPlan, "/__test-mail-docs/8/plan.md"],
+      [hPdf, "/__test-mail-docs/8/report.pdf"],
+      [hHuge, "/__test-mail-docs/8/huge.md"],
+    ]);
+    using _addresses = vi
+      .spyOn(assetEnvironment, "createUrl")
+      .mockImplementation(({ input: { resource } }) =>
+        Atom.make(
+          AsyncResult.success({
+            relativeUrl:
+              resource._tag === "mail-file" ? (urls.get(resource.sha256) ?? "/missing") : "/other",
+            expiresAt: 4_000_000_000_000,
+          }),
+        ),
+      );
+    const fetched: Array<string> = [];
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/__test-mail-docs/8/")) {
+        fetched.push(url);
+        return Promise.resolve(new Response("## Valid Plan\n\nReady to read.", { status: 200 }));
+      }
+      return realFetch(input, init);
+    });
+
+    const message = {
+      id: "m-invalid-docs",
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: "See attached files.",
+      documents: [
+        { title: "Valid plan", file: "plan.md" },
+        { title: "Report PDF", file: "report.pdf" },
+        { title: "Huge spec", file: "huge.md" },
+      ],
+      files: [
+        makeFile(hPlan, "plan.md"),
+        makeFile(hPdf, "report.pdf", { mimeType: "application/pdf" }),
+        makeFile(hHuge, "huge.md", { bytes: MAIL_DOCUMENT_MAX_BYTES + 1 }),
+      ],
+    } as unknown as AgentMailMessage;
+
+    await using screen = await render(<Subject mailId={makeMailId("8")} message={message} />);
+    await expect.element(screen.getByText("Ready to read.")).toBeVisible();
+    expect(fetched).toEqual([`${location.origin}/__test-mail-docs/8/plan.md`]);
+
+    const toc = screen.getByRole("navigation", { name: "Contents" });
+    expect(toc.element().textContent ?? "").toContain("Valid plan");
+    expect(toc.element().textContent ?? "").not.toContain("Report PDF");
+    expect(toc.element().textContent ?? "").not.toContain("Huge spec");
+    expect(document.body.textContent ?? "").toContain("report.pdf");
+    expect(document.body.textContent ?? "").toContain("huge.md");
+
+    await using direct = await render(
+      <Subject mailId={makeMailId("8")} message={message} fileName="report.pdf" />,
+    );
+    await expect.element(direct.getByText("report.pdf").first()).toBeVisible();
+    expect(fetched).toEqual([`${location.origin}/__test-mail-docs/8/plan.md`]);
+  });
+
+  it("resolves relative pictures and heading links, scrolls already-open documents, and names the document on waiting and sent comments", async () => {
+    await page.viewport(1280, 800);
+    using _connection = mockConnection();
+    const hPart = makeHash("9a");
+    const hRoll = makeHash("9b");
+    const hArch = makeHash("9c");
+    const urls = new Map<string, string>([
+      [hPart, "/__test-mail-docs/9/partitioning.md"],
+      [hRoll, "/__test-mail-docs/9/rollout.md"],
+      [
+        hArch,
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=",
+      ],
+    ]);
+    using _addresses = vi
+      .spyOn(assetEnvironment, "createUrl")
+      .mockImplementation(({ input: { resource } }) =>
+        Atom.make(
+          AsyncResult.success({
+            relativeUrl:
+              resource._tag === "mail-file" ? (urls.get(resource.sha256) ?? "/missing") : "/other",
+            expiresAt: 4_000_000_000_000,
+          }),
+        ),
+      );
+    const realFetch = globalThis.fetch;
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/__test-mail-docs/9/partitioning.md")) {
+        return Promise.resolve(
+          new Response(
+            "## Overview\n\n![Architecture](images/arch.png)\n\nSee [Phase 2](../rollout.md#phase-2).",
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.endsWith("/__test-mail-docs/9/rollout.md")) {
+        return Promise.resolve(
+          new Response(
+            "## Intro\n\nPrep work.\n\n## Phase 2\n\nCutover steps.\n\n## Risks\n\nWatch queue depth.\n\nBack to [Intro](#intro).",
+            { status: 200 },
+          ),
+        );
+      }
+      return realFetch(input, init);
+    });
+
+    const scrolled: Array<Element> = [];
+    using _scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      scrolled.push(this);
+    });
+
+    const message = {
+      id: "m-links",
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: "Start with [Partitioning strategy](partitioning.md).",
+      documents: [
+        { title: "Partitioning strategy", file: "partitioning.md" },
+        { title: "Rollout", file: "rollout.md" },
+      ],
+      files: [
+        makeFile(hPart, "partitioning.md"),
+        makeFile(hRoll, "rollout.md"),
+        makeFile(hArch, "arch.png", { mimeType: "image/png" }),
+      ],
+    } as unknown as AgentMailMessage;
+
+    const sentComments: ReadonlyArray<MailComment> = [
+      {
+        id: "sent-doc-1",
+        seq: 1,
+        text: "Monitor dead-letter queue too.",
+        on: {
+          what: "text",
+          file: "rollout.md",
+          heading: "Risks",
+          quote: "Watch queue depth.",
+          start: 40,
+          end: 58,
+          prefix: "",
+          suffix: "",
+        },
+      },
+    ];
+
+    await using screen = await render(
+      <Subject mailId={makeMailId("9")} message={message} sentComments={sentComments} />,
+    );
+    await expect.element(screen.getByText("Overview")).toBeVisible();
+
+    const docBody = document.querySelector("[data-mail-document-state='ready']") as HTMLElement;
+    await expect
+      .element(page.elementLocator(docBody).getByRole("button", { name: "Open arch.png" }))
+      .toBeVisible();
+    await expect.poll(() => docBody.querySelector("img")).not.toBeNull();
+
+    const sentBox = document.querySelector("[data-test-sent-comments]") as HTMLElement;
+    expect(sentBox.textContent).toContain("Rollout · Risks");
+
+    scrolled.length = 0;
+    const nav = screen.getByRole("navigation", { name: "Contents" }).element();
+    await screen.getByRole("button", { name: "Partitioning strategy", exact: true }).click();
+    expect(scrolled).toContain(nav);
+
+    scrolled.length = 0;
+    await screen.getByRole("button", { name: "Phase 2", exact: true }).click();
+    await expect.element(screen.getByText("Cutover steps.")).toBeVisible();
+    await expect
+      .poll(() => scrolled.some((el) => el.tagName === "H2" && el.textContent === "Phase 2"))
+      .toBe(true);
+
+    scrolled.length = 0;
+    await screen.getByRole("button", { name: "Intro", exact: true }).click();
+    await expect
+      .poll(() => scrolled.some((el) => el.tagName === "H2" && el.textContent === "Intro"))
+      .toBe(true);
+
+    const risksParagraph = Array.from(document.querySelectorAll("p")).find((p) =>
+      p.textContent?.includes("Watch queue depth."),
+    ) as HTMLParagraphElement;
+    expect(risksParagraph).toBeDefined();
+    const rect = risksParagraph.getBoundingClientRect();
+    risksParagraph.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerType: "mouse",
+        clientX: rect.left + 16,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    await page.getByRole("button", { name: "Comment on section" }).click();
+    await page.getByRole("textbox").fill("Add rollback trigger");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .element(
+        screen.getByRole("button", {
+          name: "Rollout · Risks Add rollback trigger",
+          exact: true,
+        }),
+      )
+      .toBeVisible();
   });
 
   it("leaves a mail with one long body and no documents unchanged", async () => {

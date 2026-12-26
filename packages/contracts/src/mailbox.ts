@@ -21,7 +21,13 @@ import { ComposerAction } from "./composerAction.ts";
 import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
 import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
-import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
+import {
+  isMarkdownDocumentName,
+  MailDraftFile,
+  mailDraftFileName,
+  MailFile,
+  MailFileName,
+} from "./mailFile.ts";
 import {
   type MailAnswer,
   MAIL_COMMENT_MAX_CHARS,
@@ -309,7 +315,7 @@ const draftPartsProblem = (draft: {
   readonly questions?: ReadonlyArray<MailQuestion>;
   readonly actions?: ReadonlyArray<ComposerAction>;
 }): string | null => {
-  const { files = [], cards = {}, questions = [], actions = [] } = draft;
+  const { files = [], documents = [], cards = {}, questions = [], actions = [] } = draft;
   const names = files.map(mailDraftFileName);
   const sameName = repeated(names.filter((name) => name !== undefined));
   if (sameName !== undefined) {
@@ -322,9 +328,22 @@ const draftPartsProblem = (draft: {
   if (ownVersion !== undefined) {
     return `The file "${mailDraftFileName(ownVersion)}" names itself as its phone version.`;
   }
+  const sameDocumentFile = repeated(documents.map(({ file }) => file));
+  if (sameDocumentFile !== undefined) {
+    return `The file "${sameDocumentFile}" is listed more than once in \`documents\`.`;
+  }
   const missing = namedFiles(draft).find(({ file }) => !names.includes(file));
   if (missing !== undefined) {
     return `${missing.by} names the file "${missing.file}", which this message doesn't have.`;
+  }
+  for (const document of documents) {
+    if (!isMarkdownDocumentName(document.file)) {
+      return `The document "${document.title}" names "${document.file}", which isn't a Markdown file (.md or .markdown).`;
+    }
+    const listed = files.find((file) => mailDraftFileName(file) === document.file);
+    if (listed !== undefined && "html" in listed) {
+      return `The document "${document.title}" names "${document.file}", which is an HTML page rather than a Markdown file.`;
+    }
   }
   const lost = questions.find(({ card }) => card !== undefined && !mailCardOf(cards, card));
   if (lost !== undefined) {

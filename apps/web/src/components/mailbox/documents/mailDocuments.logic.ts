@@ -1,5 +1,12 @@
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { MailComment, MailDocument, MailFileView, MailMessageView } from "@t3tools/contracts";
+import {
+  isMarkdownDocumentName,
+  MAIL_DOCUMENT_MAX_BYTES,
+  type MailComment,
+  type MailDocument,
+  type MailFileView,
+  type MailMessageView,
+} from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 
 export const VERY_LONG_DOCUMENT_CHARS = 80_000;
@@ -20,15 +27,33 @@ export interface AdjacentMailDocument {
   readonly document: MailDocument;
 }
 
+export function isDisplayableMailDocument(
+  document: MailDocument,
+  file: MailFileView | undefined,
+): boolean {
+  if (!isMarkdownDocumentName(document.file)) return false;
+  if (
+    file !== undefined &&
+    (!isMarkdownDocumentName(file.name) || file.bytes > MAIL_DOCUMENT_MAX_BYTES)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function mailDocumentsOf(
-  message: Pick<AgentMailMessage, "documents">,
+  message: Pick<AgentMailMessage, "documents" | "files">,
 ): ReadonlyArray<MailDocument> {
-  return message.documents ?? [];
+  const documents = message.documents;
+  if (documents === undefined || documents.length === 0) return [];
+  return documents.filter((document) =>
+    isDisplayableMailDocument(document, mailDocumentFile(message, document.file)),
+  );
 }
 
 export function withoutDocumentFiles(message: AgentMailMessage): AgentMailMessage {
-  const documents = message.documents;
-  if (documents === undefined || documents.length === 0) return message;
+  const documents = mailDocumentsOf(message);
+  if (documents.length === 0) return message;
   const documentFiles = new Set(documents.map(({ file }) => file));
   return {
     ...message,
@@ -205,4 +230,30 @@ export function splitLongDocument(
     shown: markdown.slice(0, cut).trimEnd(),
     truncated: true,
   };
+}
+
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-");
+}
+
+export function findDocumentHeadingByHash(
+  container: HTMLElement,
+  hash: string,
+): HTMLElement | null {
+  const target = headingSlug(hash);
+  if (!target) return null;
+  const compactTarget = target.replace(/-+/g, "-");
+  let compactMatch: HTMLElement | null = null;
+  for (const heading of container.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
+    const slug = headingSlug(heading.textContent ?? "");
+    if (slug === target) return heading;
+    if (compactMatch === null && slug.replace(/-+/g, "-") === compactTarget) {
+      compactMatch = heading;
+    }
+  }
+  return compactMatch;
 }

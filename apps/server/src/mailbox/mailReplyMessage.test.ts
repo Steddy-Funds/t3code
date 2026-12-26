@@ -85,11 +85,13 @@ const agent = decodeAgentMessage({
       },
     },
   },
+  documents: [{ title: "Rollout plan", file: "rollout.md" }],
   files: [
     { ...file("home.png"), caption: "The home page", mobile: "phone.png" },
     file("phone.png"),
     file("old.md"),
     file("new.md"),
+    { ...file("rollout.md"), mimeType: "text/markdown" },
   ],
 });
 
@@ -109,7 +111,12 @@ const intoThread = (fields: object, more: object = {}) => {
     title: "Ship it?",
     earlier: [agent],
     message: decodeUserMessage(sentByUser),
-    originalPath: (_seq, name) => (name === "home.png" ? "/work/shots/home.png" : undefined),
+    originalPath: (_seq, name) =>
+      name === "home.png"
+        ? "/work/shots/home.png"
+        : name === "rollout.md"
+          ? "/work/docs/rollout.md"
+          : undefined,
     attached: new Map([["marked.png", attachment("marked.png")]]),
   });
   return {
@@ -221,6 +228,38 @@ describe("the message a thread gets for a reply", () => {
       'a passage of "old.md", "before" of "Clause 2" in "The terms", under "Fees"',
     );
     expect(read).toContain('caption "The home page", "after" in "The terms"');
+  });
+
+  it("names a commented document by its title, path, heading, and quote, outside the user's words", () => {
+    const { text, typedLength, read, records } = intoThread({
+      text: "Looks good overall.",
+      comments: [
+        {
+          id: "doc-1",
+          text: "Keep a 48h soak before cutover.",
+          seq: 1,
+          on: {
+            what: "text",
+            file: "rollout.md",
+            heading: "Risks",
+            quote: "Cut over directly after 24 hours.",
+            start: 10,
+            end: 43,
+            prefix: "Risks ",
+            suffix: " Rollback",
+          },
+        },
+      ],
+    });
+    expect(isRecords(records)).toBe(true);
+    expect(read).toContain('a passage of "Rollout plan", under "Risks"');
+    expect(read).toContain("/work/docs/rollout.md");
+    expect(read).toContain("Cut over directly after 24 hours.");
+    expect(read).toContain("Keep a 48h soak before cutover.");
+    const words = mailReplyWords(text, typedLength);
+    expect(words.typed).toBe("Looks good overall.");
+    expect(words.typed).not.toContain("Rollout plan");
+    expect(words.typed).not.toContain("Cut over directly");
   });
 
   it("reads a commented result from the sender's own copy", () => {

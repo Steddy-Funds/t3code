@@ -459,14 +459,7 @@ export function LinkedThreadView(props: {
     atEnd.current = false;
     jumpHistoryPagesRef.current.pages += 1;
     view.loadEarlier();
-  }, [
-    jumpMessageId,
-    jumpTargetEntry,
-    jumpThreadKey,
-    projection,
-    showHistoryError,
-    view,
-  ]);
+  }, [jumpMessageId, jumpTargetEntry, jumpThreadKey, projection, showHistoryError, view]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the read-only linked thread to the jump target once its layout position is measured
   useEffect(() => {

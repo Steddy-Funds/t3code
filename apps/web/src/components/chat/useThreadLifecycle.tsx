@@ -94,7 +94,11 @@ import type { RunStopPresentation } from "@t3tools/client-runtime/state/thread-e
 import { Atom } from "effect/reactivity";
 import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
-import { openLinkedThreadRead, openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import {
+  openLinkedThreadRead,
+  openSideThread,
+  resolveThreadOpenRoute,
+} from "../../lib/sideChatPane";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { environmentPresentations } from "../../state/presentation";
 import { requestThreadMessageJump } from "./threadMessageJump";

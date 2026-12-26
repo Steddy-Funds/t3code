@@ -714,8 +714,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId =
-    citationRequest?.citation.messageId ?? jumpRequest?.messageId ?? null;
+  const revealedMessageId = citationRequest?.citation.messageId ?? jumpRequest?.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
@@ -1940,33 +1939,36 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }, [
     historyControls,
     historyError,
-    historyGapsSignature,
-    historyHasMore,
     historyLoading,
     jumpEntry,
     jumpRequest,
     jumpThreadKey,
     syncing,
-    timelineEntries.length,
   ]);
 
-  const scrollToJumpTarget = useEffectEvent((target: { readonly messageId: MessageId; readonly token: number; readonly rowIndex: number }) => {
-    const list = listRef.current;
-    if (!list) return;
-    navigateTimeline();
-    void list.scrollToIndex({
-      index: target.rowIndex,
-      animated: !prefersReducedMotion,
-      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-    });
-    setHighlightedMessageId(target.messageId);
-    if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = setTimeout(() => {
-      highlightTimerRef.current = null;
-      setHighlightedMessageId((current) => (current === target.messageId ? null : current));
-    }, MESSAGE_JUMP_HIGHLIGHT_MS);
-    finishThreadMessageJump(jumpThreadKey, target.token);
-  });
+  const scrollToJumpTarget = useEffectEvent(
+    (target: {
+      readonly messageId: MessageId;
+      readonly token: number;
+      readonly rowIndex: number;
+    }) => {
+      const list = listRef.current;
+      if (!list) return;
+      navigateTimeline();
+      void list.scrollToIndex({
+        index: target.rowIndex,
+        animated: !prefersReducedMotion,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+      setHighlightedMessageId(target.messageId);
+      if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightedMessageId((current) => (current === target.messageId ? null : current));
+      }, MESSAGE_JUMP_HIGHLIGHT_MS);
+      finishThreadMessageJump(jumpThreadKey, target.token);
+    },
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls LegendList to the pending jump target once its row is present
   useEffect(() => {
@@ -2155,10 +2157,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               renderItem={renderItem}
               estimatedItemSize={90}
               initialScrollAtEnd={
-                !findActive &&
-                citationRequest === null &&
-                jumpRequest === null &&
-                !opensAwayFromEnd
+                !findActive && citationRequest === null && jumpRequest === null && !opensAwayFromEnd
               }
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
@@ -2418,7 +2417,8 @@ const TimelineRowContent = memo(function TimelineRowContent({
           row.kind === "assistant-meta"
           ? "group/assistant"
           : null,
-        highlighted && "rounded-xl bg-primary/10 ring-2 ring-primary/45 transition-colors duration-300",
+        highlighted &&
+          "rounded-xl bg-primary/10 ring-2 ring-primary/45 transition-colors duration-300",
       )}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}

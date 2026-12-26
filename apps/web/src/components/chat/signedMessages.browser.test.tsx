@@ -1723,15 +1723,22 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
     const missingId = MessageId.make("msg-jump-missing");
     const routeKey = `${ENV_ID}:${THREAD_ID}`;
 
-    const makeEntry = (id: MessageId, text: string, createdAt: string, records: QuoteContextRecord[] = []): TimelineEntry => ({
+    const makeEntry = (
+      id: MessageId,
+      text: string,
+      createdAt: string,
+      records: QuoteContextRecord[] = [],
+    ): TimelineEntry => ({
       id,
       kind: "message",
       createdAt,
       message: {
         id,
+        runId: null,
         role: "user",
         text,
         createdAt,
+        updatedAt: createdAt,
         streaming: false,
         ...(records.length > 0 ? { context: { records } } : {}),
       },

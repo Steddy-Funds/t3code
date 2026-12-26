@@ -24,10 +24,7 @@ import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { ThreadInspectorNavigationContext } from "./thread-inspector-navigation";
-import {
-  finishThreadMessageJump,
-  pendingThreadMessageJump,
-} from "./threadMessageJump";
+import { finishThreadMessageJump, pendingThreadMessageJump } from "./threadMessageJump";
 import { composerChipSizeSuffix } from "../../lib/composerChipPresentation";
 
 const ENV_ID = EnvironmentId.make("env-mobile-quote-test");

@@ -1,0 +1,136 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  EnvironmentId,
+  type MailboxSnapshot,
+  type MailContent,
+  type MailEnvelope,
+  type MailFile,
+  MailId,
+  MailKey,
+  MailMessageId,
+  type MailQuestion,
+  type MailReply,
+  type MailStatus,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Hash from "effect/Hash";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as MailArrivals from "./MailArrivals.ts";
+import * as Mailbox from "./Mailbox.ts";
+import * as MailFiles from "./MailFiles.ts";
+import * as MailPush from "./MailPush.ts";
+import * as MailScreener from "./MailScreener.ts";
+import * as MailStore from "./MailStore.ts";
+import * as MailWriter from "./MailWriter.ts";
+import * as OutboxStore from "./OutboxStore.ts";
+
+const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+  Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
+);
+
+/** What outlives a restart: the database, the T3 home and the clock. */
+export const layerMachine = Layer.mergeAll(
+  SqlitePersistence.layerMemory,
+  ServerSettings.layerTest(),
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" }),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+export const startMailbox = Effect.gen(function* () {
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox), scope);
+  return {
+    mailbox: Context.get(services, Mailbox.Mailbox),
+    arrivals: Context.get(services, MailArrivals.MailArrivals),
+    stop: Scope.close(scope, Exit.void),
+  };
+});
+
+export const at = (time: string) => `2026-12-26T${time}.000Z`;
+export const setTime = (time: string) => TestClock.setTime(Date.parse(at(time)));
+
+const decodeKey = Schema.decodeSync(MailKey);
+export const keyOf = (letter: string) => decodeKey(letter.repeat(43));
+
+const uuidOf = (name: string) => {
+  const hex = Hash.string(name).toString(16).replace("-", "").padStart(12, "0");
+  return `00000000-0000-4000-8000-${hex}`;
+};
+export const mailIdOf = (name: string) => MailId.make(uuidOf(`mail ${name}`));
+export const messageIdOf = (name: string) => MailMessageId.make(uuidOf(`message ${name}`));
+
+export const mailId = mailIdOf("first");
+export const key = keyOf("k");
+
+export const colour: MailQuestion = {
+  id: "colour",
+  header: "Colour",
+  question: "Which colour?",
+  options: [{ label: "Red" }, { label: "Blue" }],
+};
+
+export const envelopeOf = (
+  id: MailId = mailId,
+  draft: Partial<MailContent> = {},
+  files: ReadonlyArray<MailFile> = [],
+): MailEnvelope => ({
+  v: 1,
+  id,
+  sentAt: at("09:00:00"),
+  draft: {
+    title: "Pick a colour",
+    body: "It is for the door.",
+    kind: "today",
+    questions: [],
+    ...draft,
+  },
+  files,
+  from: {
+    environmentId: EnvironmentId.make("environment-sender"),
+    machine: "says it is the laptop",
+    origin: "internal",
+    thread: { threadId: ThreadId.make("thread-1") },
+  },
+});
+
+export const overLink = { via: "link", linkName: "Studio" } as const;
+
+export const words = (text: string, more: Partial<MailReply> = {}): MailReply => ({
+  text,
+  answers: {},
+  comments: [],
+  files: [],
+  ...more,
+});
+
+export const says = (id: string, reply: MailReply, lastSeen = 1, to: MailId = mailId) => ({
+  surface: "web" as const,
+  mails: [{ mailId: to, messageId: messageIdOf(id), lastSeen, reply }] as const,
+});
+
+export const snapshotWhere = (
+  { changes }: Pick<Mailbox.Mailbox["Service"], "changes">,
+  isIt: (snapshot: MailboxSnapshot) => boolean,
+) => changes.pipe(Stream.filter(isIt), Stream.runHead, Effect.map(Option.getOrThrow));
+
+export const untilMailIs = (
+  mailbox: Pick<Mailbox.Mailbox["Service"], "changes">,
+  state: MailStatus["state"],
+  id: MailId = mailId,
+) =>
+  snapshotWhere(mailbox, ({ mails }) =>
+    mails.some((mail) => mail.id === id && mail.status.state === state),
+  );

@@ -28,6 +28,7 @@ import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -50,7 +51,7 @@ import {
   renderRecord,
   scrubNote,
 } from "./threadRecordText.ts";
-import { pageInput, shorten, writtenOut } from "./userWords.ts";
+import { fit, mailReplyWrittenOut, pageInput, shorten, writtenOut } from "./userWords.ts";
 
 /** The user's order: one writer, on the first of these that can run. */
 const WRITERS: ReadonlyArray<ModelSelection> = [
@@ -203,8 +204,12 @@ function readEntries(
         answeredBy(question, message),
         question === undefined
           ? `Q: ${message.text.replace(/\s+/gu, " ")}`
-          : formatAnswers(question),
+          : fit(formatAnswers(question), USER_CHARS),
       ];
+    }
+    if (isUserMessage(message) && isMailReply(message.id)) {
+      const { hasAnswers, text } = mailReplyWrittenOut(message);
+      return [hasAnswers ? "user answered" : "user", text];
     }
     if (isUserMessage(message)) return ["user", writtenOut(message)];
     if (message.context?.guest !== undefined) return ["guest", message.text];
@@ -297,7 +302,7 @@ function readEntries(
 
 const maxChars = (kind: RecordEntry["kind"], other: number) => {
   // Its parts have their own limits.
-  if (kind === "user" || kind === "page comments") return BATCH_CHARS;
+  if (kind === "user" || kind === "user answered" || kind === "page comments") return BATCH_CHARS;
   return kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
 };
 

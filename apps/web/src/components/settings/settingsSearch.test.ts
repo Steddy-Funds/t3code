@@ -275,6 +275,7 @@ describe("auto-settlement search availability", () => {
       hasPrimaryEnvironment: true,
       managedTunnelActive: true,
       hasPeerLinkHost: true,
+      canChooseMailbox: true,
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,

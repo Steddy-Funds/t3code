@@ -38,6 +38,10 @@ model.
   `settings:write`, whether it arrives in a settings patch or a project update. A scheduled
   task's gate script is the same kind of host command and rides on the task's
   `orchestration:operate` save; agents cannot set one because MCP `schedule_task` omits it.
+- **The mailbox machine is chosen with `orchestration:operate`.** Answers that come from that
+  machine count as the user's own, so naming it, or the thread that screens mail, needs
+  `orchestration:operate` on top of `settings:write`. Its spend guidelines are a file the server
+  reads out to clients, so choosing that path needs `filesystem:read` too.
 - **Backward-compatible scope evolution.** Token exchange intersects requested scopes with the
   pairing grant, dropping retired/unknown names and failing before consuming a link if none remain.
   Stored grants are never expanded when scopes split. Auth responses preserve legacy `scopes`

@@ -116,7 +116,7 @@ const saidParameters = {
             description: "Its heading.",
           }),
           mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
-            description: "Its phone version's `name`, also in `files`.",
+            description: "The `name` of the same screen's phone picture.",
           }),
         }),
         Schema.Struct({
@@ -128,7 +128,10 @@ const saidParameters = {
         }),
       ]),
     ),
-  ).annotate({ description: 'Mark HTML parts with `data-comment="<name>"`.' }),
+  ).annotate({
+    description:
+      'A screen shown on desktop and phone is one picture: put both in `files` and set `mobile` on the desktop one. Mark HTML parts with `data-comment="<name>"`.',
+  }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -220,7 +223,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: take back a mail that was wrong or is no longer needed. Saying so only in this thread leaves it open in their mailbox.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

@@ -239,6 +239,21 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
           },
         ],
         laterFromSigner: { signed: 0, unsigned: 2 },
+        signature: {
+          statement: {
+            version: 1,
+            signers: ["github:maravance" as Signer],
+            to: { environmentId: ENV_ID, threadId: THREAD_ID },
+            id: MSG_ID,
+            date: "2026-12-25T19:32:15.747Z",
+            kind: "message",
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+          fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+          verdict: { is: "valid" },
+          checkedAt: "2026-12-25T19:32:16.000Z",
+        },
       },
     };
     const text = await renderQuote({

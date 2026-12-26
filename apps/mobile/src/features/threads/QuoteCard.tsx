@@ -368,40 +368,42 @@ export function QuoteCard({
           </View>
         ) : null}
 
-        {laterCount > 0 ? (
-          (() => {
-            const laterLabel =
-              laterSignedCount === 0
-                ? gt`${plural(
-                    { count: laterCount },
-                    {
-                      one: part`${{ count: laterCount }} later message from this person (none signed)`,
-                      other: part`${{ count: laterCount }} later messages from this person (none signed)`,
-                    },
-                  )}`
-                : gt`${plural(
-                    { count: laterCount },
-                    {
-                      one: part`${{ count: laterCount }} later message from this person`,
-                      other: part`${{ count: laterCount }} later messages from this person`,
-                    },
-                  )}`;
-            return canOpenOriginal ? (
-              <Pressable
-                accessibilityRole="link"
-                onPress={() =>
-                  openThreadLink(scopeThreadRef(quote.source.environmentId, quote.source.threadId))
-                }
-              >
-                <Text className="font-t3-medium text-[11px] text-user-bubble-foreground-muted underline">
-                  {laterLabel}
-                </Text>
-              </Pressable>
-            ) : (
-              <Text className="text-[11px] text-user-bubble-foreground-muted">{laterLabel}</Text>
-            );
-          })()
-        ) : null}
+        {laterCount > 0
+          ? (() => {
+              const laterLabel =
+                laterSignedCount === 0
+                  ? gt`${plural(
+                      { count: laterCount },
+                      {
+                        one: part`${{ count: laterCount }} later message from this person (none signed)`,
+                        other: part`${{ count: laterCount }} later messages from this person (none signed)`,
+                      },
+                    )}`
+                  : gt`${plural(
+                      { count: laterCount },
+                      {
+                        one: part`${{ count: laterCount }} later message from this person`,
+                        other: part`${{ count: laterCount }} later messages from this person`,
+                      },
+                    )}`;
+              return canOpenOriginal ? (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() =>
+                    openThreadLink(
+                      scopeThreadRef(quote.source.environmentId, quote.source.threadId),
+                    )
+                  }
+                >
+                  <Text className="font-t3-medium text-[11px] text-user-bubble-foreground-muted underline">
+                    {laterLabel}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text className="text-[11px] text-user-bubble-foreground-muted">{laterLabel}</Text>
+              );
+            })()
+          : null}
       </View>
 
       {sheetOpen ? (

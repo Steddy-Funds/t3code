@@ -252,7 +252,9 @@ export function QuoteCard(props: {
               {effectiveOverride.reason}
             </Text>
           ) : null}
-          {effectiveOverride.how === "replaced" && effectiveOverride.by && props.onOpenMessageRef ? (
+          {effectiveOverride.how === "replaced" &&
+          effectiveOverride.by &&
+          props.onOpenMessageRef ? (
             <Pressable onPress={() => props.onOpenMessageRef?.(effectiveOverride.by!)}>
               <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
                 {m(msg("See replacement"))}
@@ -342,41 +344,41 @@ export function QuoteCard(props: {
         </View>
       ) : null}
 
-      {laterCount > 0 ? (
-        (() => {
-          const laterLabel =
-            laterSignedCount === 0
-              ? m(
-                  msg`${plural(
-                    { count: laterCount },
-                    {
-                      one: part`${{ count: laterCount }} later message from this person (none signed)`,
-                      other: part`${{ count: laterCount }} later messages from this person (none signed)`,
-                    },
-                  )}`,
-                )
-              : m(
-                  msg`${plural(
-                    { count: laterCount },
-                    {
-                      one: part`${{ count: laterCount }} later message from this person`,
-                      other: part`${{ count: laterCount }} later messages from this person`,
-                    },
-                  )}`,
-                );
-          return canOpenOriginal && props.onOpenMessageRef ? (
-            <Pressable onPress={() => props.onOpenMessageRef?.(quote.source)}>
-              <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
+      {laterCount > 0
+        ? (() => {
+            const laterLabel =
+              laterSignedCount === 0
+                ? m(
+                    msg`${plural(
+                      { count: laterCount },
+                      {
+                        one: part`${{ count: laterCount }} later message from this person (none signed)`,
+                        other: part`${{ count: laterCount }} later messages from this person (none signed)`,
+                      },
+                    )}`,
+                  )
+                : m(
+                    msg`${plural(
+                      { count: laterCount },
+                      {
+                        one: part`${{ count: laterCount }} later message from this person`,
+                        other: part`${{ count: laterCount }} later messages from this person`,
+                      },
+                    )}`,
+                  );
+            return canOpenOriginal && props.onOpenMessageRef ? (
+              <Pressable onPress={() => props.onOpenMessageRef?.(quote.source)}>
+                <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
+                  {laterLabel}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text fontSize={11} color={theme.secondary}>
                 {laterLabel}
               </Text>
-            </Pressable>
-          ) : (
-            <Text fontSize={11} color={theme.secondary}>
-              {laterLabel}
-            </Text>
-          );
-        })()
-      ) : null}
+            );
+          })()
+        : null}
     </View>
   );
 }

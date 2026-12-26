@@ -14877,8 +14877,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               text: command.feedback,
               attachments: [] as Array<ChatAttachment>,
               signature: undefined as MessageSignature | undefined,
-              createdBy: "user" as const,
-              creationSource: "server" as const,
+              createdBy: command.createdBy ?? ("user" as const),
+              creationSource: command.creationSource ?? "server",
             }
           : runtimeRequest.responseCapability.type === "live" &&
               (verifiedLiveAnswer !== undefined ||

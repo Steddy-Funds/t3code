@@ -44,6 +44,7 @@ import {
   IdentityError,
   IsoDateTime,
   MessageId,
+  messageStanding,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
@@ -53,6 +54,7 @@ import {
   RunId,
   RuntimeRequestId,
   Signer,
+  withMessageSenderNote,
   ThreadId,
   TurnItemId,
   type OrchestrationV2Command,
@@ -2795,6 +2797,58 @@ it.effect(
           threadId,
           requestId: plainDismiss,
         });
+
+        const agentFeedbackReq = RuntimeRequestId.make("req-agent-feedback");
+        yield* seedApprovalRequest(agentFeedbackReq);
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-agent-feedback"),
+          threadId,
+          requestId: agentFeedbackReq,
+          decision: "decline",
+          feedback: "Agent-authored feedback",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const agentFeedbackMsg = (yield* projections.getThreadRecords(threadId, [
+          "messages",
+        ])).messages.find((m) => m.id === approvalFeedbackMessageId(agentFeedbackReq));
+        expect(agentFeedbackMsg?.text).toBe("Agent-authored feedback");
+        expect(agentFeedbackMsg?.createdBy).toBe("agent");
+        expect(agentFeedbackMsg?.creationSource).toBe("mcp");
+        expect(agentFeedbackMsg?.signature).toBeUndefined();
+        expect(messageStanding(agentFeedbackMsg!)).toBe("agent");
+        expect(
+          withMessageSenderNote(agentFeedbackMsg!, agentFeedbackMsg!.text, {
+            keys: (yield* roster.current).keys,
+            overrides: [],
+          }),
+        ).toContain("this message came through T3 Code's tools, not from the user typing in this chat");
+
+        const agentAnswerReq = RuntimeRequestId.make("req-agent-pending-answer");
+        yield* seedUserInputRequest(agentAnswerReq, liveCap);
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-agent-pending-answer"),
+          threadId,
+          requestId: agentAnswerReq,
+          answers: { q1: "Yes" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const agentAnswerMsg = (yield* projections.getThreadRecords(threadId, [
+          "messages",
+        ])).messages.find((m) => m.id === asyncAnswerMessageId(agentAnswerReq));
+        expect(agentAnswerMsg?.createdBy).toBe("agent");
+        expect(agentAnswerMsg?.creationSource).toBe("mcp");
+        expect(agentAnswerMsg?.signature).toBeUndefined();
+        expect(messageStanding(agentAnswerMsg!)).toBe("agent");
+        expect(
+          withMessageSenderNote(agentAnswerMsg!, agentAnswerMsg!.text, {
+            keys: (yield* roster.current).keys,
+            overrides: [],
+          }),
+        ).toContain("this message came through T3 Code's tools, not from the user typing in this chat");
       }).pipe(Effect.provide(baseLayer));
     }),
 );

@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  answerableMailQuestions,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isMailReplyEmpty,
   isUsersTurn,
@@ -89,7 +92,8 @@ export function useMailReply(
   const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
-  const reply = openMailReply(draft, usersTurn ? questions : []);
+  const answerableQuestions = answerableMailQuestions(mail, questions);
+  const reply = openMailReply(draft, answerableQuestions);
   const isEmpty = isMailReplyEmpty(reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => {
@@ -140,7 +144,7 @@ export function useMailReply(
   };
 
   const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
-    const latest = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
+    const latest = openMailReply(readMailDraft(ref, mail), answerableQuestions);
     const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (
       !canReply ||
@@ -166,6 +170,7 @@ export function useMailReply(
     waiting,
     showWaiting,
     questions,
+    answerableQuestions,
     usersTurn,
     canReply,
     awayReason,

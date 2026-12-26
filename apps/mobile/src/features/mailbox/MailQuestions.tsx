@@ -1,5 +1,6 @@
 import {
   answeredMailQuestions,
+  canAnswerMailQuestion,
   isNoneOfThese,
   isPicked,
   isPolicyAgentQuestion,
@@ -66,12 +67,15 @@ export function MailQuestions(props: {
   const agentQuestions = shown.filter((question) => !isPolicyAgentQuestion(question));
   const policyQuestions = shown.filter(isPolicyAgentQuestion);
   const asRows = mailQuestionsAreRows(agentQuestions);
-  const disabled = !control.usersTurn || !control.canReply || control.sending;
+  const locked = !control.canReply || control.sending;
+  const isQuestionDisabled = (question: OpenMailQuestion) =>
+    locked || !canAnswerMailQuestion(control.mail, question);
   const policyAgentLabel = gt`Policy agent`;
 
   const renderSection = (question: OpenMailQuestion, place: string | null, omitHeader: boolean) => {
     const said = answered.find((each) => each.question === question)?.answer;
     const answer = said ?? control.reply.answers[question.id];
+    const disabled = isQuestionDisabled(question);
     const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
     return (
       <QuestionSection
@@ -129,7 +133,7 @@ export function MailQuestions(props: {
                     question={question}
                     answer={answer}
                     isSaid={said !== undefined}
-                    disabled={disabled}
+                    disabled={isQuestionDisabled(question)}
                     setAnswer={setAnswer}
                   />
                 ) : (

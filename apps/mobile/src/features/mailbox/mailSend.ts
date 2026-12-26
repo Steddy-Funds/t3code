@@ -13,12 +13,12 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
-import { isSelectedMailKey } from "./mailRouteParams";
 import {
   createMailSender,
   doneId,
   type HeldMail,
   type MailCommandOutcome,
+  newestHeldMailNotice,
   type UndoableMail,
   type MailSendResult,
   UnclearSendSchema,
@@ -99,16 +99,7 @@ const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.stays
 export const useNewestHeldMail = (openMailKey: string | null = null): HeldMail | null =>
   useSyncExternalStore(
     sender.subscribeHeld,
-    () =>
-      sender
-        .getHeldList()
-        .findLast(
-          (entry) =>
-            !(
-              isSelectedMailKey(openMailKey, String(entry.environmentId), entry.mailId) &&
-              (entry.kind === "delay" || (entry.kind === "reply" && entry.staysOpen === true))
-            ),
-        ) ?? null,
+    () => newestHeldMailNotice(sender.getHeldRecords(), openMailKey),
     () => null,
   );
 

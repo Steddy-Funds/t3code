@@ -33,7 +33,6 @@ import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { useImageAssetUrlState } from "../../state/assets";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
-import { openSettings } from "../settings/settings-navigation";
 import { useOpenThreadLink } from "../threads/useOpenThreadLink";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
@@ -148,14 +147,32 @@ function UserMessage(props: {
         )}
         {answered.length > 0 ? (
           <View className="gap-1.5">
-            {answered.map(({ id, question, answer }) => (
-              <View key={id} className="gap-0.5">
-                <Text textRole="caption" className="text-foreground-muted">
-                  {questionLabel(question)}
-                </Text>
-                <AnswerWords question={question} answer={answer} className="font-t3-medium" />
-              </View>
-            ))}
+            {answered.map(({ id, question, answer }) => {
+              const isPolicy = isPolicyAgentQuestion(question);
+              return (
+                <View key={id} className="gap-0.5">
+                  {isPolicy ? (
+                    <View className="flex-row items-center gap-1">
+                      <View accessible={false} importantForAccessibility="no-hide-descendants">
+                        <SymbolView
+                          name="shield"
+                          size={12}
+                          tintColorClassName="accent-icon-muted"
+                        />
+                      </View>
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {questionLabel(question)}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text textRole="caption" className="text-foreground-muted">
+                      {questionLabel(question)}
+                    </Text>
+                  )}
+                  <AnswerWords question={question} answer={answer} className="font-t3-medium" />
+                </View>
+              );
+            })}
           </View>
         ) : null}
         <SentMailComments comments={comments} />
@@ -369,7 +386,7 @@ function LinkAccessWaitLine(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Open environments`}
-        onPress={() => openSettings(navigation, "SettingsEnvironments")}
+        onPress={() => navigation.navigate("SettingsEnvironments")}
         hitSlop={6}
         className="active:opacity-70"
       >

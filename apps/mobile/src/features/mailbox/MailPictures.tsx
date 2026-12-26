@@ -71,16 +71,22 @@ function MailPictureTile(props: {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
   const { message, file, fit } = props;
+  const kind = mailFileShows(file);
+  const isVideo = kind === "video";
   const resource =
     file.state === "here"
-      ? ({ _tag: "mail-file", mailId: mailRef.mailId, sha256: file.sha256 } as const)
+      ? ({
+          _tag: "mail-file",
+          mailId: mailRef.mailId,
+          sha256: file.sha256,
+          ...(fit === "tile" && kind === "image" ? { variant: "thumbnail" as const } : {}),
+        } as const)
       : null;
   const asset = useImageAssetUrlState(mailRef.environmentId, resource);
   const url = asset._tag === "Success" ? asset.url : null;
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState<number | null>(null);
   const isBroken = asset._tag === "Failure" || (url !== null && brokenUrl === url);
-  const isVideo = mailFileShows(file) === "video";
   const name = file.caption ?? file.name;
 
   return (

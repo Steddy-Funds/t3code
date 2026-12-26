@@ -20,7 +20,12 @@ export function assetImageCacheKey(
     case "attachment":
       return `t3-attachment:${JSON.stringify([environmentId, resource.attachmentId])}`;
     case "mail-file":
-      return `t3-mail-file:${JSON.stringify([environmentId, resource.mailId, resource.sha256])}`;
+      return `t3-mail-file:${JSON.stringify([
+        environmentId,
+        resource.mailId,
+        resource.sha256,
+        resource.variant ?? "original",
+      ])}`;
     case SOURCE_CONTROL_MEDIA_ASSET: {
       const media = sourceControlClients.mediaUrl(resource.url);
       return media?.immutable

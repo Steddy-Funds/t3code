@@ -1,4 +1,4 @@
-import { useAtomInitialValues } from "@effect/atom-react";
+import { RegistryProvider, useAtomInitialValues } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
   EnvironmentRegistry,
@@ -70,8 +70,7 @@ import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
-import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
-import { mailboxEnvironment } from "~/state/mailbox";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
 import { fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
@@ -291,6 +290,7 @@ function createMailboxController() {
   let uploadCounter = 0;
   let saveCounter = 0;
   let generation = 1;
+  let disconnectBeforeSnapshot = false;
   let nextReplyBehavior: ReplyBehavior = "ok";
   let replyCalls: RecordedReplyCall[] = [];
   let undoCalls: MailUndoInput[] = [];
@@ -394,6 +394,11 @@ function createMailboxController() {
       [WS_METHODS.mailboxSubscribe]: () =>
         Stream.unwrap(
           Effect.gen(function* () {
+            if (disconnectBeforeSnapshot) {
+              disconnectBeforeSnapshot = false;
+              disconnect("offline");
+              return Stream.never;
+            }
             const queue = yield* Queue.unbounded<MailboxSnapshot>();
             yield* Queue.offer(queue, snapshot());
             subscribers.add(queue);
@@ -741,8 +746,10 @@ function createMailboxController() {
         readonly title?: string;
         readonly actions?: ReadonlyArray<ComposerAction>;
         readonly undoWindowMs?: number;
+        readonly disconnectBeforeSnapshot?: boolean;
       },
     ) {
+      disconnectBeforeSnapshot = options?.disconnectBeforeSnapshot ?? false;
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
@@ -1049,56 +1056,69 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(finalMessage.reply.action).toBeUndefined();
   });
 
-  it("never shows the reply as sent and keeps the words when the mailbox stays unreachable for a long time", async () => {
+  it("keeps an open reply offline and sends it once only when the user sends after reconnecting", async () => {
     const mailId = MailId.make("44444444-4444-4444-8444-444444444444");
     using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
     await using opened = await openMailPage(mailId);
+    const words = "Hold until Monday";
+    const offline = opened.screen.getByText("The mailbox is offline");
+    const sent = opened.screen.getByText(`Sent "${words}"`, { exact: true });
+    const expectUnsent = async () => {
+      await expect.element(opened.composer()).toHaveValue(words);
+      expect(sent.query()).toBeNull();
+      expect(opened.screen.getByRole("button", { name: "Undo", exact: true }).query()).toBeNull();
+      expect(opened.screen.getByRole("list", { name: "Conversation" }).query()).toBeNull();
+      expect(mailbox.replyCalls()).toHaveLength(0);
+      expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
+    };
 
-    await opened.composer().fill("Hold until Monday");
-
-    mailbox.setNextReplyBehavior("cut_before");
-    await opened.sendButton().click();
-
-    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    await opened.composer().fill(words);
     await expect.element(opened.sendButton()).toBeEnabled();
-
     {
       using _timers = fakeTimers();
-      for (let minute = 0; minute < 10; minute += 1) {
-        await vi.advanceTimersByTimeAsync(60_000);
-      }
-    }
-
-    await expect.element(opened.composer()).toHaveValue("Hold until Monday");
-    expect(opened.screen.getByRole("list", { name: "Conversation" }).query()).toBeNull();
-    expect(opened.screen.getByText("Sent", { exact: true }).query()).toBeNull();
-    expect(opened.screen.getByRole("button", { name: "Undo", exact: true }).query()).toBeNull();
-    expect(mailbox.replyCalls()).toHaveLength(1);
-    expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
-
-    await opened.sendButton().click();
-    await expect.element(opened.sendButton()).toBeEnabled();
-    await expect.element(opened.composer()).toHaveValue("Hold until Monday");
-    expect(opened.screen.getByRole("list", { name: "Conversation" }).query()).toBeNull();
-    expect(opened.screen.getByText("Sent", { exact: true }).query()).toBeNull();
-
-    mailbox.disconnect("offline");
-    await expect.element(opened.screen.getByText("Mailbox machine unreachable")).toBeVisible();
-
-    {
-      using _timers = fakeTimers();
-      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      mailbox.disconnect("offline");
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      await expect.element(offline).toBeVisible();
+      await expect.element(opened.screen.getByRole("button", { name: "Retry now" })).toBeEnabled();
+      await expect.element(opened.sendButton()).toBeDisabled();
+      await expectUnsent();
     }
 
     mailbox.reconnect();
-    await expect.element(opened.composer()).toHaveValue("Hold until Monday");
-    expect(opened.screen.getByRole("list", { name: "Conversation" }).query()).toBeNull();
-    expect(opened.screen.getByText("Sent", { exact: true }).query()).toBeNull();
+    await expect.element(offline).not.toBeInTheDocument();
+    await expect.element(opened.sendButton()).toBeEnabled();
+    await expectUnsent();
+
+    await opened.sendButton().click();
+    await expect.element(sent).toBeVisible();
     expect(mailbox.replyCalls()).toHaveLength(1);
-    expect(
-      appAtomRegistry.get(
-        mailboxEnvironment.mail({ environmentId: MAILBOX_ENV_ID, input: { mailId } }),
-      )._tag,
-    ).toBe("Success");
+    expect(mailbox.replyCalls()[0]!.input.mails[0].reply.text).toBe(words);
+    expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toMatchObject([
+      { reply: { text: words } },
+    ]);
+  });
+
+  it("shows the mailbox as unreachable if the connection drops before the first read", async () => {
+    const fresh = createMailboxController();
+    const mailId = MailId.make("55555555-5555-4555-8555-555555555555");
+    using mailbox = fresh.start(mailId, { disconnectBeforeSnapshot: true });
+    const router = makeMailboxRouter(`/mailbox/${mailId}`);
+    await router.load();
+    await using screen = await render(
+      <RegistryProvider initialValues={[[connectionAtomRuntime.layer, fresh.layer]]}>
+        <RouterProvider router={router} />
+      </RegistryProvider>,
+      { router: false },
+    );
+
+    await expect.element(screen.getByText("Mailbox machine unreachable")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    expect(screen.getByRole("textbox").query()).toBeNull();
+    expect(mailbox.getCalls()).toHaveLength(0);
+
+    mailbox.reconnect();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Reply to Release check" }))
+      .toBeEnabled();
   });
 });

@@ -5,6 +5,7 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
+  GuestMessageId,
   MailFileName,
   type ComposerAction,
   type MailDelivery,
@@ -12,11 +13,13 @@ import {
   type MailReply,
   type MailUserMessage,
   type MailWait,
+  type MessageSignature,
   MessageId,
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadHandoff,
   OrchestratorMcpFailure,
   ProjectId,
@@ -26,12 +29,16 @@ import {
   ProviderTurnId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
+  type SignatureVerdict,
   ThreadId,
   TurnItemId,
+  UNTYPED_MESSAGE_CONTEXT,
   withMessageSenderNote,
 } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
@@ -41,6 +48,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -63,7 +71,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { key as testSigningKey } from "../identity/signing.testkit.ts";
+import { key as testSigningKey, signed } from "../identity/signing.testkit.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -712,6 +720,57 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     };
   });
 
+  const marked = Effect.fnUntraced(function* (
+    { messageId }: { readonly messageId: MessageId },
+    marks: Partial<OrchestrationV2ConversationMessage>,
+  ) {
+    const message = (yield* orchestrator.getMessagesById(doors, [messageId])).get(messageId)!;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`event:test:${++ids}`),
+          type: "message.updated",
+          threadId: doors,
+          runId: message.runId!,
+          occurredAt: yield* DateTime.now,
+          payload: { ...message, ...marks },
+        },
+      ],
+    });
+  });
+
+  const signedBy = Effect.fnUntraced(function* (
+    role: "person" | "agent" | "nobody we know",
+    verdict: SignatureVerdict = { is: "valid" },
+  ) {
+    const person = yield* testSigningKey("jordan");
+    const signer = role === "person" ? person : yield* testSigningKey("helper");
+    yield* laptop.roster.pinFirst(person);
+    const now = DateTime.formatIso(yield* DateTime.now);
+    if (role === "agent") {
+      const { person: name, github, publicKey } = signer;
+      const added = {
+        kind: "key-add",
+        person: name,
+        github,
+        role,
+        publicKey,
+        createdAt: now,
+        signedBy: person.fingerprint,
+      } as const;
+      yield* laptop.roster.append(
+        yield* Effect.promise(() => signRosterEntry(added, person.privateKey, now)),
+      );
+    }
+    const signature: MessageSignature = {
+      ...(yield* signed(signer)),
+      fingerprint: signer.fingerprint,
+      checkedAt: now,
+      verdict,
+    };
+    return { signature };
+  });
+
   const cameWithDoors = Effect.fnUntraced(function* (text: string) {
     yield* createThread(doors, "Doors");
     const createdAt = DateTime.formatIso(yield* DateTime.now);
@@ -909,6 +968,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     openRequest,
     cameWithDoors,
     userSaysInDoors,
+    marked,
+    signedBy,
     inThread,
     inPolicyThread,
     toldReturned,
@@ -926,6 +987,12 @@ const makeWorld = Effect.fn("makeWorld")(function* (
 });
 
 type World = Effect.Success<ReturnType<typeof makeWorld>>;
+type Marks = (
+  world: World,
+) => Effect.Effect<
+  Partial<OrchestrationV2ConversationMessage>,
+  Effect.Error<ReturnType<World["signedBy"]>>
+>;
 
 const inAWorld = <A, E, R>(
   body: (world: World) => Effect.Effect<A, E, R>,
@@ -1359,6 +1426,110 @@ describe("a mail the policy agent returned", () => {
         yield* screening.decide({ by, mailId: id, verdict: { action: "admit" } });
         yield* untilMailIs(mailbox, "open", id);
         assert.deepStrictEqual(yield* world.toldReturned, []);
+      }),
+    ),
+  );
+
+  const context = { version: 1, records: [] } as const;
+  const sentBy = (world: World, marks: Marks) =>
+    Effect.gen(function* () {
+      const { screening, sendToScreen } = yield* world.start;
+      const { id, by } = yield* sendToScreen;
+      const saidIn = yield* world.userSaysInDoors();
+      yield* world.marked(saidIn, yield* marks(world));
+      const verdict = { action: "return", userWords: "Every door is blue.", saidIn } as const;
+      return yield* screening.decide({ by, mailId: id, verdict }).pipe(Effect.result);
+    });
+
+  it.effect.each<[string, Marks, string]>([
+    [
+      "an agent edited",
+      () => Effect.succeed({ context: { ...context, typedLength: 0, editedByAgent: true } }),
+      "didn't write that message",
+    ],
+    [
+      "an agent edited, and the user after it",
+      () => Effect.succeed({ context: { ...context, editedByAgent: true } }),
+      "didn't write that message",
+    ],
+    [
+      "came with a bad signature",
+      ({ signedBy }) => signedBy("person", { is: "bad", why: "mismatch" }),
+      "didn't write that message",
+    ],
+    ["an agent signed", ({ signedBy }) => signedBy("agent"), "didn't write that message"],
+    [
+      "a schedule sent",
+      () => Effect.succeed({ scheduledTaskId: ScheduledTaskId.make("scheduled-task:doors") }),
+      "didn't write that message",
+    ],
+    [
+      "a guest wrote",
+      () =>
+        Effect.succeed({
+          context: {
+            ...context,
+            guest: {
+              guestMessageId: GuestMessageId.make("guest-message-1"),
+              name: "Sam",
+              text: "Every door is blue.",
+            },
+          },
+        }),
+      "didn't write that message",
+    ],
+    [
+      "came for another thread",
+      () => Effect.succeed({ senderThreadId: threadId }),
+      "didn't write that message",
+    ],
+    [
+      "holds a plan of the agent's",
+      () => Effect.succeed({ text: "PLEASE IMPLEMENT THIS PLAN:\nEvery door is blue." }),
+      "didn't write that message",
+    ],
+    [
+      "the user only approved",
+      () => Effect.succeed({ context: UNTYPED_MESSAGE_CONTEXT }),
+      "own text",
+    ],
+    [
+      "holds the words before what the user typed",
+      () =>
+        Effect.succeed({
+          text: "Every door is blue.\n\nGo on.",
+          context: { ...context, typedLength: "Go on.".length },
+        }),
+      "own text",
+    ],
+  ])("isn't returned on a message that %s", ([, marks, problem]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const refused = yield* Effect.flip(Effect.fromResult(yield* sentBy(world, marks)));
+        assert.strictEqual(refused._tag, "MailNotToReturnError");
+        assert.include(refused.message, problem);
+      }),
+    ),
+  );
+
+  it.effect.each<[string, Marks]>([
+    ["the user signed", ({ signedBy }) => signedBy("person")],
+    [
+      "a key signed that nobody here knows",
+      ({ signedBy }) => signedBy("nobody we know", { is: "unknown_key" }),
+    ],
+    [
+      "the user typed after a label",
+      () =>
+        Effect.succeed({
+          text: "Go on.\n\nEvery door is blue.",
+          context: { ...context, typedLength: "Every door is blue.".length },
+        }),
+    ],
+  ])("is returned on a message that %s", ([, marks]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        assert.isTrue(Result.isSuccess(yield* sentBy(world, marks)));
       }),
     ),
   );

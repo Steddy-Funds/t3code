@@ -44,7 +44,7 @@ const decodeStoredMessage = Schema.decodeUnknownEffect(
 );
 
 const ESCAPED_BOOTSTRAP_PROMPT = ATTACHMENT_ONLY_BOOTSTRAP_PROMPT.replaceAll("'", "''");
-const LEGACY_PLAN_PROMPT_PREFIX = "PLEASE IMPLEMENT THIS PLAN:";
+export const LEGACY_PLAN_PROMPT_PREFIX = "PLEASE IMPLEMENT THIS PLAN:";
 
 function unsignedMessageWhereSql(alias = ""): string {
   const col = (name: string) => (alias.length === 0 ? name : `${alias}.${name}`);

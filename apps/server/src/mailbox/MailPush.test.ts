@@ -710,20 +710,21 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
   );
 
   it.effect(
-    "removes permanently refused 4xx subscriptions immediately without retrying and refuses redirects",
+    "removes 401/403/404/410 subscriptions, keeps 400/413 without retrying, and refuses redirects",
     () =>
       Effect.gen(function* () {
         const hits = new Map<string, number>();
         const pauses: Array<number> = [];
+        let rejectMessageOnce = true;
         let serverPort = 0;
         const server = yield* startLocalPushService((req) => {
           hits.set(req.path, (hits.get(req.path) ?? 0) + 1);
-          if (req.path === "/refused-400") return { status: 400 };
+          if (req.path === "/refused-400") return { status: rejectMessageOnce ? 400 : 201 };
           if (req.path === "/refused-401") return { status: 401 };
           if (req.path === "/refused-403") return { status: 403 };
           if (req.path === "/gone-404") return { status: 404 };
           if (req.path === "/gone-410") return { status: 410 };
-          if (req.path === "/refused-413") return { status: 413 };
+          if (req.path === "/refused-413") return { status: rejectMessageOnce ? 413 : 201 };
           if (req.path === "/redirect") {
             return {
               status: 302,
@@ -750,15 +751,9 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
           MailPush.MailPush,
         );
 
-        const permanentPaths = [
-          "/refused-400",
-          "/refused-401",
-          "/refused-403",
-          "/gone-404",
-          "/gone-410",
-          "/refused-413",
-        ];
-        for (const path of [...permanentPaths, "/redirect", "/healthy"]) {
+        const deadPaths = ["/refused-401", "/refused-403", "/gone-404", "/gone-410"];
+        const messageRefusedPaths = ["/refused-400", "/refused-413"];
+        for (const path of [...deadPaths, ...messageRefusedPaths, "/redirect", "/healthy"]) {
           const sub = makeSubscriber();
           yield* push.subscribe(session.sessionId, {
             endpoint: `https://127.0.0.1:${server.port}${path}`,
@@ -768,7 +763,7 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         }
 
         expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
-        for (const path of permanentPaths) {
+        for (const path of [...deadPaths, ...messageRefusedPaths]) {
           expect(hits.get(path), path).toBe(1);
         }
         expect(hits.get("/redirect")).toBe(1);
@@ -783,7 +778,19 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         expect(remaining.map((row) => new URL(row.endpoint).pathname)).toEqual([
           "/healthy",
           "/redirect",
+          "/refused-400",
+          "/refused-413",
         ]);
+
+        rejectMessageOnce = false;
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 3 });
+        for (const path of deadPaths) {
+          expect(hits.get(path), path).toBe(1);
+        }
+        for (const path of messageRefusedPaths) {
+          expect(hits.get(path), path).toBe(2);
+        }
+        expect(pauses).toEqual([]);
       }).pipe(Effect.scoped),
   );
 

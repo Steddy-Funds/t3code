@@ -65,6 +65,9 @@ const decodePushRows = Schema.decodeUnknownEffect(Schema.Array(PushRow));
 const isRetryablePushStatus = (status: number) =>
   status === 408 || status === 429 || (status >= 500 && status < 600);
 
+const isDeadSubscriptionStatus = (status: number) =>
+  status === 401 || status === 403 || status === 404 || status === 410;
+
 export interface MailNotice {
   readonly mailId: MailId;
   readonly kind: MailKind;
@@ -250,7 +253,7 @@ const make = Effect.fn("MailPush.make")(function* (
           return false;
         }
         if (!isRetryablePushStatus(outcome.status)) {
-          if (outcome.status >= 400 && outcome.status < 500) {
+          if (isDeadSubscriptionStatus(outcome.status)) {
             yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
           }
           if (outcome.status !== 404 && outcome.status !== 410) {

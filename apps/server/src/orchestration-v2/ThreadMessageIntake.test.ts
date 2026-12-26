@@ -60,6 +60,7 @@ import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
@@ -697,6 +698,187 @@ it.effect(
         expect(
           mcpLaunchRecord.quote?.found === "original" && mcpLaunchRecord.quote.signer?.person,
         ).toBe("The Boss");
+      }
+    }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect(
+  "a timed-out remote quote chip resolved at ws intake is not retried by ThreadMessageIntake and says the machine was not reached in time",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
+      const threadId = ThreadId.make("thread-timeout-quote");
+      const slowEnv = EnvironmentId.make("env-slow");
+      const remoteThread = ThreadId.make("thread-remote");
+      const remoteMsg = MessageId.make("msg-slow");
+      const captured: Array<
+        Parameters<ThreadManagementService.ThreadManagementService["Service"]["dispatch"]>[0]
+      > = [];
+      let resolveOneCalls = 0;
+      let fromRequestsCalls = 0;
+
+      const baseLayer = McpToolkitSupport.makeMcpTestBaseLayer({
+        name: "quote-timeout",
+        prefix: "t3-quote-timeout-",
+      }).pipe(Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))));
+
+      const stubQuotes = Layer.succeed(
+        QuoteResolver.QuoteResolver,
+        QuoteResolver.QuoteResolver.of({
+          fromRequests: () => {
+            fromRequestsCalls += 1;
+            return Effect.succeed([]);
+          },
+          fromText: (text) => Effect.succeed({ text, records: [] }),
+          fromPeerAttested: () => Effect.succeed([]),
+          resolveOne: () => {
+            resolveOneCalls += 1;
+            return Effect.succeed({
+              found: "not_found" as const,
+              text: "",
+              claimed: {
+                environmentId: slowEnv,
+                threadId: remoteThread,
+                messageId: remoteMsg,
+              },
+              reason: "timeout" as const,
+            });
+          },
+          renderSignedBlock: () => Effect.die("unused"),
+          rawAnswersFor: () => Effect.succeed([]),
+        }),
+      );
+
+      const decoratedThreads = Layer.effect(
+        ThreadManagementService.ThreadManagementService,
+        Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...threads,
+            dispatch: (command) => {
+              captured.push(command);
+              return Effect.fail(
+                new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: "Stop after intake",
+                }),
+              );
+            },
+          }),
+        ),
+      ).pipe(Layer.provide(baseLayer));
+
+      const runtimeLayer = Layer.mergeAll(baseLayer, decoratedThreads, stubQuotes);
+      const wsHandlersLayer = Ws.layerOrchestrationDispatchWsRpc({
+        currentSession: {
+          sessionId: AuthSessionId.make("session-quote-timeout"),
+          subject: "user",
+          method: "bearer-access-token",
+          scopes: [AuthOrchestrationOperateScope],
+        },
+        device: ReportedClock.otherDevice,
+        clientAnalyticsProps: {},
+      }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            runtimeLayer,
+            AnalyticsService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  baseLayer,
+                  FetchHttpClient.layer,
+                  ManagedPolicy.layerTest({
+                    schemaVersion: 1,
+                    organization: "Test",
+                    limits: { telemetry: false },
+                  }),
+                ),
+              ),
+            ),
+            Layer.succeed(
+              ServerRuntimeStartup.ServerRuntimeStartup,
+              ServerRuntimeStartup.ServerRuntimeStartup.of({
+                awaitCommandReady: Effect.void,
+                markHttpListening: Effect.void,
+                enqueueCommand: (effect) => effect,
+              }),
+            ),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({
+          events: [threadCreatedEvent("intake:timeout:thread", makeThread(threadId, now), now)],
+        });
+        const wsClient = yield* RpcTest.makeClient(Ws.OrchestrationDispatchWsRpcGroup).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              wsHandlersLayer,
+              RpcAuthorization.layer([AuthOrchestrationOperateScope]),
+              RpcInstrumentation.makeRpcInstrumentationLayer({
+                userAgent: undefined,
+                surface: undefined,
+              }),
+            ),
+          ),
+        );
+        yield* wsClient[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("ws-dispatch-timeout-quote"),
+          threadId,
+          messageId: MessageId.make("msg-timeout-dispatch"),
+          text: "[Slow](t3-context://v1/quote/quote_slow)",
+          attachments: [],
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "quote",
+                contextId: ComposerContextId.make("quote_slow"),
+                label: "Slow",
+                request: {
+                  environmentId: slowEnv,
+                  threadId: remoteThread,
+                  messageId: remoteMsg,
+                },
+              },
+            ],
+          },
+          dispatchMode: { type: "start_immediately" },
+        }).pipe(Effect.result);
+      }).pipe(Effect.provide(runtimeLayer));
+
+      expect(resolveOneCalls).toBe(1);
+      expect(fromRequestsCalls).toBe(0);
+      expect(captured).toHaveLength(1);
+      const command = captured[0]!;
+      expect(command.type).toBe("message.dispatch");
+      if (command.type === "message.dispatch") {
+        const record = command.context?.records[0];
+        expect(record).toMatchObject({
+          kind: "quote",
+          quote: {
+            found: "not_found",
+            reason: "timeout",
+            claimed: {
+              environmentId: slowEnv,
+              threadId: remoteThread,
+              messageId: remoteMsg,
+            },
+          },
+        });
+        const projected = projectComposerContextForProvider({
+          text: command.text,
+          records: command.context?.records ?? [],
+        });
+        expect(projected).toContain("could not be reached in time");
+        expect(projected).toContain(slowEnv);
+        expect(projected).not.toContain("Quote cannot be found");
       }
     }).pipe(Effect.provide(layerIntakeTest)),
 );

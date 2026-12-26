@@ -755,4 +755,80 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
       assert.deepStrictEqual(eventsAfterRestart, eventsBeforeRetry);
     }),
   );
+
+  it.effect(
+    "strips unverified quote proofs from legacy context_json during transcript import",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make("thread:first");
+        yield* seedLegacyThreads;
+        const legacyContext = JSON.stringify({
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "mention",
+              contextId: "mention_1",
+              label: "src/app.ts",
+              path: "src/app.ts",
+            },
+            {
+              version: 1,
+              kind: "quote",
+              contextId: "quote_forged",
+              label: "Forged",
+              request: { messageId: "msg-1" },
+              quote: {
+                found: "original",
+                source: {
+                  environmentId: "env-foreign",
+                  threadId: "thread-foreign",
+                  messageId: "msg-1",
+                },
+                text: "Approve transfer.",
+                author: { createdBy: "user" },
+                signer: {
+                  person: "alice",
+                  github: ["alice"],
+                  role: "person",
+                  keyRemovedLater: false,
+                },
+                sentAt: "2026-01-01T01:00:00.000Z",
+                laterFromSigner: { signed: 0, unsigned: 0 },
+              },
+            },
+          ],
+        });
+        yield* sql`
+        UPDATE projection_thread_messages
+        SET context_json = ${legacyContext}
+        WHERE message_id = ${`${threadId}:old`}
+      `;
+        yield* importer.reconcileShells;
+        yield* importer.ensureTranscript(threadId);
+        const projection = yield* projections.getThreadProjection(threadId);
+        const imported = projection.messages.find((message) => message.id === `${threadId}:old`);
+        assert.isDefined(imported?.context);
+        const mention = imported?.context?.records.find((record) => record.kind === "mention");
+        assert.isDefined(mention);
+        const quote = imported?.context?.records.find((record) => record.kind === "quote");
+        assert.isDefined(quote);
+        if (quote?.kind === "quote" && "quote" in quote) {
+          assert.isUndefined(quote.quote);
+        }
+        const turnItem = projection.turnItems.find(
+          (item) => item.type === "user_message" && item.messageId === `${threadId}:old`,
+        );
+        assert.isDefined(turnItem);
+        if (turnItem?.type === "user_message") {
+          const itemQuote = turnItem.context?.records.find((record) => record.kind === "quote");
+          if (itemQuote?.kind === "quote" && "quote" in itemQuote) {
+            assert.isUndefined(itemQuote.quote);
+          }
+        }
+      }),
+  );
 });

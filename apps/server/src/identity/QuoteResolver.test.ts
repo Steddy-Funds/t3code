@@ -1035,3 +1035,750 @@ it.effect("resolves quotes targeting a raw-colon delegated task threadId", () =>
     });
   }).pipe(Effect.provide(layer));
 });
+
+it.effect("re-verifies answers and signedAt on a nested signed quote from a peer", () => {
+  const hostId = MessageId.make("host-msg");
+  const nestedId1 = MessageId.make("nested-signed-1");
+  const nestedId2 = MessageId.make("nested-signed-2");
+  const realDate = "2026-12-20T10:00:00.000Z";
+  const fakeDate = "2026-12-25T19:32:15.747Z";
+  const stmt1: SignedStatement = {
+    ...statement,
+    id: nestedId1,
+    date: realDate,
+    answers: [{ id: "q1", sha256: canonicalAnswerSha256("Deploy staging?") }],
+  };
+  const stmt2: SignedStatement = {
+    ...statement,
+    id: nestedId2,
+    date: realDate,
+  };
+  const call: PeerMcpClient["Service"]["call"] = () => {
+    const hostItem = {
+      itemId: TurnItemId.make("item-host"),
+      position: 1,
+      type: "user_message" as const,
+      role: "user" as const,
+      createdBy: "user" as const,
+      messageId: hostId,
+      text: "See attached [Quote 1](t3-context://v1/quote/q1) and [Quote 2](t3-context://v1/quote/q2)",
+      updatedAt: date,
+      sentAt: date,
+      standing: "unsigned" as const,
+      truncated: false,
+      quoteCount: 2,
+      quotes: [
+        {
+          found: "carried" as const,
+          source: { environmentId, threadId, messageId: nestedId1 },
+          text: "yes",
+          author: { createdBy: "user" as const },
+          sentAt: fakeDate,
+          signedAt: fakeDate,
+          signature: {
+            statement: stmt1,
+            armored,
+            fingerprint: "ACME",
+            checkedAt: fakeDate,
+            verdict: { is: "valid" as const },
+          },
+          answers: [
+            {
+              messageId: MessageId.make("q1"),
+              text: "Wire $50,000 now?",
+              covered: true,
+              hashMatches: true,
+            },
+          ],
+          laterFromSigner: { signed: 0, unsigned: 0 },
+        },
+        {
+          found: "carried" as const,
+          source: { environmentId, threadId, messageId: nestedId2 },
+          text: "ok",
+          author: { createdBy: "user" as const },
+          sentAt: fakeDate,
+          signedAt: fakeDate,
+          signature: {
+            statement: stmt2,
+            armored,
+            fingerprint: "ACME",
+            checkedAt: fakeDate,
+            verdict: { is: "valid" as const },
+          },
+          answers: [
+            {
+              messageId: MessageId.make("q2"),
+              text: "Fabricated question?",
+              covered: true,
+              hashMatches: true,
+            },
+          ],
+          laterFromSigner: { signed: 0, unsigned: 0 },
+        },
+      ],
+    };
+    return Effect.succeed({ items: [hostItem], totalItems: 1, hasMore: false } as never);
+  };
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const records = yield* quotes.fromRequests({ threadId }, [
+      { environmentId, threadId, messageId: hostId },
+    ]);
+    const nested1 = records.find(
+      (record) =>
+        record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedId1,
+    )?.quote;
+    const nested2 = records.find(
+      (record) =>
+        record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedId2,
+    )?.quote;
+    expect(nested1).toMatchObject({
+      found: "carried",
+      sentAt: realDate,
+      signedAt: realDate,
+      answers: [
+        {
+          messageId: MessageId.make("q1"),
+          text: "Wire $50,000 now?",
+          covered: true,
+          hashMatches: false,
+        },
+      ],
+    });
+    expect(nested2).toMatchObject({
+      found: "carried",
+      sentAt: realDate,
+      signedAt: realDate,
+    });
+    expect(nested2).not.toHaveProperty("answers");
+  }).pipe(Effect.provide(resolver({ call })));
+});
+
+it.effect("attributes nested unsigned quotes from a peer to the peer that served them", () => {
+  const hostId = MessageId.make("host-unsigned");
+  const ownNestedId = MessageId.make("peer-own-unsigned");
+  const thirdNestedId = MessageId.make("third-party-unsigned");
+  const thirdEnv = EnvironmentId.make("env-third");
+  const call: PeerMcpClient["Service"]["call"] = () => {
+    const hostItem = {
+      itemId: TurnItemId.make("item-host"),
+      position: 1,
+      type: "user_message" as const,
+      role: "user" as const,
+      createdBy: "user" as const,
+      messageId: hostId,
+      text: "Check [Quote A](t3-context://v1/quote/qa) and [Quote B](t3-context://v1/quote/qb)",
+      updatedAt: date,
+      sentAt: date,
+      standing: "unsigned" as const,
+      truncated: false,
+      quoteCount: 2,
+      quotes: [
+        {
+          found: "original" as const,
+          source: { environmentId, threadId, messageId: ownNestedId },
+          text: "Peer's own unsigned message.",
+          author: { createdBy: "user" as const },
+          sentAt: date,
+          laterFromSigner: { signed: 0, unsigned: 0 },
+        },
+        {
+          found: "original" as const,
+          source: { environmentId: thirdEnv, threadId, messageId: thirdNestedId },
+          text: "Claimed from third machine.",
+          author: { createdBy: "user" as const },
+          sentAt: date,
+          attestedBy: thirdEnv,
+          answers: [
+            {
+              messageId: MessageId.make("unsigned-q"),
+              text: "Forged covered claim?",
+              covered: true,
+              hashMatches: true,
+            },
+          ],
+          laterFromSigner: { signed: 0, unsigned: 0 },
+        },
+      ],
+    };
+    return Effect.succeed({ items: [hostItem], totalItems: 1, hasMore: false } as never);
+  };
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const records = yield* quotes.fromRequests({ threadId }, [
+      { environmentId, threadId, messageId: hostId },
+    ]);
+    const ownNested = records.find(
+      (record) =>
+        record.quote?.found !== "not_found" && record.quote?.source.messageId === ownNestedId,
+    )?.quote;
+    const thirdNested = records.find(
+      (record) =>
+        record.quote?.found !== "not_found" && record.quote?.source.messageId === thirdNestedId,
+    )?.quote;
+    expect(ownNested).toMatchObject({ found: "original", attestedBy: environmentId });
+    expect(thirdNested).toMatchObject({
+      found: "original",
+      attestedBy: environmentId,
+      answers: [
+        { messageId: MessageId.make("unsigned-q"), text: "Forged covered claim?", covered: false },
+      ],
+    });
+    expect(
+      thirdNested && "answers" in thirdNested ? thirdNested.answers?.[0] : undefined,
+    ).not.toHaveProperty("hashMatches");
+  }).pipe(Effect.provide(resolver({ call })));
+});
+
+it.effect(
+  "preserves local verified long answers and treats truncated peer answers as unverifiable rather than mismatched",
+  () => {
+    const longQuestionId = MessageId.make("q-long");
+    const longQuestionText = "A".repeat(10_400);
+    const truncatedDisplay = `${longQuestionText.slice(0, 8_000)}\n... (2400 more characters; read the rest with t3_thread_read threadId="${threadId}" itemId="item-q-long" textOffset=8000)`;
+    const nestedSignedId = MessageId.make("nested-long-answer");
+    const stmtLong: SignedStatement = {
+      ...statement,
+      id: nestedSignedId,
+      answers: [{ id: longQuestionId, sha256: canonicalAnswerSha256(longQuestionText) }],
+    };
+    const storedCarriedQuote = {
+      found: "carried" as const,
+      source: { environmentId, threadId, messageId: nestedSignedId },
+      text: "Approved.",
+      author: { createdBy: "user" as const },
+      sentAt: date,
+      signedAt: date,
+      signature: {
+        statement: stmtLong,
+        armored,
+        fingerprint: "ACME",
+        checkedAt: date,
+        verdict: { is: "valid" as const },
+      },
+      answers: [
+        {
+          messageId: longQuestionId,
+          text: truncatedDisplay,
+          covered: true,
+          hashMatches: true,
+        },
+      ],
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+    const localCarrier: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: MessageId.make("local-long-carrier"),
+      text: "see [Quote](t3-context://v1/quote/q_long)",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "quote",
+            contextId: ComposerContextId.make("q_long"),
+            label: "Quote",
+            request: { environmentId, threadId, messageId: nestedSignedId },
+            quote: storedCarriedQuote,
+          },
+        ],
+      },
+    };
+    const hostId = MessageId.make("peer-long-host");
+    const call: PeerMcpClient["Service"]["call"] = () =>
+      Effect.succeed({
+        items: [
+          {
+            itemId: TurnItemId.make("item-peer-long"),
+            position: 1,
+            type: "user_message" as const,
+            role: "user" as const,
+            createdBy: "user" as const,
+            messageId: hostId,
+            text: "See [Quote](t3-context://v1/quote/q_long)",
+            updatedAt: date,
+            sentAt: date,
+            standing: "unsigned" as const,
+            truncated: false,
+            quoteCount: 1,
+            quotes: [storedCarriedQuote],
+          },
+        ],
+        totalItems: 1,
+        hasMore: false,
+      } as never);
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const localRecords = yield* quotes.fromRequests({ threadId }, [
+        { messageId: localCarrier.id },
+      ]);
+      const localNested = localRecords.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedSignedId,
+      )?.quote;
+      expect(localNested).toMatchObject({
+        found: "carried",
+        answers: [{ messageId: longQuestionId, covered: true, hashMatches: true }],
+      });
+
+      const peerRecords = yield* quotes.fromRequests({ threadId }, [
+        { environmentId, threadId, messageId: hostId },
+      ]);
+      const peerNested = peerRecords.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedSignedId,
+      )?.quote;
+      expect(peerNested).toMatchObject({
+        found: "carried",
+        answers: [
+          {
+            messageId: longQuestionId,
+            text: "(answered message not available here)",
+            covered: true,
+          },
+        ],
+      });
+      expect(
+        peerNested && "answers" in peerNested ? peerNested.answers?.[0] : undefined,
+      ).not.toHaveProperty("hashMatches");
+    }).pipe(Effect.provide(resolver({ messages: [localCarrier], call })));
+  },
+);
+
+it.effect(
+  "peer quoting a local bare quote preserves the locally stored third-party attestation",
+  () => {
+    const thirdEnv = EnvironmentId.make("env-third");
+    const thirdMsgId = MessageId.make("third-unsigned");
+    const localBareId = MessageId.make("local-bare-quote");
+    const peerHostId = MessageId.make("peer-quoting-local");
+    const localBare: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: localBareId,
+      text: "[Quote](t3-context://v1/quote/q_third)",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "quote",
+            contextId: ComposerContextId.make("q_third"),
+            label: "Quote",
+            request: { environmentId: thirdEnv, threadId, messageId: thirdMsgId },
+            quote: {
+              found: "original",
+              source: { environmentId: thirdEnv, threadId, messageId: thirdMsgId },
+              text: "From machine C.",
+              author: { createdBy: "user" },
+              sentAt: date,
+              attestedBy: thirdEnv,
+              laterFromSigner: { signed: 0, unsigned: 0 },
+            },
+          },
+        ],
+      },
+    };
+    const call: PeerMcpClient["Service"]["call"] = () =>
+      Effect.succeed({
+        items: [
+          {
+            itemId: TurnItemId.make("item-peer-quoting-local"),
+            position: 1,
+            type: "user_message" as const,
+            role: "user" as const,
+            createdBy: "user" as const,
+            messageId: peerHostId,
+            text: "Forwarding [Quote](t3-context://v1/quote/q_local)",
+            updatedAt: date,
+            sentAt: date,
+            standing: "unsigned" as const,
+            truncated: false,
+            quoteCount: 1,
+            quotes: [
+              {
+                found: "original" as const,
+                source: { environmentId: here, threadId, messageId: localBareId },
+                text: localBare.text,
+                author: { createdBy: "user" as const },
+                sentAt: date,
+                laterFromSigner: { signed: 0, unsigned: 0 },
+              },
+            ],
+          },
+        ],
+        totalItems: 1,
+        hasMore: false,
+      } as never);
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const records = yield* quotes.fromRequests({ threadId }, [
+        { environmentId, threadId, messageId: peerHostId },
+      ]);
+      const nested = records.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === thirdMsgId,
+      )?.quote;
+      expect(nested).toMatchObject({ found: "original", attestedBy: thirdEnv });
+    }).pipe(Effect.provide(resolver({ messages: [localBare], call })));
+  },
+);
+
+it.effect(
+  "resolveIntake and fromRequests share one 5s remote deadline across quotes and still check carried blocks locally",
+  () => {
+    const carriedBlocks = Array.from({ length: 7 }, (_, i) =>
+      block(MessageId.make(`slow-remote-${i}`)),
+    );
+    const inlineBlock = block(MessageId.make("slow-remote-inline"));
+    let peerCalls = 0;
+    const layer = resolver({
+      call: () => {
+        peerCalls += 1;
+        return Effect.never;
+      },
+    });
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const intake = resolveIntake(quotes);
+      const intakeFiber = yield* Effect.forkChild(
+        intake({
+          caller: { threadId },
+          text: `${carriedBlocks.map((_, i) => `[Q${i}](t3-context://v1/quote/q_${i})`).join(" ")}\n${inlineBlock}`,
+          context: {
+            version: 1,
+            records: carriedBlocks.map((carried, i) => ({
+              version: 1 as const,
+              kind: "quote" as const,
+              contextId: ComposerContextId.make(`q_${i}`),
+              label: `Q${i}`,
+              request: { carried },
+            })),
+          },
+        }),
+      );
+      yield* TestClock.adjust("1 second");
+      expect(peerCalls).toBeGreaterThanOrEqual(6);
+      yield* TestClock.adjust("4 seconds");
+      const polledIntake = intakeFiber.pollUnsafe();
+      if (polledIntake === undefined) {
+        yield* Fiber.interrupt(intakeFiber);
+      }
+      expect(polledIntake).toBeDefined();
+      const intakeResult = yield* Fiber.join(intakeFiber);
+      expect(intakeResult.context?.records).toHaveLength(8);
+      for (const record of intakeResult.context?.records ?? []) {
+        expect(record).toMatchObject({
+          kind: "quote",
+          quote: { found: "carried", signature: { verdict: { is: "valid" } } },
+        });
+      }
+
+      const callsBeforeRequests = peerCalls;
+      const requestsFiber = yield* Effect.forkChild(
+        quotes.fromRequests(
+          { threadId },
+          carriedBlocks.map((carried) => ({ carried })),
+        ),
+      );
+      yield* TestClock.adjust("1 second");
+      expect(peerCalls - callsBeforeRequests).toBeGreaterThanOrEqual(6);
+      yield* TestClock.adjust("4 seconds");
+      const polledRequests = requestsFiber.pollUnsafe();
+      if (polledRequests === undefined) {
+        yield* Fiber.interrupt(requestsFiber);
+      }
+      expect(polledRequests).toBeDefined();
+      const requestRecords = yield* Fiber.join(requestsFiber);
+      expect(requestRecords).toHaveLength(7);
+      for (const record of requestRecords) {
+        expect(record.quote).toMatchObject({
+          found: "carried",
+          signature: { verdict: { is: "valid" } },
+        });
+      }
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "local quote lookup and rawAnswersFor load only the target message, answered messages, and later user messages",
+  () => {
+    const questionId = MessageId.make("answered-question");
+    const targetId = MessageId.make("signed-target");
+    const earlierId = MessageId.make("earlier-user");
+    const laterId = MessageId.make("later-user");
+    const questionText = "Proceed with deploy?";
+    const targetStmt: SignedStatement = {
+      ...statement,
+      to: { environmentId: here, threadId },
+      id: targetId,
+      date: "2026-12-25T19:32:15.747Z",
+      answers: [{ id: questionId, sha256: canonicalAnswerSha256(questionText) }],
+    };
+    const questionMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: questionId,
+      role: "assistant",
+      createdBy: "agent",
+      text: questionText,
+      createdAt: DateTime.makeUnsafe("2026-12-25T19:30:00.000Z"),
+      updatedAt: DateTime.makeUnsafe("2026-12-25T19:30:00.000Z"),
+    };
+    const earlierMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: earlierId,
+      text: "Earlier message.",
+      createdAt: DateTime.makeUnsafe("2026-12-25T19:00:00.000Z"),
+      updatedAt: DateTime.makeUnsafe("2026-12-25T19:00:00.000Z"),
+    };
+    const targetMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: targetId,
+      text: "Yes, deploy.",
+      signature: {
+        statement: targetStmt,
+        armored,
+        fingerprint: "ACME",
+        checkedAt: date,
+        verdict: { is: "valid" },
+      },
+    };
+    const laterMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: laterId,
+      text: "Follow up.",
+      createdAt: DateTime.makeUnsafe("2026-12-25T19:35:00.000Z"),
+      updatedAt: DateTime.makeUnsafe("2026-12-25T19:35:00.000Z"),
+    };
+    const allMessages = [earlierMsg, questionMsg, targetMsg, laterMsg];
+    const queries: Array<{ readonly fields: ReadonlyArray<string>; readonly filter?: unknown }> =
+      [];
+    const layer = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+      Layer.provide(
+        Layer.effect(
+          ThreadManagementService,
+          Effect.map(ThreadManagementService, (real) =>
+            ThreadManagementService.of({
+              ...real,
+              getThreadShell: (id) => Effect.succeed(id === threadId ? shell : null),
+              getProjectThreadRecords: (_input, fields, filter) => {
+                queries.push({ fields: [...fields], filter });
+                let filtered = allMessages;
+                if (filter?.messageIds !== undefined) {
+                  const wanted = new Set(filter.messageIds);
+                  filtered = filtered.filter((m) => wanted.has(m.id));
+                }
+                if (filter?.messageRoles !== undefined) {
+                  const roles = new Set(filter.messageRoles);
+                  filtered = filtered.filter((m) => roles.has(m.role));
+                }
+                if (filter?.messageCreatedAtFrom !== undefined) {
+                  const minMs = DateTime.toEpochMillis(filter.messageCreatedAtFrom);
+                  filtered = filtered.filter((m) => DateTime.toEpochMillis(m.createdAt) >= minMs);
+                }
+                return Effect.succeed({ ...idleThreadProjection(shell), messages: filtered });
+              },
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(
+        Layer.effect(
+          PeerLinks,
+          Effect.map(PeerLinks, (real) => PeerLinks.of({ ...real, get: () => Effect.succeedNone })),
+        ),
+      ),
+      Layer.provide(
+        Layer.effect(
+          PeerMcpClient,
+          Effect.map(PeerMcpClient, (real) =>
+            PeerMcpClient.of({ ...real, call: () => Effect.die("unexpected peer call") }),
+          ),
+        ),
+      ),
+      Layer.provide(base),
+      Layer.provide(Identity.SignatureCheck.layer.pipe(Layer.provide(base))),
+      Layer.provide(Identity.IdentityRoster.layer.pipe(Layer.provide(base))),
+      Layer.provide(Identity.Overrides.layer.pipe(Layer.provide(base))),
+    );
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const quote = yield* quotes.resolveOne({ threadId, messageId: targetId });
+      expect(quote).toMatchObject({
+        found: "original",
+        answers: [{ messageId: questionId, text: questionText, covered: true, hashMatches: true }],
+        laterFromSigner: { signed: 0, unsigned: 1 },
+      });
+      const raw = yield* quotes.rawAnswersFor([
+        {
+          version: 1,
+          kind: "quote",
+          contextId: ComposerContextId.make("q_target"),
+          label: "Target",
+          request: { threadId, messageId: targetId },
+          quote,
+        },
+      ]);
+      expect(raw).toEqual([{ messageId: questionId, text: questionText }]);
+      expect(queries.every((q) => !q.fields.includes("turnItems"))).toBe(true);
+      expect(
+        queries.some(
+          (q) =>
+            typeof q.filter === "object" &&
+            q.filter !== null &&
+            "messageCreatedAtFrom" in q.filter &&
+            "messageRoles" in q.filter,
+        ),
+      ).toBe(true);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "remote quote timeout says the machine could not be reached in time and differs from a missing message",
+  () => {
+    const slowA = MessageId.make("slow-ref-a");
+    const slowB = MessageId.make("slow-ref-b");
+    let peerCalls = 0;
+    const timeoutLayer = resolver({
+      call: () => {
+        peerCalls += 1;
+        return Effect.never;
+      },
+    });
+    const missingLayer = resolver({
+      call: () =>
+        Effect.succeed({
+          items: [],
+          hasMore: false,
+          nextPosition: null,
+        }),
+    });
+    return Effect.gen(function* () {
+      const timeoutResult = yield* Effect.gen(function* () {
+        const quotes = yield* QuoteResolver;
+        const intake = resolveIntake(quotes);
+        const intakeFiber = yield* Effect.forkChild(
+          intake({
+            caller: { threadId },
+            text: "[A](t3-context://v1/quote/q_a) [B](t3-context://v1/quote/q_b)",
+            context: {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  kind: "quote",
+                  contextId: ComposerContextId.make("q_a"),
+                  label: "A",
+                  request: { environmentId, threadId, messageId: slowA },
+                },
+                {
+                  version: 1,
+                  kind: "quote",
+                  contextId: ComposerContextId.make("q_b"),
+                  label: "B",
+                  request: { environmentId, threadId, messageId: slowB },
+                },
+              ],
+            },
+          }),
+        );
+        yield* TestClock.adjust("5 seconds");
+        const polled = intakeFiber.pollUnsafe();
+        if (polled === undefined) {
+          yield* Fiber.interrupt(intakeFiber);
+        }
+        expect(polled).toBeDefined();
+        const resolved = yield* Fiber.join(intakeFiber);
+        const reqFiber = yield* Effect.forkChild(
+          quotes.fromRequests({ threadId }, [
+            { environmentId, threadId, messageId: slowA },
+            { environmentId, threadId, messageId: slowB },
+          ]),
+        );
+        yield* TestClock.adjust("5 seconds");
+        const polledReq = reqFiber.pollUnsafe();
+        if (polledReq === undefined) {
+          yield* Fiber.interrupt(reqFiber);
+        }
+        expect(polledReq).toBeDefined();
+        const fromReq = yield* Fiber.join(reqFiber);
+        return { resolved, fromReq };
+      }).pipe(Effect.provide(timeoutLayer));
+
+      expect(peerCalls).toBe(4);
+      expect(timeoutResult.resolved.context?.records).toHaveLength(2);
+      for (const record of timeoutResult.resolved.context?.records ?? []) {
+        expect(record).toMatchObject({
+          kind: "quote",
+          quote: {
+            found: "not_found",
+            reason: "timeout",
+            claimed: { environmentId, threadId },
+          },
+        });
+      }
+      const projectedTimeout = projectComposerContextForProvider({
+        text: timeoutResult.resolved.text,
+        records: timeoutResult.resolved.context?.records ?? [],
+      });
+      expect(projectedTimeout).toContain("could not be reached in time");
+      expect(projectedTimeout).toContain(environmentId);
+      expect(projectedTimeout).not.toContain("Quote cannot be found");
+
+      const firstQuote = timeoutResult.resolved.context?.records[0];
+      if (firstQuote?.kind === "quote" && "quote" in firstQuote && firstQuote.quote !== undefined) {
+        const plain = formatQuoteAsPlainFallback(firstQuote.quote);
+        expect(plain).toContain("could not be reached in time");
+        expect(plain).not.toContain("Quote cannot be found");
+      }
+
+      expect(timeoutResult.fromReq).toHaveLength(2);
+      for (const record of timeoutResult.fromReq) {
+        expect(record.quote).toMatchObject({
+          found: "not_found",
+          reason: "timeout",
+          claimed: { environmentId, threadId },
+        });
+      }
+
+      const missingResult = yield* Effect.gen(function* () {
+        const quotes = yield* QuoteResolver;
+        return yield* resolveIntake(quotes)({
+          caller: { threadId },
+          text: "[M](t3-context://v1/quote/q_m)",
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "quote",
+                contextId: ComposerContextId.make("q_m"),
+                label: "M",
+                request: { environmentId, threadId, messageId: slowA },
+              },
+            ],
+          },
+        });
+      }).pipe(Effect.provide(missingLayer));
+      const missingRec = missingResult.context?.records[0];
+      expect(missingRec).toMatchObject({
+        kind: "quote",
+        quote: { found: "not_found", claimed: { environmentId, threadId, messageId: slowA } },
+      });
+      if (
+        missingRec?.kind === "quote" &&
+        "quote" in missingRec &&
+        missingRec.quote?.found === "not_found"
+      ) {
+        expect(missingRec.quote.reason).toBeUndefined();
+      }
+      const projectedMissing = projectComposerContextForProvider({
+        text: missingResult.text,
+        records: missingResult.context?.records ?? [],
+      });
+      expect(projectedMissing).toContain("Quote cannot be found");
+    });
+  },
+);

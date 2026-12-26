@@ -276,6 +276,7 @@ export const Quote = Schema.Union([
     found: Schema.Literal("not_found"),
     text: Schema.String,
     claimed: Schema.optional(MessageRef),
+    reason: Schema.optional(Schema.Literals(["timeout"])),
   }),
 ]);
 export type Quote = typeof Quote.Type;

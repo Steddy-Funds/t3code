@@ -4854,14 +4854,16 @@ const make = Effect.gen(function* () {
         if (targetRow === undefined || targetMessageId === null) {
           return yield* failure("invalid_request", "The requested item is not a message.");
         }
-        const rendered = yield* quoteResolver
-          .renderSignedBlock({
-            threadId: targetRow.sourceThreadId,
-            messageId: targetMessageId,
-            format: input.signed,
-          })
-          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
-        signedBlockByItemId = new Map([[targetRow.sourceItemId, rendered.block]]);
+        const targetMessage = messagesByThreadId
+          .get(targetRow.sourceThreadId)
+          ?.find((message) => message.id === targetMessageId);
+        if (targetMessage?.signature !== undefined) {
+          const rendered = yield* QuoteResolver.renderMessageBlock(
+            targetMessage,
+            input.signed,
+          ).pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+          signedBlockByItemId = new Map([[targetRow.sourceItemId, rendered.block]]);
+        }
       }
       const firstPage =
         input.afterPosition === undefined &&

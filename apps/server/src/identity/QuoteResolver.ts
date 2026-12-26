@@ -586,6 +586,37 @@ const normalizedSigBody = (armored: string): string | null => {
 const delegatedTaskThreadId = (threadId: ThreadId): ThreadId | null =>
   threadId.startsWith("task:") ? ThreadId.make(`thread:delegated-task:${threadId.slice(5)}`) : null;
 
+export const renderMessageBlock = Effect.fn("QuoteResolver.renderMessageBlock")(function* (
+  message: OrchestrationV2ConversationMessage,
+  format: IdentityGetSignedBlockInput["format"],
+) {
+  const { signature } = message;
+  if (signature === undefined) {
+    return yield* new IdentityError({
+      code: "invalid_input",
+      message: "Message is not signed.",
+    });
+  }
+  const block = yield* Effect.try({
+    try: () =>
+      signedBlock.render(
+        {
+          statement: signature.statement,
+          text: message.text,
+          armored: signature.armored,
+        },
+        format,
+      ),
+    catch: (cause) =>
+      new IdentityError({
+        code: "invalid_input",
+        message: cause instanceof Error ? cause.message : "Unable to format signed block.",
+        cause,
+      }),
+  });
+  return { block };
+});
+
 export class QuoteResolver extends Context.Service<
   QuoteResolver,
   {
@@ -1574,30 +1605,7 @@ const make = Effect.gen(function* () {
         message: "Message not found.",
       });
     }
-    if (message.signature === undefined) {
-      return yield* new IdentityError({
-        code: "invalid_input",
-        message: "Message is not signed.",
-      });
-    }
-    const block = yield* Effect.try({
-      try: () =>
-        signedBlock.render(
-          {
-            statement: message.signature!.statement,
-            text: message.text,
-            armored: message.signature!.armored,
-          },
-          input.format,
-        ),
-      catch: (cause) =>
-        new IdentityError({
-          code: "invalid_input",
-          message: cause instanceof Error ? cause.message : "Unable to format signed block.",
-          cause,
-        }),
-    });
-    return { block };
+    return yield* renderMessageBlock(message, input.format);
   });
 
   const rawAnswersFor: QuoteResolver["Service"]["rawAnswersFor"] = Effect.fn(

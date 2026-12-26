@@ -1112,7 +1112,12 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           });
           expect(preview?.text.length).toBeLessThanOrEqual(498);
           expect(preview).not.toHaveProperty("answers");
-          const full = yield* service.readThread(makeScope(), { ...request, itemId });
+          const full = yield* service.readThread(makeScope(), {
+            ...request,
+            itemId,
+            signed: "sig",
+          });
+          expect(full.items[0]).not.toHaveProperty("signedBlock");
           expect(full.items[0]?.quotes?.map((q) => q.found)).toEqual([
             "original",
             "original",

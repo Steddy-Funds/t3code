@@ -1572,7 +1572,15 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
       dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
     });
 
-    // 3. Add a text comment on the mail body.
+    // 3. Answer the policy question.
+    const policyRadio = dom
+      .querySelector('[aria-label="Policy agent"]')!
+      .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!;
+    await act(async () => {
+      policyRadio.click();
+    });
+
+    // 4. Open a text comment on the mail body and leave it open when Send is pressed.
     bodyNode.dataset.selectedText = "canary window";
     bodyNode.dataset.selectedStart = "35";
     bodyNode.dataset.selectedEnd = "48";
@@ -1583,27 +1591,18 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
       dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Extend canary window to 15m",
     );
-    await act(async () => {
-      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
-    });
 
-    // 4. Answer the policy question.
-    const policyRadio = dom
-      .querySelector('[aria-label="Policy agent"]')!
-      .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!;
-    await act(async () => {
-      policyRadio.click();
-    });
-
-    expect(dom.textContent).toContain("3 comments ready");
+    expect(dom.querySelector('input[aria-label^="Comment on"]')).not.toBeNull();
+    expect(readMailDraft({ environmentId: ENV, mailId }, initialMail).comments).toHaveLength(2);
     expect(policyRadio.getAttribute("aria-selected")).toBe("true");
 
-    // 5. Send ONCE and verify all four go out together in a single reply.
+    // 5. Send ONCE with the last text comment still open and verify all four go out together.
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });
     await flushMicrotasks(10);
 
+    expect(dom.querySelector('input[aria-label^="Comment on"]')).toBeNull();
     expect(postedReplies).toHaveLength(1);
     const sent = postedReplies[0]!;
     expect(sent.reply.answers).toEqual({ [policyQ.id]: { picked: ["Always"] } });

@@ -27903,5 +27903,11 @@
       "v": "v"
     },
     " comments per reply."
-  ]
+  ],
+  "239e02315a53e240": "Message",
+  "22c3f74b661aa973": ["By ", ["writer"]],
+  "13b82c9c44fd37c4": "View summarized message",
+  "c5cef962664c63f1": "Original message",
+  "31e588b657f61760": "Showing original message",
+  "9f8c8420d7fd325b": "View summarized message"
 }

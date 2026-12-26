@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, OrchestrationV2LoadPause, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2LoadPauseCause, ThreadId } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { PauseIcon } from "lucide-react";
 import { useState } from "react";
@@ -88,14 +88,14 @@ function LoadPauseActions(props: {
 export function loadPauseBannerItem(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
-  pause: OrchestrationV2LoadPause;
+  pause: OrchestrationV2LoadPauseCause;
   heldRuns: number;
   offerNormal: boolean;
   timestampFormat: TimestampFormat;
 }): ComposerBannerStackItem {
   const { pause } = props;
   return {
-    id: `load-pause:${pause.episodeId}:${pause.runId}`,
+    id: `load-pause:${pause.id}`,
     variant: "warning",
     icon: <PauseIcon />,
     title: LOAD_PAUSE_TITLE,

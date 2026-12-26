@@ -1,10 +1,23 @@
-import type { PinTagAlert, PinTagRemind, PinTagSound } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  type PinTagAlert,
+  type PinTagRemind,
+  type PinTagSound,
+  RunId,
+  type ThreadBudget,
+  ThreadBudgetId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { presentThreadShell } from "./models.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   createPinReminder,
   createThreadNotificationGate,
   isSnoozedForNotification,
+  observeThreadForNotification,
   PIN_REMIND_INTERVAL_MS,
   pinClassReminds,
   type PinReminderMember,
@@ -151,6 +164,65 @@ describe("createThreadNotificationGate", () => {
       ["thread", "completion"],
       ["thread", "completion"],
     ]);
+  });
+});
+
+describe("a budget's alerts", () => {
+  const at = (minutes: number) => DateTime.add(v2ThreadShell.updatedAt, { minutes });
+  const budget = {
+    id: ThreadBudgetId.make("budget"),
+    startedAt: at(0),
+    changedAt: at(0),
+    offsetUsd: 0,
+    usd: 10,
+    dueAt: null,
+    hard: false,
+    wentOnTo: {},
+    usedUsd: 11,
+    warnedPercent: { usd: 10, due: 0 },
+    linked: [],
+    alerts: { over: { key: "budget:over", at: at(10) } },
+  } satisfies ThreadBudget;
+  const seen = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+    observeThreadForNotification(
+      presentThreadShell(EnvironmentId.make("environment"), {
+        ...v2ThreadShell,
+        latestRunId: RunId.make("run"),
+        ...overrides,
+      }),
+    );
+  const running = { status: "running", activeRunId: RunId.make("run") } as const;
+  const failed = { status: "failed", activeRunId: null, latestRunCompletedAt: at(5) } as const;
+
+  it("ring once each, whatever the thread does meanwhile, and no more once it was opened", () => {
+    const { notify, observe } = harness();
+    observe(seen({ ...running }));
+    observe(seen({ ...running, budget }));
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+    observe(seen({ status: "interrupted", activeRunId: null, budget }));
+    observe(seen({ ...running, budget }));
+    expect(notify).toHaveBeenCalledTimes(1);
+    const stopped = {
+      ...budget,
+      alerts: { ...budget.alerts, stopped: { key: "budget:stopped", at: at(20) } },
+    };
+    observe(seen({ status: "interrupted", activeRunId: null, budget: stopped }));
+    expect(notify).toHaveBeenCalledTimes(2);
+    const opened = seen({ ...running, budget: stopped, lastVisitedAt: at(21) });
+    expect(opened).toMatchObject({ attention: null, budgetAlert: null });
+    observe(opened);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("ring over an older failure, which isn't told again after them", () => {
+    const { notify, observe } = harness();
+    observe(seen({ ...running }));
+    observe(seen({ ...failed }));
+    observe(seen({ ...failed, budget }));
+    observe(seen({ ...failed, budget, lastVisitedAt: at(11) }));
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(seen({ ...failed, budget }).budgetAlert).toBe("over");
+    expect(seen({ ...failed, budget, latestRunCompletedAt: at(12) }).budgetAlert).toBeNull();
   });
 });
 

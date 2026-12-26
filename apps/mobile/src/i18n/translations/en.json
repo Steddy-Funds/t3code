@@ -3720,6 +3720,17 @@
   "dbdf2bf688ab29ef": "Stop",
   "82da957e7e4f0b27": "Could not stop workflow",
   "00dc6c25d399e444": "Could not stop agent",
+  "348fd6433d0f108f": ["Due ", ["time"]],
+  "3ced79b8525fd2c5": [["used"], " of ", ["limit"]],
+  "cc6fd531d29c4c20": "Amount in dollars",
+  "2433487df2fd7093": "That isn't an amount. Leave it empty to take the amount off.",
+  "b14f217cd1dabcdb": [["used"], " spent. Leave it empty to take the amount off."],
+  "4887364035e440f9": "Take the amount off?",
+  "7a3a9d7cdf975411": "It is past due. Without an amount the thread stops.",
+  "381c8866bbd26797": "Take off",
+  "1dff9a28a08e0acd": "Due date",
+  "6907706bb7fb7189": "No due date",
+  "67721b2b0de62c9c": "Could not change the budget",
   "c0ba1ec68e4e3faf": "Command",
   "d5fc26bc0e251a53": "Nothing running in the background.",
   "52dc93a40982a2a0": "Could not update thread",
@@ -8391,6 +8402,71 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
+  "8cd4abe646d0d310": [["amount"], " over"],
+  "9d077fd976b240fa": [["amount"], " left"],
+  "330774e4bcfd5576": [["duration"], " left"],
+  "0e6f65452b924e78": [["duration"], " late"],
+  "503fa95dd2751f9f": "Past due",
+  "ed3604c14baa5c2c": "Out of budget",
+  "d9484c96fea5e647": "Over its budget",
+  "e953303d60bd8ffe": "Past its due date",
+  "1f952b11dc5bab25": "Stopped by its budget",
+  "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "48e23fa68262519e": "Stopped with the thread above.",
+  "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
+  "e885333e4a220d54": [
+    "Stopped with ",
+    ["used"],
+    " spent, ",
+    ["percent"],
+    "% over its ",
+    ["limit"],
+    " budget"
+  ],
+  "b020b904386e2db0": ["Due ", ["time"], ", and stops then."],
+  "3db58b59e46d5db8": ["Due ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Was due ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Was due ", ["time"], ". Goes on until ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " over its ", ["limit"], " budget."],
+  "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
+  "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "a38328ac389e5801": [["used"], " is spent, so this stops the thread."],
+  "cb85ab90322ce999": [["used"], " is spent. With this, the thread stops at ", ["stop"], "."],
+  "a5950b9316b9269b": "The thread above is due before that.",
+  "fde783b88a186a93": "The budget above has no room for that.",
+  "6d45bb0f3a3c1a51": "You can't change this budget.",
+  "ddd28774da5fe2bd": "Its machine needs a newer T3 Code for budgets.",
+  "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " has no price and is not counted."],
+        "other": [["models"], " have no price and are not counted."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stopped by a budget on another machine",
+  "d997fe276e7293c7": [["thread"], " is due ", ["time"], ". This can't be later."],
+  "e8295413471c68ed": ["Stopped by a budget on ", ["machine"]],
+  "559611604b2ed4d5": ["Stopped with ", ["thread"], ", which is past due"],
+  "5f4dc8c011839e40": ["Stopped with ", ["thread"], ", which is out of budget"],
+  "f7a09b6f55f03b01": ["Stopped by the budget of ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stopped past its due date, ",
+    ["time"],
+    ", with ",
+    ["used"],
+    " spent of its ",
+    ["limit"],
+    " budget"
+  ],
+  "3e1620a0ab2b35ba": ["Agent warned: ", ["timeLeft"], ", due ", ["time"]],
+  "99d1120c54a1331f": ["Agent warned: ", ["used"], " of ", ["limit"], " spent"],
+  "27371e681109dcba": ["Agent warned: ", ["used"], " of ", ["limit"], " spent, ", ["timeLeft"]],
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],
@@ -8457,6 +8533,23 @@
       "v": "v"
     }
   ],
+  "e0021368afe3af3a": "Due",
+  "9b121858326991ed": "Changes the due date.",
+  "06a270b502a67635": "Changes the amount.",
+  "4b30ce644007847a": "By agent",
+  "1a6a41c75df5063c": "This thread",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
+  "23e92e3261917fe3": "App calls",
+  "e976825cbf7180e1": ["due ", ["time"]],
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "d0a56145cb89b208": "Waiting on a subagent",
@@ -11759,6 +11852,36 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "f7b7925a1f069786": "Try again before leaving this screen.",
   "126e9cbfa92cec84": "Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.",
+  "f8d4c476090f9a7f": ["Linked to ", ["environment"]],
+  "4705deaef3d4efeb": "Could not remove the link",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This link ran out but still stops ", ["count"], " thread."],
+        "other": ["This link ran out but still stops ", ["count"], " threads."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget there stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          ["count"],
+          " threads that a budget there stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Remove",
+  "bc8f9473b1100ba6": "Remove",
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "c3aeaa45820bf6e8": "Got it",
@@ -13015,6 +13138,8 @@
   "04999b7c7a17727c": "settle",
   "fdd539ba2fe4dd04": "snooze",
   "57e6431f84386644": "agents’ tasks",
+  "efbc0862d8070158": "budgets",
+  "c05bee43365dabf4": "due date",
   "c574c9ec59fa6145": "usage limits",
   "0fd8b9a4441ca901": "auto-resume",
   "4fa5f8de74277060": "thread behavior",
@@ -13106,6 +13231,9 @@
   "66f7a4348b77956c": "Duration amount",
   "409315b93a11c682": "Duration unit",
   "5b5b588ee3da3387": "Cancel custom snooze",
+  "ab056f525bec3934": "How to set the due date",
+  "66ad6b15ba8e006c": "Due at",
+  "edffdf1a7d687773": "Keep the due date as it is",
   "0ced932c4cb4e668": ["Choose environment, ", ["label"], ", Offline"],
   "bfb9a8421ee70d25": ["Choose environment, ", ["label"], ", Connected"],
   "df5fdc7a4d8c2be3": [
@@ -13833,6 +13961,7 @@
   "dcdf040dcbb09692": "Retry workspace preparation",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Long press to copy.",
+  "addac2714e172cb5": "Opens the thread above. Long press to copy.",
   "8657b4fbc05cc08e": "Verify Google account",
   "5bc8a1e94c73fec7": [["preview"], ", tool call failed"],
   "8c619cae0c6c6a08": [["preview"], ", signed in"],
@@ -14220,6 +14349,16 @@
   "74676ac4a7cd9524": "Branch prefix",
   "ea59a37d51ad7dd7": "Branch naming instructions",
   "2bc57a197d6e6d26": "Append instructions to the naming prompt.",
+  "108269e690af714a": [["percent"], "% over"],
+  "0ba0d1d29225bef5": "Budgets",
+  "20562fd54d0f30a1": "Tell me at",
+  "309874a62c9b1564": "Before that only its agent is told. Agents under a thread report to that thread.",
+  "f36733bd0166dfc1": "Tell me when late by",
+  "8cd50474ddc577b4": "Of the time it was given.",
+  "a5ff62baaeb2c6e2": "Stop a thread at",
+  "3bd3da478ce50303": "Its agents stop with it. A due date with no amount stops it on time.",
+  "5e2b7d8dcf10cdfe": "Warn the agent every",
+  "9dc76d2b73ee33f8": "From 90% of the budget on.",
   "e476c7992bc7bd3e": "Reclaim database space",
   "60edca873aeab5aa": "These databases still hold space freed by history cleanup. Run the command on each machine to reclaim it. It restarts the background service. Quit the desktop app first if it hosts the environment.",
   "4bc26e3e2f357d11": [["size"], " GiB"],
@@ -14984,6 +15123,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "652e3e4292197762": "Only when a thread needs you",
   "c484a6192b725afd": "Approvals, questions and failures. Finished turns stay quiet.",
   "733b1f24386eec96": "Couldn't update notifications",
@@ -15317,6 +15461,46 @@
       {
         "one": ["Tried to use machine buckets ", ["count"], " time"],
         "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the thread budget ", ["count"], " time"],
+        "other": ["Read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the thread budget ", ["count"], " time"],
+        "other": ["Tried to read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set the thread budget ", ["count"], " time"],
+        "other": ["Set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set the thread budget ", ["count"], " time"],
+        "other": ["Tried to set the thread budget ", ["count"], " times"]
       }
     ]
   ],

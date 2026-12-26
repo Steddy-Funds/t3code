@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import { layerNone as layerNoBudgets } from "../src/budget/ThreadBudgets.ts";
 import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import * as PendingUploadOwners from "../src/assets/PendingUploadOwners.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
@@ -72,6 +73,7 @@ import * as SourceControlProviderRegistry from "../src/sourceControl/SourceContr
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
+import { layerOf as layerClockOf } from "../src/userClock/UserClock.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
@@ -97,6 +99,8 @@ const layerTerminalManager = Layer.effect(
 
 const layerFoundation = Layer.mergeAll(
   ManagedPolicy.layerTest(),
+  layerNoBudgets,
+  layerClockOf(null),
   FeatureFlags.layer,
   ProcessRunner.layer,
   VcsProcess.layer,

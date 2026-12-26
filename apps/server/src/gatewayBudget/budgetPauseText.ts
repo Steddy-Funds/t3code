@@ -31,7 +31,7 @@ export const isBudgetPauseMessage = (messageId: MessageId, kind?: NoticeKind) =>
 const aroundUtc = (iso: string) =>
   `${DateTime.formatIso(DateTime.makeUnsafe(iso)).slice(0, 16).replace("T", " ")} UTC`;
 
-const cancelIfPausedCall = (taskId: OrchestrationV2Subagent["id"]) =>
+export const cancelIfPausedCall = (taskId: OrchestrationV2Subagent["id"]) =>
   `task_cancel ${JSON.stringify({ taskId, onlyIfPaused: true })}`;
 
 export const pausedTaskNext = (

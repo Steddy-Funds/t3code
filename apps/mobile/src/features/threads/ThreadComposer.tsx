@@ -162,6 +162,7 @@ import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { ComposerActionRow } from "./ComposerActionRow";
+import { useReaderClock } from "./useMessageTimeFormatter";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -695,6 +696,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const clock = useReaderClock();
   const quickActions =
     !operateDenied && (props.canOperateThread || props.connectionState !== "connected")
       ? (props.quickActions ?? null)
@@ -1090,10 +1092,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <View className="gap-2 pb-2">
             <ComposerActionRow
               actions={quickActions.actions}
+              clock={clock}
               onAction={(action) =>
                 void handleSend(undefined, {
                   offer: quickActions,
                   action,
+                  clock,
                   reading: quickActionReading(),
                 })
               }

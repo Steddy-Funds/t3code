@@ -362,6 +362,24 @@ export function summarizeAuthorizedClients(
   return parts.filter((part): part is string => part !== null).join(" · ");
 }
 
+export function clientSessionLabel({ client, subject }: ServerClientSessionRecord): string {
+  return client.label ?? ([client.os, client.browser].filter(Boolean).join(" · ") || subject);
+}
+
+const stopsThreads = (session: ServerClientSessionRecord) => (session.stoppedThreads ?? 0) > 0;
+
+export const ranOutButStopsThreads = (session: ServerClientSessionRecord, nowMs: number) =>
+  stopsThreads(session) && !session.connected && Date.parse(session.expiresAt) <= nowMs;
+
+export function threadsStoppedByOtherClients(
+  sessions: ReadonlyArray<ServerClientSessionRecord>,
+): number {
+  return sessions.reduce(
+    (count, session) => (session.current ? count : count + (session.stoppedThreads ?? 0)),
+    0,
+  );
+}
+
 export function sortDesktopClientSessions(sessions: ReadonlyArray<ServerClientSessionRecord>) {
   if (sessions.length < 2) return [...sessions];
   return sessions
@@ -369,6 +387,7 @@ export function sortDesktopClientSessions(sessions: ReadonlyArray<ServerClientSe
     .sort(
       (left, right) =>
         Number(right.session.current) - Number(left.session.current) ||
+        Number(stopsThreads(right.session)) - Number(stopsThreads(left.session)) ||
         Number(right.session.connected) - Number(left.session.connected) ||
         right.time - left.time,
     )

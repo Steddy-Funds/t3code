@@ -57,6 +57,13 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
+import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
+import {
+  budgetReading,
+  emptyBudgetRead,
+  recordingBudgets,
+} from "../mcp/toolkits/threadBudget/recordingBudgets.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -87,7 +94,10 @@ import * as RemoteDelegation from "./RemoteDelegation.ts";
 // would for a local child.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
+const box = descriptorOf("environment-box", "Box", {
+  runScopedThreadWait: true,
+  threadBudgets: true,
+});
 /** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const olderBox = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
@@ -97,7 +107,7 @@ const modelSelection = { instanceId, model: "gpt-5.4" };
 
 type LaunchedWith = Pick<
   ThreadLaunch.ThreadLaunchInput,
-  "modelSelection" | "runtimeMode" | "interactionMode"
+  "modelSelection" | "runtimeMode" | "interactionMode" | "budget"
 >;
 
 /** The thread the box launches for the task, which the test finishes. */
@@ -242,8 +252,12 @@ const boxProjects: ReadonlyArray<Project> = [
   },
 ];
 
-const serveBox = (thread: BoxThread) => {
-  return servePeer(box, boxToolkitLayer(thread));
+const serveBox = (
+  thread: BoxThread,
+  budgets: Layer.Layer<ThreadBudgets.ThreadBudgets> = ThreadBudgets.layerNone,
+  descriptor = box,
+) => {
+  return servePeer(descriptor, boxToolkitLayer(thread, budgets));
 };
 
 const boxRunId = RunId.make("run:box");
@@ -252,7 +266,7 @@ const boxQueuedRunId = RunId.make("run:box-queued");
 const boxWakeRunId = RunId.make("run:box-wake");
 const continuationOf = (runId: RunId) => RunId.make(`${runId}:restarted`);
 
-const boxToolkitLayer = (thread: BoxThread) => {
+const boxToolkitLayer = (thread: BoxThread, budgets: Layer.Layer<ThreadBudgets.ThreadBudgets>) => {
   const runId = boxRunId;
   const interrupts = new Set<string>();
   const shellOf = (threadId: ThreadId) =>
@@ -720,6 +734,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
                     modelSelection: input.modelSelection,
                     runtimeMode: input.runtimeMode,
                     interactionMode: input.interactionMode,
+                    ...(input.budget && { budget: input.budget }),
                   }),
                 ),
                 Effect.andThen(Effect.flatten(Ref.get(thread.afterLaunch))),
@@ -774,6 +789,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadBudgetToolkit,
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer),
@@ -848,6 +864,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
         ),
       ),
     ),
+    Layer.provide(Layer.merge(budgets, UserClock.layerOf(null))),
     Layer.provide(layerBoxSupport),
     Layer.provide(layerBoxCore),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -908,6 +925,7 @@ const makeLaptop = (
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
+  budgets: Layer.Layer<ThreadBudgets.ThreadBudgets> = ThreadBudgets.layerNone,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -955,7 +973,10 @@ const makeLaptop = (
         remoteUrl: "git@github.com:acme/app.git",
       },
     };
-    const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
+    const layerHere = Layer.merge(
+      McpHttpServer.layerOrchestratorToolkit,
+      McpHttpServer.layerThreadBudgetToolkit,
+    ).pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
@@ -997,6 +1018,9 @@ const makeLaptop = (
             ),
           ),
         ),
+      ),
+      Layer.provide(
+        Layer.merge(budgets, UserClock.layerOf({ timeZone: "America/New_York", hour12: true })),
       ),
       Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
@@ -1233,15 +1257,18 @@ const setupDelegation = (options?: {
   readonly access?: AuthMcpClientAccess;
   readonly parentModelSelection?: ModelSelection;
   readonly startRemote?: boolean;
+  readonly budgetsHere?: Layer.Layer<ThreadBudgets.ThreadBudgets>;
+  readonly budgetsThere?: Layer.Layer<ThreadBudgets.ThreadBudgets>;
+  readonly descriptor?: typeof box;
 }) =>
   Effect.gen(function* () {
     const thread = yield* makeBoxThread;
-    const b = yield* serveBox(thread);
+    const b = yield* serveBox(thread, options?.budgetsThere, options?.descriptor);
     const offers = yield* SubscriptionRef.make<
       ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
     >([]);
     const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-    const a = yield* makeLaptop(database, offers);
+    const a = yield* makeLaptop(database, offers, undefined, undefined, options?.budgetsHere);
     if (options?.startRemote) yield* a.remote.start();
     yield* linkTo(a.links, b, options?.access ?? "full-access");
     yield* seedParent(a, options?.parentModelSelection);
@@ -1498,6 +1525,168 @@ it.effect("a task named only by environment inherits the parent's setup, within 
         clientRequestId: "broader",
       });
       expect(broader.isError).toBe(true);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const budgeted = {
+  task: "Run the suite on the box.",
+  target: { environmentId: box.environmentId },
+  usd: 5,
+  due: "2030-01-31T18:00:00+01:00",
+};
+const dueAt = DateTime.makeUnsafe("2030-01-31T17:00:00.000Z");
+const fromParent = { type: "agent", threadId: parentThreadId } as const;
+
+it.effect(
+  "a task on the box has the budget its parent has room for, asked there for the parent",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const here = recordingBudgets();
+        const there = recordingBudgets();
+        const { thread, a } = yield* setupDelegation({
+          budgetsHere: here.layer,
+          budgetsThere: there.layer,
+        });
+        const request = { ...budgeted, clientRequestId: "budgeted" };
+        const started = yield* a.call("delegate_task", request);
+        expect(started.isError, JSON.stringify(started.content)).toBe(false);
+        expect((yield* Ref.get(thread.launchedWith))?.budget).toMatchObject({ usd: 5, dueAt });
+
+        const first = { method: "first", input: { parentThreadId, usd: 5, dueAt } };
+        expect(here.calls).toEqual([{ ...first, by: fromParent }]);
+        const { sessionId } = (yield* Ref.get(thread.linkOrigin))!;
+        const fromLink = {
+          ...fromParent,
+          environmentId: laptop.environmentId,
+          linkSessionId: sessionId,
+        };
+        expect(there.calls).toEqual([{ ...first, by: fromLink }]);
+
+        yield* a.call("delegate_task", request);
+        expect(here.calls).toHaveLength(1);
+        expect(there.calls).toHaveLength(1);
+
+        const childThreadId = (yield* Ref.get(thread.launched))!;
+        const raised = yield* a.call("t3_thread_budget", {
+          environmentId: box.environmentId,
+          action: "set",
+          threadId: childThreadId,
+          usd: 9,
+        });
+        expect(raised.isError, JSON.stringify(raised.content)).toBe(false);
+        expect(there.calls.at(-1)).toEqual({
+          method: "set",
+          by: fromLink,
+          input: { threadId: childThreadId, usd: 9 },
+        });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a budget without room here never reaches the box", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const onBox = ThreadId.make("thread:box");
+      const manager = ThreadId.make("thread:manager");
+      const top = ThreadId.make("thread:top");
+      const boxBudget = {
+        ...budgetReading(onBox, { leftUsd: 97 }),
+        usd: 5,
+        stopUsd: 6,
+        hard: true,
+      };
+      const there = recordingBudgets({
+        read: (threadId) => ({ ...emptyBudgetRead(threadId), budget: boxBudget }),
+      });
+      const managers = [
+        budgetReading(manager, { leftUsd: 50 }),
+        budgetReading(top, { leftUsd: 1.2 }),
+      ];
+      const { thread, a } = yield* setupDelegation({
+        budgetsHere: recordingBudgets({
+          refuse: () => "dueAfterManager",
+          read: (threadId) => {
+            const at = managers.findIndex((budget) => budget.threadId === threadId);
+            return {
+              ...emptyBudgetRead(threadId),
+              budget: managers[at] ?? null,
+              nearestAbove: managers[at + 1] ?? null,
+            };
+          },
+        }).layer,
+        budgetsThere: there.layer,
+      });
+      const change = { environmentId: box.environmentId, threadId: onBox };
+      const mayHaveStarted = "An earlier call with this clientRequestId may have started it";
+      const started = yield* a.call("delegate_task", budgeted);
+      expect(JSON.stringify(started)).toContain("Only $4.20 is left above. Nothing was started.");
+      expect(JSON.stringify(started)).not.toContain(mayHaveStarted);
+      for (const [tool, args, refusal] of [
+        ["delegate_task", { ...budgeted, clientRequestId: "again" }, mayHaveStarted],
+        ["t3_thread_budget", { ...change, action: "set", due: "3 hours" }, "Only $4.20"],
+        ["t3_thread_budget", { ...change, action: "set", usd: 9 }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "set", hard: false }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "go_on", usd: 9 }, "can go up to $4.20"],
+        ["t3_thread_budget", { ...change, action: "go_on" }, "pass how far it may go"],
+      ] as const)
+        expect(JSON.stringify(yield* a.call(tool, args))).toContain(refusal);
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+      expect(there.calls).toEqual([]);
+      yield* a.call("t3_thread_budget", { ...change, action: "set", usd: 4.5 });
+      expect(there.calls).toMatchObject([{ method: "set", input: { threadId: onBox, usd: 4.5 } }]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a time asked for the box is one moment, read and said on this clock", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const here = recordingBudgets();
+      const there = recordingBudgets({
+        read: (threadId) => ({
+          ...emptyBudgetRead(threadId),
+          budget: {
+            ...budgetReading(threadId, { leftUsd: 97 }),
+            dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z"),
+          },
+        }),
+      });
+      const { a } = yield* setupDelegation({
+        budgetsHere: here.layer,
+        budgetsThere: there.layer,
+      });
+      const change = { environmentId: box.environmentId, threadId: ThreadId.make("thread:box") };
+      yield* a.call("t3_thread_budget", { ...change, action: "set", due: "3 hours" });
+      const six = { ...change, action: "set", due: "2030-01-31T18:00" };
+      const answered = yield* a.call("t3_thread_budget", six);
+      const dueHere = here.calls.map(({ input }) => ("dueAt" in input ? input.dueAt : undefined));
+      expect(dueHere).toEqual([expect.anything(), DateTime.makeUnsafe("2030-01-31T23:00:00Z")]);
+      expect(there.calls).toMatchObject(
+        dueHere.map((dueAt) => ({ method: "set", input: { dueAt } })),
+      );
+      expect(answered.structuredContent).toMatchObject({
+        budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" },
+        now: expect.stringMatching(/America\/New_York$/),
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a box from before thread budgets starts nothing with one, and says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation({
+        budgetsHere: recordingBudgets().layer,
+        descriptor: olderBox,
+      });
+      expect(JSON.stringify(yield* a.call("delegate_task", budgeted))).toContain(
+        "runs a T3 Code version without thread budgets",
+      );
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+      const { usd: _usd, due: _due, ...withoutBudget } = budgeted;
+      expect((yield* a.call("delegate_task", withoutBudget)).isError).toBe(false);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

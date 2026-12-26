@@ -11,6 +11,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isListedAppThread,
+  isStoppedByBudget,
   isPromotableAppThread,
   type ThreadWithLineage,
   isProviderNativeSubagentThread,
@@ -674,7 +675,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         threadRuntimeIsActive(shell.runtime) ||
         shell.runtime?.status === "idle" ||
         shell.runtime?.status === "failed";
-      value = { ...shell, remoteWorking: remote && !ownState };
+      value = { ...shell, remoteWorking: remote && !ownState && !isStoppedByBudget(thread) };
       byEnvironment.set(key, value);
     }
     // A reconnect flips the phase of every environment at once. Idle rows keep their

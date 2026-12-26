@@ -36,7 +36,6 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import type { ProviderInstances } from "@t3tools/shared/namedProviderInstance";
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
 const CLAUDE_AGENT_INSTANCE = ProviderInstanceId.make("claudeAgent");
@@ -1271,7 +1270,6 @@ function modelReconciliationHarness(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   initialStatus: EnvironmentShellStatus = "live",
-  instances: ProviderInstances | null = null,
 ) {
   const tasks: Array<() => void> = [];
   const registry = AtomRegistry.make({
@@ -1358,7 +1356,6 @@ function modelReconciliationHarness(
     hiddenThreadTagsAtom: () => Atom.make(null),
     threadGroupsEnabledAtom: () => Atom.make(true),
   });
-  const providerInstancesAtom = Atom.make(instances);
   const selectedShell = shells.threadShellAtom({ environmentId, threadId: selectedThreadId });
   onTestFinished(registry.mount(selectedShell));
   onTestFinished(
@@ -1368,7 +1365,6 @@ function modelReconciliationHarness(
       threadRefsAtom: shells.threadRefsAtom,
       shellStateAtom: () => shellResultAtom,
       pendingThreadIdsAtom: () => pendingThreadIdsAtom,
-      providerInstancesAtom: () => providerInstancesAtom,
     }),
   );
   flush();
@@ -1682,46 +1678,6 @@ describe("composerDraftStore modelSelection", () => {
     });
     expect(effective.selectedModel).toBe(remoteModel);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
-  });
-
-  it("releases a pick once the thread runs on the instance its messages go to", () => {
-    const environmentId = TEST_ENVIRONMENT_ID;
-    const picked = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
-    const mine = ProviderInstanceId.make("codex_mine");
-    const driver = ProviderDriverKind.make("codex");
-    const provider = {
-      driver,
-      enabled: true,
-      installed: true,
-      version: null,
-      status: "ready",
-      auth: { status: "authenticated" },
-      checkedAt: "2026-01-01T00:00:00.000Z",
-      models: [],
-      slashCommands: [],
-      skills: [],
-    } as const;
-    useComposerDraftStore.getState().setModelSelection(threadRef, picked, { explicit: true });
-    const draftPick = () =>
-      draftFor(threadId, environmentId)?.modelSelectionByProvider[picked.instanceId];
-    const h = modelReconciliationHarness(environmentId, threadId, "live", {
-      settings: {
-        providerInstances: {
-          [picked.instanceId]: { driver, userInstanceId: mine },
-          [mine]: { driver },
-        },
-        projectSettingsOverrides: {},
-      },
-      providers: [
-        { ...provider, instanceId: picked.instanceId },
-        { ...provider, instanceId: mine },
-      ],
-    });
-
-    h.update({ modelSelection: { ...picked, instanceId: mine, model: "gpt-5.4" } });
-    expect(draftPick()).toEqual(picked);
-    h.update({ modelSelection: { ...picked, instanceId: mine } });
-    expect(draftPick()).toBeUndefined();
   });
 
   it("replaces only the targeted provider options on the current model selection", () => {

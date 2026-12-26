@@ -56,6 +56,7 @@ import * as ModelManifest from "../ModelManifest.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { knownProviderFailureMessage } from "@t3tools/provider-core/server/failure";
+import { lookAnswer } from "../../orchestration-v2/ModelOutages.ts";
 import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import { AntigravityDriver } from "./AntigravityDriver.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
@@ -339,13 +340,21 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     );
   }
   const gatewayRequests: Array<{ url: string; authorization: string | undefined }> = [];
+  const gatewayAnswers: { models: unknown; refusal: string | undefined } = {
+    models: [{ name: "models/gemini-test-low" }, { name: "models/gemini-test-high" }],
+    refusal: undefined,
+  };
   const gateway = HttpClient.make((request) =>
     Effect.sync(() => {
       gatewayRequests.push({ url: request.url, authorization: request.headers.authorization });
-      return HttpClientResponse.fromWeb(
-        request,
-        Response.json({ models: [] }, { status: options.gatewayStatus ?? 200 }),
-      );
+      const { models, refusal } = gatewayAnswers;
+      const answer =
+        request.method === "GET"
+          ? Response.json({ models }, { status: options.gatewayStatus ?? 200 })
+          : refusal === undefined
+            ? Response.json({ candidates: [] })
+            : Response.json({ error: { message: refusal } }, { status: 503 });
+      return HttpClientResponse.fromWeb(request, answer);
     }),
   );
   const instance = yield* AntigravityDriver.create({
@@ -416,6 +425,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     releases,
     launches,
     gatewayRequests,
+    gatewayAnswers,
     readRequests,
     assertClosed,
   };
@@ -1530,7 +1540,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       });
       expect(h.gatewayRequests).toEqual([
         {
-          url: "http://127.0.0.1:8317/v1beta/models?pageSize=1",
+          url: "http://127.0.0.1:8317/v1beta/models?pageSize=1000",
           authorization: "Bearer instance-key",
         },
       ]);
@@ -1583,6 +1593,110 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const error = yield* h.refresh().pipe(Effect.flip);
       expect(error.detail).toBe("The gateway at http://127.0.0.1:8317 refused the key (HTTP 401).");
       expect(h.launches.filter((launch) => launch.agent)).toEqual([]);
+    }),
+  );
+
+  const openOnGateway = Effect.fnUntraced(function* (
+    h: Effect.Success<ReturnType<typeof makeHarness>>,
+    model: string,
+    gatewayKey?: string,
+  ) {
+    const threadId = ThreadId.make("gateway-thread");
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      cwd: yield* h.fs.makeTempDirectoryScoped({ prefix: "t3-ag-gateway-" }),
+      ...(gatewayKey === undefined ? {} : { gatewayKey: Redacted.make(gatewayKey) }),
+    });
+    const modelSelection = { instanceId: h.instance.instanceId, model };
+    const session = yield* h.instance.orchestrationAdapter.openSession({
+      threadId,
+      providerSessionId: ProviderSessionId.make("provider-session-gateway-thread"),
+      modelSelection,
+      runtimePolicy,
+    });
+    const providerThread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+    return { session, threadId, providerThread, modelSelection, runtimePolicy };
+  });
+  const everyLogin = (state: string) =>
+    `auth_unavailable: Gateway: every antigravity login ${state}: no auth available (providers=antigravity, model=gemini-test-low)`;
+  const asked = "http://127.0.0.1:8317/v1beta/models/gemini-test-low:generateContent";
+
+  for (const [state, kind] of [
+    ["needs a new sign-in", "sign_in"],
+    ["is switched off", "switched_off"],
+  ] as const)
+    it.effect.skipIf(windowsHost)(`starts no agent when every login ${state}, and says so`, () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ config: gatewayConfig });
+        yield* h.refresh();
+        const { models } = yield* h.instance.snapshot.getSnapshot;
+        const started = h.launches.length;
+        h.gatewayAnswers.models = [{ name: "models/another-model" }];
+        h.gatewayAnswers.refusal = everyLogin(state);
+        const reason = `Gateway: every antigravity login ${state}`;
+
+        const thread = yield* openOnGateway(h, "gemini-test-low", "user-key").pipe(
+          Effect.scoped,
+          Effect.flip,
+        );
+        expect(knownProviderFailureMessage(thread)).toContain(reason);
+        expect(h.gatewayRequests.at(-1)).toEqual({ url: asked, authorization: "Bearer user-key" });
+        const look = yield* h.instance.textGeneration
+          .generateThreadTitle({
+            cwd: h.profileDirectory,
+            message: "Hello",
+            modelSelection: { instanceId: h.instance.instanceId, model: "gemini-test-high" },
+            isAvailabilityCheck: true,
+          })
+          .pipe(Effect.flip);
+        expect(lookAnswer(look, 0)).toMatchObject({ type: "refused", kind, isNamed: true });
+        expect(h.gatewayRequests.at(-1)?.url).toContain("/gemini-test-high:generateContent");
+        expect((yield* h.instance.snapshot.getSnapshot).models).toEqual(models);
+        expect(h.launches).toHaveLength(started);
+        yield* h.refresh();
+        yield* openOnGateway(h, ANTIGRAVITY_DEFAULT_MODEL).pipe(Effect.scoped);
+        expect(h.launches.filter((launch) => launch.agent).length).toBeGreaterThan(started);
+      }),
+    );
+
+  for (const [does, models, refusal, questions] of [
+    ["offers the model", [{ name: "models/gemini-test-low" }], undefined, 0],
+    ["offers a level of the model", [{ name: "models/gemini-test-low-high" }], undefined, 0],
+    ["offers a sibling of the model", [{ name: "models/gemini-test-low-lite" }], undefined, 1],
+    ["answers for the model all the same", [], undefined, 1],
+    ["doesn't know the model", [], "unknown provider for model gemini-test-low", 1],
+    ["names no reason", [], "auth_unavailable: no auth available (providers=antigravity)", 1],
+    ["lists its models in another form", "none", everyLogin("needs a new sign-in"), 0],
+  ] as const)
+    it.effect.skipIf(windowsHost)(`starts the agent when the gateway ${does}`, () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ config: gatewayConfig });
+        Object.assign(h.gatewayAnswers, { models, refusal });
+        yield* openOnGateway(h, "gemini-test-low").pipe(Effect.scoped);
+        expect(h.gatewayRequests.filter(({ url }) => url === asked)).toHaveLength(questions);
+        expect(h.launches.filter((launch) => launch.agent)).toHaveLength(1);
+      }),
+    );
+
+  it.effect.skipIf(windowsHost)("asks the gateway about the model a thread has changed to", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: gatewayConfig });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const thread = yield* openOnGateway(h, "gemini-test-low");
+          yield* runTurn({ ...thread, ordinal: 1 });
+          h.gatewayAnswers.models = [{ name: "models/gemini-test-high" }];
+          h.gatewayAnswers.refusal = everyLogin("needs a new sign-in");
+          yield* runTurn({
+            ...thread,
+            modelSelection: { ...thread.modelSelection, model: "gemini-test-high" },
+            runtimePolicy: { ...thread.runtimePolicy, gatewayKey: Redacted.make("user-key") },
+            ordinal: 2,
+          });
+          expect(h.launches.filter((launch) => launch.agent)).toHaveLength(2);
+        }),
+      );
     }),
   );
 

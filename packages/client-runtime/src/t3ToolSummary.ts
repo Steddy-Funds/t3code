@@ -646,6 +646,28 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "thread-budget": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Read the thread budget ${{ count }} time`, other: gtPart`Read the thread budget ${{ count }} times` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to read the thread budget ${{ count }} time`, other: gtPart`Tried to read the thread budget ${{ count }} times` })}`,
+          );
+      break;
+    }
+    case "thread-budget-change": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural({ count }, { one: gtPart`Set the thread budget ${{ count }} time`, other: gtPart`Set the thread budget ${{ count }} times` })}`,
+          )
+        : resolve(
+            msg`${plural({ count }, { one: gtPart`Tried to set the thread budget ${{ count }} time`, other: gtPart`Tried to set the thread budget ${{ count }} times` })}`,
+          );
+      break;
+    }
     case "gateway-budget": {
       const count = selected.length;
       label = done
@@ -1290,6 +1312,101 @@ export function summarizeT3ToolCalls(
     case "talkto-leave":
       label = done ? resolve(msg`Left TalkTo`) : resolve(msg`Tried to leave TalkTo`);
       break;
+    case "mail-send": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Sent ${{ count }} mail`,
+                other: part`Sent ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to send ${{ count }} mail`,
+                other: part`Tried to send ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "mail-list":
+      label = done ? resolve(msg`Listed mail`) : resolve(msg`Tried to list mail`);
+      break;
+    case "mail-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read ${{ count }} mail`,
+                other: part`Read ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read ${{ count }} mail`,
+                other: part`Tried to read ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "mail-reply": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Replied to ${{ count }} mail`,
+                other: part`Replied to ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to reply to ${{ count }} mail`,
+                other: part`Tried to reply to ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "mail-withdraw": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Withdrew ${{ count }} mail`,
+                other: part`Withdrew ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to withdraw ${{ count }} mail`,
+                other: part`Tried to withdraw ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "quick-actions":
       label = done
         ? resolve(msg`Offered quick actions`)

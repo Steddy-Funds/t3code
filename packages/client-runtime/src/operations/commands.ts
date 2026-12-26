@@ -50,6 +50,7 @@ import {
   type SignedStatementKind,
   type ThreadGroup,
   ThreadId,
+  type ReaderClock,
   type ThreadQuickActions,
   type ThreadToolOverrides,
   type ThreadEnvMode,
@@ -65,7 +66,7 @@ import {
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
-import { quickActionMessage } from "@t3tools/shared/quickActions";
+import { quickActionMessageForClick } from "@t3tools/shared/quickActions";
 import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
@@ -274,6 +275,7 @@ export interface QuickActionClickInput extends QuickActionReading {
   readonly offer: ThreadQuickActions;
   readonly actionId: string;
   readonly typed: string;
+  readonly clock?: ReaderClock;
 }
 
 export class QuickActionStaleError extends Schema.TaggedError<QuickActionStaleError>()(
@@ -1311,13 +1313,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
 
   const requestedMode = input.dispatchMode ?? "auto";
   if (input.quickAction !== undefined) {
-    const matchedAction = input.quickAction.offer.actions.find(
-      (action) => action.id === input.quickAction?.actionId,
-    );
-    const resolvedQuickAction =
-      matchedAction !== undefined
-        ? quickActionMessage(matchedAction, input.quickAction.typed, context)
-        : null;
+    const resolvedQuickAction = quickActionMessageForClick({
+      ...input.quickAction,
+      context,
+    });
     const quickActionSignature =
       resolvedQuickAction !== null
         ? yield* maybeSignUserSubmission({

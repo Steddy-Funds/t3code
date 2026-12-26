@@ -1321,7 +1321,17 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
                   threadId: input.threadId,
                 }),
               ),
-        sendToThread: (input) => Effect.succeed(makeSendResult(input, RunId.make("run-foreign"))),
+        sendToThread: (input) =>
+          input.text === "you have left"
+            ? Effect.fail(
+                new Orchestrator.OrchestratorThreadMovedError({
+                  commandId: input.commandId,
+                  threadId: input.threadId,
+                  label: "Box",
+                  state: "departed",
+                }),
+              )
+            : Effect.succeed(makeSendResult(input, RunId.make("run-foreign"))),
       });
 
       yield* Effect.gen(function* () {
@@ -1349,6 +1359,13 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           message: "hi",
         });
         expect(sent.threadId).toBe(foreignThreadId);
+        const departed = yield* service
+          .sendToThread(makeScope(), { threadId: foreignThreadId, message: "you have left" })
+          .pipe(Effect.flip);
+        expect(departed).toMatchObject({
+          code: "thread_not_found",
+          message: "This thread moved to Box. Continue it there.",
+        });
 
         parentRuns = [];
         yield* service.readThread(makeScope(), { threadId: foreignThreadId });

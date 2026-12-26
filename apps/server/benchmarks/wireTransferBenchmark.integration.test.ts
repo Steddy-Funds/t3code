@@ -93,6 +93,7 @@ import * as ProcessRunner from "../src/processRunner.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
+import * as ReportedClock from "../src/userClock/ReportedClock.ts";
 import * as VcsStatusBroadcaster from "../src/vcs/VcsStatusBroadcaster.ts";
 import * as Ws from "../src/ws.ts";
 import {
@@ -991,10 +992,14 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
                 settingsClient: connection.settingsClient,
                 directFileAttachments: connection.directFileAttachments,
               }),
-              Ws.layerServerLifecycleAndTelemetryWsRpc(connection.session.sessionId),
+              Ws.layerServerLifecycleAndTelemetryWsRpc(
+                connection.session.sessionId,
+                ReportedClock.otherDevice,
+              ),
               Ws.layerOrchestrationReadWsRpc,
               Ws.layerOrchestrationDispatchWsRpc({
                 currentSession: connection.session,
+                device: ReportedClock.otherDevice,
                 clientAnalyticsProps: connection.clientAnalyticsProps,
               }),
               Ws.layerVcsStatusAndWorkspaceWsRpc,

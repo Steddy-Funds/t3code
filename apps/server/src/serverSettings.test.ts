@@ -10,8 +10,8 @@ import {
   ProjectId,
   ProjectScript,
   ProviderDriverKind,
-  type ProviderInstanceConfig,
   ProviderInstanceId,
+  ProviderInstanceMutation,
   SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
@@ -59,6 +59,7 @@ const decodePreHttpUsageLimitSources = Schema.decodeUnknownSync(
 );
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
+const decodeProviderInstanceMutation = Schema.decodeEffect(ProviderInstanceMutation);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
@@ -549,31 +550,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect.each(["childrenInstanceId", "userInstanceId"] as const)(
-    "keeps the instance %s names when an older client's write omits it",
-    (field) =>
-      Effect.gen(function* () {
-        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-        const mine = ProviderInstanceId.make("codex_mine");
-        const shared = ProviderInstanceId.make("codex");
-        const driver = ProviderDriverKind.make("codex");
-        const saved = { driver, [field]: shared };
-        const upsert = (instance: ProviderInstanceConfig) =>
-          serverSettings
-            .updateProviderInstance({ operation: "upsert", instanceId: mine, instance })
-            .pipe(Effect.map((settings) => settings.providerInstances[mine]?.[field]));
+  it.effect("loads and saves settings that still name instances for users and agents", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("codex");
+      const removedFields = { userInstanceId: "codex-mine", childrenInstanceId: "codex-gone" };
+      const instance = { driver: ProviderDriverKind.make("codex"), displayName: "Work" };
+      yield* writeFileStringAtomically({
+        filePath: config.settingsPath,
+        contents: JSON.stringify({
+          responseStreamingMode: "turn",
+          providerInstances: { [instanceId]: { ...instance, ...removedFields } },
+        }),
+      });
+      const loaded = yield* serverSettings.updateSettings({ defaultAutoPull: true });
+      assert.equal(loaded.responseStreamingMode, "turn");
+      assert.deepEqual(loaded.providerInstances[instanceId], instance);
 
-        assert.equal(yield* upsert(saved), shared);
-        assert.equal(yield* upsert({ driver, displayName: "Renamed" }), shared);
-        const patched = yield* serverSettings.updateSettings({
-          providerInstances: { [mine]: { driver }, [shared]: { driver } },
-        });
-        assert.deepEqual(patched.providerInstances, { [mine]: saved, [shared]: { driver } });
-
-        assert.equal(yield* upsert({ driver, [field]: mine }), mine);
-        yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: mine });
-        assert.isUndefined(yield* upsert({ driver }));
-      }).pipe(Effect.provide(layerServerSettings())),
+      const fromOlderApp = { ...instance, displayName: "Renamed", ...removedFields };
+      const mutation = yield* decodeProviderInstanceMutation({
+        operation: "upsert",
+        instanceId,
+        instance: fromOlderApp,
+      });
+      yield* serverSettings.updateProviderInstance(mutation);
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+      assert.equal(saved.responseStreamingMode, "turn");
+      assert.deepEqual(saved.providerInstances[instanceId], {
+        ...instance,
+        displayName: "Renamed",
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("refuses to save over a settings file it cannot parse", () =>

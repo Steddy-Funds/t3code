@@ -417,6 +417,20 @@ it("says why a session never opened, and whether the provider is at fault", () =
     );
     assert.equal(isProviderStartFault(opening(cause)), isProvider, reason);
   }
+  const setup = (detail: string) =>
+    opening(
+      new ProviderSetupError({
+        instanceId: ProviderInstanceId.make("antigravity"),
+        operation: "configure",
+        detail,
+      }),
+    );
+  const loginOut = "Gateway: every antigravity login needs a new sign-in: no auth available";
+  assert.deepInclude(makeProviderFailure({ cause: setup(loginOut) }), {
+    message: loginOut,
+    outage: "sign_in",
+  });
+  assert.isUndefined(makeProviderFailure({ cause: setup("Sign in again.") }).outage);
   const sandboxRefusal = opening("This sandbox can’t use that sign-in.", true);
   assert.isUndefined(makeProviderFailure({ cause: sandboxRefusal }).outage);
   for (const [cause, isProvider] of [
@@ -428,6 +442,22 @@ it("says why a session never opened, and whether the provider is at fault", () =
     [{ _tag: "ProviderWorkspaceMissingError" }, false],
     [opening({ _tag: "ProviderSetupError", operation: "start" }), false],
     [opening({ _tag: "ProviderSetupError", operation: "runtime" }), true],
+    [
+      opening({
+        _tag: "ProviderSetupError",
+        operation: "configure",
+        detail: "Gateway: every antigravity login needs a new sign-in: no auth available",
+      }),
+      true,
+    ],
+    [
+      opening({
+        _tag: "ProviderSetupError",
+        operation: "configure",
+        detail: "The gateway at https://gateway.test refused the key (HTTP 401).",
+      }),
+      false,
+    ],
   ] as const)
     assert.equal(isProviderStartFault(cause), isProvider);
 });

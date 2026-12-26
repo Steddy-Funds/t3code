@@ -60,7 +60,6 @@ import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import { isSentByUser, type MessageDispatchCommand } from "./QuickActions.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import * as UserInstanceRouting from "./UserInstanceRouting.ts";
 
 export class SignedOnlyRejectionError extends Schema.TaggedError<SignedOnlyRejectionError>()(
   "SignedOnlyRejectionError",
@@ -115,7 +114,7 @@ function requiresSignedPersonForMessageDispatch(command: MessageDispatchCommand)
     command.linkedSender === undefined &&
     command.restartContinuationOfRunId === undefined &&
     command.usageLimitContinuationOfRunId === undefined &&
-    command.loadPauseContinuationOfRunId === undefined
+    command.pauseContinuation === undefined
   );
 }
 
@@ -522,16 +521,15 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  * that keeps its attachments is the one case decided here.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  picked: OrchestrationV2Command | MessageDispatchCommand,
+  incoming: OrchestrationV2Command | MessageDispatchCommand,
   sender: { readonly managesProviders: boolean },
 ) {
   if (
-    picked.type === "delegated_task.request" &&
+    incoming.type === "delegated_task.request" &&
     (yield* (yield* ServerSettings.ServerSettingsService).getSettings).signedMessagesOnly
   ) {
     return yield* new SignedOnlyRejectionError({ signedOnly: { reason: "unsigned" } });
   }
-  const incoming = yield* UserInstanceRouting.routeUserCommand(picked);
   const command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
@@ -803,9 +801,8 @@ export const makeAttachmentSender = Effect.gen(function* () {
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
-  picked: ThreadLaunch.ThreadLaunchInput,
+  input: ThreadLaunch.ThreadLaunchInput,
 ) {
-  const input = yield* UserInstanceRouting.routeUserLaunch(picked);
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const initialMessage = input.initialMessage;

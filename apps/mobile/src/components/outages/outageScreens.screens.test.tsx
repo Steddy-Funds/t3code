@@ -17,7 +17,6 @@ import {
   type ProviderOutage,
   type ServerConfig,
   type ServerProvider,
-  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -51,7 +50,6 @@ type Machine = {
   readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly hostPressure?: HostPressure;
-  readonly settings?: ServerSettings;
   readonly gatewayLogins?: GatewayLogins;
 };
 
@@ -82,13 +80,7 @@ const provider = (
   outages,
 });
 
-const configOf = ({
-  label,
-  providers,
-  hostPressure,
-  settings = DEFAULT_SERVER_SETTINGS,
-  gatewayLogins,
-}: Machine) =>
+const configOf = ({ label, providers, hostPressure, gatewayLogins }: Machine) =>
   ({
     environment: {
       environmentId: EnvironmentId.make(label),
@@ -97,7 +89,7 @@ const configOf = ({
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
-    settings,
+    settings: DEFAULT_SERVER_SETTINGS,
     providers,
     ...(hostPressure ? { hostPressure } : {}),
     ...(gatewayLogins ? { gatewayLogins } : {}),
@@ -198,25 +190,6 @@ async function open(
 }
 
 const home = <ThreadUndoNotice visible onOpenThread={vi.fn()} onClearanceChange={vi.fn()} />;
-const second = ProviderInstanceId.make("codex-two");
-const messagesRunOnSecond: ServerSettings = {
-  ...DEFAULT_SERVER_SETTINGS,
-  providerInstances: {
-    [ProviderInstanceId.make("codex")]: {
-      driver: ProviderDriverKind.make("codex"),
-      userInstanceId: second,
-    },
-    [second]: { driver: ProviderDriverKind.make("codex") },
-  },
-};
-const twoInstances: Machine = {
-  label: "studio",
-  settings: messagesRunOnSecond,
-  providers: [
-    provider("codex", "Codex", [signIn], ["GPT-6"]),
-    { ...provider("codex", "Codex Two", [], ["GPT-6"]), instanceId: second },
-  ],
-};
 const usedUpBudget: Machine = {
   label: "studio",
   providers: [
@@ -358,17 +331,6 @@ describe("a model that can't run", () => {
       "GPT-6-mini",
     ]);
     expect(screen.words().filter((word) => word === "Key budget used up")).toHaveLength(1);
-  });
-
-  it("has no mark where the user's messages run on another instance", async () => {
-    await using screen = await open([twoInstances], picker(twoInstances, { sentByUser: true }));
-    expect(screen.words()).toContain("GPT-6");
-    expect(screen.words()).not.toContain("Signed out");
-  });
-
-  it("keeps its mark where the message runs on the instance itself", async () => {
-    await using screen = await open([twoInstances], picker(twoInstances));
-    expect(screen.words()).toContain("Signed out");
   });
 
   it("is named in Settings when its budget is used up", async () => {

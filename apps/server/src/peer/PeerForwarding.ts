@@ -26,6 +26,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import { refuseStartWhileStopped } from "../budget/budgetRemoteStarts.ts";
+import { RemoteSenders, writesThere } from "../budget/RemoteSenders.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -144,15 +146,26 @@ const requiredCapability = (toolName: string, args: Record<string, unknown>) => 
     schedule !== null &&
     "type" in schedule &&
     schedule.type === "load";
-  return toolName === "schedule_task" && isLoad
-    ? {
-        requires: {
-          capability: "loadSchedules" as const,
-          refused:
-            "runs a T3 Code version without load schedules. Update it, or schedule the task here.",
-        },
-      }
-    : {};
+  if (toolName === "schedule_task" && isLoad)
+    return {
+      requires: {
+        capability: "loadSchedules" as const,
+        refused:
+          "runs a T3 Code version without load schedules. Update it, or schedule the task here.",
+      },
+    };
+  if (
+    toolName === "t3_thread_budget" ||
+    (toolName === "t3_thread_launch" && (args.usd !== undefined || args.due !== undefined))
+  )
+    return {
+      requires: {
+        capability: "threadBudgets" as const,
+        refused:
+          "runs a T3 Code version without thread budgets. Update it, or give this work to an agent here. Nothing was done.",
+      },
+    };
+  return {};
 };
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
@@ -177,6 +190,7 @@ const make = Effect.gen(function* () {
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
   const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const decodeQuoteRequests = Schema.decodeUnknownOption(Schema.Array(QuoteRequest));
+  const remoteSenders = yield* RemoteSenders;
 
   const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
     (toolName === "t3_thread_launch" ||
@@ -261,6 +275,10 @@ const make = Effect.gen(function* () {
       params,
     ).pipe(Effect.mapError(unavailable))) as Record<string, unknown>;
     const { environmentId: _target, ...args } = encoded;
+    if (caller !== undefined)
+      yield* refuseStartWhileStopped(caller, toolName, args, (threadId) =>
+        readThread(scope, environmentId, { threadId, limit: 1 }),
+      );
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
     // A pending upload lives here, so it cannot go with the call.
     if (Array.isArray(args.attachments) && args.attachments.length > 0) {
@@ -429,6 +447,8 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
+    if (caller !== undefined && writesThere(toolName, args))
+      yield* remoteSenders.record(environmentId, caller.id);
     const spendsSpareTokens = yield* isForSpareTokens(toolName, args, scope);
     const answer = yield* peers.call({
       environmentId,

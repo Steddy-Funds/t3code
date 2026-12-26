@@ -5,6 +5,7 @@ import {
   CommandId,
   type EnvironmentId,
   isMovedThreadId,
+  isStoppedByBudget,
   linkOriginIsFenced,
   MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -36,6 +37,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { BudgetMoves } from "../../budget/BudgetMoves.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
@@ -142,6 +144,9 @@ const STILL_FENCED =
 const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
+const STOPPED_BY_BUDGET =
+  "A budget stopped this thread. Choose “Let it go on” or raise that budget, then move the thread.";
+
 const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;
 const MAX_SUBAGENT_REPORTS_CHARS = 150_000;
@@ -164,14 +169,19 @@ const refusesArgument = (failure: OrchestratorMcpFailure, name: string) =>
     ?.split(", ")
     .includes(`"${name}"`) === true;
 
+const tooOldForBudget = (label: string) =>
+  `This thread has a budget, and the T3 Code on ${label} is too old to hold it. Update it there or remove the budget, then move the thread.`;
+
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({
     reason: "failed",
-    message: refusesArgument(cause, "scratch")
-      ? "Update T3 Code on the other machine before moving a No project thread."
-      : refusesArgument(cause, "subagentBranches")
-        ? "Update T3 Code on the other machine before moving a thread with subagent branches."
-        : cause.message,
+    message: refusesArgument(cause, "budget")
+      ? tooOldForBudget("the other machine")
+      : refusesArgument(cause, "scratch")
+        ? "Update T3 Code on the other machine before moving a No project thread."
+        : refusesArgument(cause, "subagentBranches")
+          ? "Update T3 Code on the other machine before moving a thread with subagent branches."
+          : cause.message,
     cause,
   });
 
@@ -220,6 +230,7 @@ const make = Effect.gen(function* () {
   const taskFolders = yield* TaskFolders.TaskFolders;
   const compute = yield* ComputeService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+  const budgetMoves = yield* BudgetMoves;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -683,6 +694,50 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const holdsBudgets = (environmentId: EnvironmentId) =>
+    links.resolve(environmentId).pipe(
+      Effect.map(({ capabilities }) => capabilities.threadBudgets === true),
+      Effect.mapError(
+        (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
+      ),
+    );
+
+  const budgetProblem = Effect.fn("ThreadHandoff.budgetProblem")(function* (
+    thread: OrchestrationV2AppThread,
+    { environmentId, label }: { readonly environmentId: EnvironmentId; readonly label: string },
+  ) {
+    if (isStoppedByBudget(thread)) return STOPPED_BY_BUDGET;
+    if (thread.budget == null || (yield* holdsBudgets(environmentId))) return null;
+    return tooOldForBudget(label);
+  });
+
+  const refuseForBudget = (...input: Parameters<typeof budgetProblem>) =>
+    budgetProblem(...input).pipe(
+      Effect.flatMap((message) =>
+        message === null
+          ? Effect.void
+          : Effect.fail(new ThreadHandoffError({ reason: "refused", message })),
+      ),
+    );
+
+  const budgetLuggage = Effect.fn("ThreadHandoff.budgetLuggage")(function* (
+    threadId: ThreadId,
+    environmentId: EnvironmentId,
+  ) {
+    const luggage = yield* budgetMoves.pack(threadId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadHandoffError({
+            reason: "failed",
+            message: "What this thread's budget has used could not be read. Try again.",
+            cause,
+          }),
+      ),
+    );
+    if (luggage.budget !== undefined || luggage.managedFrom === undefined) return luggage;
+    return (yield* holdsBudgets(environmentId)) ? luggage : {};
+  });
+
   const askToLeave = Effect.fn("ThreadHandoff.askToLeave")(function* (
     threadId: ThreadId,
     onwardTo: EnvironmentId,
@@ -766,6 +821,7 @@ const make = Effect.gen(function* () {
       if (handoff.confirmingImport !== true) {
         yield* leaveSandbox(threadId);
         yield* refuseSandboxed(threadId);
+        yield* refuseForBudget(thread, handoff);
       }
       const { switched, branch: sandboxBranch } = yield* compute
         .returned(threadId)
@@ -949,6 +1005,7 @@ const make = Effect.gen(function* () {
           lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
+        ...(yield* budgetLuggage(threadId, handoff.environmentId)),
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         forwarding.call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, args);
@@ -1008,6 +1065,7 @@ const make = Effect.gen(function* () {
       label: handoff.label,
       threadId: result.success.threadId,
     };
+    yield* budgetMoves.leave(threadId);
     yield* setHandoff(threadId, "departing", departed, "departed");
     stopRecovering();
     return departed;
@@ -1100,6 +1158,12 @@ const make = Effect.gen(function* () {
             }
             if (sandboxed !== null) {
               return { ...destination, projectId: null, reason: sandboxed };
+            }
+            const overBudget = yield* budgetProblem(records.thread, link).pipe(
+              Effect.catch((error) => Effect.succeed(error.message)),
+            );
+            if (overBudget !== null) {
+              return { ...destination, projectId: null, reason: overBudget };
             }
             if (scratch) return { ...destination, projectId: null, reason: null };
             if (notGit) {
@@ -1312,6 +1376,7 @@ const make = Effect.gen(function* () {
           message: "That environment is not linked.",
         });
       }
+      yield* refuseForBudget(thread, link);
       // The project the agent named holds only for the machine it suggested.
       const projectHint =
         input.projectId ??

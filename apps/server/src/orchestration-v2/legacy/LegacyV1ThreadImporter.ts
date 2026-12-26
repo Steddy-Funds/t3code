@@ -10,7 +10,7 @@ import {
   MessageId,
   ModelSelection,
   type OrchestrationV2AppThread,
-  OrchestrationV2AppThreadJson,
+  OrchestrationV2StoredAppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
@@ -132,7 +132,7 @@ const decodeAttachments = Schema.decodeUnknownOption(Schema.Array(ChatAttachment
 const decodePullRequests = Schema.decodeUnknownOption(Schema.Array(ThreadPullRequestLink));
 const decodeLinkedPullRequest = Schema.decodeUnknownOption(ThreadLinkedPullRequest);
 const decodeStoredThread = Schema.decodeUnknownOption(
-  Schema.fromJsonString(OrchestrationV2AppThreadJson),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const decodeMessageContext = Schema.decodeUnknownOption(OrchestrationMessageContext);
 

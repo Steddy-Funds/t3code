@@ -1442,6 +1442,88 @@
   "6783923ca6581fcb": "Intentó leer TalkTo",
   "75d7bfffbbe16453": "Salió de TalkTo",
   "519f58bd17a2e607": "Intentó salir de TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Envió ", ["count"], " correo"],
+        "other": ["Envió ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó enviar ", ["count"], " correo"],
+        "other": ["Intentó enviar ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listó los correos",
+  "3c16b46f6baa45a2": "Intentó listar los correos",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó ", ["count"], " correo"],
+        "other": ["Leyó ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer ", ["count"], " correo"],
+        "other": ["Intentó leer ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Respondió a ", ["count"], " correo"],
+        "other": ["Respondió a ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó responder a ", ["count"], " correo"],
+        "other": ["Intentó responder a ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Retiró ", ["count"], " correo"],
+        "other": ["Retiró ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó retirar ", ["count"], " correo"],
+        "other": ["Intentó retirar ", ["count"], " correos"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Ofreció acciones rápidas",
   "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
@@ -3668,6 +3750,100 @@
   "f5655e9e3559a718": "Trabajando",
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
+  "8cd4abe646d0d310": [["amount"], " de más"],
+  "9d077fd976b240fa": ["quedan ", ["amount"]],
+  "330774e4bcfd5576": ["quedan ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retraso"],
+  "503fa95dd2751f9f": "Fuera de plazo",
+  "ed3604c14baa5c2c": "Sin presupuesto",
+  "d9484c96fea5e647": "Por encima de su presupuesto",
+  "e953303d60bd8ffe": "Fuera de plazo",
+  "1f952b11dc5bab25": "Detenido por su presupuesto",
+  "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "9d1793e9b72e852a": "Pregunta algo o dile que continúe",
+  "ed3a3a1d8afc1858": "Pregúntale algo",
+  "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Detenido con ",
+    ["used"],
+    " gastados, un ",
+    ["percent"],
+    " % por encima de su presupuesto de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Vence: ", ["time"], ". Se detiene entonces."],
+  "3db58b59e46d5db8": ["Vence: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Venció: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Venció: ", ["time"], ". Sigue hasta ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " por encima de su presupuesto de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " por encima de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Quedan ", ["amount"], " de su presupuesto de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Quedan ",
+    ["amount"],
+    " de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Ya se gastaron ", ["used"], ", así que esto detiene el hilo."],
+  "cb85ab90322ce999": [
+    "Ya se gastaron ",
+    ["used"],
+    ". Con esto, el hilo se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
+  "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " no tienen precio y no se cuentan."],
+        "one": [["models"], " no tiene precio y no se cuenta."],
+        "other": [["models"], " no tienen precio y no se cuentan."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "d997fe276e7293c7": [["thread"], " vence: ", ["time"], ". Esto no puede ser más tarde."],
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Terminado",
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",
@@ -6032,6 +6208,12 @@
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
   "badd5d18a9ce67c5": "Enviar un mensaje",
+  "852432dcf5037edc": "Enviar un correo",
+  "10501b2cd3dcfe70": "Revisar los correos",
+  "e167afd759e33c58": "Listar los correos",
+  "04884b7e5b417233": "Leer un correo",
+  "845e465e5c37631b": "Responder a un correo",
+  "46e5832c32461557": "Retirar un correo",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["La entrada de licencia ", ["number"], " no es un objeto."],
   "2b05c9878fcc5d2a": ["La entrada de licencia ", ["number"], " tiene una forma no válida."],
@@ -6586,6 +6768,7 @@
   "9cf217639b7829ef": "Mostrar u ocultar la barra lateral principal",
   "5a5871ff4f304d82": ["Mostrar u ocultar la barra lateral principal (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Hilos",
+  "e591f7d67f74fbea": "Lista de correo",
   "9ca05b5fe661652d": "Buscar refs...",
   "ed84bc1fcb047d58": "Iniciar el worktree desde el remoto",
   "abe09be0859888d6": "actual",
@@ -6865,6 +7048,7 @@
   "6e63446be265174c": "Abrir issues",
   "c239ef746faef305": "Usar T3 Code en otra app (MCP)",
   "c4a57796810f295b": "Abrir flujos de trabajo",
+  "287377b47ec9a0d7": "Abrir correo",
   "cb786d50180baabf": "Abrir uso",
   "43bf8f748f083289": "Enfocar la siguiente área de trabajo",
   "b67bb846c01caafa": "Enfocar el área de trabajo anterior",
@@ -8147,6 +8331,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Parte de su coste no se cuenta.",
   "4f55be1fe16f685e": "Está en otra máquina, así que el agente de esta máquina no puede leerlo. Quítalo o vuelve a cambiar para enviar.",
   "5bbac0e5afeec779": "Hilo actual",
   "1f5e04895bb5ed00": ["Hilo, ", ["title"]],
@@ -10721,6 +10906,32 @@
   "bc4f9e0dbf9ed78b": [["item"], " devuelto a su lugar."],
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
+  "951072bd0d5502f3": "Presupuesto",
+  "31d9cdd3f3f84140": "No se guardó. Inténtalo de nuevo.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Cambiar."],
+  "b55953735750dab5": "Enter quita el presupuesto.",
+  "7e179aa0daebe56d": "Enter quita el plazo.",
+  "d375955c3cebae80": "Escribe una hora, como 20:00, mañana 9:00 o 3 horas.",
+  "612f170cd1d43716": "Esa hora ya pasó.",
+  "d274ce8ac3d996e9": ["Vence: ", ["time"], ". Enter lo guarda."],
+  "e0021368afe3af3a": "Plazo",
+  "bedc6cf70e85288b": "Está fuera de plazo. Enter quita el importe y detiene el hilo.",
+  "b2b01d5cbb80a81e": "Enter quita el importe.",
+  "7acc5cde129bdb38": "Escribe un importe, como 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter lo guarda."],
+  "ca864f0bf9af0c32": [["warning"], " Enter lo guarda."],
+  "de21883e6e2a57a1": "Presupuesto",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["count"], " más"],
+        "one": [["count"], " más"],
+        "other": [["count"], " más"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Detalles del hilo",
   "43c5fbd02c6f330a": "Mostrar menos",
   "28d123ab4d64cf98": [
@@ -11565,6 +11776,7 @@
   "6420d1b544e25bc0": "Permite comandos y ediciones sin preguntar.",
   "176a04cb74bd9045": "Hacer todo en su sandbox. No puede acceder a ninguna máquina.",
   "f3e628efe079a3fc": [["organization"], " limita los hilos a ", ["mode"], "."],
+  "71d440181f7ff3a1": "Plazo y presupuesto",
   "d7cb45af5c78b157": "Checkout local o worktree",
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
@@ -13104,6 +13316,169 @@
   "c9cae7bac5f42342": "Cargar más",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues asignadas a mí",
+  "eaa940998a964b59": "Correo respondido",
+  "8b47a9633cdfc90e": "Respondido",
+  "bd9f449016e9688c": ["Retirado por ", ["agent"]],
+  "5cd690ed3dbf0105": "Respondido en tu teléfono",
+  "1cf3a866e3da00f6": "Respondido en la app de escritorio",
+  "13efc633951ba973": "Respondido en la app web",
+  "b38afbf590682e5b": "Listo",
+  "6081ff2efec6491e": "Listo",
+  "5daa9a144a0994cf": [["agent"], " ha escrito"],
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "711b5ef4236cd575": ["Responder a ", ["agent"]],
+  "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
+  "472d997acb54860e": "Esta conexión puede leer el correo, pero no responderlo",
+  "e3ab2e2511c53475": "Enviando",
+  "fa0a5b9eecf63d72": "Aún se están subiendo archivos",
+  "f31917b6fa995267": "Enviar",
+  "cd510d9826cff631": "Pregunta",
+  "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
+  "ae71490018d87d78": "Fue al nuevo lugar del hilo",
+  "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
+  "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
+  "b54f1f020eab0cbe": "Detalles de la solicitud",
+  "7f8c6929439f7ed5": "Externo",
+  "98c079c44da88468": ["se llama a sí mismo ", ["name"]],
+  "71afb70242b2766b": "Riesgo",
+  "a4a08b77eb4a1229": "Normas de gasto",
+  "cf75cef28f6e1670": "Llegando",
+  "bc4dbb36f324bf16": ["Sigue en ", ["machine"], ": aquí no hay espacio"],
+  "021fef50c7e57fbe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
+  ],
+  "7c8917d2c83215d7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
+  ],
+  "9eb31446fd7be8ff": "No llegó",
+  "61a3d1ef248832b0": ["Descargar ", ["name"]],
+  "edc466b402d35029": "No llegó",
+  "8ff27aa69c646f8b": "No se pudo cargar",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pregunta"],
+        "other": [["answered"], "/", ["count"], " preguntas"]
+      }
+    ]
+  ],
+  "d81bca7296f8b278": "Ninguna de estas",
+  "b5f87080ee35357e": ["Selecciona al menos ", ["count"]],
+  "65ad422d24f5314e": "Selecciona todas las que correspondan",
+  "08ded25461220abe": ["Elige al menos ", ["count"], ", o ninguna de estas."],
+  "cf0f7a25b321a21a": ["Tu respuesta a «", ["question"], "»"],
+  "d14a3f2d3a50b89b": "O escribe una respuesta…",
+  "c004c3f562f4b092": "Escribe una respuesta…",
+  "75231e5de78863d0": [["count"], " de ", ["agent"]],
+  "dc39128e395b598d": "Correo que te espera",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
+  ],
+  "f4ce0502b73e35f7": "Arreglo",
+  "94df02aeba320b1d": [["count"], " preguntas"],
+  "3e6762f90d586d60": "Cargando correo",
+  "4d469b3fe2d61e01": {
+    "t": "strong",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " en espera"
+    ]
+  },
+  "d3cefa3c951eb2b9": "Redactando…",
+  "2d975d1454c5c380": "Enviado",
+  "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
+  "d81f4ac87ffbe784": "El buzón está sin conexión",
+  "c899b61965f39f69": "El buzón se está reconectando",
+  "93e59a2de869c814": "Ninguna de tus máquinas tiene un T3 Code con buzón. Actualiza una para recibir correo.",
+  "30e84c0696a5f8d9": [
+    ["machine"],
+    " necesita una versión más reciente de T3 Code para guardar tu correo."
+  ],
+  "c5d43eebe657e264": "La máquina del buzón",
+  "9eab6ab5ab182768": "Buzón vacío",
+  "c7c7f07e4ddbb290": "Aún no hay buzón",
+  "918ec910e93c36af": "No se pudo abrir el correo",
+  "dbfbc746335ae5ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " está conectada, pero su buzón no respondió."
+  ],
+  "7843964187f63ff3": "No se puede acceder a la máquina del buzón",
+  "790bcd0c15dfc0db": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no responde. Comprueba que esté en línea e inténtalo de nuevo."
+  ],
+  "b8f83def5d505f33": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no está conectada a esta app. Conéctala o elige otra máquina en Ajustes."
+  ],
+  "81353cccfb7acd83": "Correo",
+  "87f6533b148f5a72": "Correo",
+  "ac4af68920aaa994": "Todavía no hay correo respondido.",
+  "7733b97bac87289a": "No se pudo cargar el correo respondido.",
+  "46dd1c4eaaa202a0": "Abrir ajustes",
+  "95c13ce1ac77056b": [
+    "No se puede acceder a ",
+    ["machine"],
+    ". Recibirá tu respuesta cuando vuelva."
+  ],
+  "3436a02646a56762": "Este mensaje ya no está en el buzón",
+  "45d50b3776eed903": "No se pudo abrir este mensaje",
+  "18b1ef0daf7b31df": "El buzón no respondió.",
+  "260967cda133a309": "Se está resumiendo. Mientras tanto, este es el mensaje del agente.",
+  "a4c443c472b57f99": "Correo o hilos",
+  "fb026022fd9b1dc6": ["Correo, ", ["count"], " en espera"],
+  "0285cd4060a6c1c4": ["Seguirá su camino cuando vuelva ", ["mailbox"], "."],
+  "ebe3477ac28e88c4": [["machine"], " no tiene enlace con ", ["mailbox"], "."],
+  "c7ad4361c5498a0a": [["mailbox"], " ya no acepta el enlace de ", ["machine"], "."],
+  "dbaab74eea17a386": ["El enlace de ", ["machine"], " a ", ["mailbox"], " solo permite leer."],
+  "81c67441d144d672": [["mailbox"], " necesita una versión más reciente de T3 Code."],
+  "a324005e22f130ed": ["Ya no está en ", ["mailbox"], ". Solo el agente puede volver a enviarlo."],
+  "234aac66bfaad7f8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 mensaje de ", ["machine"], " no puede llegar a ", ["mailbox"]],
+        "other": [["count"], " mensajes de ", ["machine"], " no pueden llegar a ", ["mailbox"]]
+      }
+    ]
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Acceso",
   "11940688ec3a7047": "Conectar",
@@ -16091,14 +16466,12 @@
   "2f0c483a5aea8b35": "Ilustración",
   "e1ade8e1d15f6e0d": "Ilustración de Nightly",
   "e37677a15b1dc4dc": "Ilustración de Dev",
-  "83e9890e28774019": "Etiqueta de versión",
   "fa19d6dfe885a810": "Cómodo",
   "82489df317cb56f7": "Ancho",
   "238e97d628be7d44": "Completo",
   "3030dbd27556b44d": "Igual que el chat",
   "6e884c1f8bd20472": "Palabra",
   "355a2fee28a2a337": "Barras",
-  "9d870d19f23c6721": "Solo los temas integrados muestran ilustración, así que este tema muestra la etiqueta de versión.",
   "054c67007b708d88": "Solo los temas integrados muestran ilustración.",
   "ad0aa38ee9fe8b32": "Elige cómo se identifican los entornos Dev y Nightly.",
   "ae855c2abea26b43": "Muestra la ilustración de Dev o Nightly en la cabecera de la barra lateral.",
@@ -16193,6 +16566,16 @@
   "c3634a39f8c033a6": "Revocar",
   "09ba343962484e0f": "Endpoint que usan el código QR y la URL de emparejamiento",
   "dd89d1ad1667ec1e": ["Conectado durante ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilo."],
+        "other": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilos."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Última conexión a las ", ["time"]],
   "3590f38baae16865": "Aún no se ha conectado.",
   "6926af8ef81aa40a": "Escritorio",
@@ -16518,41 +16901,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " está desactivado, así que los agentes de aquí no pueden iniciar otros."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " ya no existe, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " ya no existe, así que los agentes de aquí no pueden iniciar otros."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " no ofrece ",
-    ["models"],
-    ". Los mensajes con un modelo que no ofrece se quedan en ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Los agentes iniciados aquí se ejecutan en",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " no está instalado o no ha iniciado sesión, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " está desactivado, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "No se pudo instalar t3",
   "53d25c6a8148e181": "No se pudo quitar t3",
   "c5e4d388ae5d901d": "No se pudo añadir t3 al PATH",
@@ -16868,7 +17216,41 @@
     ["environment"],
     " de este dispositivo?\nEsto olvida aquí su emparejamiento, sus credenciales y sus hilos en caché. Desactívalo en su lugar para mantenerlo guardado."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto de allí continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          ["count"],
+          " hilos que detuvo un presupuesto de allí continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Los hilos de aquí que detuvieron presupuestos en otras máquinas continúan en 2 minutos.",
   "9601411b66e0e2a4": "¿Revocar todos los demás clientes?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto en otra máquina continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          "Hasta ",
+          ["count"],
+          " hilos que detuvieron presupuestos en otras máquinas continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Activar el acceso a la red",
   "22bc67cd349cb76e": "No se pudo actualizar el backend de WSL.",
   "51ea846864fce77a": "No se pudo cambiar el backend de WSL",
@@ -18190,7 +18572,6 @@
       "c": "Más información"
     }
   ],
-  "e2f95efd342f60f1": "Tus mensajes aquí se ejecutan en",
   "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
@@ -19604,6 +19985,7 @@
   "388f38e8ab00ab3f": "Mantener los hilos con PR",
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
+  "0ba0d1d29225bef5": "Presupuestos",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
   "d5110e041bd41b25": "Opciones de posponer",
   "ce4c1599719b5fd0": "Ajuste de línea",
@@ -21188,6 +21570,11 @@
   "ca8b75a7d7d7ce7e": "Duplicar tema",
   "f2043e87a10cb831": "Editar tema",
   "595bdeefcdc9bf31": "Exportar archivo de tema",
+  "309874a62c9b1564": "Antes solo se avisa a su agente. Los agentes de un hilo informan a ese hilo.",
+  "8cd50474ddc577b4": "Del tiempo que se le dio.",
+  "3bd3da478ce50303": "Sus agentes se detienen con él. Un plazo sin importe lo detiene a su hora.",
+  "9dc76d2b73ee33f8": "A partir del 90 % del presupuesto.",
+  "108269e690af714a": [["percent"], " % por encima"],
   "fa7d4ad3c25e571f": "Elige qué muestra la tarjeta de detalles del hilo. En la tarjeta, haz clic derecho para ver esta lista o arrastra un elemento para moverlo.",
   "924e03e2b25540c1": "Restablecer los detalles del hilo al valor predeterminado",
   "6376ba05eace0f70": ["Detalles del hilo: ", ["enabled"], " de ", ["total"], " activados"],
@@ -21688,6 +22075,29 @@
   "aba29d437ae25c42": "Preferencias",
   "6eefc4a4a2fea182": "Código",
   "b35682794f0edef1": "Conexiones",
+  "5fac5e419e94a519": "Este mensaje ya no está en el buzón.",
+  "f5f355356878111f": "Este mensaje ya está cerrado.",
+  "198afe5127d6ff6d": "Este mensaje ya se respondió. Aún puedes enviar texto.",
+  "2b33a063653213f9": "El buzón no aceptó esta respuesta.",
+  "649e8e2b8b49244d": "Este mensaje tiene preguntas, así que se cierra con una respuesta.",
+  "eebcd3c27d5ad8ac": "Ya es tarde para deshacer esto.",
+  "05303e71b9cebafe": "Escribiste de nuevo después de esto. Deshaz primero el mensaje más reciente.",
+  "4ff8905e63fe9eb5": "No se puede acceder a la máquina del buzón.",
+  "5ce9fa24a90f4e04": "No funcionó. Inténtalo de nuevo.",
+  "532d0b25e77cdaf6": ["Elige al menos ", ["count"], " para «", ["question"], "», o ninguna."],
+  "ca495b7c8e6e3d1f": ["Un mensaje admite como máximo ", ["count"], " archivos. Envíalo en dos."],
+  "6e5b1baadd95b27b": ["Dos archivos se llaman «", ["name"], "». Quita uno de ellos."],
+  "d6098471463b3107": "Es demasiado largo para un mensaje. Envíalo en dos.",
+  "a342226d493ca101": "Este servidor no admite archivos.",
+  "d1a544b5c08bbcdd": "Este archivo está vacío.",
+  "9f08d187cf69c56d": [["agent"], " escribió antes"],
+  "b82ebee3ef6fbd2b": "No se envió nada. Lee el mensaje nuevo y vuelve a enviar.",
+  "7e853af046707486": "Se perdió la conexión durante el envío",
+  "4acc7a90ed0463aa": "Puede que este correo ya esté cerrado.",
+  "3c0f5314690e24bb": "Puede que tu respuesta ya haya salido. Si sigue en el cuadro de mensaje, envíala otra vez: no se enviará dos veces.",
+  "b78789e7942142e6": ["«", ["mail"], "»: no enviado"],
+  "8ed8a113b325f411": ["No se pudo adjuntar «", ["name"], "»"],
+  "840c75e5d83611c3": "No se deshizo",
   "b9ffed6cd6a28aed": ["Cuentas y token de ", ["label"]],
   "867dca6444e71536": ["Credenciales de ", ["label"]],
   "02c2801b9dccd002": "cualquier archivos locales cambios sin commit archivos con seguimiento editados ignorados env salida de compilación limpieza",
@@ -21709,6 +22119,14 @@
   "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
   "cd19901ce59764de": "Minutos que las tareas de los agentes esperan por un límite de uso",
   "c6228500ba1b2b95": "delegate delegar subagente tarea hilo uso límite presupuesto esperar iniciar restablecer",
+  "20562fd54d0f30a1": "Avisarme en",
+  "26c47561417b9d4d": "presupuesto dinero coste exceso aviso notificar importe",
+  "f36733bd0166dfc1": "Avisarme con un retraso de",
+  "d5e7ebd97537b21d": "presupuesto plazo vencimiento retraso aviso notificar tiempo",
+  "a5ff62baaeb2c6e2": "Detener un hilo en",
+  "2ebcf98274d4a8c1": "presupuesto dinero coste exceso límite pausa detener importe",
+  "5e2b7d8dcf10cdfe": "Avisar al agente cada",
+  "086eb917555713fa": "presupuesto dinero coste plazo aviso agente",
   "07b88f0e514ec75b": "Esquema de colores",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "8892e553d5365d77": "Temas",
@@ -21907,6 +22325,7 @@
   "fe1c1f28d52ecb5c": "Tus mensajes",
   "adc905dfed97ca76": "identidad mensajes sin firmar confirmar firmar hilo historial",
   "7a08bf5ecf7df3eb": "vincular par otra máquina vps agentes trabajar allí traspaso código de emparejamiento",
+  "c0809d1fb167900a": "buzón correo bandeja de entrada agentes preguntas respuesta máquina que guarda el correo",
   "e20f0878193be8ee": "añadir emparejar backend host código ssh config agente túnel guardado t3 connect",
   "4bfcc5874edbfbc4": "Equilibrio de carga",
   "71d313d6073a3f20": "automático máquina entorno recursos cpu memoria capacidad preferencia peso proyectos compartidos",
@@ -21998,9 +22417,6 @@
       }
     ]
   ],
-  "2fbd421139ce3c29": "Atrás",
-  "c4828c33d09ed09c": "Adelante",
-  "18600b36873c0a35": "Inicio de T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -24207,6 +24623,11 @@
   "9a0dec0467a9d35e": ["No se pudo conectar con ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " no está en línea en T3 Code."],
   "8b02d3cdb4d6ac64": "Inicia T3 Code allí y vuelve a conectar para vincular sin un código de emparejamiento.",
+  "308cc6f4ce992c57": [
+    "El vínculo anterior sigue en ",
+    ["label"],
+    ". Revócalo allí en Ajustes → Compartir y acceso."
+  ],
   "fa895ba7c209a3e5": [
     "Tu sesión en ",
     {
@@ -24604,6 +25025,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Leyó el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó leer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estableció el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Estableció el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó establecer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó establecer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -24973,7 +25434,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Este hilo",
+  "e976825cbf7180e1": ["vence: ", ["time"]],
+  "23e92e3261917fe3": "Llamadas de apps",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " gastados"
+    ]
+  },
+  "f956e8f432d286ec": "Por agente",
+  "f0ebd17721c50a75": [
+    "Plazo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Este hilo y todo lo que depende de él, ", ["threads"], " hilos"],
   "c6dcb7df47b9a2df": "Cost",
@@ -25383,6 +25876,12 @@
   "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
   "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
   "52fe98fc446f2fc9": "No provider available.",
+  "832789e41f965679": "Una máquina a la que esta app no está conectada",
+  "63253bb70c7ccfda": ["No se pudo cambiar el buzón en ", ["machines"]],
+  "8db7666cfd8bc4cc": "Máquina del buzón",
+  "8c4766b24b183e3d": ["El correo de ", ["machines"], " va a otro lugar"],
+  "52e04b62c0d20338": ["Enviarlo a ", ["machine"]],
+  "5831cec892d0a443": "Máquina del buzón",
   "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
   "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
   "bc766de3278dbb46": "Machine becomes stressed",
@@ -27931,6 +28430,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Los hilos de allí que detuvo un presupuesto de aquí continúan en 2 minutos.",
   "39dbf39462276c85": "Confirmar…",
   "bf0b3f29084653f0": "sandbox compute cómputo docker boat clave de api api key cuenta inicio de sesión presupuesto gasto tope precio límites máquina vinculada usado por",
   "6adf51568f767e0a": [
@@ -27995,5 +28495,54 @@
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
   "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
   "05fc5c3ed3d2a693": "Las máquinas vinculadas que actives obtienen sandboxes de los proveedores de aquí que tienen activado «Crear sin preguntar». Los hilos que inician aquí también obtienen uno, en lugar de trabajar en la carpeta del proyecto. Lo que usen cuenta para los límites de arriba.",
-  "bb3a49f41b94f7f0": "Cualquier hilo en «Automático» o «Acceso completo» puede crear sandboxes allí, dentro de los límites de esa máquina."
+  "bb3a49f41b94f7f0": "Cualquier hilo en «Automático» o «Acceso completo» puede crear sandboxes allí, dentro de los límites de esa máquina.",
+  "2e32bfb2980fd31a": [
+    "Se eliminaron ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario"],
+        "other": [["count"], " comentarios"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario listo"],
+        "other": [["count"], " comentarios listos"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " más en ", ["pictures"], " imágenes"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " más"],
+  "fa58658dfcbcbcd7": ["Quitar el comentario sobre ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Móvil)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Borrar",
+  "9fee73fef652b246": "Comentarios",
+  "ace3070cbeb32e31": "Mostrar menos",
+  "ea0d9a9cbc3a7d90": ["Una respuesta admite ", ["count"], " comentarios"],
+  "9475bfea9b21ca0f": "Envía estos primero y luego continúa.",
+  "4ef3c40201d63f7b": "Imágenes de este correo",
+  "321e7353f923c889": "Escritorio y móvil",
+  "a43c8b92cce07b72": "Cerrar imagen",
+  "6acdf49705564f2e": "Imagen anterior",
+  "07106e0790c68a7b": "Imagen siguiente",
+  "e38bf1a225138b47": "Esta imagen aún está en camino.",
+  "7f8ec3c49cccc28e": "Esta imagen no llegó.",
+  "54d6e8d625e8b600": "La máquina del buzón no tiene espacio, así que esta imagen se quedó con su remitente.",
+  "f670159808c7f0d6": "No se pudo cargar esta imagen.",
+  "a556ad72af955917": [["title"], " (Móvil)"],
+  "7e2f438f5ae3c81f": ["Marcador ", ["number"], " · ", ["title"], " (Escritorio)"],
+  "a9b1dbd60e76cde8": ["Marcador ", ["number"], " · ", ["title"], " (Móvil)"],
+  "358b6e5030f05082": ["Marcador ", ["number"], " · ", ["title"]],
+  "458017c498c3949b": "Guardar comentario",
+  "a77a0bb59800869a": "Individual",
+  "f69f2ecee1f8801b": "En paralelo",
+  "3b5027192f9a223a": "Escritorio",
+  "8d9ff8d11ae284b7": "Móvil"
 }

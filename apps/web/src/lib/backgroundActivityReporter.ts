@@ -1,5 +1,6 @@
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import {
+  deviceClock,
   EnvironmentRpcSubscriptionObserver,
   request,
   type EnvironmentRpcSubscriptionObservation,
@@ -75,10 +76,10 @@ interface RetainedScope {
 }
 
 const retainedScopes = new Map<string, RetainedScope>();
-const retainedScopeListeners = new Set<() => void>();
+const reportListeners = new Set<() => void>();
 
-function notifyRetainedScopesChanged(): void {
-  for (const listener of retainedScopeListeners) {
+function notifyReportChanged(): void {
+  for (const listener of reportListeners) {
     try {
       listener();
     } catch {}
@@ -98,6 +99,14 @@ function stableScopeKey(environmentId: EnvironmentId, scope: BackgroundScope): s
     case "thread":
       return JSON.stringify([environmentId, scope.type, scope.threadId]);
   }
+}
+
+let shownHour12: boolean | undefined;
+
+export function reportShownHour12(hour12: boolean): void {
+  if (shownHour12 === hour12) return;
+  shownHour12 = hour12;
+  notifyReportChanged();
 }
 
 function getClientId(): string {
@@ -142,6 +151,7 @@ function createActivityReport(
       scopes.push(entry.scope);
     }
   }
+  const clock = deviceClock(() => ({ hour12: shownHour12 }));
   return {
     environmentId,
     clientId: getClientId(),
@@ -151,6 +161,7 @@ function createActivityReport(
     recentlyInteracted: wasRecentlyInteracted(lastInteractionAtMs, observedAtMs),
     appState: document.visibilityState === "visible" ? "active" : "background",
     scopes,
+    ...(clock && { clock }),
     ttlMs: LEASE_TTL_MS,
     observedAt: DateTime.makeUnsafe(observedAtMs),
   };
@@ -165,6 +176,7 @@ function reportFingerprint(report: ClientActivityReportInput): string {
     report.recentlyInteracted,
     report.appState,
     report.scopes,
+    report.clock,
   ]);
 }
 
@@ -200,7 +212,7 @@ export function retainBackgroundScope(
     existing.refCount += 1;
   } else {
     retainedScopes.set(key, { environmentId, scope, refCount: 1 });
-    notifyRetainedScopesChanged();
+    notifyReportChanged();
   }
 
   let released = false;
@@ -212,7 +224,7 @@ export function retainBackgroundScope(
     current.refCount -= 1;
     if (current.refCount <= 0) {
       retainedScopes.delete(key);
-      notifyRetainedScopesChanged();
+      notifyReportChanged();
     }
   };
 }
@@ -620,7 +632,7 @@ export const layer = Layer.effectDiscard(
 
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        retainedScopeListeners.add(requestReport);
+        reportListeners.add(requestReport);
         document.addEventListener("visibilitychange", handleVisibilityChange);
         window.addEventListener("focus", requestReport);
         window.addEventListener("blur", requestReport);
@@ -637,7 +649,7 @@ export const layer = Layer.effectDiscard(
           for (const environmentId of lookupInFlightByEnvironment.keys()) {
             cancelPendingLookup(environmentId);
           }
-          retainedScopeListeners.delete(requestReport);
+          reportListeners.delete(requestReport);
           document.removeEventListener("visibilitychange", handleVisibilityChange);
           window.removeEventListener("focus", requestReport);
           window.removeEventListener("blur", requestReport);

@@ -3,7 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import {
   CheckpointScopeId,
   GitCommandError,
-  OrchestrationV2AppThreadJson,
+  isPaused,
+  OrchestrationV2StoredAppThread,
   OrchestrationV2ProviderSessionJson,
   StorageCleanupReportEntry,
   trimAsciiWhitespace,
@@ -77,7 +78,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isNetworkPath, isWslSharePath } from "@t3tools/shared/path";
 
 const decodeCleanupThread = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJson),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const decodeCleanupSession = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderSessionJson),
@@ -205,13 +206,9 @@ function threadIdle(
     thread.pendingRuntimeRequest === null &&
     !threadHasQueuedTurnStart(thread, now) &&
     !heldForLimitRecovery(thread, now, settings) &&
-    !heldForLoadPause(thread)
+    // A paused thread goes on in its worktree, which may hold paused containers' mounts.
+    (thread.settledOverride === "settled" || !isPaused(thread))
   );
-}
-
-// A load-paused thread resumes in its worktree, which may hold paused containers' mounts.
-function heldForLoadPause(thread: OrchestrationV2ThreadShell): boolean {
-  return thread.loadPause != null;
 }
 
 // A run held for its usage-limit reset has its work still ahead of it, and a

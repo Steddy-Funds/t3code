@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Tests name times on the device's own calendar.
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -13,7 +12,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   dismissOutages,
   machineNeedsAction,
-  messageRoute,
   modelOutage,
   modelOutageLabel,
   outageAction,
@@ -29,8 +27,6 @@ import {
   outageTimeText,
   outageTitle,
   outageTitleWithMachines,
-  providerForMessage,
-  providerOutageForMessage,
   providerOutageLabel,
   providerOutageTone,
   settleOutageDismissals,
@@ -532,56 +528,6 @@ describe("the picker and the thread", () => {
     expect(why({ ...signIn, model: "gpt-6.1" }, atEndpoint)).toBe(
       "GPT-6.1 needs a sign-in at gateway.example, since 2:20 PM",
     );
-  });
-});
-
-describe("the instance a user's message runs on", () => {
-  const second = ProviderInstanceId.make("codex-two");
-  const settings = {
-    ...DEFAULT_SERVER_SETTINGS,
-    providerInstances: {
-      codex: { driver: ProviderDriverKind.make("codex"), userInstanceId: second },
-      [second]: { driver: ProviderDriverKind.make("codex") },
-    },
-  };
-  const marks = (
-    own: ServerProvider,
-    named: ServerProvider,
-    { startedByUser = true }: { readonly startedByUser?: boolean } = {},
-  ) => {
-    const route = messageRoute({ settings, providers: [own, named] }, null, startedByUser);
-    const whole = providerOutageForMessage(own, route);
-    return {
-      rail: whole && mSource(whole.label),
-      models: own.models.flatMap(({ slug }) =>
-        modelOutage(providerForMessage(own, slug, route), slug) ? [slug] : [],
-      ),
-    };
-  };
-  const all = Object.keys(MODELS);
-  const works = provider(undefined, { instanceId: second });
-
-  it("gives the mark, not the one in the list", () => {
-    expect(marks(provider([limit]), works)).toEqual({ rail: null, models: [] });
-    expect(marks(provider(undefined), provider([limit], { instanceId: second }))).toEqual({
-      rail: "Out of usage",
-      models: all,
-    });
-  });
-
-  it("is the listed one in a thread an agent started", () => {
-    expect(marks(provider([limit]), works, { startedByUser: false })).toEqual({
-      rail: "Out of usage",
-      models: all,
-    });
-  });
-
-  it("is the listed one for a model the named instance doesn't offer", () => {
-    const offersOne = { ...works, models: works.models.slice(0, 1) };
-    expect(marks(provider([limit]), offersOne)).toEqual({ rail: null, models: all.slice(1) });
-    const signedOut = { ...offersOne, outages: [signIn] };
-    expect(marks(provider([limit]), signedOut).rail).toBe("Signed out");
-    expect(marks(provider([signIn]), { ...signedOut, outages: [limit] }).rail).toBe("Signed out");
   });
 });
 

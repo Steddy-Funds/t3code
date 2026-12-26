@@ -1,0 +1,160 @@
+import {
+  IsoDateTime,
+  type MailClosing,
+  MailMessageId,
+  type MailStatus,
+  MailSurface,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+export type MailStanding =
+  | MailStatus
+  | { readonly state: "not_due"; readonly deliverAt: IsoDateTime };
+
+export const afterAgentMessage = <Standing extends MailStanding>(
+  standing: Standing,
+): Standing | { readonly state: "open" } => {
+  switch (standing.state) {
+    case "not_due":
+    case "incoming":
+    case "delayed":
+    case "open":
+      return standing;
+    case "held":
+      return { state: "open" };
+    case "closed":
+      return standing.outcome === "answered" || standing.outcome === "done"
+        ? { state: "open" }
+        : standing;
+  }
+};
+
+const NotDue = Schema.Struct({ state: Schema.Literal("not_due"), deliverAt: IsoDateTime });
+const Incoming = Schema.Struct({
+  state: Schema.Literal("incoming"),
+  waitsFor: Schema.Literals(["writer", "screener"]),
+  until: Schema.NullOr(IsoDateTime),
+});
+const Open = Schema.Struct({ state: Schema.Literal("open") });
+const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
+const Closed = Schema.Union([
+  Schema.Struct({ ...closedAs, outcome: Schema.Literal("answered") }),
+  Schema.Struct({ ...closedAs, outcome: Schema.Literal("done"), surface: MailSurface }),
+  Schema.Struct({ ...closedAs, outcome: Schema.Literal("withdrawn") }),
+  Schema.Struct({
+    ...closedAs,
+    outcome: Schema.Literal("returned"),
+    policyAgentWords: Schema.NonEmptyString,
+  }),
+]);
+
+export interface HeldStanding {
+  readonly state: "held";
+  readonly outcome: "answered" | "done";
+  readonly by: MailMessageId | null;
+  readonly since: IsoDateTime;
+  readonly surface: MailSurface;
+  readonly undoUntil: IsoDateTime;
+  readonly before: StoredStanding;
+}
+
+export type StoredStanding =
+  | typeof NotDue.Type
+  | typeof Incoming.Type
+  | typeof Open.Type
+  | typeof Closed.Type
+  | HeldStanding;
+
+export const StoredStanding: Schema.Codec<StoredStanding, unknown> = Schema.Union([
+  NotDue,
+  Incoming,
+  Open,
+  Closed,
+  Schema.Struct({
+    state: Schema.Literal("held"),
+    outcome: Schema.Literals(["answered", "done"]),
+    by: Schema.NullOr(MailMessageId),
+    since: IsoDateTime,
+    surface: MailSurface,
+    undoUntil: IsoDateTime,
+    before: Schema.suspend((): Schema.Codec<StoredStanding, unknown> => StoredStanding),
+  }),
+]);
+
+const heldNoMore = ({ outcome, since, surface }: HeldStanding): typeof Closed.Type =>
+  outcome === "done"
+    ? { state: "closed", outcome, closedAt: since, surface }
+    : { state: "closed", outcome, closedAt: since };
+
+export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredStanding => {
+  switch (standing.state) {
+    case "not_due":
+      return standing.deliverAt <= now
+        ? { state: "incoming", waitsFor: "writer", until: null }
+        : standing;
+    case "held": {
+      if (standing.undoUntil <= now) return heldNoMore(standing);
+      const before = settledAt(standing.before, now);
+      return before === standing.before ? standing : { ...standing, before };
+    }
+    case "incoming":
+    case "open":
+    case "closed":
+      return standing;
+  }
+};
+
+export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
+  switch (standing.state) {
+    case "not_due":
+      return standing.deliverAt;
+    case "incoming":
+      return standing.until;
+    case "held":
+      return standing.undoUntil;
+    case "open":
+    case "closed":
+      return null;
+  }
+};
+
+export const incomingOf = (standing: StoredStanding): typeof Incoming.Type | null => {
+  if (standing.state === "held") return incomingOf(standing.before);
+  return standing.state === "incoming" ? standing : null;
+};
+
+export const withIncoming = (
+  standing: StoredStanding,
+  next: typeof Incoming.Type | typeof Open.Type,
+): StoredStanding => {
+  if (standing.state === "held") {
+    return { ...standing, before: withIncoming(standing.before, next) };
+  }
+  return standing.state === "incoming" ? next : standing;
+};
+
+export const isUsersTurn = ({ state }: StoredStanding) => state === "incoming" || state === "open";
+
+export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
+  switch (standing.state) {
+    case "not_due":
+      return null;
+    case "incoming":
+      return { state: "incoming", waitsFor: standing.waitsFor };
+    case "open":
+      return standing;
+    case "held":
+      return { state: "held", outcome: standing.outcome, undoUntil: standing.undoUntil };
+    case "closed":
+      return { state: "closed", outcome: standing.outcome, closedAt: standing.closedAt };
+  }
+};
+
+export const mailClosingOf = (standing: StoredStanding): MailClosing | null => {
+  if (standing.state !== "closed" || standing.outcome === "answered") return null;
+  const { state: _, ...closing } = standing;
+  return closing;
+};
+
+export const closingKnownToSender = (standing: StoredStanding): MailClosing | null =>
+  standing.state === "held" ? closingKnownToSender(standing.before) : mailClosingOf(standing);

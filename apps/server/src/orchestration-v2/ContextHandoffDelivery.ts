@@ -25,6 +25,7 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { isMailReply, THEY_SAY } from "../mailbox/mailReplyMessage.ts";
 import { isProviderCommand } from "./runOutput.ts";
 
 // The history says that it is no new request. Without an end, models take the message behind it for
@@ -58,18 +59,37 @@ export const typedLengthOf = (
     : 0;
 };
 
+type MessageForProvider = Parameters<typeof withMessageSenderNote>[0] &
+  Pick<OrchestrationV2ConversationMessage, "text" | "context"> & {
+    readonly id?: string;
+    readonly messageId?: string;
+  };
+
+const mailReplyForProvider = ({ text, context }: MessageForProvider) => {
+  const records = context?.records ?? [];
+  const typed = context?.typedLength ?? 0;
+  const introduction = `\n\n${THEY_SAY}\n\n`;
+  const fromT3 = text.slice(0, text.length - typed);
+  return typed > 0 && fromT3.endsWith(introduction)
+    ? projectComposerContextForProvider({ text: fromT3.slice(0, -introduction.length), records }) +
+        introduction +
+        text.slice(fromT3.length)
+    : projectComposerContextForProvider({ text, records });
+};
+
 /** The message as the provider gets it. In a person's message only what they typed starts anything. */
 export const messageTextForProvider = (
-  message: Parameters<typeof withMessageSenderNote>[0] &
-    Pick<OrchestrationV2ConversationMessage, "text" | "context">,
+  message: MessageForProvider,
   options: { readonly reviewReplies: boolean; readonly identity?: MessageSenderIdentity },
 ): string => {
   const text = withMessageSenderNote(
     message,
-    projectComposerContextForProvider(
-      { text: message.text, records: message.context?.records ?? [] },
-      options,
-    ),
+    isMailReply(message.messageId ?? message.id ?? "")
+      ? mailReplyForProvider(message)
+      : projectComposerContextForProvider(
+          { text: message.text, records: message.context?.records ?? [] },
+          options,
+        ),
     options.identity,
   );
   const trailMatch = /\n\n\[T3 Code: [^\]]*\]$/u.exec(text);

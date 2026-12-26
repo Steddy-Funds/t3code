@@ -2,7 +2,11 @@ import { RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { resolveBackgroundThreadRequest } from "@t3tools/client-runtime/state/thread-notifications";
 import { resolveBackgroundThreadRunStatus } from "./backgroundThreadAnnouncement";
-import { type OrchestrationV2BudgetStop, RunId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2BudgetStop,
+  type OrchestrationV2ThreadPause,
+  RunId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -193,13 +197,18 @@ describe("resolveBackgroundThreadRunStatus", () => {
     readonly latestRunBackgroundWake?: boolean;
     readonly latestRunStopRequested?: boolean;
     readonly budgetStop?: OrchestrationV2BudgetStop;
+    readonly pause?: OrchestrationV2ThreadPause;
+    readonly agentsPending?: boolean;
   }) => {
     const pendingBackgroundTasks = overrides?.pendingBackgroundTasks ?? [];
     return resolveBackgroundThreadRunStatus({
       latestRun: { status: overrides?.status ?? "completed" },
       pendingBackgroundTasks,
       source: {
-        pendingBackgroundTasks,
+        pendingBackgroundTasks: overrides?.agentsPending
+          ? [{ taskId: "agent-1", kind: "subagent" }]
+          : pendingBackgroundTasks,
+        pause: overrides?.pause,
         latestRunBackgroundWake: overrides?.latestRunBackgroundWake ?? false,
         latestRunStopRequested: overrides?.latestRunStopRequested ?? false,
         budgetStop: overrides?.budgetStop,
@@ -215,6 +224,15 @@ describe("resolveBackgroundThreadRunStatus", () => {
       null,
       "failed",
     ]);
+  });
+
+  it("doesn't say Done for a thread whose budget stopped the agents it waited for", () => {
+    const pause = {
+      cutRunId: null,
+      causes: [{ type: "budget" as const, id: "budget-1", at: "2026-06-20T00:00:00.000Z" }],
+    };
+    expect(threadStatus({ pause, agentsPending: true })).toBeNull();
+    expect(threadStatus({ pause })).toBe("completed");
   });
 
   it("suppresses Done while awaited background work or a monitor wake holds completion, or when stop was requested", () => {

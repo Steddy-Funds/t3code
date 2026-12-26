@@ -1,4 +1,5 @@
 import type { AgentLineageNode } from "@t3tools/client-runtime/state/threads";
+import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
 import {
   flattenAgentTree,
   type AgentTree,
@@ -51,6 +52,7 @@ function lineageAgentStatus(tree: Tree): LineageAgentStatus {
     return request.kind === "user_input" ? "input" : "approval";
   if (tree.working) return "working";
   if (tree.live > 0) return "waiting";
+  if (budgetStopCause(thread)?.by === "own") return "stopped";
   if (thread.status === "failed") return "failed";
   if (thread.status === "interrupted" || thread.status === "cancelled") return "stopped";
   return "done";

@@ -16,9 +16,12 @@ import {
   type TaskFolder,
   ProjectId,
   ProviderInstanceId,
+  type ThreadBudget,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Context from "effect/Context";
@@ -35,6 +38,7 @@ import { FetchHttpClient } from "effect/http";
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { type BudgetLuggage, BudgetMoves } from "../../budget/BudgetMoves.ts";
 import { layerStub } from "../../compute/ComputeService.testkit.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
@@ -316,6 +320,7 @@ const makeLaptop = (
   taskFolder?: TaskFolder,
   // Runs after each settle reads a thread's turns, before it acts on them.
   afterSettleReadsTurns?: Effect.Effect<void>,
+  luggage: BudgetLuggage = {},
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -431,7 +436,14 @@ const makeLaptop = (
       onwardTo: undefined as EnvironmentId | undefined,
     };
     const switched = new Set<ThreadId>();
+    const budgetsLeft: Array<ThreadId> = [];
     const layerHere = ThreadHandoff.layer.pipe(
+      Layer.provide(
+        Layer.succeed(BudgetMoves, {
+          pack: () => Effect.succeed(luggage),
+          leave: (id) => Effect.sync(() => void budgetsLeft.push(id)),
+        }),
+      ),
       Layer.provideMerge(forwarding),
       Layer.provide(
         layerStub({
@@ -502,6 +514,7 @@ const makeLaptop = (
       sandboxed,
       sandbox,
       working,
+      budgetsLeft,
       links: Context.get(linking, PeerLinks.PeerLinks),
       sink: Context.get(core, EventSink.EventSinkV2),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
@@ -989,6 +1002,104 @@ it.live("a thread stays while its work is in a sandbox", () =>
         lastError: expect.stringContaining(returnFirst),
       });
       expect(yield* b.orchestrator.getShellSnapshot()).toMatchObject({ threads: [] });
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+const budgetHere: ThreadBudget = {
+  id: ThreadBudgetId.make("budget:laptop"),
+  startedAt: DateTime.makeUnsafe("2026-10-01T00:00:00.000Z"),
+  changedAt: DateTime.makeUnsafe("2026-10-01T00:00:00.000Z"),
+  offsetUsd: 0,
+  usd: 5,
+  dueAt: null,
+  hard: true,
+  wentOnTo: {},
+  usedUsd: 2,
+  warnedPercent: { usd: 0, due: 0 },
+  linked: [],
+};
+
+it.live("a thread moves with its budget, unless that stopped it or the machine is too old", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const old = yield* serveBox(boxRepo, path.join(root, "old-state"), turns);
+      const holding = descriptorOf("environment-holding", "Holding box", { threadBudgets: true });
+      const secondServer = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
+      const b = yield* serveBox(
+        boxRepo,
+        path.join(root, "box-state"),
+        turns,
+        [projectAt("project:holding", boxRepo)],
+        holding,
+      ).pipe(Effect.provideContext(secondServer));
+      const packed = { ...budgetHere, offsetUsd: 2 };
+      const managedFrom = {
+        environmentId: laptop.environmentId,
+        threadId: ThreadId.make("thread:laptop-manager"),
+      };
+      const a = yield* makeLaptop(
+        laptopRepo,
+        turns,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { budget: packed, managedFrom },
+      );
+      yield* linkTo(a.links, old, "full-access");
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.budget.write",
+        commandId: CommandId.make("command:budget"),
+        threadId,
+        basedOn: null,
+        budget: budgetHere,
+      });
+      yield* a.orchestrator.dispatch({
+        type: "thread.pause.add",
+        commandId: CommandId.make("command:stop"),
+        threadId,
+        cause: { type: "budget", id: budgetHere.id, at: "2026-10-01T01:00:00.000Z" },
+      });
+
+      const refused = (environmentId: EnvironmentId) =>
+        a.handoff.start({ threadId, environmentId }).pipe(
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const reasons = a.handoff
+        .options(threadId)
+        .pipe(Effect.map(({ options }) => options.map(({ reason }) => reason)));
+      const letItGoOn = expect.stringContaining("Let it go on");
+      expect(yield* refused(holding.environmentId)).toEqual(letItGoOn);
+      expect(yield* reasons).toEqual([letItGoOn, letItGoOn]);
+
+      yield* a.orchestrator.dispatch({
+        type: "thread.pause.drop",
+        commandId: CommandId.make("command:go-on"),
+        threadId,
+        causeId: budgetHere.id,
+      });
+      const tooOld = expect.stringContaining("on Box is too old");
+      expect(yield* refused(box.environmentId)).toEqual(tooOld);
+      expect(new Set(yield* reasons)).toEqual(new Set([tooOld, null]));
+      expect(a.budgetsLeft).toEqual([]);
+
+      const moved = yield* a.handoff.start({ threadId, environmentId: holding.environmentId });
+      if (moved.state !== "departed") return yield* Effect.die("not departed");
+      const { thread } = yield* b.orchestrator.getThreadProjection(moved.threadId);
+      expect(thread).toMatchObject({
+        budget: { offsetUsd: 2, usd: 5, usedUsd: 2 },
+        managedFrom,
+      });
+      expect(a.budgetsLeft).toEqual([threadId]);
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

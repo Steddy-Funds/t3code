@@ -83,6 +83,7 @@ import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import * as ReportedClock from "../userClock/ReportedClock.ts";
 import * as Ws from "../ws.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "./EventSink.ts";
@@ -566,6 +567,7 @@ it.effect(
           method: "bearer-access-token",
           scopes: [AuthOrchestrationOperateScope],
         },
+        device: ReportedClock.otherDevice,
         clientAnalyticsProps: {},
       }).pipe(
         Layer.provide(
@@ -802,6 +804,7 @@ it.effect(
           method: "bearer-access-token",
           scopes: [AuthOrchestrationOperateScope],
         },
+        device: ReportedClock.otherDevice,
         clientAnalyticsProps: {},
       }).pipe(
         Layer.provide(

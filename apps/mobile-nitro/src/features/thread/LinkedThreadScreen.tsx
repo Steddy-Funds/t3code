@@ -5,6 +5,7 @@ import {
   type LinkedThreadTarget,
   linkedThreadFailure,
 } from "@t3tools/client-runtime/linked-thread";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stoppedAgents";
 import {
   buildThreadFeed,
   createThreadFeedCache,
@@ -147,7 +148,8 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
   const error = (live._tag === "Failure" ? Cause.squash(live.cause) : null) ?? view?.error ?? null;
   const failure =
     error === null ? null : linkedThreadFailure(error, { via, label: target.label }, m);
-  const projection = view?.thread.projection ?? null;
+  const [showThread] = useState(makeShownThreadSelector);
+  const projection = view?.thread.projection ? showThread(view.thread.projection) : null;
   const [feedCache] = useState(createThreadFeedCache);
   const feed =
     projection === null

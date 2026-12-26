@@ -1045,6 +1045,10 @@
       "types": "./src/state/threadBudgetStop.ts",
       "default": "./src/state/threadBudgetStop.ts"
     },
+    "./state/stoppedAgents": {
+      "types": "./src/state/stoppedAgents.ts",
+      "default": "./src/state/stoppedAgents.ts"
+    },
     "./state/threadBudgetAmountOff": {
       "types": "./src/state/threadBudgetAmountOff.ts",
       "default": "./src/state/threadBudgetAmountOff.ts"

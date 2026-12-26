@@ -92,6 +92,7 @@ describe("lineageAgentItems", () => {
         rates,
       ).map(({ status }) => status);
     expect(statusOf({ budget, pause })).toEqual(["stopped"]);
+    expect(statusOf({ budget, pause, status: "failed" })).toEqual(["stopped"]);
     expect(statusOf({ budget })).toEqual(["done"]);
   });
 

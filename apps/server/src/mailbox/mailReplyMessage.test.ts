@@ -93,7 +93,11 @@ const agent = decodeAgentMessage({
   ],
 });
 
-const intoThread = (fields: object, more: object = {}) => {
+const intoThread = (
+  fields: object,
+  more: object = {},
+  inputMore: Partial<Parameters<typeof mailReplyMessage>[0]> = {},
+) => {
   const sentByUser: unknown = {
     by: "user",
     id: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e40",
@@ -111,6 +115,7 @@ const intoThread = (fields: object, more: object = {}) => {
     message: decodeUserMessage(sentByUser),
     originalPath: (_seq, name) => (name === "home.png" ? "/work/shots/home.png" : undefined),
     attached: new Map([["marked.png", attachment("marked.png")]]),
+    ...inputMore,
   });
   return {
     ...sent,
@@ -262,6 +267,70 @@ describe("the message a thread gets for a reply", () => {
     expect(intoThread({ text: "Yes" }, { bundle: { mails: 4, row: 2 } }).text).toContain(
       "This reply went to 4 mails at once. Yours is row 2.",
     );
+  });
+
+  it("says when a comment on message 1 quotes T3's summary rather than the agent's own text", () => {
+    const markdownAgent = decodeAgentMessage({
+      ...agent,
+      body: "Merged **12 PRs** and checked [14 suites](card:checks).",
+    });
+    const followUp = decodeAgentMessage({
+      by: "agent",
+      id: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e41",
+      seq: 3,
+      at,
+      body: "Follow-up details.",
+      files: [],
+    });
+    const commentOn = (seq: number, quote: string, heading?: string) => ({
+      id: `c-${seq}`,
+      text: "Check this",
+      seq,
+      on: {
+        what: "text" as const,
+        file: null,
+        ...(heading ? { heading } : {}),
+        quote,
+        start: 0,
+        end: quote.length,
+        prefix: "",
+        suffix: "",
+      },
+    });
+
+    const onSummary = intoThread(
+      { comments: [commentOn(1, "Ships offline drafts", "Highlights")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: true },
+    );
+    expect(onSummary.text).toContain(
+      'on a passage from T3\'s summary of your message, under "Highlights"',
+    );
+    expect(onSummary.records[0]?.label).toBe("passage from T3's summary of your message");
+
+    const onOriginalRendered = intoThread(
+      { comments: [commentOn(1, "Merged 12 PRs and checked 14 suites.")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: true },
+    );
+    expect(onOriginalRendered.text).toContain("on a passage of your message");
+    expect(onOriginalRendered.text).not.toContain("T3's summary");
+
+    const withoutSummary = intoThread(
+      { comments: [commentOn(1, "Ships offline drafts")] },
+      {},
+      { earlier: [markdownAgent], firstMessageSummarized: false },
+    );
+    expect(withoutSummary.text).toContain("on a passage of your message");
+    expect(withoutSummary.text).not.toContain("T3's summary");
+
+    const onLaterMessage = intoThread(
+      { comments: [commentOn(3, "Words not in follow-up")] },
+      { seq: 4, lastSeen: 3 },
+      { earlier: [markdownAgent, followUp], firstMessageSummarized: true },
+    );
+    expect(onLaterMessage.text).toContain("on a passage of your message");
+    expect(onLaterMessage.text).not.toContain("T3's summary");
   });
 
   it("fits a turn at the most a reply may hold", () => {

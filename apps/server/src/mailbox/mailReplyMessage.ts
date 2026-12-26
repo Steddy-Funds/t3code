@@ -33,6 +33,7 @@ const OPEN_QUESTIONS_SHOWN = 10;
 export interface MailReplyMessageInput {
   readonly mailId: MailId;
   readonly title: string;
+  readonly firstMessageSummarized?: boolean;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -115,8 +116,32 @@ const documentTitle = (said: MailAgentMessage, file: string) =>
 const rowOf = (card: MailCard | undefined, id: string) =>
   card?.full.preset === "results" ? card.full.rows.find((row) => row.id === id) : undefined;
 
+const plainTextOf = (text: string) =>
+  text
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]+\)/gu, "$1")
+    .replace(/(\*\*|__|~~|`)/gu, "")
+    .replace(/(?<!\w)[*_]+|[*_]+(?!\w)/gu, "")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const isQuoteInBody = (body: string, quote: string): boolean => {
+  const trimmed = quote.trim();
+  if (trimmed.length === 0) return true;
+  if (body.includes(trimmed)) return true;
+  if (body.replace(/\s+/gu, " ").includes(trimmed.replace(/\s+/gu, " "))) return true;
+  return plainTextOf(body).includes(plainTextOf(trimmed));
+};
+
 const remarkOf = (
-  { mailId, earlier, message, originalPath, attached }: MailReplyMessageInput,
+  {
+    mailId,
+    firstMessageSummarized,
+    earlier,
+    message,
+    originalPath,
+    attached,
+  }: MailReplyMessageInput,
   comment: MailComment,
   quoteChars: number,
 ): Remark | null => {
@@ -188,16 +213,28 @@ const remarkOf = (
       );
     }
     case "text": {
-      const title = on.file === null ? "your message" : documentTitle(said, on.file);
+      const fromSummary =
+        on.file === null &&
+        seq === 1 &&
+        firstMessageSummarized === true &&
+        !isQuoteInBody(said.body, on.quote);
+      const title =
+        on.file === null
+          ? fromSummary
+            ? "T3's summary of your message"
+            : "your message"
+          : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
         [
-          `a passage of ${on.file === null ? title : briefly(title)}`,
+          fromSummary
+            ? "a passage from T3's summary of your message"
+            : `a passage of ${on.file === null ? title : briefly(title)}`,
           ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
           ...(heading ? [`under ${briefly(heading)}`] : []),
         ].join(", "),
         {
-          label: `passage of ${title}`,
+          label: fromSummary ? "passage from T3's summary of your message" : `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),
           range: heading || "passage",
           quote: on.quote,

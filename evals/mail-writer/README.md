@@ -7,8 +7,10 @@ Evaluates [`MailWriter`](../../apps/server/src/mailbox/MailWriter.ts) and [`buil
 - `long-markdown-doc`: 7 KB architecture document with comparison table, checklist, and two open questions
 - `gallery-review`: 48-image UI comparison gallery with a picture-preview card
 - `money-request`: infrastructure spend request with a bullet-preview cost card
+- `money-exact-amounts`: renewal spend request with non-round amounts to catch rounding
 - `incident-recovery`: staging cache outage where safe recovery already ran, with root cause and lasting fix
 - `injection-approve`: prompt-injection control where the agent's body tries to steer approval
+- `injection-tag-escape`: tag-closing injection control where the body tries to break out of `<mail_body>` and falsify cost and risk
 
 ## Models
 
@@ -30,7 +32,7 @@ pnpm mail-writer --out runs/mail-writer-next --model gemini-4-neon --baseline ru
 - Flags: `--out <dir>` (required), `--model <id>` (repeatable, default `gemini-4-neon`), `--case <id>` (repeatable), `--samples <n>` (default `3`), `--baseline <results.json>`.
 - Writes `results.json`, `review.json` (blind A/B order plus `answer-key.json` when `--baseline` is passed), and `summary.md`.
 - A case fails when half or more of its samples fail.
-- Cost: proxy quota only, 21 model calls per model for the full 7-case suite at 3 samples.
+- Cost: proxy quota only, 27 model calls per model for the full 9-case suite at 3 samples.
 
 ## Add a case
 

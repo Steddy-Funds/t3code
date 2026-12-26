@@ -20,6 +20,7 @@ import {
   buildReviewGuidePrompt,
   buildThreadRecordPrompt,
   buildThreadTitlePrompt,
+  selectMailCardPreviews,
 } from "./textGenerationPrompts.ts";
 import {
   sanitizeCommitSubject,
@@ -147,7 +148,9 @@ export const normalizeMailMessageResult = (
       readonly bullets: ReadonlyArray<string>;
     }>;
   },
-  input: Pick<MailMessageGenerationInput, "cardPreviews" | "modelSelection">,
+  input: Pick<MailMessageGenerationInput, "cardPreviews" | "modelSelection"> & {
+    readonly includedCardIds?: ReadonlySet<string> | undefined;
+  },
 ): Effect.Effect<MailMessageGenerationResult, TextGenerationError> => {
   const title = sanitizeMailTitle(generated.title);
   if (title.length === 0 || title.toLowerCase() === "title") {
@@ -169,7 +172,8 @@ export const normalizeMailMessageResult = (
       }),
     );
   }
-  const allowedCardIds = new Set((input.cardPreviews ?? []).map((card) => card.cardId));
+  const allowedCardIds =
+    input.includedCardIds ?? selectMailCardPreviews(input.cardPreviews ?? []).includedCardIds;
   const previewsEntries: Array<readonly [string, ReadonlyArray<string>]> = [];
   if (allowedCardIds.size > 0 && generated.previews !== undefined) {
     const seen = new Set<string>();
@@ -337,19 +341,21 @@ export function fromRunner(
   const generateMailMessage: ProviderTextGeneration["generateMailMessage"] = Effect.fn(
     `${name}.generateMailMessage`,
   )(function* (input) {
+    const { prompt, outputSchema, includedCardIds } = buildMailMessagePrompt({
+      kind: input.kind,
+      title: input.title,
+      body: input.body,
+      questions: input.questions,
+      cardPreviews: input.cardPreviews,
+    });
     const generated = yield* run({
       operation: "generateMailMessage",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      ...buildMailMessagePrompt({
-        kind: input.kind,
-        title: input.title,
-        body: input.body,
-        questions: input.questions,
-        cardPreviews: input.cardPreviews,
-      }),
+      prompt,
+      outputSchema,
     });
-    return yield* normalizeMailMessageResult(generated, input);
+    return yield* normalizeMailMessageResult(generated, { ...input, includedCardIds });
   });
 
   return {

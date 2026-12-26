@@ -8,12 +8,9 @@ import {
   ProviderInstanceId,
   TextGenerationError,
 } from "@t3tools/contracts";
-import type {
-  MailCardPreviewInput,
-  MailMessageGenerationResult,
-  MailQuestionSummaryInput,
-} from "@t3tools/provider-core/server/textGeneration";
+import type { MailMessageGenerationResult } from "@t3tools/provider-core/server/textGeneration";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -22,9 +19,14 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import {
+  type MailLinkGuardState,
+  prepareMailInput,
+  restoreProtectedLinks,
+  validateMailWrittenOutput,
+} from "./mailWriterGuards.ts";
 
 export interface MailToWrite {
   readonly id: MailId;
@@ -45,6 +47,9 @@ const NEON_WRITERS: ReadonlyArray<ModelSelection> = [
   { instanceId: ProviderInstanceId.make("cursor"), model: "gemini-4-neon" },
 ];
 
+// All three attempts (25 + 25 + 35 = 85 s) fit inside Mailbox's 90 s writer budget.
+const NEON_ATTEMPT_TIMEOUT = Duration.seconds(25);
+const FALLBACK_ATTEMPT_TIMEOUT = Duration.seconds(35);
 const MAX_PREVIEW_BULLETS = 5;
 
 const decodeMailWritten = Schema.decodeUnknownEffect(MailWritten);
@@ -55,45 +60,15 @@ const normalizeBullet = (raw: string): string =>
     .replace(/^(?:[-*•]\s+)/u, "")
     .trim();
 
-const extractBulletPreviews = (cards: MailCards | undefined): ReadonlyArray<MailCardPreviewInput> =>
-  Object.entries(cards ?? {}).flatMap(([cardId, card]) =>
-    card.preview.show === "bullets"
-      ? [
-          {
-            cardId,
-            title: scrubSecrets(card.title),
-            ...(card.preview.note !== undefined ? { note: scrubSecrets(card.preview.note) } : {}),
-            ...(card.preview.badge !== undefined
-              ? { badge: scrubSecrets(card.preview.badge) }
-              : {}),
-            bullets: card.preview.bullets.map((bullet) => scrubSecrets(bullet)),
-          },
-        ]
-      : [],
-  );
-
-const prepareMailInput = (mail: MailToWrite) => {
-  const questions: ReadonlyArray<MailQuestionSummaryInput> = mail.questions.map((question) => ({
-    header: scrubSecrets(question.header),
-    question: scrubSecrets(question.question),
-  }));
-  const cardPreviews = extractBulletPreviews(mail.cards);
-  return {
-    title: scrubSecrets(mail.title),
-    body: scrubSecrets(mail.body),
-    questions,
-    cardPreviews,
-  };
-};
-
 const toMailWritten = (
   generated: MailMessageGenerationResult,
   fallbackSelection: ModelSelection,
   allowedCardIds: ReadonlySet<string>,
+  guard: MailLinkGuardState,
 ): Effect.Effect<MailWritten, TextGenerationError> => {
-  const title = generated.title.trim();
-  const message = generated.message.trim();
-  if (title.length === 0 || message.length === 0) {
+  const rawTitle = generated.title.trim();
+  const rawMessage = generated.message.trim();
+  if (rawTitle.length === 0 || rawMessage.length === 0) {
     return Effect.fail(
       new TextGenerationError({
         operation: "generateMailMessage",
@@ -103,7 +78,7 @@ const toMailWritten = (
     );
   }
   const usedSelection = generated.modelSelection ?? fallbackSelection;
-  const filteredPreviews =
+  const rawFilteredPreviews =
     allowedCardIds.size > 0 && generated.previews !== undefined
       ? Object.fromEntries(
           Object.entries(generated.previews).flatMap(([cardId, bullets]) => {
@@ -116,10 +91,42 @@ const toMailWritten = (
           }),
         )
       : undefined;
-  const previews =
-    filteredPreviews !== undefined && Object.keys(filteredPreviews).length > 0
-      ? filteredPreviews
+  const rawPreviews =
+    rawFilteredPreviews !== undefined && Object.keys(rawFilteredPreviews).length > 0
+      ? rawFilteredPreviews
       : undefined;
+
+  const title = restoreProtectedLinks(rawTitle, guard.placeholderToTarget);
+  const message = restoreProtectedLinks(rawMessage, guard.placeholderToTarget);
+  const previews =
+    rawPreviews !== undefined
+      ? Object.fromEntries(
+          Object.entries(rawPreviews).map(([cardId, bullets]) => [
+            cardId,
+            bullets.map((bullet) => restoreProtectedLinks(bullet, guard.placeholderToTarget)),
+          ]),
+        )
+      : undefined;
+
+  const problem = validateMailWrittenOutput({
+    rawTitle,
+    rawMessage,
+    rawPreviews,
+    restoredTitle: title,
+    restoredMessage: message,
+    restoredPreviews: previews,
+    guard,
+  });
+  if (problem !== null) {
+    return Effect.fail(
+      new TextGenerationError({
+        operation: "generateMailMessage",
+        detail: problem,
+        answered: true,
+      }),
+    );
+  }
+
   return decodeMailWritten({
     title,
     message,
@@ -155,13 +162,13 @@ const make = Effect.gen(function* () {
   const write = Effect.fn("MailWriter.write")(
     function* (mail: MailToWrite): Effect.fn.Return<MailWritten | null> {
       const prepared = prepareMailInput(mail);
-      const allowedCardIds = new Set(prepared.cardPreviews.map((card) => card.cardId));
       const cwd = yield* resolveCwd;
 
       const tryWrite = (
         modelSelection: ModelSelection,
         options: {
           readonly fallback: boolean;
+          readonly timeout: Duration.Duration;
           readonly excludedModelSelections?: ReadonlyArray<
             Pick<ModelSelection, "instanceId" | "model">
           >;
@@ -182,7 +189,19 @@ const make = Effect.gen(function* () {
               : {}),
           })
           .pipe(
-            Effect.flatMap((generated) => toMailWritten(generated, modelSelection, allowedCardIds)),
+            Effect.timeoutOrElse({
+              duration: options.timeout,
+              orElse: () =>
+                Effect.fail(
+                  new TextGenerationError({
+                    operation: "generateMailMessage",
+                    detail: `Mail writer attempt timed out after ${Duration.toSeconds(options.timeout)}s.`,
+                  }),
+                ),
+            }),
+            Effect.flatMap((generated) =>
+              toMailWritten(generated, modelSelection, prepared.allowedCardIds, prepared.guard),
+            ),
             Effect.asSome,
             Effect.catch((error) =>
               Effect.logInfo("A mail writer could not run", {
@@ -204,7 +223,10 @@ const make = Effect.gen(function* () {
 
       const tried: Array<Pick<ModelSelection, "instanceId" | "model">> = [];
       for (const selection of NEON_WRITERS) {
-        const written = yield* tryWrite(selection, { fallback: false });
+        const written = yield* tryWrite(selection, {
+          fallback: false,
+          timeout: NEON_ATTEMPT_TIMEOUT,
+        });
         if (Option.isSome(written)) return written.value;
         tried.push({ instanceId: selection.instanceId, model: selection.model });
       }
@@ -214,6 +236,7 @@ const make = Effect.gen(function* () {
 
       const fallbackWritten = yield* tryWrite(settings.value.textGenerationModelSelection, {
         fallback: true,
+        timeout: FALLBACK_ATTEMPT_TIMEOUT,
         excludedModelSelections: tried,
       });
       return Option.getOrNull(fallbackWritten);

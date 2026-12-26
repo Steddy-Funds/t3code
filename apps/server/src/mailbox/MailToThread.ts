@@ -87,6 +87,7 @@ const messageFrom = (
   return mailReplyMessage({
     mailId: mail.id,
     title: mail.envelope.draft.title,
+    firstMessageSummarized: mail.summarized,
     earlier,
     message,
     attached,

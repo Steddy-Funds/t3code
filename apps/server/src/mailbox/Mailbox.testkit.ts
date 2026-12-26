@@ -37,14 +37,17 @@ import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
-const standInWriter = Layer.succeed(MailWriter.MailWriter, {
-  write: () => Effect.succeed(null),
-});
-
-const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-  Layer.provide(Layer.mergeAll(standInWriter, MailScreener.layer, MailPush.layer)),
-);
+const makeMailboxLayer = (writer: MailWriter.MailWriter["Service"]) =>
+  Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(MailWriter.MailWriter, writer),
+        MailScreener.layer,
+        MailPush.layer,
+      ),
+    ),
+  );
 
 /** What outlives a restart: the database, the T3 home and the clock. */
 export const layerMachine = Layer.mergeAll(
@@ -53,15 +56,18 @@ export const layerMachine = Layer.mergeAll(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" }),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
-export const startMailbox = Effect.gen(function* () {
-  const scope = yield* Scope.fork(yield* Effect.scope);
-  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox), scope);
-  return {
-    mailbox: Context.get(services, Mailbox.Mailbox),
-    arrivals: Context.get(services, MailArrivals.MailArrivals),
-    stop: Scope.close(scope, Exit.void),
-  };
-});
+export const startMailboxWithWriter = (writer: MailWriter.MailWriter["Service"]) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const services = yield* Layer.buildWithScope(Layer.fresh(makeMailboxLayer(writer)), scope);
+    return {
+      mailbox: Context.get(services, Mailbox.Mailbox),
+      arrivals: Context.get(services, MailArrivals.MailArrivals),
+      stop: Scope.close(scope, Exit.void),
+    };
+  });
+
+export const startMailbox = startMailboxWithWriter({ write: () => Effect.succeed(null) });
 
 export const at = (time: string) => `2026-12-26T${time}.000Z`;
 export const setTime = (time: string) => TestClock.setTime(Date.parse(at(time)));

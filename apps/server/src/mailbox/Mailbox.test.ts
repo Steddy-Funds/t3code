@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { MailSaid } from "@t3tools/contracts";
+import type { MailSaid, MailWritten } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -25,6 +26,7 @@ import {
   setTime,
   snapshotWhere,
   startMailbox,
+  startMailboxWithWriter,
   untilMailIs,
   words,
 } from "./Mailbox.testkit.ts";
@@ -125,6 +127,113 @@ describe("mail that arrives", () => {
       );
       assert.deepStrictEqual((yield* mailbox.closed({})).mails, []);
       assert.strictEqual((yield* eventsOf).filter((type) => type === "queued").length, 1);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+});
+
+describe("mail waiting on the writer", () => {
+  const sampleWritten: MailWritten = {
+    title: "Door paint colour",
+    message: "Pick a colour for the door.",
+    writtenBy: "antigravity/gemini-4-neon",
+  };
+
+  it.effect("opens once in the agent's own words when 90 seconds pass", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const started = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<MailWritten | null>();
+      const { mailbox, arrivals } = yield* startMailboxWithWriter({
+        write: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+      yield* Deferred.await(started);
+      const incoming = yield* untilMailIs(mailbox, "incoming");
+      assert.deepStrictEqual(incoming.mails[0]?.status, { state: "incoming", waitsFor: "writer" });
+
+      yield* TestClock.adjust("90 seconds");
+      yield* untilMailIs(mailbox, "open");
+      const detail = yield* mailbox.get({ mailId });
+      assert.isNull(detail.written);
+      assert.strictEqual(detail.title, "Pick a colour");
+      const events = yield* eventsOf;
+      assert.strictEqual(events.filter((type) => type === "queued").length, 1);
+      assert.strictEqual(events.filter((type) => type === "written").length, 0);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("drops the late written version when the mail is opened first", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const started = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<MailWritten | null>();
+      const { mailbox, arrivals } = yield* startMailboxWithWriter({
+        write: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+      yield* Deferred.await(started);
+      yield* mailbox.opened({ mailId, surface: "web" });
+
+      yield* Deferred.succeed(gate, sampleWritten);
+      yield* untilMailIs(mailbox, "open");
+      const detail = yield* mailbox.get({ mailId });
+      assert.isNull(detail.written);
+      assert.strictEqual(detail.title, "Pick a colour");
+      const events = yield* eventsOf;
+      assert.strictEqual(events.filter((type) => type === "queued").length, 1);
+      assert.strictEqual(events.filter((type) => type === "written").length, 0);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("queues once when the server restarts while the writer is running", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const started = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<MailWritten | null>();
+      const first = yield* startMailboxWithWriter({
+        write: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      yield* first.arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+      yield* Deferred.await(started);
+      yield* first.stop;
+
+      const { mailbox } = yield* startMailboxWithWriter({
+        write: () => Effect.succeed(sampleWritten),
+      });
+      yield* untilMailIs(mailbox, "open");
+      const detail = yield* mailbox.get({ mailId });
+      assert.deepStrictEqual(detail.written, sampleWritten);
+      const events = yield* eventsOf;
+      assert.strictEqual(events.filter((type) => type === "queued").length, 1);
+      assert.strictEqual(events.filter((type) => type === "written").length, 1);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("stays closed when withdrawn while the writer is running", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const started = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<MailWritten | null>();
+      const { mailbox, arrivals } = yield* startMailboxWithWriter({
+        write: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+      yield* Deferred.await(started);
+      assert.strictEqual(yield* arrivals.withdraw({ mailId, key }), "withdrawn");
+
+      yield* Deferred.succeed(gate, sampleWritten);
+      yield* TestClock.adjust("90 seconds");
+      const detail = yield* mailbox.get({ mailId });
+      assert.strictEqual(detail.status.state, "closed");
+      assert.strictEqual(detail.closing?.outcome, "withdrawn");
+      assert.isNull(detail.written);
+      const events = yield* eventsOf;
+      assert.strictEqual(events.filter((type) => type === "queued").length, 0);
+      assert.strictEqual(events.filter((type) => type === "written").length, 0);
     }).pipe(Effect.provide(layerMachine)),
   );
 });

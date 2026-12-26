@@ -116,9 +116,13 @@ interface SenderMachine {
   readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
+  readonly generateMailMessage?: TextGeneration.TextGeneration["Service"]["generateMailMessage"];
 }
 
-const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
+const layerWorkspace = (
+  threads: NonNullable<SenderMachine["threads"]>,
+  generateMailMessage?: SenderMachine["generateMailMessage"],
+) =>
   Layer.mergeAll(
     Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
     Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
@@ -129,17 +133,25 @@ const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
       prepare: (html: string) => Effect.succeed(html),
     } as unknown as HtmlRender.HtmlRender["Service"]),
     Layer.succeed(TextGeneration.TextGeneration, {
-      generateMailMessage: () =>
-        Effect.fail(
-          new TextGenerationError({
-            operation: "generateMailMessage",
-            detail: "stand-in text generation in mailbox test",
-          }),
-        ),
+      generateMailMessage:
+        generateMailMessage ??
+        (() =>
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateMailMessage",
+              detail: "stand-in text generation in mailbox test",
+            }),
+          )),
     } as unknown as TextGeneration.TextGeneration["Service"]),
   );
 
-export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMachine = {}) =>
+export const senderMachine = ({
+  mailboxIs,
+  threads,
+  peers,
+  receipts,
+  generateMailMessage,
+}: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
     const thread = { title: "Paint the door" };
@@ -153,7 +165,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerWorkspace(threads ?? threadsTitled(thread, received)),
+        layerWorkspace(threads ?? threadsTitled(thread, received), generateMailMessage),
         receipts === undefined
           ? CommandReceiptStore.layer
           : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),

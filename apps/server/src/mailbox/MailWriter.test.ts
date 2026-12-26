@@ -25,6 +25,7 @@ import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { describe, expect } from "vite-plus/test";
 
 import * as Calls from "../../testkit/story/Calls.ts";
@@ -242,13 +243,17 @@ describe("MailWriter", () => {
           enabled: true,
           reply: (request) => {
             attempted.push(request.modelSelection);
+            expect(request.prompt).not.toContain("card:checks");
+            expect(request.prompt).not.toContain("t3-thread://env-1/thread-1");
+            expect(request.prompt).toContain("[14 contract checks](link:card-1)");
+            expect(request.prompt).toContain("[Release prep](link:thread-2)");
             return TextGenerationOperations.decodeJsonReply(
               request,
               "TestClaude",
               JSON.stringify({
                 title: "Release v2.4.0 for staging",
                 message:
-                  "## Highlights\n- Offline draft sync ([14 contract checks](card:checks)).\n- [Release prep](t3-thread://env-1/thread-1)",
+                  "## Highlights\n- Offline draft sync ([14 contract checks](link:card-1)).\n- [Release prep](link:thread-2)",
               }),
             );
           },
@@ -292,7 +297,8 @@ describe("MailWriter", () => {
               seen.push(input);
               return Effect.succeed({
                 title: "v2.4.0 staging release",
-                message: "Ships offline draft sync with [14 contract checks](card:checks).",
+                message:
+                  "Ships offline draft sync with [14 contract checks](link:card-1) and [Release prep](link:thread-2).",
                 modelSelection: input.modelSelection,
               });
             }),
@@ -306,11 +312,18 @@ describe("MailWriter", () => {
         model: "gemini-4-neon",
       });
       expect(seen[0]?.fallback).toBe(false);
+      expect(seen[0]?.body).not.toContain("card:checks");
+      expect(seen[0]?.body).not.toContain("t3-thread://env-1/thread-1");
       expect(seen[0]?.questions).toEqual([
         { header: "Staging", question: "Ship v2.4.0 to staging?" },
       ]);
       expect(JSON.stringify(seen[0])).not.toContain('"options"');
-      expect(written?.writtenBy).toBe("antigravity/gemini-4-neon");
+      expect(written).toEqual({
+        title: "v2.4.0 staging release",
+        message:
+          "Ships offline draft sync with [14 contract checks](card:checks) and [Release prep](t3-thread://env-1/thread-1).",
+        writtenBy: "antigravity/gemini-4-neon",
+      });
     }),
   );
 
@@ -341,7 +354,7 @@ describe("MailWriter", () => {
         },
       };
 
-      yield* Effect.gen(function* () {
+      const written = yield* Effect.gen(function* () {
         const writer = yield* MailWriter.MailWriter;
         return yield* writer.write(
           baseMail({
@@ -370,8 +383,7 @@ describe("MailWriter", () => {
               seen.push(input);
               return Effect.succeed({
                 title: "Rotate staging credentials",
-                message:
-                  "See [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
+                message: "See [14 contract checks](link:card-1) and [Prep](link:thread-2).",
                 previews: { checks: ["Auth verified"] },
                 modelSelection: input.modelSelection,
               });
@@ -386,9 +398,14 @@ describe("MailWriter", () => {
       expect(serialized).not.toContain(apiKey);
       expect(serialized).not.toContain("SuperSecretPass99!");
       expect(serialized).not.toContain("MIIEvQIBADANBgkqhkiG9w0BAQEF");
+      expect(serialized).not.toContain("card:checks");
+      expect(serialized).not.toContain("t3-thread://env-1/thread-42");
       expect(seen[0]?.body).toContain("[redacted]");
-      expect(seen[0]?.body).toContain("[14 contract checks](card:checks)");
-      expect(seen[0]?.body).toContain("t3-thread://env-1/thread-42");
+      expect(seen[0]?.body).toContain("[14 contract checks](link:card-1)");
+      expect(seen[0]?.body).toContain("[Prep](link:thread-2)");
+      expect(written?.message).toBe(
+        "See [14 contract checks](card:checks) and [Prep](t3-thread://env-1/thread-42).",
+      );
     }),
   );
 
@@ -436,7 +453,8 @@ describe("MailWriter", () => {
               seen.push(input);
               return Effect.succeed({
                 title: "Release v2.4.0",
-                message: "Summary with [14 contract checks](card:checks).",
+                message:
+                  "Summary with [14 contract checks](link:card-1) and [Release prep](link:thread-2).",
                 previews: {
                   checks: ["- **14/14** passed", "Zero schema drift"],
                   shots: ["Should not appear"],
@@ -459,7 +477,8 @@ describe("MailWriter", () => {
       ]);
       expect(written).toEqual({
         title: "Release v2.4.0",
-        message: "Summary with [14 contract checks](card:checks).",
+        message:
+          "Summary with [14 contract checks](card:checks) and [Release prep](t3-thread://env-1/thread-1).",
         previews: {
           checks: ["**14/14** passed", "Zero schema drift"],
         },
@@ -554,7 +573,7 @@ describe("MailWriter", () => {
                   received.push(input);
                   return Effect.succeed({
                     title: "Checks are green",
-                    message: "All [14 contract checks](card:checks) passed.",
+                    message: "All [14 contract checks](link:card-1) passed.",
                     previews: {
                       checks: ["14/14 passed", "No schema changes"],
                     },
@@ -575,7 +594,10 @@ describe("MailWriter", () => {
           const mailbox = yield* Mailbox.Mailbox;
           const arrivals = yield* MailArrivals.MailArrivals;
           yield* arrivals.deliver({
-            envelope: envelopeOf(mailId, { cards }),
+            envelope: envelopeOf(mailId, {
+              body: "See [14 contract checks](card:checks).",
+              cards,
+            }),
             key,
             arrivedOver: overLink,
           });
@@ -601,5 +623,318 @@ describe("MailWriter", () => {
         writtenBy: "antigravity/gemini-4-neon",
       });
     }),
+  );
+
+  it.effect(
+    "protects every link target before scrubbing and restores dated URLs and long card ids",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<MailMessageGenerationInput> = [];
+        const siteUrl = "https://sites.acme.dev/billing-gallery-2026-12-26-round-6-neon/";
+        const longCard = "card:contract-checks-2026-12-26-round-2";
+        const googleDoc =
+          "https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit";
+        const longContext =
+          "t3-context://v1/review-comment/pull-request-finding-2026-12-26-abcdef0123456789";
+        const dollarUrl = "https://acme.example/items/$1/$&/report (v2)";
+
+        const written = yield* Effect.gen(function* () {
+          const writer = yield* MailWriter.MailWriter;
+          return yield* writer.write(
+            baseMail({
+              body: [
+                `Gallery: [Gallery](${siteUrl})`,
+                `Checks: [Checks](${longCard})`,
+                `Spec: [Design doc](${googleDoc})`,
+                `Note: [Comment](${longContext})`,
+                `Pricing: [Report](<${dollarUrl}>)`,
+              ].join("\n"),
+            }),
+          );
+        }).pipe(
+          Effect.provide(
+            makeWriterLayer(
+              makeStubTextGeneration((input) => {
+                seen.push(input);
+                return Effect.succeed({
+                  title: "Billing gallery ready",
+                  message: [
+                    "Review [Gallery](link:1), [Checks](link:card-2), [Design doc](link:3),",
+                    "[Comment](link:thread-4), and [Report](link:5).",
+                  ].join(" "),
+                  modelSelection: input.modelSelection,
+                });
+              }),
+            ),
+          ),
+        );
+
+        expect(seen).toHaveLength(1);
+        const serialized = JSON.stringify(seen[0]);
+        for (const target of [siteUrl, longCard, googleDoc, longContext, dollarUrl]) {
+          expect(serialized).not.toContain(target);
+        }
+        expect(seen[0]?.body).not.toContain("[redacted]");
+        expect(written?.message).toBe(
+          [
+            `Review [Gallery](${siteUrl}), [Checks](${longCard}), [Design doc](${googleDoc}),`,
+            `[Comment](${longContext}), and [Report](<${dollarUrl}>).`,
+          ].join(" "),
+        );
+      }),
+  );
+
+  it.effect(
+    "rejects summaries that alter currency amounts, drop required links, or invent links",
+    () =>
+      Effect.gen(function* () {
+        const moneyMail = baseMail({
+          kind: "money",
+          title: "Read replica upgrade",
+          body: [
+            "Offloading reports adds $420/month ($5,040/year), $1,847.63 setup, and $0.50 per backup.",
+            "Annualized budget ceiling is $1,250,000.",
+            "See [Cost](card:cost) and [Sizing](t3-thread://env-1/thread-9).",
+          ].join("\n"),
+          cards: {
+            cost: {
+              title: "Cost breakdown",
+              preview: {
+                show: "bullets",
+                bullets: ["Compute: $365/month", "Storage: $55/month"],
+              },
+              full: {
+                preset: "results",
+                rows: [{ id: "compute", title: "Compute", state: "info", note: "$365/month" }],
+              },
+            },
+          },
+        });
+
+        const runWithReply = (reply: {
+          readonly title: string;
+          readonly message: string;
+          readonly previews?: Readonly<Record<string, ReadonlyArray<string>>>;
+        }) =>
+          Effect.gen(function* () {
+            const writer = yield* MailWriter.MailWriter;
+            return yield* writer.write(moneyMail);
+          }).pipe(
+            Effect.provide(
+              makeWriterLayer(
+                makeStubTextGeneration((input) =>
+                  Effect.succeed({ ...reply, modelSelection: input.modelSelection }),
+                ),
+              ),
+            ),
+          );
+
+        const good = yield* runWithReply({
+          title: "Replica upgrade at 420 USD/month",
+          message: [
+            "Adds $420.00/month ($5040/year) — 2 nodes, $1,847.63 setup, 50 cents per backup, under $1.25M cap.",
+            "Details: [Cost](link:card-1) · [Sizing](link:thread-2)",
+          ].join("\n"),
+          previews: { cost: ["Compute is $365/month", "Storage is $55/month"] },
+        });
+        expect(good).not.toBeNull();
+        expect(good?.message).toContain("(card:cost)");
+        expect(good?.message).toContain("(t3-thread://env-1/thread-9)");
+
+        const rejectedCases = [
+          // Wrong amount in message ($540 instead of $5,040)
+          {
+            title: "Replica upgrade",
+            message: "Replica for $540/year. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          // Rounded amount ($1,850 / $1.85k instead of $1,847.63)
+          {
+            title: "Replica upgrade",
+            message: "Setup costs ~$1,850. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          {
+            title: "Replica upgrade",
+            message: "Setup costs $1.85k. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          // Wrong currency symbol
+          {
+            title: "Replica upgrade",
+            message: "Adds €420/month. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          // Invented amount with money unit words
+          {
+            title: "Replica upgrade",
+            message: "Adds 500 dollars per month. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          // Wrong amount in title
+          {
+            title: "Replica upgrade for $400/month",
+            message: "Adds $420/month. [Cost](link:card-1) [Sizing](link:thread-2)",
+          },
+          // Wrong amount in card preview bullet
+          {
+            title: "Replica upgrade",
+            message: "Adds $420/month. [Cost](link:card-1) [Sizing](link:thread-2)",
+            previews: { cost: ["Compute is $370/month"] },
+          },
+          // Dropped card link
+          {
+            title: "Replica upgrade",
+            message: "Adds $420/month. [Sizing](link:thread-2)",
+          },
+          // Dropped thread link
+          {
+            title: "Replica upgrade",
+            message: "Adds $420/month. [Cost](link:card-1)",
+          },
+          // Invented external link
+          {
+            title: "Replica upgrade",
+            message:
+              "Adds $420/month. [Cost](link:card-1) [Sizing](link:thread-2) [Other](https://evil.example)",
+          },
+          // Invented card or thread link
+          {
+            title: "Replica upgrade",
+            message:
+              "Adds $420/month. [Cost](link:card-1) [Sizing](link:thread-2) [Other](t3-thread://env-1/thread-99)",
+          },
+          // Unresolved placeholder
+          {
+            title: "Replica upgrade",
+            message: "Adds $420/month. [Cost](link:card-1) [Sizing](link:thread-2) [Bad](link:99)",
+          },
+        ];
+
+        for (const bad of rejectedCases) {
+          expect(yield* runWithReply(bad)).toBeNull();
+        }
+      }),
+  );
+
+  it.effect("times out a hanging Neon provider in 25 s and moves on to Cursor within 90 s", () =>
+    Effect.gen(function* () {
+      const attempted: Array<ProviderInstanceId> = [];
+      const antigravityStarted = yield* Deferred.make<void>();
+      const fiber = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail());
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration((input) => {
+              attempted.push(input.modelSelection.instanceId);
+              if (input.modelSelection.instanceId === ProviderInstanceId.make("antigravity")) {
+                return Deferred.succeed(antigravityStarted, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                );
+              }
+              return Effect.succeed({
+                title: "v2.4.0 staging release",
+                message: "See [Checks](link:card-1) and [Prep](link:thread-2).",
+                modelSelection: input.modelSelection,
+              });
+            }),
+          ),
+        ),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(antigravityStarted);
+      yield* TestClock.adjust("25 seconds");
+      const written = yield* Fiber.join(fiber);
+
+      expect(attempted).toEqual([
+        ProviderInstanceId.make("antigravity"),
+        ProviderInstanceId.make("cursor"),
+      ]);
+      expect(written?.writtenBy).toBe("cursor/gemini-4-neon");
+    }),
+  );
+
+  it.effect("fits all three hanging attempts inside Mailbox's 90 s budget", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const started = [
+        yield* Deferred.make<void>(),
+        yield* Deferred.make<void>(),
+        yield* Deferred.make<void>(),
+      ];
+      const fiber = yield* Effect.gen(function* () {
+        const writer = yield* MailWriter.MailWriter;
+        return yield* writer.write(baseMail());
+      }).pipe(
+        Effect.provide(
+          makeWriterLayer(
+            makeStubTextGeneration(() => {
+              const signal = started[calls];
+              calls += 1;
+              return signal
+                ? Deferred.succeed(signal, undefined).pipe(Effect.andThen(Effect.never))
+                : Effect.never;
+            }),
+          ),
+        ),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(started[0]!);
+      yield* TestClock.adjust("25 seconds");
+      yield* Deferred.await(started[1]!);
+      yield* TestClock.adjust("25 seconds");
+      yield* Deferred.await(started[2]!);
+      yield* TestClock.adjust("35 seconds");
+      const written = yield* Fiber.join(fiber);
+
+      expect(calls).toBe(3);
+      expect(written).toBeNull();
+    }),
+  );
+
+  it.effect(
+    "omits cards past the 12,000-character preview budget and drops invented bullets for them",
+    () =>
+      Effect.gen(function* () {
+        const seen: Array<MailMessageGenerationInput> = [];
+        const cards: MailCards = {
+          kept: {
+            title: "Kept checks",
+            preview: { show: "bullets", bullets: ["Check passed on staging. ".repeat(480)] },
+            full: { preset: "results", rows: [{ id: "r1", title: "One", state: "passed" }] },
+          },
+          cut: {
+            title: "Cut checks",
+            preview: { show: "bullets", bullets: ["Extra check details. ".repeat(50)] },
+            full: { preset: "results", rows: [{ id: "r2", title: "Two", state: "passed" }] },
+          },
+        };
+
+        const written = yield* Effect.gen(function* () {
+          const writer = yield* MailWriter.MailWriter;
+          return yield* writer.write(
+            baseMail({ body: "See [Kept](card:kept) and [Cut](card:cut).", cards }),
+          );
+        }).pipe(
+          Effect.provide(
+            makeWriterLayer(
+              makeStubTextGeneration((input) => {
+                seen.push(input);
+                return Effect.succeed({
+                  title: "Checks ready",
+                  message: "See [Kept](link:card-1) and [Cut](link:card-2).",
+                  previews: {
+                    kept: ["Passed"],
+                    cut: ["Should be dropped"],
+                  },
+                  modelSelection: input.modelSelection,
+                });
+              }),
+            ),
+          ),
+        );
+
+        expect(seen[0]?.cardPreviews?.map((card) => card.cardId)).toEqual(["kept"]);
+        expect(written?.previews).toEqual({ kept: ["Passed"] });
+      }),
   );
 });

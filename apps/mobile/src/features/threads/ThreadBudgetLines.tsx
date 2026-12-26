@@ -294,8 +294,13 @@ function ByAgent(props: {
   readonly maxHeight: number;
 }) {
   const gt = useGT();
+  const { environmentId, threadId } = props.thread;
   const hasOthers = useAtomValue(threadBudgets.hasOthersAtom(props.thread));
-  if (!hasOthers) return <NotCountedAlone thread={props.thread} />;
+  const { data, error } = useEnvironmentQuery(
+    hasOthers ? null : threadBudgets.read({ environmentId, input: { threadId } }),
+  );
+  const couldNotRead = data === null && (error !== null || !props.connected);
+  if (!hasOthers && !couldNotRead) return data === null ? null : <NotCounted read={data} />;
   const isOpen = props.fold !== "folded";
   return (
     <>
@@ -331,12 +336,6 @@ function ByAgent(props: {
       ) : null}
     </>
   );
-}
-
-function NotCountedAlone({ thread }: { readonly thread: ScopedThreadRef }) {
-  const { environmentId, threadId } = thread;
-  const { data } = useEnvironmentQuery(threadBudgets.read({ environmentId, input: { threadId } }));
-  return data === null ? null : <NotCounted read={data} />;
 }
 
 function NotCounted({ read }: { readonly read: ThreadBudgetRead }) {

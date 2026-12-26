@@ -83,7 +83,7 @@ const serverClockRuns = (aheadMs: number) =>
 type Phone = {
   readonly budget: Partial<ThreadBudget>;
   readonly usedUsd?: number;
-  readonly read?: Partial<ThreadBudgetRead>;
+  readonly read?: Partial<ThreadBudgetRead> | null;
   readonly stoppedBy?: string;
   readonly above?: { readonly thread: ScopedThreadRef; readonly title: string | null };
   readonly linkedMachine?: string;
@@ -214,18 +214,20 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
   });
   holds(
     threadBudgets.read({ environmentId, input: { threadId } }),
-    AsyncResult.success({
-      threadId,
-      budget: null,
-      nearestAbove: null,
-      ownUsd: usedUsd,
-      agents: [],
-      rest: { agents: 0, usedUsd: 0 },
-      apps: [],
-      unpricedModels: [],
-      uncounted: [],
-      ...phone.read,
-    }),
+    phone.read === null
+      ? AsyncResult.initial(true)
+      : AsyncResult.success({
+          threadId,
+          budget: null,
+          nearestAbove: null,
+          ownUsd: usedUsd,
+          agents: [],
+          rest: { agents: 0, usedUsd: 0 },
+          apps: [],
+          unpricedModels: [],
+          uncounted: [],
+          ...phone.read,
+        }),
   );
 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -459,13 +461,15 @@ it("lists what each agent and the app calls cost, which adds up to the amount us
 });
 
 it("folds costs by agent only where there are some, and says what isn't counted", async () => {
-  const shown = async (read: Partial<ThreadBudgetRead>) => {
-    await using screen = await open({ budget: {}, read }, lines);
+  const shown = async (read: Partial<ThreadBudgetRead> | null, connected = true) => {
+    await using screen = await open({ budget: {}, read, connected }, lines);
     return ["By agent", "example-model"].filter((words) => screen.text()?.includes(words));
   };
   const unpricedModels = ["example-model"];
   expect(await shown({})).toEqual([]);
   expect(await shown({ unpricedModels })).toEqual(["example-model"]);
+  expect(await shown(null)).toEqual([]);
+  expect(await shown(null, false)).toEqual(["By agent"]);
   expect(await shown({ unpricedModels, rest: { agents: 1, usedUsd: 0 } })).toEqual(["By agent"]);
   expect(await shown({ apps: [{ label: "one", usedUsd: 1, calls: 1 }] })).toEqual(["By agent"]);
 });

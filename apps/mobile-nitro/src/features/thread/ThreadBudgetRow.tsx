@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { flattenThemeColor } from "@t3tools/shared/mobileTheme";
+import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useThreadBudgetRow } from "../../state/threadBudgets.ts";
@@ -10,6 +11,8 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
+
+const MIN_HEIGHT = Platform.OS === "android" ? 48 : 44;
 
 export function ThreadBudgetRow({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
@@ -24,7 +27,7 @@ function Row({ shell }: { readonly shell: EnvironmentThreadShell }) {
   return (
     <View
       layout={{
-        minHeight: 44,
+        minHeight: MIN_HEIGHT,
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
@@ -40,11 +43,11 @@ function Row({ shell }: { readonly shell: EnvironmentThreadShell }) {
         cornerRadius: 12,
       }}
     >
-      <Icon name="wallet" size={16} color={theme.warning} />
+      <Icon name="wallet" size={16} color={theme.warningForeground} />
       <View
         layout={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}
       >
-        <Text fontSize={14} color={theme.warning}>
+        <Text fontSize={14} color={theme.warningForeground}>
           {words.left}
         </Text>
         <Text fontSize={14} color={theme.muted}>

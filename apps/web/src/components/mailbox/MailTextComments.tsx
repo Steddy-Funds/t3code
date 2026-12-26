@@ -172,22 +172,24 @@ function resolveComposerAnchorRect(composer: ActiveMailTextComposer): DOMRect {
   return bounds;
 }
 
-function useFormattedAnchorLabel(on: {
-  readonly heading?: string | undefined;
-  readonly quote: string;
-}): string {
+function formatAnchorLabel(
+  gt: ReturnType<typeof useGT>,
+  on: Pick<MailTextAnchor, "heading" | "quote">,
+  preferHeading = false,
+): string {
+  const parsed = mailTextCommentLabel(on);
+  if (parsed.kind === "row") return gt`Row: ${{ row: parsed.label }}`;
+  return preferHeading && on.heading?.trim() ? on.heading : parsed.label;
+}
+
+export function useWaitingTextComment(comment: MailComment) {
+  const ctx = use(MailTextCommentsContext);
   const gt = useGT();
-  const parsed = mailTextCommentLabel({
-    what: "text",
-    file: null,
-    start: 0,
-    end: 0,
-    prefix: "",
-    suffix: "",
-    quote: on.quote,
-    ...(on.heading !== undefined ? { heading: on.heading } : {}),
-  });
-  return parsed.kind === "row" ? gt`Row: ${{ row: parsed.label }}` : parsed.label;
+  if (!ctx || !isMailTextComment(comment)) return null;
+  return {
+    label: formatAnchorLabel(gt, comment.on, true),
+    open: () => ctx.openComment(comment.id),
+  };
 }
 
 /** @public */
@@ -266,7 +268,7 @@ export function MailTextCommentsProvider({
     }
     const resolved = resolveMailTextComment(source, comment.on);
     const targetElement = resolved?.row ?? resolved?.anchorBlock ?? source;
-    targetElement.scrollIntoView({ block: "nearest" });
+    targetElement.scrollIntoView({ block: "center", inline: "nearest" });
     openEdit(comment, targetElement, resolved);
   };
 
@@ -363,7 +365,7 @@ function MailTextCommentEditorPopover({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const on = composer.kind === "edit" ? composer.comment.on : composer.anchor;
-  const label = useFormattedAnchorLabel(on);
+  const label = formatAnchorLabel(gt, on);
   const trimmed = text.trim();
   const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
   const atLimit = composer.kind === "new" && commentCount >= MAIL_REPLY_MAX_COMMENTS;
@@ -1285,7 +1287,7 @@ function InlineCommentCard({
   readonly onRemove?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const label = useFormattedAnchorLabel(comment.on);
+  const label = formatAnchorLabel(gt, comment.on);
   const body = (
     <>
       <span className="font-semibold text-foreground" dir={textDirection(label)}>

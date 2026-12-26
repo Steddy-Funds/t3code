@@ -65,6 +65,34 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
+  it.effect.each([
+    ["providerInstances.codex", (instance: object) => instance],
+    ["providerInstances", (instance: object) => ({ codex: instance })],
+  ] as const)("still locks %s where it names instances for users and agents", ([path, valueOf]) =>
+    Effect.gen(function* () {
+      const instance = {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        displayName: "Work",
+      };
+      const policy = yield* loadFrom(
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          settings: {
+            [path]: {
+              value: valueOf({ ...instance, userInstanceId: "mine", childrenInstanceId: "spare" }),
+              locked: true,
+            },
+          },
+        }),
+      );
+      assert.deepEqual(policy.summary?.lockedSettings, [path]);
+      const { providerInstances } = policy.settings.applyLocks(DEFAULT_SERVER_SETTINGS);
+      assert.deepEqual(providerInstances[ProviderInstanceId.make("codex")], instance);
+    }),
+  );
+
   it.effect("keeps new speech providers locked by a policy written before they existed", () =>
     Effect.gen(function* () {
       const policy = yield* loadFrom(

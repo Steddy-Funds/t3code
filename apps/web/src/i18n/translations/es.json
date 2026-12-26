@@ -16766,41 +16766,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " está desactivado, así que los agentes de aquí no pueden iniciar otros."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " ya no existe, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " ya no existe, así que los agentes de aquí no pueden iniciar otros."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " no ofrece ",
-    ["models"],
-    ". Los mensajes con un modelo que no ofrece se quedan en ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Los agentes iniciados aquí se ejecutan en",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " no está instalado o no ha iniciado sesión, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " está desactivado, así que tus mensajes se quedan en ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "No se pudo instalar t3",
   "53d25c6a8148e181": "No se pudo quitar t3",
   "c5e4d388ae5d901d": "No se pudo añadir t3 al PATH",
@@ -18438,7 +18403,6 @@
       "c": "Más información"
     }
   ],
-  "e2f95efd342f60f1": "Tus mensajes aquí se ejecutan en",
   "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",

@@ -1,6 +1,4 @@
-import { type MessageRoute, messageRoute } from "@t3tools/client-runtime/provider-outages";
 import {
-  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -152,7 +150,6 @@ it("locks background scroll on the owning pop-out window instead of the main win
 });
 
 const studio = EnvironmentId.make("studio");
-const second = ProviderInstanceId.make("codex-two");
 const codex = (
   outages: ReadonlyArray<ProviderOutage>,
   overrides: Partial<ServerProvider> = {},
@@ -185,11 +182,9 @@ const signIn: ProviderOutage = {
 
 function OnStudio({
   providers,
-  route = null,
   onPick = vi.fn(),
 }: {
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly route?: MessageRoute | null;
   readonly onPick?: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
   const [registry] = useState(() =>
@@ -210,7 +205,6 @@ function OnStudio({
         model="original"
         lockedProvider={null}
         instanceEntries={deriveProviderInstanceEntries(providers)}
-        messageRoute={route}
         modelOptionsByInstance={
           new Map(
             providers.map((provider) => [
@@ -253,35 +247,4 @@ it("marks only the model whose budget is used up", async () => {
     .element(page.getByRole("option", { name: /target/ }).getByText("Key budget used up"))
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Codex", exact: true })).toBeVisible();
-});
-
-it("marks a model by the instance the user's message runs on", async () => {
-  const settings = {
-    ...DEFAULT_SERVER_SETTINGS,
-    providerInstances: {
-      codex: { driver: ProviderDriverKind.make("codex"), userInstanceId: second },
-      [second]: { driver: ProviderDriverKind.make("codex") },
-    },
-  };
-  const named = (outages: ReadonlyArray<ProviderOutage>) =>
-    codex(outages, { instanceId: second, displayName: "Codex Two" });
-  const shown = (providers: ReadonlyArray<ServerProvider>) => (
-    <OnStudio
-      key={providers[0]?.outages?.length}
-      providers={providers}
-      route={messageRoute({ settings, providers }, null, true)}
-    />
-  );
-  await using screen = await render(shown([codex([signIn]), named([])]));
-  const button = page.getByRole("button", { name: "Choose model" });
-  await expect.element(button).toHaveAccessibleDescription("");
-  await button.click();
-  await expect.element(page.getByRole("option", { name: /target/ })).toBeVisible();
-  expect(page.getByText("Signed out").elements()).toHaveLength(0);
-  await expect.element(page.getByRole("button", { name: "Codex", exact: true })).toBeVisible();
-
-  await screen.rerender(shown([codex([]), named([signIn])]));
-  await expect
-    .element(button)
-    .toHaveAccessibleDescription(/^Codex Two is signed out on studio since /);
 });

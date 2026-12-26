@@ -78,7 +78,7 @@ const settle = TestClock.adjust(1).pipe(Effect.repeat({ times: 24 }));
 
 type OtherKeys = Partial<Record<Exclude<GatewayKeyName, "own">, string>>;
 type Login = Effect.Success<ReturnType<typeof makeLogin>>;
-type UsedWindows = Readonly<Record<string, readonly [usedPercent: number, resetsAt: string]>>;
+type UsedWindows = Readonly<Record<string, readonly [usedPercent: number, resetsAt?: string]>>;
 const LOCKED = "in a vault that waits to be unlocked";
 
 const makeLogin = Effect.fnUntraced(function* (
@@ -260,7 +260,7 @@ const makeLogin = Effect.fnUntraced(function* (
         kind: "session",
         label: "5h",
         usedPercent,
-        resetsAt,
+        ...(resetsAt && { resetsAt }),
       })),
     };
     yield* Queue.offer(changes, reports());
@@ -1786,16 +1786,22 @@ it.effect("a plan's usage limit is one outage after a restart, until its report 
 
 describe("a used-up quota on a Google login", () => {
   const google = { status: "authenticated", type: "oauth-personal", email: plan.email } as const;
+  const justNow = "1970-01-01T00:00:30.000Z";
   const tonight = "1970-01-01T03:00:00.000Z";
   const gemini = ["gemini-4-neon", "gemini-4-hydrogen"];
-  const others = ["gemini-4-carbon", "claude-opus-5-5"];
+  const claude = "claude-opus-5-5";
+  const others = ["gemini-4-carbon", claude];
   const googleLogin = ({
+    auth = google,
     names = [...gemini, ...others],
     known = [],
   }: {
+    readonly auth?: ServerProvider["auth"];
     readonly names?: ReadonlyArray<string>;
     readonly known?: ReadonlyArray<ProviderOutage>;
-  } = {}) => makeLogin(google, { driver: "antigravity", names, known: { limited: known } });
+  } = {}) => makeLogin(auth, { driver: "antigravity", names, known: { limited: known } });
+  const usedUpUntil = (resetsAt: string, model: string) =>
+    ({ ...knownLogin, kind: "usage_limit", resetsAt, model }) as const;
   const report = Effect.fnUntraced(function* ({ publishWindows }: Login, used: UsedWindows) {
     yield* TestClock.adjust("1 minute");
     yield* publishWindows({
@@ -1826,7 +1832,11 @@ describe("a used-up quota on a Google login", () => {
         assert.deepEqual(ends(login), until(end));
         assert.propertyVal(yield* login.check("gemini-4-hydrogen"), "kind", "usage_limit");
         for (const model of others) assert.isUndefined(yield* login.check(model));
-        yield* login.answer("claude-opus-5-5");
+        yield* login.start(claude, "first");
+        yield* login.start(claude, "second");
+        yield* settle;
+        assert.deepEqual(login.started, ["first", "second"]);
+        yield* login.answer(claude);
         yield* report(login, { [id]: [100, end] });
         assert.deepEqual(ends(login), until(end));
         yield* report(login, { "3p-weekly": [100, week] });
@@ -1844,16 +1854,17 @@ describe("a used-up quota on a Google login", () => {
         assert.deepEqual(ends(login), until(week));
         yield* report(login, { "gemini-5h": [100, tonight] });
         assert.deepEqual(ends(login), until(tonight));
+        yield* report(login, { "gemini-5h": [100, justNow], "gemini-weekly": [100] });
+        assert.deepEqual(ends(login), until(tonight));
+        yield* report(login, { "gemini-5h": [100], "gemini-weekly": [100, week] });
+        assert.deepEqual(ends(login), until(week));
       }).pipe(Effect.provide(login.layer));
     }),
   );
 
   it.effect("stays out after a restart, until Google reports room", () =>
     Effect.gen(function* () {
-      const known = gemini.map(
-        (model) => ({ ...knownLogin, kind: "usage_limit", model, resetsAt: week }) as const,
-      );
-      const login = yield* googleLogin({ known });
+      const login = yield* googleLogin({ known: gemini.map((model) => usedUpUntil(week, model)) });
       yield* Effect.gen(function* () {
         yield* report(login, { "gemini-weekly": [100, week] });
         assert.deepEqual(ends(login), until(week));
@@ -1863,26 +1874,56 @@ describe("a used-up quota on a Google login", () => {
     }),
   );
 
-  it.effect("has an end of its own beside another used-up quota", () =>
+  it.effect("is not taken from a run that failed before a restart, maybe on another login", () =>
     Effect.gen(function* () {
-      const login = yield* googleLogin({ names: [...gemini, "claude-opus-5-5"] });
+      const login = yield* googleLogin({ known: [usedUpUntil(tonight, claude)] });
       yield* Effect.gen(function* () {
-        yield* login.refuse("claude-opus-5-5", tonight);
-        yield* report(login, { "3p-5h": [100, tonight] });
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        const updatedAt = yield* DateTime.now;
+        yield* launches.observe(limited, { resetAt: week, model: "gemini-4-neon", updatedAt });
+        yield* report(login, { "gemini-weekly": [100, week], "3p-5h": [100, tonight] });
+        assert.deepEqual(ends(login), until(tonight, [claude]));
+      }).pipe(Effect.provide(login.layer));
+    }),
+  );
+
+  it.effect("has an end of its own where every model is out", () =>
+    Effect.gen(function* () {
+      const login = yield* googleLogin({ names: [...gemini, claude] });
+      yield* Effect.gen(function* () {
+        yield* login.refuse(claude, tonight);
         yield* login.refuse("gemini-4-neon", week);
         yield* settle;
-        const both = { ...until(week), ...until(tonight, ["claude-opus-5-5"]) };
-        assert.deepEqual(ends(login), both);
-        yield* TestClock.adjust("2 minutes");
-        yield* login.check("claude-opus-5-5");
-        assert.isEmpty(login.asked);
-        yield* TestClock.adjust("2 minutes");
-        yield* login.check("gemini-4-neon");
-        assert.deepEqual(login.asked, ["gemini-4-neon"]);
-        assert.deepEqual(ends(login), both);
+        assert.deepEqual(ends(login), { ...until(week), ...until(tonight, [claude]) });
         yield* login.answer("gemini-4-hydrogen");
         yield* settle;
-        assert.deepEqual(ends(login), until(tonight, ["claude-opus-5-5"]));
+        assert.deepEqual(ends(login), until(tonight, [claude]));
+      }).pipe(Effect.provide(login.layer));
+    }),
+  );
+
+  it.effect("holds no model when the refusal names no end, and slows the login's starts", () =>
+    Effect.gen(function* () {
+      const login = yield* googleLogin();
+      yield* Effect.gen(function* () {
+        yield* login.fail("gemini-4-neon", usedUpWithoutEnd);
+        yield* login.start(claude);
+        yield* settle;
+        assert.isEmpty(login.started);
+        yield* report(login, { "gemini-weekly": [100, week], "3p-5h": [100, tonight] });
+        assert.isEmpty(login.outages());
+      }).pipe(Effect.provide(login.layer));
+    }),
+  );
+
+  it.effect("stays out when the first check finds a login without an address", () =>
+    Effect.gen(function* () {
+      const login = yield* googleLogin({ auth: { status: "unknown", type: google.type } });
+      yield* Effect.gen(function* () {
+        yield* login.refuse("gemini-4-neon", week);
+        yield* login.signIn({ status: "authenticated", type: google.type });
+        yield* settle;
+        assert.deepEqual(ends(login), until(week));
       }).pipe(Effect.provide(login.layer));
     }),
   );

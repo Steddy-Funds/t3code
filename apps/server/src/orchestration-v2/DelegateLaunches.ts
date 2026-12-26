@@ -321,17 +321,16 @@ function updateLogin(account: Account, report: UsageReport) {
 const isGooglePlan = ({ driver, auth }: Pick<ServerProvider, "driver" | "auth">) =>
   driver === "antigravity" && auth.type?.startsWith("oauth-") === true;
 
-function quotaShared(provider: ServerProvider | undefined, model: string) {
-  if (!provider || !isGooglePlan(provider)) return undefined;
-  const slugs = provider.models.map(({ slug }) => slug);
+function quotaShared({ models }: ServerProvider, model: string) {
+  const slugs = models.map(({ slug }) => slug);
   return { id: model, modelIds: slugs.filter((slug) => antigravityModelsShareQuota(slug, model)) };
 }
 
-function lastUsedUp(windows: readonly ServerProviderUsageWindow[]) {
-  const endOf = ({ resetsAt }: ServerProviderUsageWindow) => Date.parse(resetsAt ?? "") || 0;
+function lastUsedUp(windows: readonly ServerProviderUsageWindow[], now: number) {
+  const endOf = ({ resetsAt }: ServerProviderUsageWindow) => Date.parse(resetsAt ?? "");
   return windows
-    .filter(({ usedPercent }) => usedPercent >= 100)
-    .toSorted((a, b) => endOf(b) - endOf(a))[0];
+    .filter((window) => window.usedPercent >= 100 && !(endOf(window) <= now))
+    .toSorted((a, b) => (endOf(b) || 0) - (endOf(a) || 0))[0];
 }
 
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
@@ -340,7 +339,7 @@ function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: n
   if (isGooglePlan(provider)) {
     const refused = typeof model === "string" ? model : model.id;
     const metering = windows.filter((window) => antigravityWindowLimitsModel(window, refused));
-    return lastUsedUp(metering) ?? metering[0];
+    return lastUsedUp(metering, now) ?? metering[0];
   }
   return windows.find((candidate) =>
     typeof model === "string"
@@ -912,6 +911,10 @@ const make = Effect.gen(function* () {
       const account = accountFor(onKey(key, gatewayKey));
       if (previous.quota && (!account.quota || previous.quota.reset > account.quota.reset))
         account.quota = previous.quota;
+      for (const [id, hold] of previous.modelResets)
+        if (hold.reset > (account.modelResets.get(id)?.reset ?? 0))
+          account.modelResets.set(id, hold);
+      previous.modelResets.clear();
       account.limitedAt = Math.max(account.limitedAt, previous.limitedAt);
       if (
         account.pressure.phase === "healthy" ||
@@ -1584,10 +1587,8 @@ const make = Effect.gen(function* () {
       return [[slug, limited] as const];
     });
     const first = limits[0]?.[1];
-    const isWholeLogin =
-      limits.length === models.length &&
-      (isPool || limits.every(([, { resetsAt }]) => resetsAt === first?.resetsAt));
-    return first && isWholeLogin ? [[undefined, first]] : limits;
+    if (provider && isGooglePlan(provider)) return limits;
+    return first && limits.length === models.length ? [[undefined, first]] : limits;
   };
 
   const outagesOf = Effect.fn("DelegateLaunches.outagesOf")(function* (
@@ -1929,12 +1930,8 @@ const make = Effect.gen(function* () {
     if (limited && providers && !isFresh(usageReadAt.get(instanceId), now)) {
       usageReadAt.set(instanceId, now);
       looks.push(yield* readUsage(providers, instanceId));
-      const isReportedLimit =
-        account.quota?.reported === true ||
-        [...account.modelResets].some(
-          ([id, hold]) => hold.reported === true && holdsModel(id, hold, model),
-        );
-      if (!isReportedLimit) looks.push(yield* startLook(account, key, ask));
+      const holds = [account.quota, ...account.modelResets.values()];
+      if (!holds.some((hold) => hold?.reported)) looks.push(yield* startLook(account, key, ask));
     }
     if (looks.length) yield* awaitLooks(looks, START_WAITS_FOR_LOOK_MS);
     return yield* knownOutage(account, ask);
@@ -2399,6 +2396,11 @@ const make = Effect.gen(function* () {
         yield* startLook(account, key, ask);
       if (!timing) return yield* signal;
       const { at, until } = timing;
+      const googlePlan =
+        !account.models && source.provider && isGooglePlan(source.provider)
+          ? source.provider
+          : undefined;
+      if (googlePlan && restoring) return yield* signal;
       if (!checkQuota && !modelCooldown) {
         limit(account, now, until);
         return yield* signal;
@@ -2431,9 +2433,7 @@ const make = Effect.gen(function* () {
         ...(!restoring && isReported({ reset }, current ?? [], now) && { reported: true }),
       };
       const sharedQuota =
-        restoring || modelCooldown || account.models || reset <= now || !model
-          ? undefined
-          : quotaShared(source.provider, model);
+        googlePlan && model && !modelCooldown ? quotaShared(googlePlan, model) : undefined;
       const held = modelCooldown?.resetAt
         ? {
             model: modelCooldown.windowId ? { id: modelCooldown.windowId } : modelCooldown.model,
@@ -2449,7 +2449,7 @@ const make = Effect.gen(function* () {
           account.modelResets.set(id, { ...held, at, auth, ...(reported && { reported: true }) });
       }
       if (current) reconcileModels(account, current, now, at);
-      if (sharedQuota) limit(account, now, until);
+      if (sharedQuota && reset <= now) limit(account, now, until);
       if (sharedQuota || !checkQuota) return yield* signal;
       const quota = current ? reconcileQuota(hold, current, now) : hold;
       if (quota) {

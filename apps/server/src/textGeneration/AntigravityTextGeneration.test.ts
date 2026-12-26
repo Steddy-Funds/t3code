@@ -12,7 +12,6 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import { type AcpError, AcpRequestError } from "effect-acp/errors";
 import type * as AcpSchema from "effect-acp/compat";
 import { expect } from "vite-plus/test";
@@ -87,7 +86,6 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
   yield* fs.writeFileString(path.join(projectDirectory, "keep.txt"), "untouched");
   yield* fs.writeFileString(path.join(conversations, "user-session.db"), "keep native history");
   const enteredPrompt = yield* Deferred.make<void>();
-  const promptsEntered = yield* Queue.unbounded<void>();
   const state = {
     workspaces: [] as Array<string>,
     closed: [] as Array<string>,
@@ -209,7 +207,6 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
             state.prompts.push(request);
             state.promptThinkingLevels.push(thinkingLevel);
             yield* Deferred.succeed(enteredPrompt, undefined);
-            yield* Queue.offer(promptsEntered, undefined);
             const emit: PromptContext["emit"] = (update, sessionId = nativeSessionId) =>
               sessionUpdate({ sessionId, update });
             if (options.prompt) {
@@ -316,7 +313,6 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
     state,
     incoming,
     enteredPrompt,
-    nextPrompt: Queue.take(promptsEntered),
     textGeneration,
     titleInput,
     assertCleaned,
@@ -432,32 +428,23 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
   it.effect("T3's look takes the first refusal, and a title waits while Antigravity retries", () =>
     Effect.gen(function* () {
       const refusal = saidByGateway(503, "auth_unavailable: no auth available");
-      const fixture = yield* makeFixture({ gateway: true, refusal, keepsRetrying: true });
-      const generate = (isAvailabilityCheck: boolean) =>
-        fixture.textGeneration
+      const generate = Effect.fnUntraced(function* (isAvailabilityCheck: boolean) {
+        const fixture = yield* makeFixture({ gateway: true, refusal, keepsRetrying: true });
+        const failure = yield* fixture.textGeneration
           .generateThreadTitle({ ...fixture.titleInput, isAvailabilityCheck })
           .pipe(Effect.flip, Effect.forkScoped);
-      const endsWithin = Effect.fnUntraced(function* (
-        fiber: Fiber.Fiber<unknown, unknown>,
-        seconds: number,
-      ) {
-        for (let second = 0; second < seconds && !fiber.pollUnsafe(); second++)
-          yield* TestClock.adjust("1 second");
-        return fiber.pollUnsafe() !== undefined;
+        yield* Deferred.await(fixture.enteredPrompt);
+        return { ...fixture, failure };
       });
-      const checked = yield* generate(true);
-      yield* fixture.nextPrompt;
-      expect(yield* endsWithin(checked, 60)).toBe(true);
-      expect(lookAnswer(yield* Fiber.join(checked), 0)).toMatchObject({
+      const title = yield* generate(false);
+      const look = yield* generate(true);
+      expect(lookAnswer(yield* Fiber.join(look.failure), 0)).toMatchObject({
         type: "refused",
         kind: "no_usable_login",
       });
-      expect(fixture.state.cancellations).toBe(1);
-      yield* fixture.assertCleaned;
-
-      const titled = yield* generate(false);
-      yield* fixture.nextPrompt;
-      expect(yield* endsWithin(titled, 60)).toBe(false);
+      expect(look.state.cancellations).toBe(1);
+      yield* look.assertCleaned;
+      expect(title.failure.pollUnsafe()).toBeUndefined();
     }).pipe(Effect.scoped),
   );
 

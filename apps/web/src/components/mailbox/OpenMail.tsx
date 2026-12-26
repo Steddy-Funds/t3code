@@ -1,6 +1,13 @@
 import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailDetail, MailId, MailReply, MailSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type MailDetail,
+  type MailId,
+  mailIsMoney,
+  type MailReply,
+  type MailSummary,
+} from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, FileTextIcon, PencilLineIcon, WifiOffIcon } from "lucide-react";
@@ -179,7 +186,8 @@ function MailPage({
   const mailRef = { environmentId, mailId: mail.id };
   const control = useMailReply(mailRef, mail, {
     refresh,
-    onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
+    onSent: (staysOpen) =>
+      !staysOpen && control.usersTurn ? goOn() : void showNewestMailMessage(),
   });
   const canDelay = useCanDelayMail(environmentId);
   const machine = mailMachine(mail.origin);
@@ -403,7 +411,7 @@ function MailBody({
         {first.by === "agent" ? (
           <>
             <MailText environmentId={environmentId} message={first} text={bodyText} />
-            {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
+            {mailIsMoney(mail) ? <MailGuidelines environmentId={environmentId} /> : null}
             <MailQuestions control={control} message={first} />
           </>
         ) : null}

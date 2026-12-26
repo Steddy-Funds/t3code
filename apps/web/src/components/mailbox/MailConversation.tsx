@@ -1,8 +1,16 @@
 import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
-import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
-import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { MailFile } from "@t3tools/contracts";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import type {
+  AgentMailMessage,
+  MailMessages,
+  UserMailMessage,
+} from "@t3tools/client-runtime/state/mailReply";
+import type { MailDelivery, MailFile, OpenMailQuestion } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -104,6 +112,21 @@ function UserMessage({
     answer,
     question: askedMailQuestion(messages, id),
   }));
+  const policyAgentLabel = gt`Policy agent`;
+  const questionLabel = (question: OpenMailQuestion | undefined) => {
+    const header = question?.header;
+    if (!isPolicyAgentQuestion(question)) return header ?? gt`Question`;
+    const normalized = header?.trim().toLowerCase();
+    if (
+      normalized === undefined ||
+      normalized === "" ||
+      normalized === "policy agent" ||
+      normalized === policyAgentLabel.trim().toLowerCase()
+    ) {
+      return policyAgentLabel;
+    }
+    return `${policyAgentLabel} · ${header}`;
+  };
   return (
     <div className="flex max-w-9/10 flex-col items-end gap-1 self-end">
       <div className="flex max-w-full flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm">
@@ -113,7 +136,7 @@ function UserMessage({
             {answered.map(({ id, question, answer }) => (
               <div key={id} className="flex min-w-0 flex-col">
                 <dt className="text-2xs text-muted-foreground wrap-anywhere">
-                  {question?.header ?? gt`Question`}
+                  {questionLabel(question)}
                 </dt>
                 <dd className="font-medium">
                   <AnswerWords question={question} answer={answer} />
@@ -156,7 +179,12 @@ function UserMessage({
           {gt`Undo`}
         </Button>
       ) : (
-        <WhereItWent message={message} machine={machine} agent={control.agent} />
+        <WhereItWent
+          message={message}
+          messages={messages}
+          machine={machine}
+          agent={control.agent}
+        />
       )}
     </div>
   );
@@ -196,11 +224,44 @@ function SentFile({
 const ON_ITS_WAY_MS = 60_000;
 
 function WhereItWent({
-  message: { at, delivery },
+  message,
+  messages,
   machine,
   agent,
 }: {
   message: UserMailMessage;
+  messages: MailMessages;
+  machine: string;
+  agent: string;
+}) {
+  if (isPolicyOnlyReply(messages, message.reply)) {
+    return (
+      <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer ?? message.delivery} />
+    );
+  }
+  return (
+    <>
+      <AgentDeliveryLine
+        at={message.at}
+        delivery={message.delivery}
+        machine={machine}
+        agent={agent}
+      />
+      {message.policyAnswer === undefined ? null : (
+        <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer} quietWhileWaiting />
+      )}
+    </>
+  );
+}
+
+function AgentDeliveryLine({
+  at,
+  delivery,
+  machine,
+  agent,
+}: {
+  at: string;
+  delivery: MailDelivery;
   machine: string;
   agent: string;
 }) {
@@ -231,6 +292,45 @@ function WhereItWent({
           {delivery.reason === "thread_deleted"
             ? gt`This reached nobody: its thread was deleted`
             : gt`Waits here until ${{ agent }} looks`}
+        </DeliveryLine>
+      );
+  }
+}
+
+function PolicyDeliveryLine({
+  at,
+  delivery,
+  quietWhileWaiting = false,
+}: {
+  at: string;
+  delivery: MailDelivery;
+  quietWhileWaiting?: boolean;
+}) {
+  const gt = useGT();
+  const now = useNowMinuteMs();
+  switch (delivery.reached) {
+    case "thread":
+      return null;
+    case "not_yet":
+      return quietWhileWaiting || now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
+        <DeliveryLine>{gt`Waiting for the policy thread`}</DeliveryLine>
+      );
+    case "moved_thread":
+      return (
+        <DeliveryLine>
+          <MailThreadLink
+            thread={delivery.thread}
+            className="inline-flex items-center gap-1 hover:text-foreground"
+          >
+            {gt`Your answer to the policy agent went to its thread's new place`}
+            <ExternalLinkIcon aria-hidden className="size-3" />
+          </MailThreadLink>
+        </DeliveryLine>
+      );
+    case "nobody":
+      return (
+        <DeliveryLine>
+          {gt`Your answer to the policy agent reached nobody: its thread was deleted`}
         </DeliveryLine>
       );
   }

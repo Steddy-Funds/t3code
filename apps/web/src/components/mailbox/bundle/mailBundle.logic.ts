@@ -115,6 +115,62 @@ export function mailQueueRows(queue: ReadonlyArray<MailSummary>): ReadonlyArray<
   return rows.sort((left, right) => right.queuedAt.localeCompare(left.queuedAt));
 }
 
+export interface RememberedMailBundle {
+  readonly routeMailId: MailId;
+  readonly targetMailId: MailId;
+  readonly bundleId: string;
+}
+
+export type MailRouteTarget =
+  | {
+      readonly kind: "bundle";
+      readonly bundle: OpenMailBundleSummary;
+      readonly mailId: MailId;
+    }
+  | {
+      readonly kind: "mail";
+      readonly mailId: MailId;
+    };
+
+export function resolveMailRouteTarget(
+  queue: ReadonlyArray<MailSummary>,
+  mailId: MailId,
+  remembered: RememberedMailBundle | null = null,
+): {
+  readonly target: MailRouteTarget;
+  readonly nextRemembered: RememberedMailBundle | null;
+} {
+  const opened = openBundleForMail(queue, mailId);
+  if (opened !== null) {
+    return {
+      target: { kind: "bundle", bundle: opened, mailId },
+      nextRemembered: { routeMailId: mailId, targetMailId: mailId, bundleId: opened.id },
+    };
+  }
+  const shownBundleId =
+    remembered?.routeMailId === mailId || remembered?.targetMailId === mailId
+      ? remembered.bundleId
+      : null;
+  const stillOpen =
+    shownBundleId === null ? undefined : queue.find((mail) => bundleIdOf(mail) === shownBundleId);
+  if (shownBundleId === null || stillOpen === undefined || stillOpen.id === mailId) {
+    return { target: { kind: "mail", mailId }, nextRemembered: null };
+  }
+  const bundle = openBundleForMail(queue, stillOpen.id);
+  const target: MailRouteTarget =
+    bundle === null
+      ? { kind: "mail", mailId: stillOpen.id }
+      : { kind: "bundle", bundle, mailId: bundle.leadMailId };
+  return {
+    target,
+    nextRemembered: {
+      routeMailId: mailId,
+      targetMailId: target.mailId,
+      bundleId: shownBundleId,
+    },
+  };
+}
+
 export function openBundleForMail(
   queue: ReadonlyArray<MailSummary>,
   mailId: MailId,

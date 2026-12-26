@@ -4721,4 +4721,307 @@ describe("mailbox bundles", () => {
     expect(sent2?.reply.text).toBe("");
     expect(sent2?.reply.answers).toEqual({ approve: { picked: ["yes"] } });
   });
+
+  it("stays on the bundle when the lead leaves with two or more open mails, keeps typed words, and replaces history so Back returns to the prior page", async () => {
+    const { m1, m2, m3, m4, bundle } = makeCaseIds(49);
+    const deployBundle = bundle("Lead leaves 3 to 2", undefined);
+    using env = controller.start([
+      makeStoredMail({
+        id: m4,
+        title: "Solo update",
+        agent: "Solo bot",
+        body: "Just checking in.",
+        queuedAt: "2026-12-26T10:00:00.000Z",
+      }),
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m3,
+        title: "Purge cache",
+        agent: "Cache bot",
+        body: "Cache ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m4}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to Solo bot" }))
+      .toBeVisible();
+
+    await opened.router.navigate({ to: "/mailbox/$mailId", params: { mailId: m1 } });
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
+    await expect.element(composer).toBeEnabled();
+    await composer.fill("Keep going without A");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Keep going without A");
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Keep going without A");
+      expect(env.mail(m3).detail.draft?.reply.text).toBe("Keep going without A");
+    }, DRAFT_SAVE_WAIT);
+
+    env.closeMail(m1);
+
+    const remainingComposer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(remainingComposer).toBeVisible();
+    await expect.element(remainingComposer).toHaveValue("Keep going without A");
+    await expect.element(opened.screen.getByText("Run CI")).toBeVisible();
+    await expect.element(opened.screen.getByText("Purge cache")).toBeVisible();
+    expect(opened.screen.getByText("Deploy API").query()).toBeNull();
+    await vi.waitFor(() => {
+      expect(opened.router.state.location.pathname).toBe(`/mailbox/${m2}`);
+    });
+
+    opened.router.history.back();
+    await vi.waitFor(() => {
+      expect(opened.router.state.location.pathname).toBe(`/mailbox/${m4}`);
+    });
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to Solo bot" }))
+      .toBeVisible();
+  });
+
+  it("moves to the remaining mail when the lead leaves a two-mail bundle, keeps typed words, and replaces history so Back returns to the prior page", async () => {
+    const { m1, m2, m4, bundle } = makeCaseIds(47);
+    const deployBundle = bundle("Lead leaves 2 to 1", undefined);
+    using env = controller.start([
+      makeStoredMail({
+        id: m4,
+        title: "Solo update",
+        agent: "Solo bot",
+        body: "Just checking in.",
+        queuedAt: "2026-12-26T10:00:00.000Z",
+      }),
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m4}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to Solo bot" }))
+      .toBeVisible();
+
+    await opened.router.navigate({ to: "/mailbox/$mailId", params: { mailId: m1 } });
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+    await composer.fill("Carry this to B");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Carry this to B");
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Carry this to B");
+    }, DRAFT_SAVE_WAIT);
+
+    env.closeMail(m1);
+
+    const singleComposer = opened.screen.getByRole("textbox", { name: "Reply to CI watcher" });
+    await expect.element(singleComposer).toBeVisible();
+    await expect.element(singleComposer).toHaveValue("Carry this to B");
+    await expect.element(opened.screen.getByRole("heading", { name: "Run CI" })).toBeVisible();
+    await vi.waitFor(() => {
+      expect(opened.router.state.location.pathname).toBe(`/mailbox/${m2}`);
+    });
+
+    opened.router.history.back();
+    await vi.waitFor(() => {
+      expect(opened.router.state.location.pathname).toBe(`/mailbox/${m4}`);
+    });
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to Solo bot" }))
+      .toBeVisible();
+  });
+
+  it("offers Copy for unsaved shared words whenever an open row never got them, including when leaving a multi-row bundle", async () => {
+    const { m1, m2, m3, m4, bundle } = makeCaseIds(48);
+    const deployBundle = bundle("Unloaded row copy", undefined);
+    using env = controller.start([
+      makeStoredMail({
+        id: m4,
+        title: "Solo update",
+        agent: "Solo bot",
+        body: "Just checking in.",
+        queuedAt: "2026-12-26T10:00:00.000Z",
+      }),
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+      .toBeEnabled();
+
+    env.failGet(m3);
+    env.addMail(
+      makeStoredMail({
+        id: m3,
+        title: "Purge cache",
+        agent: "Cache bot",
+        body: "Cache ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+      }),
+    );
+    await expect.element(opened.screen.getByText("Purge cache")).toBeVisible();
+    await expect
+      .element(rowOf(opened.screen, m3).getByRole("button", { name: "Retry", exact: true }))
+      .toBeVisible();
+
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
+    await composer.fill("Hold off until cache loads");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Hold off until cache loads");
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Hold off until cache loads");
+    }, DRAFT_SAVE_WAIT);
+    expect(env.mail(m3).detail.draft).toBeNull();
+
+    env.closeMail(m1);
+    const remainingComposer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(remainingComposer).toBeVisible();
+    await expect.element(remainingComposer).toHaveValue("Hold off until cache loads");
+    await vi.waitFor(() => {
+      expect(opened.router.state.location.pathname).toBe(`/mailbox/${m2}`);
+    });
+
+    await opened.router.navigate({ to: "/mailbox/$mailId", params: { mailId: m4 } });
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to Solo bot" }))
+      .toBeVisible();
+
+    const notifications = page.getByLabelText("Notifications");
+    await expect.element(notifications.getByText(/Couldn't keep shared reply/u)).toBeVisible();
+    await expect.element(notifications.getByText("Hold off until cache loads")).toBeVisible();
+    await expect
+      .element(notifications.getByRole("button", { name: "Copy", exact: true }))
+      .toBeVisible();
+  });
+
+  it("scrolls the blocked send banner into view in a long bundle and exposes it in a live alert region for screen readers", async () => {
+    const deployBundle: MailBundle = {
+      id: "deploy-checks-49",
+      title: "Long deploy checks",
+    };
+    const longMails = Array.from({ length: 12 }, (_, index) => {
+      const id = MailId.make(
+        `49${String(index + 1).padStart(2, "0")}1111-1111-4111-8111-111111111111`,
+      );
+      return makeStoredMail({
+        id,
+        title: index === 1 ? "Run CI" : `Check service ${index + 1}`,
+        agent: index === 1 ? "CI watcher" : `Bot ${index + 1}`,
+        body: Array.from(
+          { length: 14 },
+          (__, line) => `Detail line ${line + 1} for row ${index + 1}.`,
+        ).join("\n\n"),
+        queuedAt: `2026-12-26T10:${String(index + 1).padStart(2, "0")}:00.000Z`,
+        bundle: deployBundle,
+        questions: [yesNoQuestion(`proceed-${index + 1}`, `Proceed with check ${index + 1}?`)],
+      });
+    });
+    const m1 = longMails[0]!.detail.id;
+    const m2 = longMails[1]!.detail.id;
+    using env = controller.start(longMails);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 12" });
+    await expect.element(composer).toBeEnabled();
+    await composer.fill("Ship all twelve");
+
+    await rowOf(opened.screen, m1)
+      .getByRole("button", { name: /Proceed with check 1\?/u })
+      .click();
+    await expect.element(opened.screen.getByText("Detail line 14 for row 1.")).toBeVisible();
+
+    const article = opened.screen.container.querySelector("article")!;
+    const liveRegion = article.querySelector<HTMLElement>('[role="alert"]');
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion?.getAttribute("aria-atomic")).toBe("true");
+
+    let scrollContainer: HTMLElement | null = article.parentElement;
+    while (
+      scrollContainer !== null &&
+      scrollContainer.scrollHeight <= scrollContainer.clientHeight
+    ) {
+      scrollContainer = scrollContainer.parentElement;
+    }
+    expect(scrollContainer).not.toBeNull();
+
+    const scrollToBottom = () => {
+      scrollContainer!.scrollTop = scrollContainer!.scrollHeight;
+      expect(scrollContainer!.scrollTop).toBeGreaterThan(200);
+      expect(liveRegion!.getBoundingClientRect().bottom).toBeLessThan(
+        scrollContainer!.getBoundingClientRect().top,
+      );
+    };
+
+    const expectAlertInView = async () => {
+      await vi.waitFor(() => {
+        const containerRect = scrollContainer!.getBoundingClientRect();
+        const alertRect = liveRegion!.getBoundingClientRect();
+        expect(alertRect.height).toBeGreaterThan(0);
+        expect(alertRect.top).toBeGreaterThanOrEqual(containerRect.top - 2);
+        expect(alertRect.bottom).toBeLessThanOrEqual(containerRect.bottom + 2);
+      });
+    };
+
+    scrollToBottom();
+    env.failNextReplyRefused(m2, "Waiting on staging lock");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expect
+      .element(page.elementLocator(liveRegion!).getByText('Nothing was sent: "Run CI"'))
+      .toBeVisible();
+    await expectAlertInView();
+    const firstAlertNode = liveRegion!.querySelector('[data-slot="alert"]');
+    expect(firstAlertNode).not.toBeNull();
+
+    scrollToBottom();
+    env.failNextReplyRefused(m2, "Waiting on staging lock");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expectAlertInView();
+    const secondAlertNode = liveRegion!.querySelector('[data-slot="alert"]');
+    expect(secondAlertNode).not.toBeNull();
+    expect(secondAlertNode).not.toBe(firstAlertNode);
+  });
 });

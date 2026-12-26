@@ -319,6 +319,11 @@ export function useMailBundle(
 
   const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
   const [rawBlocker, setRawBlocker] = useState<RawBundleBlocker | null>(null);
+  const [blockedSends, setBlockedSends] = useState(0);
+  const blockSend = (why: RawBundleBlocker) => {
+    setRawBlocker(why);
+    setBlockedSends((before) => before + 1);
+  };
   const [expandedMailIds, setExpandedMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [commentingMailIds, setCommentingMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -340,21 +345,22 @@ export function useMailBundle(
 
   const notifyCollapsedOnUnmount = useStableCallback(() => {
     const remaining = openBundleMailsOf(environmentId, bundle.id);
-    if (remaining.length !== 1) return;
-    const onlyId = remaining[0]!.id;
-    const stored = readBundleRowActions(environmentId, bundle.id)[onlyId];
-    if (stored !== undefined) {
-      setBundleRowAction(environmentId, bundle.id, onlyId, undefined);
-      toastManager.add({
-        type: "info",
-        title: gt`"${{ action: stored.action.label }}" wasn't kept`,
-        description: gt`Only one mail is left in this bundle. Click the button on this mail to send it.`,
-      });
+    if (remaining.length === 1) {
+      const onlyId = remaining[0]!.id;
+      const stored = readBundleRowActions(environmentId, bundle.id)[onlyId];
+      if (stored !== undefined) {
+        setBundleRowAction(environmentId, bundle.id, onlyId, undefined);
+        toastManager.add({
+          type: "info",
+          title: gt`"${{ action: stored.action.label }}" wasn't kept`,
+          description: gt`Only one mail is left in this bundle. Click the button on this mail to send it.`,
+        });
+      }
     }
     const unsaved = composerTextRef.current;
     if (
       unsaved !== "" &&
-      !syncedMailIdsRef.current.has(onlyId) &&
+      remaining.some(({ id }) => !syncedMailIdsRef.current.has(id)) &&
       !isAnyMailSending(environmentId, mailIds)
     ) {
       toastUnsavedBundleWords({
@@ -793,7 +799,7 @@ export function useMailBundle(
       }
       return;
     }
-    for (const mailId of written.writtenIds) syncedMailIdsRef.current.add(mailId);
+    syncedMailIdsRef.current = new Set(written.writtenIds);
     composerTextRef.current = text;
     setComposerTextState(text);
     composerLimitRejectedRef.current = false;
@@ -1037,7 +1043,7 @@ export function useMailBundle(
       setExpanded(mailId, true);
       refreshMail(mailId);
     }
-    setRawBlocker({
+    blockSend({
       kind: "moved_on",
       mailId,
       agent: row?.agent ?? "",
@@ -1067,7 +1073,7 @@ export function useMailBundle(
       const row = rowInfoOf(result.mailId);
       if (result.mailId !== null) refreshMail(result.mailId);
       const mailTitle = row?.detail?.title ?? row?.summary.title;
-      setRawBlocker({
+      blockSend({
         kind: "refused",
         mailId: result.mailId,
         title:
@@ -1088,7 +1094,7 @@ export function useMailBundle(
     }
     if (drift.kind === "joined") {
       setExpanded(drift.mailId, true);
-      setRawBlocker({
+      blockSend({
         kind: "refused",
         mailId: drift.mailId,
         title: gt`Nothing was sent: "${{ mail: drift.title }}" joined this bundle`,
@@ -1097,7 +1103,7 @@ export function useMailBundle(
       return;
     }
     if (drift.kind === "left") {
-      setRawBlocker({
+      blockSend({
         kind: "refused",
         mailId: null,
         title: gt`Nothing was sent: this bundle changed`,
@@ -1106,7 +1112,7 @@ export function useMailBundle(
       return;
     }
     setExpanded(drift.mailId, true);
-    setRawBlocker({
+    blockSend({
       kind: "refused",
       mailId: drift.mailId,
       title: gt`Nothing was sent: "${{ mail: drift.title }}" changed`,
@@ -1178,7 +1184,7 @@ export function useMailBundle(
           composerTextRef.current = nextShared;
           setComposerTextState(nextShared);
           setExpanded(missingShared.mail.id, true);
-          setRawBlocker({
+          blockSend({
             kind: "missing_shared",
             mailId: missingShared.mail.id,
             mailTitle: missingShared.mail.title,
@@ -1199,7 +1205,7 @@ export function useMailBundle(
       if (!built.ok) {
         const row = rows[built.rowIndex];
         const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
-        setRawBlocker({
+        blockSend({
           kind: built.reason === "empty_row" ? "empty_row" : "invalid_row",
           mailId: built.mailId,
           mailTitle,
@@ -1277,6 +1283,7 @@ export function useMailBundle(
     files,
     uploads,
     blocker,
+    blockedSends,
     dismissBlocker: () => setRawBlocker(null),
     expandedMailIds,
     toggleExpanded,

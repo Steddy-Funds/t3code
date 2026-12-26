@@ -27,6 +27,7 @@ import {
   nextMailAfterBundle,
   offeredBundleRowActions,
   openBundleForMail,
+  resolveMailRouteTarget,
   splitBundleDraftTexts,
   stripSharedSuffix,
 } from "./mailBundle.logic";
@@ -646,5 +647,120 @@ describe("mailBundle.logic", () => {
     expect(built.ok).toBe(true);
     if (!built.ok) throw new Error("expected ok");
     expect(built.entries[0]!.reply.action).toBeUndefined();
+  });
+
+  it("keeps a route on the remaining bundle or last open mail when the lead leaves without trapping other routes", () => {
+    const m1 = makeSummary("11111111-1111-4111-8111-111111111111", {
+      queuedAt: "2026-12-26T10:01:00.000Z",
+      bundle: { id: "deploy-checks", title: "Deploy checks" },
+    });
+    const m2 = makeSummary("22222222-2222-4222-8222-222222222222", {
+      queuedAt: "2026-12-26T10:02:00.000Z",
+      bundle: { id: "deploy-checks", title: "Deploy checks" },
+    });
+    const m3 = makeSummary("33333333-3333-4333-8333-333333333333", {
+      queuedAt: "2026-12-26T10:03:00.000Z",
+      bundle: { id: "deploy-checks", title: "Deploy checks" },
+    });
+    const solo = makeSummary("44444444-4444-4444-8444-444444444444", {
+      queuedAt: "2026-12-26T10:04:00.000Z",
+    });
+
+    const opened = resolveMailRouteTarget([m1, m2, m3, solo], m1.id);
+    expect(opened.target.kind).toBe("bundle");
+    expect(opened.target.mailId).toBe(m1.id);
+    expect(opened.nextRemembered).toEqual({
+      routeMailId: m1.id,
+      targetMailId: m1.id,
+      bundleId: "deploy-checks",
+    });
+
+    const afterLeadLeaves3To2 = resolveMailRouteTarget(
+      [m2, m3, solo],
+      m1.id,
+      opened.nextRemembered,
+    );
+    expect(afterLeadLeaves3To2.target.kind).toBe("bundle");
+    if (afterLeadLeaves3To2.target.kind !== "bundle") throw new Error("expected bundle");
+    expect(afterLeadLeaves3To2.target.mailId).toBe(m2.id);
+    expect(afterLeadLeaves3To2.target.bundle.mails.map(({ id }) => id)).toEqual([m2.id, m3.id]);
+    expect(afterLeadLeaves3To2.nextRemembered).toEqual({
+      routeMailId: m1.id,
+      targetMailId: m2.id,
+      bundleId: "deploy-checks",
+    });
+
+    const chainedLeadLeaves2To1 = resolveMailRouteTarget(
+      [m3, solo],
+      m2.id,
+      afterLeadLeaves3To2.nextRemembered,
+    );
+    expect(chainedLeadLeaves2To1).toEqual({
+      target: { kind: "mail", mailId: m3.id },
+      nextRemembered: { routeMailId: m2.id, targetMailId: m3.id, bundleId: "deploy-checks" },
+    });
+
+    const settledOnLastMail = resolveMailRouteTarget(
+      [m3, solo],
+      m3.id,
+      chainedLeadLeaves2To1.nextRemembered,
+    );
+    expect(settledOnLastMail).toEqual({
+      target: { kind: "mail", mailId: m3.id },
+      nextRemembered: null,
+    });
+
+    const settled2To2 = resolveMailRouteTarget(
+      [m2, m3, solo],
+      m2.id,
+      afterLeadLeaves3To2.nextRemembered,
+    );
+    expect(settled2To2.target.kind).toBe("bundle");
+    expect(settled2To2.target.mailId).toBe(m2.id);
+    expect(settled2To2.nextRemembered).toEqual({
+      routeMailId: m2.id,
+      targetMailId: m2.id,
+      bundleId: "deploy-checks",
+    });
+
+    const backToClosedM1 = resolveMailRouteTarget(
+      [m2, m3, solo],
+      m1.id,
+      settled2To2.nextRemembered,
+    );
+    expect(backToClosedM1).toEqual({
+      target: { kind: "mail", mailId: m1.id },
+      nextRemembered: null,
+    });
+
+    const nonLeadLeaves2To1 = resolveMailRouteTarget([m2, solo], m2.id, settled2To2.nextRemembered);
+    expect(nonLeadLeaves2To1).toEqual({
+      target: { kind: "mail", mailId: m2.id },
+      nextRemembered: null,
+    });
+
+    const navigatedElsewhere = resolveMailRouteTarget(
+      [m1, m2, solo],
+      solo.id,
+      opened.nextRemembered,
+    );
+    expect(navigatedElsewhere).toEqual({
+      target: { kind: "mail", mailId: solo.id },
+      nextRemembered: null,
+    });
+
+    const incomingRemaining = makeSummary("55555555-5555-4555-8555-555555555555", {
+      bundle: { id: "deploy-checks", title: "Deploy checks" },
+      status: { state: "incoming", waitsFor: "writer" },
+    });
+    const allLeftOrUnbundleable = resolveMailRouteTarget(
+      [incomingRemaining, solo],
+      m1.id,
+      opened.nextRemembered,
+    );
+    expect(allLeftOrUnbundleable).toEqual({
+      target: { kind: "mail", mailId: m1.id },
+      nextRemembered: null,
+    });
   });
 });

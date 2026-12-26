@@ -108,8 +108,11 @@ export function MailBundleComposer({
     };
   }, [rows, composerText]);
 
-  const loadedOpenBundleRows = (allowedMailIds: ReadonlySet<MailId>) =>
-    openBundleMailsOf(environmentId, bundle.id).flatMap((mail) => {
+  const loadedOpenBundleRows = (
+    openMails: ReturnType<typeof openBundleMailsOf>,
+    allowedMailIds: ReadonlySet<MailId>,
+  ) =>
+    openMails.flatMap((mail) => {
       if (!allowedMailIds.has(mail.id)) return [];
       const atom = mailboxEnvironment.mail({ environmentId, input: { mailId: mail.id } });
       const cacheAtom = atom.initialValueTarget ?? atom;
@@ -132,15 +135,24 @@ export function MailBundleComposer({
       readStoredText: () => dictationSnapshotRef.current.sharedText,
       commitStoredText: (text) => {
         const { loadedMailIds, sharedText } = dictationSnapshotRef.current;
+        const openMails = openBundleMailsOf(environmentId, bundle.id);
         const written = writeLoadedBundleSharedText({
           environmentId,
           previousShared: sharedText,
           nextShared: text,
-          rows: loadedOpenBundleRows(loadedMailIds),
+          rows: loadedOpenBundleRows(openMails, loadedMailIds),
         });
         lastOffscreenSaveOkRef.current = written.ok;
         if (written.ok) {
           dictationSnapshotRef.current = { loadedMailIds, sharedText: text };
+          const writtenIds = new Set(written.writtenIds);
+          if (text !== "" && openMails.some(({ id }) => !writtenIds.has(id))) {
+            toastUnsavedBundleWords({
+              title: gt`Couldn't keep shared reply`,
+              text,
+              copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+            });
+          }
           return;
         }
         toastUnsavedBundleWords({

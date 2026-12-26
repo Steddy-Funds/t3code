@@ -3,6 +3,7 @@ import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, CircleAlertIcon, LayersIcon, XIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -52,10 +53,18 @@ export function OpenMailBundle({
   const control = useMailBundle(environmentId, bundle, { onSent: goOn });
   const allUsersTurn = control.rows.every((row) => row.usersTurn);
   const blockerMailId = control.blocker?.mailId ?? null;
+  const { blockedSends } = control;
+  const blockerRef = useRef<HTMLDivElement>(null);
   const blockerRowIndex =
     blockerMailId === null
       ? -1
       : control.rows.findIndex(({ summary }) => summary.id === blockerMailId);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a send blocked far down a long bundle shows why at its top
+  useEffect(() => {
+    if (blockedSends === 0) return;
+    blockerRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [blockedSends]);
 
   const jumpToRow = (mailId: MailId) => {
     control.setExpanded(mailId, true);
@@ -143,28 +152,46 @@ export function OpenMailBundle({
                   {bundle.message}
                 </p>
               ) : null}
-              {control.blocker !== null ? (
-                <Alert variant="error" className="mt-4" controlAlignment="first-line">
-                  <CircleAlertIcon />
-                  <AlertTitle>{control.blocker.title}</AlertTitle>
-                  <AlertDescription>{control.blocker.description}</AlertDescription>
-                  <AlertAction>
-                    {blockerMailId !== null && blockerRowIndex >= 0 ? (
-                      <Button size="xs" variant="outline" onClick={() => jumpToRow(blockerMailId)}>
-                        {gt`View row ${{ row: blockerRowIndex + 1 }}`}
+              <div
+                ref={blockerRef}
+                role="alert"
+                aria-live="assertive"
+                aria-atomic="true"
+                className="scroll-mt-4"
+              >
+                {control.blocker !== null ? (
+                  <Alert
+                    key={blockedSends}
+                    role="presentation"
+                    variant="error"
+                    className="mt-4"
+                    controlAlignment="first-line"
+                  >
+                    <CircleAlertIcon />
+                    <AlertTitle>{control.blocker.title}</AlertTitle>
+                    <AlertDescription>{control.blocker.description}</AlertDescription>
+                    <AlertAction>
+                      {blockerMailId !== null && blockerRowIndex >= 0 ? (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => jumpToRow(blockerMailId)}
+                        >
+                          {gt`View row ${{ row: blockerRowIndex + 1 }}`}
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={gt`Dismiss`}
+                        onClick={control.dismissBlocker}
+                      >
+                        <XIcon />
                       </Button>
-                    ) : null}
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      aria-label={gt`Dismiss`}
-                      onClick={control.dismissBlocker}
-                    >
-                      <XIcon />
-                    </Button>
-                  </AlertAction>
-                </Alert>
-              ) : null}
+                    </AlertAction>
+                  </Alert>
+                ) : null}
+              </div>
               <div className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
                 {control.rows.map((row) => (
                   <MailBundleItemRow

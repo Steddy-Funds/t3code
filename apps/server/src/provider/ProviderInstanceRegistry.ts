@@ -78,8 +78,6 @@ const withoutPresentation = ({
   displayName: _displayName,
   accentColor: _accentColor,
   usageAccess: _usageAccess,
-  childrenInstanceId: _childrenInstanceId,
-  userInstanceId: _userInstanceId,
   ...runtime
 }: ProviderInstanceConfig) => runtime;
 

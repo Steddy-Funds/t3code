@@ -19,7 +19,7 @@ import {
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
-import { newThreadPick } from "@t3tools/shared/namedProviderInstance";
+import { newThreadPick } from "@t3tools/shared/newThreadPick";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";

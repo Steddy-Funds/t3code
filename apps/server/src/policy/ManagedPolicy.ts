@@ -6,7 +6,11 @@
  */
 import * as NodeModule from "node:module";
 
-import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts";
+import {
+  ManagedPolicyDocument,
+  type ManagedPolicySetting,
+  type ManagedPolicySummary,
+} from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -14,7 +18,10 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -75,6 +82,26 @@ export function deniedBy(
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
 
+const withoutRetiredInstanceFields = (instance: unknown) =>
+  Predicate.isObject(instance)
+    ? Struct.omit(instance as { [field: string]: unknown }, [
+        "userInstanceId",
+        "childrenInstanceId",
+      ])
+    : instance;
+
+const withoutRetiredFields = (setting: ManagedPolicySetting, path: string) => {
+  const { value } = setting;
+  if (/^providerInstances\.[^.]+$/u.test(path))
+    return { ...setting, value: withoutRetiredInstanceFields(value) };
+  return path === "providerInstances" && Predicate.isObject(value)
+    ? {
+        ...setting,
+        value: Record.map(value as { [id: string]: unknown }, withoutRetiredInstanceFields),
+      }
+    : setting;
+};
+
 /**
  * Links were once a setting; a policy that locked it off still switches them off. A policy can still
  * name `sandboxDocker` too, which now sets nothing.
@@ -88,7 +115,7 @@ const withoutRetiredSettings = (document: ManagedPolicyDocument): ManagedPolicyD
   } = document.settings;
   return {
     ...document,
-    settings,
+    settings: Record.map(settings, withoutRetiredFields),
     ...(retired?.locked && retired.value === false
       ? { limits: { linkedEnvironments: false, ...document.limits } }
       : {}),

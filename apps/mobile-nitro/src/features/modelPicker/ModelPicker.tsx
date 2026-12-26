@@ -2,13 +2,11 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import {
-  messageRoute,
   modelOutage,
   modelOutageLabel,
   type OutageTone,
   outageTone,
-  providerForMessage,
-  providerOutageForMessage,
+  providerOutageTone,
 } from "@t3tools/client-runtime/provider-outages";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -27,7 +25,6 @@ import {
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
-import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import {
   modelFavoriteChanges,
   resolveModelFavoriteSlug,
@@ -156,7 +153,6 @@ export function useThreadPicks(ref: ThreadRef | null) {
   return {
     config,
     projectId,
-    route: messageRoute(config, projectId, !shell || threadStartedByUser(shell.source)),
     options,
     selection,
     current,
@@ -173,10 +169,13 @@ const NO_SETTINGS = Atom.make<ComposerSettings>({});
 /** What the composer chip shows: the model's short name and its reasoning effort. */
 export function useModelSummary(ref: ThreadRef) {
   const m = useMessages();
-  const { config, current, route, selection } = useThreadPicks(ref);
-  const model = current?.selection.model ?? selection?.model ?? "";
-  const provider = config?.providers.find(({ instanceId }) => instanceId === selection?.instanceId);
-  const outage = modelOutage(providerForMessage(provider, model, route), model);
+  const { config, current, selection } = useThreadPicks(ref);
+  const outage = selection
+    ? modelOutage(
+        config?.providers.find(({ instanceId }) => instanceId === selection.instanceId),
+        current?.selection.model ?? selection.model,
+      )
+    : null;
   const effort = optionDescriptors(current, selection).find(isReasoningSelect);
   return {
     driver: current?.driver ?? null,
@@ -687,7 +686,6 @@ function ModelPickerContent() {
 
   const favorites = resolveModelPreferences(config?.settings ?? DEFAULT_SERVER_SETTINGS).favorites;
   const providers = config?.providers ?? [];
-  const route = draftTarget ? null : threadPicks.route;
   const outageFormat = useOutageFormat();
   // A favorite saved under an alias sits on its catalog row.
   const favoriteKeys = new Set(
@@ -894,7 +892,7 @@ function ModelPickerContent() {
           id: group.providerKey as Rail,
           driver: group.driver as string | null,
           selected: rail === group.providerKey,
-          outageTone: (provider && providerOutageForMessage(provider, route)?.tone) ?? null,
+          outageTone: provider ? providerOutageTone(provider) : null,
         },
       };
     }),
@@ -954,10 +952,8 @@ function ModelPickerContent() {
     });
   } else {
     for (const option of visible) {
-      const provider = providerForMessage(
-        providers.find(({ instanceId }) => instanceId === option.selection.instanceId),
-        option.selection.model,
-        route,
+      const provider = providers.find(
+        ({ instanceId }) => instanceId === option.selection.instanceId,
       );
       const outage = modelOutage(provider, option.selection.model);
       mainItems.push({

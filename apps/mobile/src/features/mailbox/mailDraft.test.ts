@@ -1175,7 +1175,7 @@ describe("mobile mail drafts", () => {
       clearSentDraft: (mailRef, mail, sentReply) =>
         secondSession.clearSentMailDraft(mailRef, mail, sentReply),
       putBackUndone: (mailRef, undone) => secondSession.putBackUndoneMail(mailRef, undone),
-      onSendLockChange: (mailRef, locked) => secondSession.setSendLocked(mailRef, locked),
+      onSendStateChange: (mailRef, state) => secondSession.setSendState(mailRef, state),
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
     });
 
@@ -1249,7 +1249,7 @@ describe("mobile mail drafts", () => {
       clearSentDraft: (mailRef, mail, sentReply) =>
         refusedSession.clearSentMailDraft(mailRef, mail, sentReply),
       putBackUndone: (mailRef, undone) => refusedSession.putBackUndoneMail(mailRef, undone),
-      onSendLockChange: (mailRef, locked) => refusedSession.setSendLocked(mailRef, locked),
+      onSendStateChange: (mailRef, state) => refusedSession.setSendState(mailRef, state),
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
     });
 
@@ -1316,7 +1316,7 @@ describe("mobile mail drafts", () => {
       clearSentDraft: (mailRef, mail, sentReply) =>
         chipSession.clearSentMailDraft(mailRef, mail, sentReply),
       putBackUndone: (mailRef, undone) => chipSession.putBackUndoneMail(mailRef, undone),
-      onSendLockChange: (mailRef, locked) => chipSession.setSendLocked(mailRef, locked),
+      onSendStateChange: (mailRef, state) => chipSession.setSendState(mailRef, state),
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
     });
 
@@ -1415,7 +1415,7 @@ describe("mobile mail drafts", () => {
       clearSentDraft: (mailRef, mail, sentReply) =>
         secondSession.clearSentMailDraft(mailRef, mail, sentReply),
       putBackUndone: (mailRef, undone) => secondSession.putBackUndoneMail(mailRef, undone),
-      onSendLockChange: (mailRef, locked) => secondSession.setSendLocked(mailRef, locked),
+      onSendStateChange: (mailRef, state) => secondSession.setSendState(mailRef, state),
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
     });
 
@@ -1451,5 +1451,164 @@ describe("mobile mail drafts", () => {
     expect(secondSession.readMailDraft(ref).comments.map(({ id }) => id)).toEqual(["c-earlier"]);
 
     secondSession.dispose();
+  });
+
+  it("saves drafts typed after an unclear send while keeping active sends paused and unchanged retries on the same messageId", async () => {
+    vi.useFakeTimers();
+
+    const mailOnServer = makeMail(null);
+    const savedTexts: Array<string> = [];
+    let releasePost!: (outcome: { readonly _tag: "Unknown" }) => void;
+    let markPostStarted!: () => void;
+    const postStarted = new Promise<void>((resolve) => {
+      markPostStarted = resolve;
+    });
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(memoryBacking(), StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_mailRef, input) => {
+        savedTexts.push(input.reply.text);
+        return savedResult(input.reply);
+      },
+      saveAfterMs: 400,
+    });
+    let nextId = 120;
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: () => {
+        markPostStarted();
+        return new Promise((resolve) => {
+          releasePost = resolve;
+        });
+      },
+      readMail: async () => mailOnServer,
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: (mailRef, mail, sentReply) =>
+        drafts.clearSentMailDraft(mailRef, mail, sentReply),
+      putBackUndone: (mailRef, undone) => drafts.putBackUndoneMail(mailRef, undone),
+      onSendStateChange: (mailRef, state) => drafts.setSendState(mailRef, state),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "First try" }));
+    const sending = sender.sendMailReply(ref, mailOnServer, 1, drafts.readMailDraft(ref));
+    await postStarted;
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(savedTexts).toEqual([]);
+
+    releasePost({ _tag: "Unknown" });
+    expect(await sending).toEqual({ state: "unclear", what: "reply" });
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(savedTexts).toEqual(["First try"]);
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "First try, plus follow-up" }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(savedTexts).toEqual(["First try", "First try, plus follow-up"]);
+    drafts.dispose();
+
+    const retryDraftBacking = memoryBacking();
+    const retrySeedKept = createKeptPerMail(retryDraftBacking, StoredMailDraftSchema);
+    const retrySeed = createMailDraftStore({
+      kept: retrySeedKept,
+      readMail: () => mailOnServer,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    retrySeed.changeMailDraft(ref, (reply) => ({ ...reply, text: "Earlier offline note" }));
+    await retrySeedKept.flush();
+    retrySeed.dispose();
+
+    let releaseRetryRead!: (raw: string | null) => void;
+    const retryKept = createKeptPerMail(
+      {
+        read: () =>
+          new Promise((resolve) => {
+            releaseRetryRead = resolve;
+          }),
+        write: retryDraftBacking.write,
+      },
+      StoredMailDraftSchema,
+    );
+    const retrySavedTexts: Array<string> = [];
+    const retryDrafts = createMailDraftStore({
+      kept: retryKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_mailRef, input) => {
+        retrySavedTexts.push(input.reply.text);
+        return savedResult(input.reply);
+      },
+      saveAfterMs: 400,
+    });
+    const postedIds: Array<MailMessageId> = [];
+    let retryAttempt = 0;
+    const retrySender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async (_mailRef, message) => {
+        postedIds.push(message.messageId);
+        retryAttempt += 1;
+        return retryAttempt === 1 ? { _tag: "Unknown" } : { _tag: "Success", value: HELD };
+      },
+      readMail: async () => ({
+        ...mailOnServer,
+        messages: [
+          ...mailOnServer.messages,
+          {
+            id: postedIds[0]!,
+            seq: 2,
+            at: AT,
+            by: "user",
+            lastSeen: 1,
+            surface: "mobile",
+            reply: { ...EMPTY_MAIL_REPLY, text: "Same reply" },
+            delivery: { reached: "thread" },
+          } as unknown as MailMessageView,
+        ],
+      }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: (mailRef, mail, sentReply) =>
+        retryDrafts.clearSentMailDraft(mailRef, mail, sentReply),
+      putBackUndone: (mailRef, undone) => retryDrafts.putBackUndoneMail(mailRef, undone),
+      onSendStateChange: (mailRef, state) => retryDrafts.setSendState(mailRef, state),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const retryHydrating = retryDrafts.hydrate();
+    retryDrafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Same reply" }));
+    expect(
+      await retrySender.sendMailReply(ref, mailOnServer, 1, retryDrafts.readMailDraft(ref)),
+    ).toEqual({ state: "unclear", what: "reply" });
+
+    releaseRetryRead(retryDraftBacking.raw);
+    await retryHydrating;
+    await retryKept.flush();
+
+    expect(retryDrafts.readMailDraft(ref).text).toBe("Same reply");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(retrySavedTexts).toEqual(["Same reply"]);
+    const persistedBeforeRetry = JSON.parse(retryDraftBacking.raw ?? "{}") as Record<
+      string,
+      { readonly reply: MailReply }
+    >;
+    expect(persistedBeforeRetry[mailKey(ref)]?.reply.text).toBe("Earlier offline note");
+
+    expect(
+      await retrySender.sendMailReply(ref, mailOnServer, 1, retryDrafts.readMailDraft(ref)),
+    ).toEqual({ state: "sent" });
+    expect(postedIds).toHaveLength(2);
+    expect(postedIds[1]).toBe(postedIds[0]);
+    expect(retryDrafts.readMailDraft(ref).text).toBe("Earlier offline note");
+
+    retryDrafts.dispose();
   });
 });

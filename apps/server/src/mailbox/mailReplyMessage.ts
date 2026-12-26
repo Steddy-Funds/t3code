@@ -29,11 +29,46 @@ const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
 const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
+const TABLE_SEPARATOR_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
+const TRUNCATED_HEADER_MIN_CHARS = 8;
+
+const parseTableRowQuote = (quote: string): readonly [string, string, string] | null => {
+  const lines = quote
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length === 3 &&
+    TABLE_SEPARATOR_LINE.test(lines[1]!) &&
+    lines.every((line) => line.startsWith("|") && line.endsWith("|"))
+    ? [lines[0]!, lines[1]!, lines[2]!]
+    : null;
+};
+
+const truncateQuote = (quote: string, maxChars: number): string => {
+  const trimmed = quote.trim();
+  if (trimmed.length <= maxChars || maxChars <= 0) return truncate(trimmed, maxChars);
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, separator, row] = tableRow;
+    if (row.length >= maxChars) return truncate(row, maxChars);
+    const tail = `\n${separator}\n${row}`;
+    if (tail.length + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - tail.length - 3)}${tail}`;
+    }
+    if (row.length + 1 + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - row.length - 4)}\n${row}`;
+    }
+    return row;
+  }
+  return truncate(trimmed, maxChars);
+};
 
 export interface MailReplyMessageInput {
   readonly writtenBy: "agent" | "t3" | "policy_agent";
   readonly mailId: MailId;
   readonly title: string;
+  readonly firstMessageSummarized?: boolean;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -120,8 +155,57 @@ const documentTitle = (said: MailAgentMessage, file: string) =>
 const rowOf = (card: MailCard | undefined, id: string) =>
   card?.full.preset === "results" ? card.full.rows.find((row) => row.id === id) : undefined;
 
+const plainTextOf = (text: string) =>
+  text
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]+\)/gu, "$1")
+    .replace(/(\*\*|__|~~|`)/gu, "")
+    .replace(/(?<!\w)[*_]+|[*_]+(?!\w)/gu, "")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const tableRowCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/gu, "")
+    .split("|")
+    .map(plainTextOf)
+    .join(" | ");
+
+const isQuoteInBody = (body: string, quote: string): boolean => {
+  const trimmed = quote.trim();
+  if (trimmed.length === 0) return true;
+  if (body.includes(trimmed)) return true;
+  if (body.replace(/\s+/gu, " ").includes(trimmed.replace(/\s+/gu, " "))) return true;
+  if (plainTextOf(body).includes(plainTextOf(trimmed))) return true;
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, , row] = tableRow;
+    const headerCells = tableRowCells(header);
+    const rowCells = tableRowCells(row);
+    let sawHeader = false;
+    for (const line of body.split(/\r?\n/)) {
+      if (!line.includes("|")) continue;
+      const cells = tableRowCells(line);
+      if (!sawHeader) {
+        if (cells === headerCells) sawHeader = true;
+      } else if (cells === rowCells) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 const remarkOf = (
-  { mailId, earlier, message, originalPath, attached }: MailReplyMessageInput,
+  {
+    mailId,
+    firstMessageSummarized,
+    earlier,
+    message,
+    originalPath,
+    attached,
+  }: MailReplyMessageInput,
   comment: MailComment,
   quoteChars: number,
 ): Remark | null => {
@@ -150,7 +234,7 @@ const remarkOf = (
       endIndex: 0,
       rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
-      diff: truncate(place.quote ?? "", quoteChars),
+      diff: truncateQuote(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },
@@ -193,16 +277,28 @@ const remarkOf = (
       );
     }
     case "text": {
-      const title = on.file === null ? "your message" : documentTitle(said, on.file);
+      const fromSummary =
+        on.file === null &&
+        seq === 1 &&
+        firstMessageSummarized === true &&
+        !isQuoteInBody(said.body, on.quote);
+      const title =
+        on.file === null
+          ? fromSummary
+            ? "T3's summary of your message"
+            : "your message"
+          : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
         [
-          `a passage of ${on.file === null ? title : briefly(title)}`,
+          fromSummary
+            ? "a passage from T3's summary of your message"
+            : `a passage of ${on.file === null ? title : briefly(title)}`,
           ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
           ...(heading ? [`under ${briefly(heading)}`] : []),
         ].join(", "),
         {
-          label: `passage of ${title}`,
+          label: fromSummary ? "passage from T3's summary of your message" : `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),
           range: heading || "passage",
           quote: on.quote,

@@ -61,6 +61,7 @@ const messageFrom = (
     writtenBy: isFromT3(mail) ? "t3" : "agent",
     mailId: mail.id,
     title: mail.envelope.draft.title,
+    firstMessageSummarized: mail.summarized,
     earlier,
     message,
     attached,

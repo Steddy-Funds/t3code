@@ -17565,5 +17565,7 @@
   "a3df8c76afc75162": "Prompt assinado com uma chave que não está na lista deste ambiente",
   "4f361da09f2cf468": "A assinatura do prompt é inválida",
   "19020a22474bf864": "Salvar esta edição do prompt neste cliente removerá a assinatura.",
-  "b36288d860ec4625": "Editar o prompt neste cliente removerá a assinatura."
+  "b36288d860ec4625": "Editar o prompt neste cliente removerá a assinatura.",
+  "8b84d863cb6ca347": "Salvar esta edição do prompt neste cliente removerá a assinatura.",
+  "5a5dbebab9bb104c": "Editar o prompt neste cliente removerá a assinatura."
 }

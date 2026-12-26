@@ -17606,5 +17606,7 @@
   "a3df8c76afc75162": "Prompt firmado con una clave que no está en la lista de este entorno",
   "4f361da09f2cf468": "La firma del prompt no es válida",
   "19020a22474bf864": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
-  "b36288d860ec4625": "Editar el prompt desde este cliente eliminará su firma."
+  "b36288d860ec4625": "Editar el prompt desde este cliente eliminará su firma.",
+  "8b84d863cb6ca347": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
+  "5a5dbebab9bb104c": "Editar el prompt desde este cliente eliminará su firma."
 }

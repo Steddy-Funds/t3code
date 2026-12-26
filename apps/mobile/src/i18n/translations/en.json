@@ -17191,5 +17191,7 @@
   "a3df8c76afc75162": "Prompt signed with a key not in this environment's roster",
   "4f361da09f2cf468": "Prompt signature is invalid",
   "19020a22474bf864": "Saving this prompt edit from this client will drop its signature.",
-  "b36288d860ec4625": "Editing the prompt from this client will drop its signature."
+  "b36288d860ec4625": "Editing the prompt from this client will drop its signature.",
+  "8b84d863cb6ca347": "Saving this prompt edit from this client will drop its signature.",
+  "5a5dbebab9bb104c": "Editing the prompt from this client will drop its signature."
 }

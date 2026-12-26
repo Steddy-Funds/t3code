@@ -42,6 +42,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -83,6 +84,7 @@ import * as OutboxStore from "./OutboxStore.ts";
 const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
 const SCREENER_TIME = Duration.minutes(5);
+const RETRY_PAUSE = Duration.seconds(5);
 const LONGEST_NAP = Duration.minutes(1);
 const INTAKES_AT_ONCE = 4;
 const CLOSED_PAGE = 50;
@@ -377,7 +379,8 @@ const make = Effect.gen(function* () {
       yield* store.event(mailId, "delayed", now);
     } else if (standing.state === "delayed") {
       const queuedAt = record.queuedAt ?? now;
-      yield* store.update(record, { standing: { state: "open" }, queuedAt }, now);
+      const back = { standing: { state: "open" }, queuedAt } as const;
+      yield* store.update(record, back, now, { announces: false });
       yield* store.event(mailId, "undone", now);
     }
   });
@@ -388,7 +391,9 @@ const make = Effect.gen(function* () {
   }) {
     const now = yield* nowIso;
     const ahead = until !== null && until > now ? until : null;
-    yield* Effect.forEach(mailIds, (mailId) => delayOne(mailId, ahead, now), { discard: true });
+    yield* Effect.forEach(new Set(mailIds), (mailId) => delayOne(mailId, ahead, now), {
+      discard: true,
+    });
   }, store.change("mailbox.delay"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({
@@ -576,20 +581,24 @@ const make = Effect.gen(function* () {
     return { path: files.pathOf(sha256), fileName: found.name, mimeType: found.mimeType };
   });
 
+  const logged = (what: string) => Effect.tapCause((cause) => Effect.logWarning(what, { cause }));
+
   const settleDue = Effect.gen(function* () {
     const now = yield* nowIso;
     const due = yield* store.dueBy(now).pipe(store.read("mailbox.settle"));
-    yield* Effect.forEach(
-      due,
-      (mailId) =>
-        Effect.gen(function* () {
-          const record = yield* store.load(mailId, now);
-          const until = incomingOf(record.standing)?.until ?? null;
-          const isWaitOver = until !== null && until <= now;
-          yield* store.update(record, isWaitOver ? admitted(record, now) : {}, now);
-        }).pipe(store.change("mailbox.settle")),
-      { discard: true },
+    const settled = yield* Effect.forEach(due, (mailId) =>
+      Effect.gen(function* () {
+        const record = yield* store.load(mailId, now);
+        const until = incomingOf(record.standing)?.until ?? null;
+        const isWaitOver = until !== null && until <= now;
+        yield* store.update(record, isWaitOver ? admitted(record, now) : {}, now);
+      }).pipe(
+        store.change("mailbox.settle"),
+        logged("A mail couldn't be brought to its time."),
+        Effect.exit,
+      ),
     );
+    return settled.every(Exit.isSuccess);
   });
 
   const write = Effect.fn("Mailbox.write")(function* (record: MailRecord) {
@@ -705,10 +714,8 @@ const make = Effect.gen(function* () {
   const intakes = yield* Semaphore.make(INTAKES_AT_ONCE);
   const beingTakenIn = new Set<MailId>();
   let lastNotice = yield* store.lastEventId.pipe(store.read("mailbox.lastEvent"));
-  const logged = (what: string) => Effect.tapCause((cause) => Effect.logWarning(what, { cause }));
-
   const lookAround = Effect.gen(function* () {
-    yield* settleDue;
+    const isAllSettled = yield* settleDue;
     const waiting = yield* store.awaitingIntake.pipe(store.read("mailbox.awaitingIntake"));
     for (const mailId of waiting) {
       if (beingTakenIn.has(mailId)) continue;
@@ -731,24 +738,30 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
     }
+    return isAllSettled ? Duration.zero : RETRY_PAUSE;
   });
 
   const napUntilNews = Effect.fn("Mailbox.nap")(function* (
     subscription: PubSub.Subscription<void>,
+    shortest: Duration.Duration,
   ) {
     const now = yield* nowIso;
     const next = yield* store.nextWake.pipe(store.read("mailbox.nextWake"));
     const untilNext = next === null ? Number.POSITIVE_INFINITY : Date.parse(next) - Date.parse(now);
-    const nap = Math.max(0, Math.min(untilNext, Duration.toMillis(LONGEST_NAP)));
+    const nap = Math.max(
+      Duration.toMillis(shortest),
+      Math.min(untilNext, Duration.toMillis(LONGEST_NAP)),
+    );
     yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
   });
 
   yield* forkParked(
     Effect.gen(function* () {
       const subscription = yield* store.changes;
-      return yield* Effect.andThen(lookAround, napUntilNews(subscription)).pipe(
+      return yield* lookAround.pipe(
+        Effect.flatMap((shortest) => napUntilNews(subscription, shortest)),
         logged("The mailbox couldn't look after its mail."),
-        Effect.catchCause(() => Effect.sleep(Duration.seconds(5))),
+        Effect.catchCause(() => Effect.sleep(RETRY_PAUSE)),
         Effect.forever,
       );
     }),

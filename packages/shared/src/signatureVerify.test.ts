@@ -12,15 +12,18 @@ import {
   type PinnedRosterEntry,
   type RosterEntry,
   type Sha256Hex,
-  type SignedRosterEntry,
   type SignedStatement,
   type Signer,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as openpgp from "openpgp";
+import {
+  generateThrowawayKey,
+  signBytesWithOpenPgp,
+  signRosterEntry,
+} from "./signatureVerify.testkit.ts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildRosterEntrySignedBytes, buildSignedBytes, signedBlock } from "./signedText.ts";
+import { buildSignedBytes, signedBlock } from "./signedText.ts";
 import {
   computeRosterFromLog,
   inspectPublicKey,
@@ -30,66 +33,11 @@ import {
   verifyMessageSignature,
 } from "./signatureVerify.ts";
 
-const ENV_1 = EnvironmentId.make("1ff91b06-1d39-43de-b402-1b968418c1a0");
-const THREAD_1 = ThreadId.make("57fab2db-a739-4747-9b34-a7d8eb01b0a1");
-const MSG_1 = MessageId.make("b9ec25b7-4e20-4c95-b921-1f81c3df8f4c");
+const ENV_1 = EnvironmentId.make("environment:vector");
+const THREAD_1 = ThreadId.make("thread:vector");
+const MSG_1 = MessageId.make("message:vector");
 const SHA_1 = "a".repeat(64) as Sha256Hex;
 const SHA_2 = "b".repeat(64) as Sha256Hex;
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-
-interface ThrowawayKey {
-  readonly publicKey: string;
-  readonly privateKey: string;
-  readonly fingerprint: string;
-}
-
-function utcDate(iso: string): Date {
-  return DateTime.toDateUtc(DateTime.makeUnsafe(iso));
-}
-
-async function generateThrowawayKey(
-  name: string,
-  email: string,
-  dateIso: string,
-): Promise<ThrowawayKey> {
-  const { privateKey, publicKey } = await openpgp.generateKey({
-    type: "ecc",
-    curve: "ed25519Legacy",
-    userIDs: [{ name, email }],
-    date: utcDate(dateIso),
-    format: "armored",
-  });
-  const parsed = await inspectPublicKey(publicKey);
-  if (parsed === null) throw new Error("Failed to parse generated key");
-  return { publicKey, privateKey, fingerprint: parsed.fingerprint };
-}
-
-async function signBytesWithOpenPgp(
-  bytes: Uint8Array,
-  privateKeyArmored: string,
-  dateIso: string,
-): Promise<string> {
-  const priv = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
-  const message = await openpgp.createMessage({ text: utf8Decoder.decode(bytes) });
-  return openpgp.sign({
-    message,
-    signingKeys: priv,
-    detached: true,
-    date: utcDate(dateIso),
-    config: { preferredHashAlgorithm: openpgp.enums.hash.sha512 },
-  });
-}
-
-async function signRosterEntry(
-  input: Omit<SignedRosterEntry, "armored" | "pinned">,
-  signerPrivateKey: string,
-  signDateIso: string = input.createdAt,
-): Promise<SignedRosterEntry> {
-  const bytes = buildRosterEntrySignedBytes(input);
-  const armored = await signBytesWithOpenPgp(bytes, signerPrivateKey, signDateIso);
-  return { ...input, pinned: false, armored };
-}
-
 function makeStatement(overrides: Partial<SignedStatement> = {}): SignedStatement {
   return {
     version: 1,

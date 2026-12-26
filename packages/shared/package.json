@@ -459,6 +459,7 @@
       "types": "./src/signedText.ts",
       "import": "./src/signedText.ts"
     },
+    "./signatureVerify.testkit": "./src/signatureVerify.testkit.ts",
     "./signatureVerify": {
       "types": "./src/signatureVerify.ts",
       "import": "./src/signatureVerify.ts"

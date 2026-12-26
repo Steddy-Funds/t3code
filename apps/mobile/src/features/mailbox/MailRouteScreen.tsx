@@ -1,9 +1,5 @@
-import {
-  isMailWaiting,
-  mailMachine,
-  mailQueue,
-  mailToOpenNext,
-} from "@t3tools/client-runtime/state/mailbox";
+import { mailMachine, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
+import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
@@ -45,6 +41,7 @@ import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
+import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
 import { changeMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
@@ -77,11 +74,8 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const environmentId =
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
-  const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
-  const summaryTitle =
-    mailbox.state === "ready"
-      ? mailbox.view.mails.find(({ id }) => id === mailId)?.title
-      : undefined;
+  const mails = mailbox.state === "ready" ? mailbox.view.mails : [];
+  const summaryTitle = mails.find(({ id }) => id === mailId)?.title;
 
   const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
     environmentId === null ? null : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
@@ -93,7 +87,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
         key={`${environmentId}:${mailId}`}
         environmentId={environmentId}
         mail={data}
-        queue={queue}
+        mails={mails}
         isRefreshing={isPending}
         returnToList={returnToList}
         refresh={refresh}
@@ -166,7 +160,7 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
 function MailPage(props: {
   readonly environmentId: EnvironmentId;
   readonly mail: MailDetail;
-  readonly queue: ReadonlyArray<MailSummary>;
+  readonly mails: ReadonlyArray<MailSummary>;
   readonly isRefreshing: boolean;
   readonly returnToList: (() => void) | undefined;
   readonly refresh: () => void;
@@ -190,7 +184,7 @@ function MailPage(props: {
   const [scrollBand, setScrollBand] = useState(0);
   const [layoutVersion, setLayoutVersion] = useState(0);
 
-  const { environmentId, mail, queue, isRefreshing, returnToList, refresh } = props;
+  const { environmentId, mail, mails, isRefreshing, returnToList, refresh } = props;
   if (pullRefreshing && !isRefreshing) setPullRefreshing(false);
   const mailRef = { environmentId, mailId: mail.id };
   const machine = mailMachine(mail.origin);
@@ -208,7 +202,7 @@ function MailPage(props: {
 
   const goOn = () => {
     if (!isStillShowing()) return;
-    const next = layout.usesSplitView ? mailToOpenNext(queue, mail) : null;
+    const next = layout.usesSplitView ? mailToOpenNextFrom(mails, mail) : null;
     if (next !== null) {
       selectDetail({
         name: "Mail",
@@ -231,6 +225,7 @@ function MailPage(props: {
       }
     },
   });
+  const delay = useMailDelayMenu(control, goOn);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
@@ -253,6 +248,7 @@ function MailPage(props: {
       <AppBar
         title={mail.title}
         onBackToList={returnToList}
+        menus={delay.menus}
         actions={[
           {
             accessibilityLabel: gt`Request details`,
@@ -261,6 +257,7 @@ function MailPage(props: {
           },
         ]}
       />
+      {delay.customSheet}
       <Inspector
         content={{
           active: "details",
@@ -333,6 +330,13 @@ function MailPage(props: {
                 className="w-full self-center"
                 style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
               >
+                {mail.status.state === "delayed" ? (
+                  <MailDelayedNotice
+                    mailRef={mailRef}
+                    title={mail.title}
+                    until={mail.status.until}
+                  />
+                ) : null}
                 {closed ? (
                   <View className="mb-4">
                     <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
@@ -369,7 +373,9 @@ function MailPage(props: {
                 style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
               >
                 <MailboxAwayNotice />
-                {layout.usesSplitView ? null : <MailUndoNotice />}
+                {layout.usesSplitView ? null : (
+                  <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
+                )}
               </View>
               <MailComposer
                 control={control}
@@ -458,7 +464,7 @@ function SenderAway(props: { readonly mail: MailDetail; readonly machine: string
   );
   const phase = connection?.phase;
   const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
-  if (!isAway || !isMailWaiting(mail)) return null;
+  if (!isAway || !isUsersTurn(mail)) return null;
 
   return (
     <QuietLine icon="wifi.slash">

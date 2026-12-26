@@ -27,11 +27,21 @@ export const UnclearSendSchema = Schema.Struct({
 });
 export type UnclearSend = typeof UnclearSendSchema.Type;
 
-export interface HeldMail extends MailRef {
-  readonly messageId: MailMessageId | null;
-  readonly reply: MailReply | null;
-  readonly undoUntil: number;
-}
+const DELAY_UNDO_MS = 10_000;
+
+export type UndoableMail = MailRef &
+  (
+    | { readonly kind: "reply"; readonly messageId: MailMessageId; readonly reply: MailReply }
+    | { readonly kind: "done" }
+    | { readonly kind: "delay"; readonly until: string }
+  );
+
+export type HeldMail = UndoableMail & { readonly undoUntil: number };
+
+export type MailDelayResult =
+  | { readonly state: "delayed" }
+  | { readonly state: "sending" }
+  | { readonly state: "refused"; readonly why: Marked };
 
 export type MailSendResult =
   | { readonly state: "sent" }
@@ -63,6 +73,7 @@ export interface MailSenderDeps {
     ref: MailRef,
     lastSeen: number,
   ) => Promise<MailCommandOutcome<MailHeldResult>>;
+  readonly postDelay: (ref: MailRef, until: string | null) => Promise<MailCommandOutcome<unknown>>;
   readonly postUndo: (
     ref: MailRef,
     messageId: MailMessageId | null,
@@ -77,7 +88,7 @@ export interface MailSenderDeps {
     state: { readonly sending: boolean; readonly deferDiskLoad: boolean },
   ) => void;
   readonly now?: () => number;
-  readonly schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly schedule?: (fn: () => void, ms: number) => void;
 }
 
 export const doneId = (mailId: MailId, lastSeen: number): string => `${mailId}@${lastSeen}`;
@@ -151,23 +162,25 @@ export function createMailSender(deps: MailSenderDeps) {
     };
   };
 
-  const letGo = (gone: Pick<HeldMail, "environmentId" | "mailId" | "messageId">) => {
-    heldList = heldList.filter(
-      (each) =>
-        each.environmentId !== gone.environmentId ||
-        each.mailId !== gone.mailId ||
-        each.messageId !== gone.messageId,
-    );
+  const release = (matches: (held: HeldMail) => boolean) => {
+    const remaining = heldList.filter((entry) => !matches(entry));
+    if (remaining.length === heldList.length) return;
+    heldList = remaining;
     notify(heldListeners);
   };
 
-  const hold = (mail: Omit<HeldMail, "undoUntil">, result: MailHeldResult) => {
-    const left = Date.parse(result.undoUntil) - Date.parse(result.now);
+  const clearDelay = (ref: MailRef) =>
+    release((held) => held.kind === "delay" && mailKey(held) === mailKey(ref));
+
+  const hold = (mail: UndoableMail, result: MailHeldResult | number) => {
+    clearDelay(mail);
+    const left =
+      typeof result === "number" ? result : Date.parse(result.undoUntil) - Date.parse(result.now);
     if (left <= 0) return;
     const held = { ...mail, undoUntil: now() + left };
     heldList = [...heldList, held];
     notify(heldListeners);
-    schedule(() => letGo(held), left);
+    schedule(() => release((entry) => entry === held), left);
   };
 
   const sendsHere = (id: string) => {
@@ -175,10 +188,10 @@ export function createMailSender(deps: MailSenderDeps) {
     notify(sentHereListeners);
   };
 
-  const oneAtATime = async (
+  const oneAtATime = async <T extends MailSendResult | MailDelayResult>(
     ref: MailRef,
-    send: () => Promise<MailSendResult>,
-  ): Promise<MailSendResult> => {
+    send: () => Promise<T>,
+  ): Promise<T | { readonly state: "sending" }> => {
     const key = mailKey(ref);
     if (sendingMailKeys.has(key)) return { state: "sending" };
     sendingMailKeys = new Set([...sendingMailKeys, key]);
@@ -211,7 +224,7 @@ export function createMailSender(deps: MailSenderDeps) {
     lastSeen: number,
     typed: MailReply,
   ): Promise<MailSendResult> =>
-    oneAtATime(ref, async () => {
+    oneAtATime<MailSendResult>(ref, async () => {
       const key = mailKey(ref);
       deps.onSendStateChange?.(ref, { sending: true, deferDiskLoad: true });
       try {
@@ -222,7 +235,7 @@ export function createMailSender(deps: MailSenderDeps) {
           deps.unclearSends.write(key, null);
           if (result.state !== "taken") return result;
           deps.clearSentDraft(ref, mail, typed);
-          hold({ ...ref, messageId: message.messageId, reply: typed }, result.held);
+          hold({ ...ref, kind: "reply", messageId: message.messageId, reply: typed }, result.held);
           return { state: "sent" };
         };
 
@@ -272,34 +285,58 @@ export function createMailSender(deps: MailSenderDeps) {
     });
 
   const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
-    oneAtATime(ref, async () => {
+    oneAtATime<MailSendResult>(ref, async () => {
       sendsHere(doneId(ref.mailId, lastSeen));
       const result = await deps.postDone(ref, lastSeen);
       if (result._tag === "Unknown") return { state: "unclear", what: "done" };
       if (result._tag === "Failure") return refusal(result.error);
-      hold({ ...ref, messageId: null, reply: null }, result.value);
+      hold({ ...ref, kind: "done" }, result.value);
       return { state: "sent" };
     });
 
-  const undoMail = async ({
-    environmentId,
-    mailId,
-    messageId,
-    reply,
-  }: Omit<HeldMail, "undoUntil">): Promise<Marked | null> => {
-    const result = await deps.postUndo({ environmentId, mailId }, messageId);
+  const delayMail = (ref: MailRef, until: string | null) =>
+    oneAtATime<MailDelayResult>(ref, async () => {
+      const result = await deps.postDelay(ref, until);
+      if (result._tag !== "Success") {
+        return {
+          state: "refused",
+          why: mailProblem(result._tag === "Failure" ? result.error : null),
+        };
+      }
+      if (until === null) clearDelay(ref);
+      else hold({ ...ref, kind: "delay", until }, DELAY_UNDO_MS);
+      return { state: "delayed" };
+    });
+
+  const undoMail = async (held: UndoableMail): Promise<Marked | null> => {
+    const { environmentId, mailId } = held;
+    const ref = { environmentId, mailId };
+    if (held.kind === "delay") {
+      if (!heldList.some((entry) => entry === held && now() < entry.undoUntil)) {
+        return mailProblem({ _tag: "MailUndoTooLateError" });
+      }
+      const result = await delayMail(ref, null);
+      if (result.state === "refused") return result.why;
+      return result.state === "delayed" ? null : mailProblem(null);
+    }
+    const messageId = held.kind === "reply" ? held.messageId : null;
+    const result = await deps.postUndo(ref, messageId);
     if (result._tag === "Unknown") return mailProblem(null);
     if (result._tag === "Failure") return mailProblem(result.error);
-    letGo({ environmentId, mailId, messageId });
-    if (messageId !== null && reply !== null) {
-      deps.putBackUndone({ environmentId, mailId }, { messageId, reply });
-    }
+    release(
+      (entry) =>
+        mailKey(entry) === mailKey(ref) &&
+        entry.kind === held.kind &&
+        (entry.kind !== "reply" || entry.messageId === messageId),
+    );
+    if (held.kind === "reply") deps.putBackUndone(ref, held);
     return null;
   };
 
   return {
     sendMailReply,
     finishMail,
+    delayMail,
     undoMail,
     subscribeHeld: subscribe(heldListeners),
     getHeldList: () => heldList,

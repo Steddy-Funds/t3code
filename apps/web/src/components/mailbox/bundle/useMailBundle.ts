@@ -353,7 +353,7 @@ export function useMailBundle(
         shownMessages: turn.messages,
         waitingCount: turn.waiting.length,
         seen: turn.seen,
-        openQuestions: turn.usersTurn ? turn.questions : [],
+        openQuestions: turn.answerableQuestions,
         draft: turn.reply,
         action,
         note: "",

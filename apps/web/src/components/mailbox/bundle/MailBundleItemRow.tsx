@@ -1,5 +1,6 @@
 import { mailMachine } from "@t3tools/client-runtime/state/mailbox";
 import {
+  canAnswerMailQuestion,
   isNoneOfThese,
   isPicked,
   isPolicyAgentQuestion,
@@ -98,7 +99,10 @@ export function MailBundleItemRow({
   const mailId = row.summary.id;
   const isExpanded = control.expandedMailIds.has(mailId);
   const isCommenting = control.commentingMailIds.has(mailId);
-  const disabled = !control.canReply || control.sending || !row.usersTurn;
+  const locked = !control.canReply || control.sending;
+  const disabled = locked || !row.usersTurn;
+  const isQuestionDisabled = (question: OpenMailQuestion) =>
+    locked || row.detail === null || !canAnswerMailQuestion(row.detail, question);
   const canComment = control.canReply && !control.sending;
   const canShowOriginal = row.detail?.written != null;
   const showingOriginal = showOriginal && canShowOriginal;
@@ -269,7 +273,7 @@ export function MailBundleItemRow({
                 <ToggleGroup
                   {...mailQuestionAnchor(inlineQuestion.id)}
                   aria-label={inlineQuestion.question}
-                  disabled={disabled}
+                  disabled={isQuestionDisabled(inlineQuestion)}
                   value={inlinePicked}
                   onValueChange={([value]) =>
                     control.setRowAnswer(
@@ -363,7 +367,7 @@ export function MailBundleItemRow({
                   : null
               }
               answer={row.draft.answers[question.id]}
-              disabled={disabled}
+              disabled={isQuestionDisabled(question)}
               setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
             />
           ))}
@@ -393,7 +397,7 @@ export function MailBundleItemRow({
               place={policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null}
               omitHeader={isPolicyAgentHeading(question.header, policyAgentLabel)}
               answer={row.draft.answers[question.id]}
-              disabled={disabled}
+              disabled={isQuestionDisabled(question)}
               setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
             />
           ))}

@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  answerableMailQuestions,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
   isMailReplyEmpty,
@@ -51,8 +54,9 @@ export function readMailTurn(
   const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
-  const reply = openMailReply(draft, usersTurn ? questions : []);
-  return { shownSeq, messages, seen, waiting, usersTurn, questions, reply };
+  const answerableQuestions = answerableMailQuestions(mail, questions);
+  const reply = openMailReply(draft, answerableQuestions);
+  return { shownSeq, messages, seen, waiting, usersTurn, questions, answerableQuestions, reply };
 }
 
 export function useAttachMailFiles() {
@@ -124,12 +128,8 @@ export function useMailReply(
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
   const awayReason = useMailboxAway()?.says ?? null;
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
-  const { shownSeq, messages, seen, waiting, usersTurn, questions, reply } = readMailTurn(
-    mail,
-    draft,
-    shownBefore,
-    isMailReplyEmpty(draft) && uploads.length === 0,
-  );
+  const { shownSeq, messages, seen, waiting, usersTurn, questions, answerableQuestions, reply } =
+    readMailTurn(mail, draft, shownBefore, isMailReplyEmpty(draft) && uploads.length === 0);
   if (shownSeq !== shownBefore) setShownSeq(shownSeq);
 
   const isEmpty = isMailReplyEmpty(reply);
@@ -161,7 +161,7 @@ export function useMailReply(
   const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
     const { action: _ignoredAction, ...latest } = openMailReply(
       readMailDraft(ref, mail),
-      usersTurn ? questions : [],
+      answerableQuestions,
     );
     const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
@@ -178,6 +178,7 @@ export function useMailReply(
     waiting,
     showWaiting,
     questions,
+    answerableQuestions,
     usersTurn,
     canReply,
     sending,

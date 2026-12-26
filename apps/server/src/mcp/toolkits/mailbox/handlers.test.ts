@@ -230,6 +230,39 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("both mail tools accept a panel and apply mail file permissions to its path", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { checkout, sent, replied, call } = yield* harness({
+        runtimeMode: "approval-required",
+      });
+      const panel = { title: "Schedule", height: 100, path: "pick.html" };
+      yield* fs.writeFileString(
+        `${checkout}/pick.html`,
+        "<!doctype html><button>Tomorrow</button>",
+      );
+      expect(yield* call("t3_mail_send", { ...decision, panel })).toMatchObject({
+        mail: { mailId },
+      });
+      expect(sent[0]?.draft.panel).toEqual({ ...panel, path: `${checkout}/pick.html` });
+      const reply = { action: "reply", mailId, body: "Try these dates." } as const;
+      const inline = { title: "Dates", height: 150, html: "<button>Today</button>" };
+      yield* call("t3_mail", { ...reply, panel: inline });
+      yield* call("t3_mail", { ...reply, panel: null });
+      yield* call("t3_mail", reply);
+      expect(replied.map(({ said }) => said.panel)).toEqual([inline, null, undefined]);
+      expect(
+        yield* call("t3_mail", { ...reply, panel: { ...panel, path: "linked.png" } }),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(replied).toHaveLength(3);
+      const sandbox = yield* harness({ sandboxFile: () => failure("denied") });
+      expect(yield* sandbox.call("t3_mail_send", { ...decision, panel })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(sandbox.sent).toHaveLength(0);
+    }),
+  );
+
   it.effect("a picture can name its phone version in a mail and in a reply", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -403,12 +436,15 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           reply: ({ said }) => carry(said.files),
         },
       });
+      const elsewhere = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* fs.symlink(elsewhere, `${stateDir}/mail-from-sandbox`);
       const mail = { ...decision, body: "Publish the post", files: [{ path: "today.png" }] };
       yield* call("t3_mail_send", mail);
       yield* call("t3_mail_send", mail);
       yield* call("t3_mail", { action: "reply", mailId, body: "Done", files: mail.files });
       expect(carried.map(({ text }) => text)).toEqual(Array(3).fill("the sandbox's"));
       expect(new Set(carried.map(({ path }) => path)).size).toBe(1);
+      expect(carried[0]?.path.startsWith(elsewhere)).toBe(true);
       expect(yield* fs.readDirectory(`${stateDir}/mail-from-sandbox`)).toEqual([]);
 
       for (const [refused, reason] of [

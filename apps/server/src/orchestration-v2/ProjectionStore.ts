@@ -9656,6 +9656,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ),
             ),
         );
+        // A guest's waiting files are pending uploads that no message row holds yet.
         const guestFiles = yield* sql<{ id: string }>`
           SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
           FROM orchestration_v2_projection_threads AS thread,

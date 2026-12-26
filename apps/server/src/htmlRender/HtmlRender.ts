@@ -525,6 +525,45 @@ const MEASURE_FRAGMENT = htmlRenderThemeFragment(
 export const isHtmlFile = (path: string) => HTML_FILE_EXTENSION.test(path);
 export const isHtmlDocument = (html: string) => HTML_DOCUMENT_START.test(html);
 
+export const readAuthorizedPage = Effect.fn("HtmlRender.readAuthorizedPage")(function* (
+  realPath: string,
+  filePath = realPath,
+) {
+  const unreadable = new HtmlRenderFileError({ path: filePath });
+  // Open without following links and recheck the path, so a link or FIFO swapped in is refused.
+  const html = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const file = yield* openMediaFile(realPath).pipe(
+        Effect.mapError((cause) => new HtmlRenderFileError({ path: filePath, cause })),
+      );
+      // Unlike client reads, the caller may be sandboxed: a second hard link could give any
+      // file an .html name.
+      if (file === null || file.info.nlink !== 1n) return yield* unreadable;
+      if (file.info.size > BigInt(MAX_PAGE_BYTES)) {
+        return yield* new HtmlRenderFileTooLargeError({
+          path: filePath,
+          sizeBytes: Number(file.info.size),
+        });
+      }
+      // One read may return fewer bytes, so fill up to the checked size; growth past it is ignored.
+      return yield* Effect.tryPromise({
+        try: async () => {
+          const buffer = Buffer.alloc(Number(file.info.size));
+          let filled = 0;
+          while (filled < buffer.length) {
+            const { bytesRead } = await file.handle.read(buffer, filled, buffer.length - filled);
+            if (bytesRead === 0) break;
+            filled += bytesRead;
+          }
+          return buffer.toString("utf8", 0, filled);
+        },
+        catch: (cause) => new HtmlRenderFileError({ path: filePath, cause }),
+      });
+    }),
+  );
+  return isHtmlDocument(html) ? html : yield* unreadable;
+});
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -625,38 +664,7 @@ const make = Effect.gen(function* () {
     if (!isHtmlFile(realPath) || (yield* isServerInternalPath(realPath))) {
       return yield* unreadable;
     }
-    // Open without following links and recheck the path, so a link or FIFO swapped in is refused.
-    const html = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const file = yield* openMediaFile(realPath).pipe(
-          Effect.mapError((cause) => new HtmlRenderFileError({ path: filePath, cause })),
-        );
-        // Unlike client reads, the caller may be sandboxed: a second hard link could give any
-        // file an .html name.
-        if (file === null || file.info.nlink !== 1n) return yield* unreadable;
-        if (file.info.size > BigInt(MAX_PAGE_BYTES)) {
-          return yield* new HtmlRenderFileTooLargeError({
-            path: filePath,
-            sizeBytes: Number(file.info.size),
-          });
-        }
-        // One read may return fewer bytes, so fill up to the checked size; growth past it is ignored.
-        return yield* Effect.tryPromise({
-          try: async () => {
-            const buffer = Buffer.alloc(Number(file.info.size));
-            let filled = 0;
-            while (filled < buffer.length) {
-              const { bytesRead } = await file.handle.read(buffer, filled, buffer.length - filled);
-              if (bytesRead === 0) break;
-              filled += bytesRead;
-            }
-            return buffer.toString("utf8", 0, filled);
-          },
-          catch: (cause) => new HtmlRenderFileError({ path: filePath, cause }),
-        });
-      }),
-    );
-    return isHtmlDocument(html) ? html : yield* unreadable;
+    return yield* readAuthorizedPage(realPath, filePath);
   });
 
   const readSource = (input: HtmlRenderSource) =>
@@ -689,6 +697,7 @@ const make = Effect.gen(function* () {
     const recordInTimeline = input.recordInTimeline !== false;
     const source = yield* readSource(input);
     const html = yield* prepare(source, input.localImages);
+    // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
       attachmentId === null
@@ -730,6 +739,7 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.as(reference));
       }),
+      // An interrupted publish must leave neither an attachment nor a recoverable reference.
       Effect.onError(() =>
         Effect.all(
           [

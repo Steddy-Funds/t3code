@@ -136,6 +136,66 @@ describe("mail over a link", () => {
       ),
   );
 
+  it.effect(
+    "carries a panel in its own message, keeps it until replaced and clears it on null",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { outbox, until } = yield* laptop.start;
+          const panel = { title: "Pick a colour", height: 140, html: "<button>Blue</button>" };
+          const files = [{ path: yield* laptop.file("page.html", "notes") }];
+          const { id } = yield* outbox.send({
+            caller: agent,
+            draft: { ...picksAColour, files, panel },
+          });
+          const read = outbox.read({ caller: agent, mailId: id });
+          const detail = desk.mailbox.get({ mailId: id });
+          yield* until(read, isState("open"));
+          const first = yield* detail;
+          const offered = {
+            title: panel.title,
+            height: 140,
+            seq: 1,
+            page: { file: "page-2.html" },
+          };
+          assert.deepStrictEqual(first.panel, offered);
+          assert.strictEqual(first.fileCount, 1);
+          const message = first.messages[0];
+          assert.isTrue(message.by === "agent");
+          if (message.by !== "agent") return;
+          assert.deepStrictEqual(
+            message.files.map(({ name }) => name),
+            ["page.html", "page-2.html"],
+          );
+          assert.deepStrictEqual(message.files[1]?.page, { title: panel.title, height: 140 });
+          yield* outbox.reply({ caller: agent, mailId: id, said: { body: "For the front door." } });
+          yield* until(read, isState("open"));
+          assert.deepStrictEqual((yield* detail).panel, offered);
+          const path = yield* laptop.file("new.html", "<!doctype html><button>Red</button>");
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "Or red?", files, panel: { path, title: "Red", height: 999 } },
+          });
+          yield* until(read, isState("open"));
+          assert.deepStrictEqual((yield* detail).panel, {
+            ...offered,
+            seq: 3,
+            title: "Red",
+            height: 384,
+          });
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "No need to pick.", panel: null },
+          });
+          yield* until(read, isState("open"));
+          assert.isNull((yield* detail).panel);
+        }),
+      ),
+  );
+
   it.effect("carries every message both ways, once and in order", () =>
     onTwoMachines(
       Effect.gen(function* () {

@@ -15,6 +15,7 @@ import * as Record from "effect/Record";
 import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ServerConfig from "../../../config.ts";
+import { isHtmlFile } from "../../../htmlRender/HtmlRender.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -195,10 +196,10 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, files }: SaidParameters,
+    { questions, combined, actions, panel, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
-    const checkout = files === undefined ? null : yield* checkoutOf(caller);
+    const checkout = files || (panel && "path" in panel) ? yield* checkoutOf(caller) : null;
     const here = (path: string) =>
       sandbox === undefined
         ? mailFilePath({
@@ -213,7 +214,13 @@ const make = Effect.gen(function* () {
         ...given({ name: name ?? file.name, caption, group, mobile }),
       })),
     );
-    return given({ questions, combined, actions, files: files && attached });
+    const parts = given({ questions, combined, actions, files: files && attached });
+    if (!panel || "html" in panel) return { ...parts, ...given({ panel }) };
+    const file = yield* here(panel.path);
+    if (!isHtmlFile(sandbox === undefined ? file.path : panel.path)) {
+      return yield* invalid("Pass a .html file for the panel, or pass its HTML.");
+    }
+    return { ...parts, panel: { ...panel, path: file.path } };
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {

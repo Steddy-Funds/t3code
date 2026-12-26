@@ -69,6 +69,10 @@ const body = draftFields.body.annotate({
 });
 
 const saidParameters = {
+  panel: Schema.optional(draftFields.panel.schema).annotate({
+    description:
+      "Self-contained HTML above this mail's reply. On click window.t3Fill(text) fills words, never sends. Omit to keep, null to clear.",
+  }),
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
     description: "One click for several questions, such as `Yes to all`: labels by question id.",

@@ -12192,23 +12192,13 @@
   "b38afbf590682e5b": "Listo",
   "2e32bfb2980fd31a": [
     "Se eliminaron ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " comentario"],
-        "other": [["count"], " comentarios"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " comentario"], "other": [["count"], " comentarios"] }]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      {
-        "one": [["count"], " comentario listo"],
-        "other": [["count"], " comentarios listos"]
-      }
+      { "one": [["count"], " comentario listo"], "other": [["count"], " comentarios listos"] }
     ]
   ],
   "98c9aae15b00c229": "Borrar",
@@ -13691,24 +13681,10 @@
   "bd1803359fc85c16": "No se pudo abrir el adjunto.",
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "021fef50c7e57fbe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " imagen"],
-        "other": [["count"], " imágenes"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " imagen"], "other": [["count"], " imágenes"] }]
   ],
   "7c8917d2c83215d7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " grupo"],
-        "other": [["count"], " grupos"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
   ],
   "edc466b402d35029": "No llegó",
   "8ff27aa69c646f8b": "No se pudo cargar",
@@ -13913,19 +13889,16 @@
   "17b875b68b15c9d7": "Desplazarse al final",
   "0670e7f30dbecd48": "Esperando la aprobación del dispositivo",
   "54749e4dbf685fcb": "Reconectando…",
+  "1a6423e234391909": "Aplazados",
+  "ce2b1e3e445deb0a": "Respondido",
+  "f0f2be53efb78c33": "No se pudo cargar el correo respondido.",
+  "977cc1572f104fa1": "Todavía no hay correo respondido.",
   "eea200a1bede92b3": [["count"], " en espera"],
   "75231e5de78863d0": [["count"], " de ", ["agent"]],
   "dc39128e395b598d": "Correo que te espera",
   "e258bd4d3514b68d": "Redactando…",
   "877ca58843c48db2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " captura"],
-        "other": [["count"], " capturas"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
   ],
   "94df02aeba320b1d": [["count"], " preguntas"],
   "3e6762f90d586d60": "Cargando correo",

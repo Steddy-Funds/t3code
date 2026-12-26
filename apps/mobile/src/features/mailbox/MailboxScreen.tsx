@@ -1,16 +1,22 @@
-import { useAtomRefresh } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
+  isMailDelayed,
   mailAgentName,
   mailCrowd,
+  mailDelayed,
+  mailDelayedCount,
   mailQueue,
   mailRowTime,
   mailTag,
+  mergeClosedMailPages,
+  type MailIcons,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { use, useState } from "react";
+import { use, useMemo, useState } from "react";
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -22,6 +28,8 @@ import { usePaneRole } from "../../components/ui/Pane";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { environmentCatalog } from "../../connection/catalog";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { useHardwareBack } from "../../lib/backHandler";
 import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/time";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -38,9 +46,12 @@ import {
   useMailboxState,
   useStuckMail,
 } from "./mailboxState";
+import { BringBackMail, mailReturnTime } from "./MailDelay";
 import { MailIcon } from "./MailIcon";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { StuckMailNotice } from "./StuckMailNotice";
+
+type MailList = "waiting" | "delayed" | "answered";
 
 export function MailboxScreen(props: {
   readonly sidebar?: boolean;
@@ -53,18 +64,31 @@ export function MailboxScreen(props: {
   const selectedKey = props.selectedMailKey ?? primaryColumn?.selectedMailKey ?? null;
   const mailbox = useMailboxState();
   const stuck = useStuckMail();
+  const [list, setList] = useState<MailList>("waiting");
+  const delayedCount = mailbox.state === "ready" ? mailDelayedCount(mailbox.view.mails) : 0;
+  if (list === "delayed" && mailbox.state === "ready" && delayedCount === 0) setList("waiting");
+  useHardwareBack(list !== "waiting" && mailbox.state === "ready", () => {
+    setList("waiting");
+    return true;
+  });
   const workspace = useWorkspaceTabControls();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
-  const bottomPadding = Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 16;
+  const [noticeHeight, setNoticeHeight] = useState(0);
+  const noticeBottom = Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 8;
   const [refreshing, setRefreshing] = useState(false);
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
 
   const handleRefresh = () => {
     setRefreshing(true);
+    if (list === "answered" && mailbox.state === "ready") {
+      appAtomRegistry.refresh(
+        mailboxEnvironment.closed({ environmentId: mailbox.environmentId, input: {} }),
+      );
+    }
     const run =
       mailbox.state === "ready"
         ? Promise.resolve(
@@ -81,6 +105,7 @@ export function MailboxScreen(props: {
   return (
     <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
       <ScrollComponent
+        key={list}
         alwaysBounceVertical
         showsVerticalScrollIndicator={Platform.OS !== "android"}
         contentInsetAdjustmentBehavior="never"
@@ -89,7 +114,7 @@ export function MailboxScreen(props: {
           flexGrow: 1,
           paddingTop: Platform.OS === "ios" ? 12 : 12,
           paddingHorizontal: sidebar ? 12 : 16,
-          paddingBottom: bottomPadding,
+          paddingBottom: noticeBottom + noticeHeight + 8,
           gap: 12,
         }}
         refreshControl={
@@ -110,7 +135,10 @@ export function MailboxScreen(props: {
         {mailbox.state === "loading" ? (
           <LoadingRows />
         ) : mailbox.state === "ready" ? (
-          <MailQueueContent
+          <MailboxList
+            list={list}
+            delayedCount={delayedCount}
+            onChange={setList}
             environmentId={mailbox.environmentId}
             view={mailbox.view}
             sidebar={sidebar}
@@ -120,7 +148,14 @@ export function MailboxScreen(props: {
           <MailboxAway mailbox={mailbox} />
         )}
       </ScrollComponent>
-      <MailUndoNotice bottom={Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 8} />
+      <View
+        pointerEvents="box-none"
+        className="absolute inset-x-4 z-50"
+        style={{ bottom: noticeBottom }}
+        onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
+      >
+        <MailUndoNotice openMailKey={selectedKey} />
+      </View>
       {mailbox.state === "ready" && mailbox.reconnecting ? (
         <View
           accessibilityLiveRegion="polite"
@@ -140,14 +175,163 @@ export function MailboxScreen(props: {
   );
 }
 
-function MailQueueContent(props: {
+interface MailListProps {
   readonly environmentId: EnvironmentId;
   readonly view: MailboxView;
   readonly sidebar: boolean;
   readonly selectedKey: string | null;
+}
+
+function MailboxList({
+  list,
+  onChange,
+  delayedCount,
+  ...props
+}: MailListProps & {
+  readonly list: MailList;
+  readonly onChange: (list: MailList) => void;
+  readonly delayedCount: number;
 }) {
   const gt = useGT();
-  const selectDetail = useSelectWorkspaceDetail();
+  const delayed = gt({ context: "list of delayed mails" })`Delayed`;
+  const answered = gt({ context: "list of closed mails" })`Answered`;
+  if (list === "waiting") {
+    return (
+      <>
+        <MailQueueContent {...props} />
+        <View>
+          {delayedCount > 0 ? (
+            <MailListLink
+              label={delayed}
+              count={delayedCount}
+              onPress={() => onChange("delayed")}
+            />
+          ) : null}
+          <MailListLink label={answered} onPress={() => onChange("answered")} />
+        </View>
+      </>
+    );
+  }
+  return (
+    <>
+      <View className="flex-row items-center justify-between gap-2">
+        <Button
+          icon="chevron.left"
+          label={gt({ context: "mailbox" })`Mail`}
+          tone="text"
+          size="compact"
+          onPress={() => onChange("waiting")}
+        />
+        <Text
+          accessibilityRole="header"
+          textRole="body"
+          className="shrink font-t3-semibold text-foreground"
+          numberOfLines={1}
+        >
+          {list === "delayed" ? delayed : answered}
+        </Text>
+      </View>
+      {list === "delayed" ? (
+        <MailRows {...props} label={delayed} mails={mailDelayed(props.view.mails)} />
+      ) : (
+        <AnsweredMail
+          key={`${props.environmentId}:${props.view.closedRevision}`}
+          {...props}
+          label={answered}
+        />
+      )}
+    </>
+  );
+}
+
+function MailListLink(props: {
+  readonly label: string;
+  readonly count?: number;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={props.onPress}
+      className="min-h-12 flex-row items-center gap-2 rounded-xl px-3 active:bg-subtle/70"
+    >
+      <Text
+        textRole="footnote"
+        numberOfLines={1}
+        className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+      >
+        {props.label}
+      </Text>
+      {props.count !== undefined ? (
+        <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+          {props.count}
+        </Text>
+      ) : null}
+      <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+    </Pressable>
+  );
+}
+
+function AnsweredMail(props: MailListProps & { readonly label: string }) {
+  const gt = useGT();
+  const { environmentId, view } = props;
+  const [cursors, setCursors] = useState<ReadonlyArray<string | null>>([null]);
+  const queries = useMemo(
+    () =>
+      cursors.map((cursor) =>
+        mailboxEnvironment.closed({
+          environmentId,
+          input: cursor === null ? {} : { cursor },
+        }),
+      ),
+    [environmentId, cursors],
+  );
+  const results = useAtomValue(
+    useMemo(() => Atom.make((get) => queries.map((query) => get(query))), [queries]),
+  );
+  const pages = results.flatMap((result) => AsyncResult.getOrElse(result, () => null) ?? []);
+  const { mails, icons, nextCursor } = mergeClosedMailPages(pages);
+  const live = new Set(view.mails.map(({ id }) => id));
+  const closed = mails.filter(({ id }) => !live.has(id));
+  const failed =
+    queries[results.findIndex((result) => AsyncResult.isFailure(result) && !result.waiting)];
+  const loading = pages.length < queries.length || results.some((result) => result.waiting);
+  return (
+    <>
+      {closed.length > 0 ? <MailRows {...props} mails={closed} icons={icons} /> : null}
+      {failed ? (
+        <View accessibilityLiveRegion="polite" className="items-center gap-2 py-4">
+          <Text
+            textRole="footnote"
+            className="text-danger-foreground"
+          >{gt`Answered mail couldn't be loaded.`}</Text>
+          <Button
+            label={gt`Retry`}
+            size="compact"
+            onPress={() => appAtomRegistry.refresh(failed)}
+          />
+        </View>
+      ) : loading ? (
+        <LoadingRows />
+      ) : nextCursor !== null && !cursors.includes(nextCursor) ? (
+        <Button
+          label={gt`Show more`}
+          tone="text"
+          size="compact"
+          onPress={() => setCursors([...cursors, nextCursor])}
+        />
+      ) : closed.length === 0 ? (
+        <Text
+          textRole="footnote"
+          className="px-3 text-foreground-muted"
+        >{gt`No answered mail yet.`}</Text>
+      ) : null}
+    </>
+  );
+}
+
+function MailQueueContent(props: MailListProps) {
+  const gt = useGT();
   const mails = mailQueue(props.view.mails);
   const crowd = mailCrowd(mails);
 
@@ -198,47 +382,73 @@ function MailQueueContent(props: {
           </Text>
         </View>
       ) : null}
-      <View
-        accessibilityRole="list"
-        accessibilityLabel={gt`Mail waiting for you`}
-        className={
-          props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
-        }
-      >
-        {mails.map((mail, index) => {
-          const mailKey = `${props.environmentId}:${mail.id}`;
-          const isOpen = props.selectedKey === mailKey;
-          const icon = mail.iconId === undefined ? null : props.view.icons[mail.iconId];
-          return (
-            <View
-              key={mail.id}
-              style={
-                !props.sidebar && index > 0
-                  ? { borderTopWidth: StyleSheet.hairlineWidth }
-                  : undefined
-              }
-              className={!props.sidebar && index > 0 ? "border-border" : undefined}
-            >
-              <MailQueueRow
-                mail={mail}
-                icon={icon}
-                isOpen={isOpen}
-                sidebar={props.sidebar}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  selectDetail({
-                    name: "Mail",
-                    params: {
-                      environmentId: String(props.environmentId),
-                      mailId: String(mail.id),
-                    },
-                  });
-                }}
-              />
-            </View>
-          );
-        })}
-      </View>
+      <MailRows {...props} label={gt`Mail waiting for you`} mails={mails} />
+    </View>
+  );
+}
+
+function MailRows(
+  props: MailListProps & {
+    readonly label: string;
+    readonly mails: ReadonlyArray<MailSummary>;
+    readonly icons?: MailIcons;
+  },
+) {
+  const selectDetail = useSelectWorkspaceDetail();
+  const locale = useFormattingLocale();
+  return (
+    <View
+      accessibilityRole="list"
+      accessibilityLabel={props.label}
+      className={
+        props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
+      }
+    >
+      {props.mails.map((mail, index) => {
+        const mailKey = `${props.environmentId}:${mail.id}`;
+        const isOpen = props.selectedKey === mailKey;
+        const icon =
+          mail.iconId === undefined
+            ? null
+            : (props.icons?.[mail.iconId] ?? props.view.icons[mail.iconId]);
+        return (
+          <View
+            key={mail.id}
+            style={
+              !props.sidebar && index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined
+            }
+            className={!props.sidebar && index > 0 ? "border-border" : undefined}
+          >
+            <MailQueueRow
+              mail={mail}
+              icon={icon}
+              isOpen={isOpen}
+              sidebar={props.sidebar}
+              onPress={() => {
+                Keyboard.dismiss();
+                selectDetail({
+                  name: "Mail",
+                  params: {
+                    environmentId: String(props.environmentId),
+                    mailId: String(mail.id),
+                  },
+                });
+              }}
+            />
+            {isMailDelayed(mail) ? (
+              <View className="flex-row flex-wrap items-center justify-between gap-2 px-3 pb-2">
+                <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+                  {mailReturnTime(mailRowTime(mail), locale)}
+                </Text>
+                <BringBackMail
+                  mailRef={{ environmentId: props.environmentId, mailId: mail.id }}
+                  title={mail.title}
+                />
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -256,7 +466,11 @@ function MailQueueRow(props: {
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
   const agent = mailAgentName(mail.origin);
   const tagLabel = useMailTagLabel(mail);
-  const ageLabel = beingWritten ? gt`Writing…` : relativeTime(mailRowTime(mail), undefined, m);
+  const ageLabel = isMailDelayed(mail)
+    ? null
+    : beingWritten
+      ? gt`Writing…`
+      : relativeTime(mailRowTime(mail), undefined, m);
   const accessibilityLabel = [mail.title, agent, tagLabel, ageLabel].filter(Boolean).join(", ");
 
   return (
@@ -290,13 +504,15 @@ function MailQueueRow(props: {
           >
             {mail.title}
           </Text>
-          <Text
-            textRole="caption"
-            numberOfLines={1}
-            className="shrink-0 tabular-nums text-foreground-muted"
-          >
-            {beingWritten ? <T>Writing…</T> : <RelativeTime timestamp={mailRowTime(mail)} />}
-          </Text>
+          {ageLabel === null ? null : (
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="shrink-0 tabular-nums text-foreground-muted"
+            >
+              {beingWritten ? <T>Writing…</T> : <RelativeTime timestamp={mailRowTime(mail)} />}
+            </Text>
+          )}
         </View>
         <View className="flex-row items-center gap-2">
           <Text

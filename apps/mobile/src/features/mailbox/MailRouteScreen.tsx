@@ -313,7 +313,7 @@ function MailPage(props: {
             >
               {layout.usesSplitView ? null : (
                 <View className="px-4 pb-1">
-                  <MailUndoNotice />
+                  <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
                 </View>
               )}
               <MailComposer

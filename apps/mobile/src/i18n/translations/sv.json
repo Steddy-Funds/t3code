@@ -12086,23 +12086,13 @@
   "b38afbf590682e5b": "Klar",
   "2e32bfb2980fd31a": [
     "Tog bort ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " kommentar"],
-        "other": [["count"], " kommentarer"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " kommentar"], "other": [["count"], " kommentarer"] }]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      {
-        "one": [["count"], " kommentar klar"],
-        "other": [["count"], " kommentarer klara"]
-      }
+      { "one": [["count"], " kommentar klar"], "other": [["count"], " kommentarer klara"] }
     ]
   ],
   "98c9aae15b00c229": "Rensa",
@@ -13563,24 +13553,10 @@
   "bd1803359fc85c16": "Bilagan kunde inte öppnas.",
   "61a3d1ef248832b0": ["Ladda ned ", ["name"]],
   "021fef50c7e57fbe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " bild"],
-        "other": [["count"], " bilder"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " bild"], "other": [["count"], " bilder"] }]
   ],
   "7c8917d2c83215d7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " grupp"],
-        "other": [["count"], " grupper"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " grupp"], "other": [["count"], " grupper"] }]
   ],
   "edc466b402d35029": "Kom inte fram",
   "8ff27aa69c646f8b": "Kunde inte läsas in",
@@ -13781,19 +13757,16 @@
   "17b875b68b15c9d7": "Rulla till slutet",
   "0670e7f30dbecd48": "Väntar på godkännande av enheten",
   "54749e4dbf685fcb": "Återansluter…",
+  "1a6423e234391909": "Uppskjutna",
+  "ce2b1e3e445deb0a": "Besvarade",
+  "f0f2be53efb78c33": "Besvarad post kunde inte läsas in.",
+  "977cc1572f104fa1": "Ingen besvarad post ännu.",
   "eea200a1bede92b3": [["count"], " väntar"],
   "75231e5de78863d0": [["count"], " från ", ["agent"]],
   "dc39128e395b598d": "Post som väntar på dig",
   "e258bd4d3514b68d": "Skrivs…",
   "877ca58843c48db2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " skärmbild"],
-        "other": [["count"], " skärmbilder"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " skärmbild"], "other": [["count"], " skärmbilder"] }]
   ],
   "94df02aeba320b1d": [["count"], " frågor"],
   "3e6762f90d586d60": "Läser in post",
@@ -14311,10 +14284,7 @@
     [
       "count",
       "plural",
-      {
-        "one": ["Post, ", ["count"], " väntar"],
-        "other": ["Post, ", ["count"], " väntar"]
-      }
+      { "one": ["Post, ", ["count"], " väntar"], "other": ["Post, ", ["count"], " väntar"] }
     ]
   ],
   "ae2a38475f21d31b": "Alla avsnitt är dolda",

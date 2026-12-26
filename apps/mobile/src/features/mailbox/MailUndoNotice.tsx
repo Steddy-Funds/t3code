@@ -1,6 +1,5 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -34,12 +33,14 @@ export function useUndoMail() {
   return { undoing, undo };
 }
 
-export function MailUndoNotice(props: { readonly bottom?: number }) {
+export function MailUndoNotice(props: { readonly openMailKey: string | null }) {
   const gt = useGT();
   const locale = useFormattingLocale();
   const held = useNewestHeldMail();
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
+  if (held.kind === "delay" && props.openMailKey === `${held.environmentId}:${held.mailId}`)
+    return null;
   const label = held.kind === "reply" ? held.reply.action?.label : undefined;
   const message =
     held.kind === "delay"
@@ -49,7 +50,7 @@ export function MailUndoNotice(props: { readonly bottom?: number }) {
         : label === undefined
           ? gt({ context: "the reply went" })`Sent`
           : gt`Sent "${{ label }}"`;
-  const toast = (
+  return (
     <Toast
       message={message}
       singleLine={held.kind !== "delay"}
@@ -66,15 +67,5 @@ export function MailUndoNotice(props: { readonly bottom?: number }) {
         onPress: () => void undo(held),
       }}
     />
-  );
-  if (props.bottom === undefined) return toast;
-  return (
-    <View
-      pointerEvents="box-none"
-      className="absolute inset-x-4 z-50"
-      style={{ bottom: props.bottom }}
-    >
-      {toast}
-    </View>
   );
 }

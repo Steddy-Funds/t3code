@@ -11965,23 +11965,13 @@
   "b38afbf590682e5b": "Done",
   "2e32bfb2980fd31a": [
     "Removed ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " comment"],
-        "other": [["count"], " comments"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " comment"], "other": [["count"], " comments"] }]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      {
-        "one": [["count"], " comment ready"],
-        "other": [["count"], " comments ready"]
-      }
+      { "one": [["count"], " comment ready"], "other": [["count"], " comments ready"] }
     ]
   ],
   "98c9aae15b00c229": "Clear",
@@ -13450,24 +13440,10 @@
   "bd1803359fc85c16": "The attachment could not be opened.",
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "021fef50c7e57fbe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " picture"],
-        "other": [["count"], " pictures"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " picture"], "other": [["count"], " pictures"] }]
   ],
   "7c8917d2c83215d7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " group"],
-        "other": [["count"], " groups"]
-      }
-    ]
+    ["count", "plural", { "one": [["count"], " group"], "other": [["count"], " groups"] }]
   ],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
@@ -13666,20 +13642,15 @@
   "17b875b68b15c9d7": "Scroll to end",
   "0670e7f30dbecd48": "Awaiting device approval",
   "54749e4dbf685fcb": "Reconnecting…",
+  "1a6423e234391909": "Delayed",
+  "ce2b1e3e445deb0a": "Answered",
+  "f0f2be53efb78c33": "Answered mail couldn't be loaded.",
+  "977cc1572f104fa1": "No answered mail yet.",
   "eea200a1bede92b3": [["count"], " waiting"],
   "75231e5de78863d0": [["count"], " from ", ["agent"]],
   "dc39128e395b598d": "Mail waiting for you",
   "e258bd4d3514b68d": "Writing…",
-  "877ca58843c48db2": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "1 shot",
-        "other": [["count"], " shots"]
-      }
-    ]
-  ],
+  "877ca58843c48db2": [["count", "plural", { "=1": "1 shot", "other": [["count"], " shots"] }]],
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
@@ -14196,10 +14167,7 @@
     [
       "count",
       "plural",
-      {
-        "one": ["Mail, ", ["count"], " waiting"],
-        "other": ["Mail, ", ["count"], " waiting"]
-      }
+      { "one": ["Mail, ", ["count"], " waiting"], "other": ["Mail, ", ["count"], " waiting"] }
     ]
   ],
   "ae2a38475f21d31b": "All sections are hidden",

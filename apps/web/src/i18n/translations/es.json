@@ -13334,11 +13334,15 @@
   "e3ab2e2511c53475": "Enviando",
   "fa0a5b9eecf63d72": "Aún se están subiendo archivos",
   "f31917b6fa995267": "Enviar",
+  "a0d2096ba137d22e": "Agente de políticas",
   "cd510d9826cff631": "Pregunta",
   "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
   "ae71490018d87d78": "Fue al nuevo lugar del hilo",
   "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
   "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
+  "78c914f97bf4e27a": "Esperando al hilo de políticas",
+  "c82ef99a8f6971aa": "Tu respuesta al agente de políticas fue al nuevo lugar de su hilo",
+  "ab95500267090c4c": "Tu respuesta al agente de políticas no le llegó a nadie: se eliminó su hilo",
   "b54f1f020eab0cbe": "Detalles de la solicitud",
   "7f8c6929439f7ed5": "Externo",
   "98c079c44da88468": ["se llama a sí mismo ", ["name"]],
@@ -13380,6 +13384,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Va a tu hilo de políticas, no a ", ["agent"]],
   "d81bca7296f8b278": "Ninguna de estas",
   "b5f87080ee35357e": ["Selecciona al menos ", ["count"]],
   "65ad422d24f5314e": "Selecciona todas las que correspondan",
@@ -28513,5 +28518,15 @@
   "dd02fa6f15d1ff8c": "Filtrado por",
   "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
   "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",
-  "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas"
+  "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas",
+  "57290c1c3d7b91ee": "correo buzón push notificaciones iphone pantalla de inicio alerta",
+  "8e3e28d6ce0e1d95": ["Nota del agente: «", ["reason"], "»"],
+  "4d8d489c65a0bca6": [
+    "Tu respuesta al agente de políticas espera: el enlace con ",
+    ["machine"],
+    " la rechazó"
+  ],
+  "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
+  "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta"
 }

@@ -13103,11 +13103,15 @@
   "e3ab2e2511c53475": "Sending",
   "fa0a5b9eecf63d72": "Files are still uploading",
   "f31917b6fa995267": "Send",
+  "a0d2096ba137d22e": "Policy agent",
   "cd510d9826cff631": "Question",
   "cd3b0a50129211f8": ["Goes to ", ["machine"], " when it's back"],
   "ae71490018d87d78": "Went to the thread's new place",
   "b71e29e3014e6d88": "This reached nobody: its thread was deleted",
   "0635f8341438f70c": ["Waits here until ", ["agent"], " looks"],
+  "78c914f97bf4e27a": "Waiting for the policy thread",
+  "c82ef99a8f6971aa": "Your answer to the policy agent went to its thread's new place",
+  "ab95500267090c4c": "Your answer to the policy agent reached nobody: its thread was deleted",
   "b54f1f020eab0cbe": "Request details",
   "7f8c6929439f7ed5": "External",
   "98c079c44da88468": ["calls itself ", ["name"]],
@@ -13149,6 +13153,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Goes to your policy thread, not ", ["agent"]],
   "d81bca7296f8b278": "None of these",
   "b5f87080ee35357e": ["Select at least ", ["count"]],
   "65ad422d24f5314e": "Select all that apply",
@@ -28015,5 +28020,15 @@
   "dd02fa6f15d1ff8c": "Screened by",
   "c7ef6e2f465cc849": "Checks new mail against your rules before it reaches you.",
   "5aab6ca9e6fb8c2e": "Could not change who screens mail",
-  "fac64c9c5fd171df": "mail mailbox policy agent screener thread rules"
+  "fac64c9c5fd171df": "mail mailbox policy agent screener thread rules",
+  "57290c1c3d7b91ee": "mail mailbox push notifications iphone home screen alert",
+  "8e3e28d6ce0e1d95": ["Agent's note: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Your answer to the policy agent waits: the link to ",
+    ["machine"],
+    " refused it"
+  ],
+  "240310f26ae3b334": "Your answer to the policy agent waits: another machine's link refused it",
+  "13ff0625bd8c7b27": ["Waiting: the link to ", ["machine"], " refused this answer"],
+  "431f1273698d7f82": "Waiting: another machine's link refused this answer"
 }

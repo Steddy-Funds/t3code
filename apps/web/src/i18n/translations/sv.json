@@ -13267,11 +13267,15 @@
   "e3ab2e2511c53475": "Skickar",
   "fa0a5b9eecf63d72": "Filer laddas fortfarande upp",
   "f31917b6fa995267": "Skicka",
+  "a0d2096ba137d22e": "Policyagent",
   "cd510d9826cff631": "Fråga",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
   "ae71490018d87d78": "Gick till trådens nya plats",
   "b71e29e3014e6d88": "Det nådde ingen: tråden är borttagen",
   "0635f8341438f70c": ["Väntar här tills ", ["agent"], " tittar"],
+  "78c914f97bf4e27a": "Väntar på policytråden",
+  "c82ef99a8f6971aa": "Ditt svar till policyagenten gick till trådens nya plats",
+  "ab95500267090c4c": "Ditt svar till policyagenten nådde ingen: dess tråd är borttagen",
   "b54f1f020eab0cbe": "Detaljer om förfrågan",
   "7f8c6929439f7ed5": "Extern",
   "98c079c44da88468": ["kallar sig ", ["name"]],
@@ -13313,6 +13317,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Går till din policytråd, inte till ", ["agent"]],
   "d81bca7296f8b278": "Inget av dessa",
   "b5f87080ee35357e": ["Välj minst ", ["count"]],
   "65ad422d24f5314e": "Välj alla som passar",
@@ -28245,5 +28250,15 @@
   "dd02fa6f15d1ff8c": "Granskas av",
   "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
   "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
-  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler"
+  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler",
+  "57290c1c3d7b91ee": "post brevlåda push aviseringar iphone hemskärm notis",
+  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Ditt svar till policyagenten väntar: länken till ",
+    ["machine"],
+    " nekade det"
+  ],
+  "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
+  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret"
 }

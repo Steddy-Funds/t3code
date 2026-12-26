@@ -24,6 +24,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  isStoppedByBudget,
   pauseOf,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
@@ -1261,13 +1262,11 @@ function threadDetail(
   firstPage: boolean,
   pinCatalog: PinCatalog,
   budget: OrchestratorMcpThreadDetail["budget"],
+  pausedByBudget: OrchestratorMcpThreadDetail["pausedByBudget"],
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
   const pendingBackgroundTasks = backgroundWork.pendingBackgroundTasks ?? [];
-  const activeRunId = detailActiveRunId(shell, projection);
-  const pausedByBudget =
-    activeRunId === null ? ThreadPause.pausedByBudget(projection.thread) : undefined;
   return {
     threadId: projection.thread.id,
     projectId: projection.thread.projectId,
@@ -1277,7 +1276,7 @@ function threadDetail(
     creationSource: projection.thread.creationSource,
     status: threadStatus(shell),
     latestRunId: shell.latestRunId,
-    activeRunId,
+    activeRunId: detailActiveRunId(shell, projection),
     providerInstanceId: projection.thread.modelSelection.instanceId,
     model: projection.thread.modelSelection.model,
     runtimeMode: projection.thread.runtimeMode,
@@ -1993,6 +1992,25 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(threadManagementFailure));
     const target = { ...records, providerTurns, contextTransfers: [] };
     return { parent, target, shell, runCount } as const;
+  });
+
+  const pausedByBudget = Effect.fn("OrchestratorMcpService.pausedByBudget")(function* (
+    shell: OrchestrationV2ThreadShell,
+    { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  ) {
+    const isAtWork = shell.status === "queued" || detailActiveRunId(shell, { runs }) !== null;
+    if (isAtWork || !isStoppedByBudget(thread)) return undefined;
+    const cutRunId = pauseOf(thread)?.cutRunId;
+    const records = yield* Effect.all([
+      threadManagement.getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] }),
+      ...(cutRunId == null
+        ? []
+        : [threadManagement.getThreadRecords(thread.id, ["runs"], { runIds: [cutRunId] })]),
+    ]).pipe(Effect.mapError(threadManagementFailure));
+    return ThreadPause.pausedByBudget(
+      thread,
+      records.flatMap((record) => record.runs),
+    );
   });
 
   const loadProviders = providerRegistry.getProviders;
@@ -4728,6 +4746,7 @@ const make = Effect.gen(function* () {
         firstPage,
         yield* readPinCatalog,
         yield* threadDetailBudget(budgeting, scope, target.thread.budget),
+        yield* pausedByBudget(shell, target),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =

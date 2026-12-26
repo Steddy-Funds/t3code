@@ -1,6 +1,7 @@
 import {
   isPaused,
   isStoppedByBudget,
+  loadPauseCauseOf,
   BUDGET_PAUSE_INTERRUPT_REASON,
   LOAD_PAUSE_INTERRUPT_REASON,
   type OrchestrationV2BudgetPauseCause,
@@ -132,17 +133,6 @@ export const pausedTaskNext = (pause: Pause, cancelIfPausedCall: string): string
   return `It is paused because ${why}. It hasn't failed and keeps its work. ${goesOn}, and its completion wakes this thread. Do not wait on it or poll it. Before you give the piece to another agent, call ${cancelIfPausedCall}.`;
 };
 
-export const pausedByBudget = (
-  thread: MaybePaused & { readonly budget?: { readonly id: string } | null | undefined },
-): string | undefined => {
-  const pause = pauseOf(thread);
-  if (pause === null || !isStoppedByBudget(thread)) return undefined;
-  const { why, needs, goesOn } = causeInWords(pause, { ownBudgetId: thread.budget?.id });
-  return pause.cutRunId === null
-    ? `It is paused because ${why}. It starts no new work until ${needs}.`
-    : `It is paused because ${why}. It hasn't failed and keeps its work. ${goesOn}, so don't start a new thread for the same piece.`;
-};
-
 export const pauseInterruptReason = (cause: Cause): string =>
   cause.type === "load" ? LOAD_PAUSE_INTERRUPT_REASON : BUDGET_PAUSE_INTERRUPT_REASON;
 
@@ -238,3 +228,27 @@ export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): 
           : { cutOnlyBackgroundWork: owed.cutOnlyBackgroundWork }),
         staysHeldRunIds: owed.staysHeldRunIds ?? [],
       };
+
+export const isReleasable = (
+  run: Pick<OrchestrationV2Run, "id" | "status" | "queueHeld">,
+  staysHeldRunIds: ReadonlyArray<RunId> = [],
+): boolean =>
+  run.status === "queued" && run.queueHeld === true && !staysHeldRunIds.includes(run.id);
+
+export const pausedByBudget = (
+  thread: MaybePaused & { readonly budget?: { readonly id: string } | null | undefined },
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "queueHeld">>,
+): string | undefined => {
+  const pause = pauseOf(thread);
+  if (pause === null || !isStoppedByBudget(thread)) return undefined;
+  const { why, needs } = causeInWords(pause, { ownBudgetId: thread.budget?.id });
+  const until = loadPauseCauseOf(thread) === undefined ? needs : `${needs} and the load is gone`;
+  const hasWorkLeft = runs.some(
+    (run) =>
+      (run.id === pause.cutRunId && owesContinuation(pause, run)) ||
+      isReleasable(run, pause.staysHeldRunIds),
+  );
+  return hasWorkLeft
+    ? `It is paused because ${why}. It hasn't failed and keeps its work. It goes on when ${until}, so don't start a new thread for the same piece.`
+    : `It is paused because ${why}. It starts no new work until ${until}.`;
+};

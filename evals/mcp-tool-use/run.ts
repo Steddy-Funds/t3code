@@ -638,10 +638,11 @@ const pausedAtDueDate = {
 const pausedTaskNext = (pause: Parameters<typeof ThreadPause.pausedTaskNext>[0]) =>
   ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(NodeId.make("task-1")));
 const pausedByBudgetText = (pause: typeof pausedByBudget) => {
-  const text = ThreadPause.pausedByBudget({
-    budget: { id: "budget-1" },
-    pause: { ...pause, cutRunId: RunId.make("run-child-1") },
-  });
+  const cutRunId = RunId.make("run-child-1");
+  const text = ThreadPause.pausedByBudget(
+    { budget: { id: "budget-1" }, pause: { ...pause, cutRunId } },
+    [{ id: cutRunId, status: "interrupted" }],
+  );
   if (text === undefined) throw new Error("This pause has no budget in it.");
   return text;
 };

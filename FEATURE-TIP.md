@@ -216,6 +216,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Human Mailbox, first delivery: agents on any machine mail the user, who answers in a Mail tab, with comments on pictures, and the answer reaches the thread that asked. Web and desktop          | #391                                                             | 03279fc |
 | A thread keeps to a due date, an amount or both: its agent is warned, it stops with all under it, also on linked machines, and goes on with one click (`t3_thread_budget`; builds on #358)       | #386                                                             | 511abf0 |
 | A phone's chat shows its thread's budget above the composer, a turn's summary leaves out agents a budget stopped, and an agent that reads a stopped thread sees why (builds on #386)             | #392, #393, #394, #396 (#397)                                    | 7d2ddbf |
+| A thread that a budget stopped names all that holds it now, the amount, the due date or both, also after one of them was changed (builds on #396)                                                | #400                                                             | 4a6144a |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

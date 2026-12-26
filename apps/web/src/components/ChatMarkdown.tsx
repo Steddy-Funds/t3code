@@ -264,6 +264,7 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { isMailCardHref, parseMailCardHref } from "./mailbox/cards/mailCards.logic";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -300,6 +301,13 @@ interface ChatMarkdownProps {
   /** Keep one object per configuration (a module constant): it keys the shared parse cache. */
   extensions?: MarkdownExtensions | undefined;
   renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
+  renderCardLink?:
+    | ((card: {
+        readonly id: string;
+        readonly label: string;
+        readonly children: ReactNode;
+      }) => ReactNode)
+    | undefined;
   /** Loads media a source control host keeps behind a credential through the server, which holds
       `cwd`'s; without it a private repository's uploads load unauthenticated and 404. */
   sourceControlMedia?: boolean | undefined;
@@ -478,6 +486,7 @@ const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | nu
 function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
+  if (isMailCardHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
@@ -575,7 +584,7 @@ function blockFileLinkSources(
     rawHrefs.length === 0
       ? EMPTY_STRINGS
       : rawHrefs
-          .filter((href) => !parseComposerContextHref(href))
+          .filter((href) => !parseComposerContextHref(href) && !isMailCardHref(href))
           .map((href) =>
             encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), false),
           )
@@ -774,6 +783,7 @@ function useChatMarkdownState(
     workspaceMutationId,
     onImageExpand,
     renderContextReference,
+    renderCardLink,
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
@@ -1391,6 +1401,7 @@ function useChatMarkdownState(
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
+    renderCardLink,
     headingLevelOffset,
     homeDirectory,
     imageBaseDir,
@@ -1651,6 +1662,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      renderCardLink,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
@@ -1687,6 +1699,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
       ) : (
         <span>{label}</span>
       );
+    }
+    if (href && isMailCardHref(href)) {
+      const id = parseMailCardHref(href);
+      const label = hastPlainTextDeep(node) || id || "";
+      const rendered =
+        id !== null && renderCardLink ? renderCardLink({ id, label, children }) : null;
+      return rendered ?? <span>{children}</span>;
     }
     const workflowRun = href ? parseWorkflowRunHref(href) : null;
     if (workflowRun) {

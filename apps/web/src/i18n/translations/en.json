@@ -23498,14 +23498,66 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
-  "7cc4f7bad77f0a3f": "Contents",
-  "c6861240108ac6e2": "Loading document",
-  "0308991226fe08fa": "Contents",
-  "4e6c567c255f6701": "This document didn't arrive.",
-  "3eaf38d94535fd6d": "This document is still arriving.",
-  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
-  "956528642a762444": "Showing the first part of a long document.",
-  "405bccce26475b79": "Show the rest",
+  "3cc486f46aa4c995": "Previous pair",
+  "87f7df408602b76f": "Next pair",
+  "76849f77dcd74b79": "Before",
+  "8f34004b1bd34932": "After",
+  "f71fd99b0e06812a": "Missing file",
+  "c5e13446e748dc4f": "Before",
+  "2e17b58cd5d1a3c0": "After",
+  "87e747fea9651743": "This card isn't in this mail",
+  "8e9e93a555140b85": "Back to mail",
+  "c9f869e37d393b07": [
+    "Opened from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "This page is still on its way.",
+  "39d374ee18932b01": "This page didn't arrive.",
+  "e4849d5de7664d78": ["Still on ", ["machine"], ": no room here."],
+  "dde724e8a7e3b4fd": "Comment on this view…",
+  "80de6f99898c13d5": "Comment on this part…",
+  "3b708be5e41a8172": "This page couldn't be loaded.",
+  "b5239536b138880e": "Comment on this view",
+  "bc210a35d42bf760": [["count"], " passed"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " warning"],
+        "other": [["count"], " warnings"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " info"],
+  "dd6d779438f6debc": "Passed",
+  "e7eb18d98f6569b0": "Failed",
+  "1ba53d1617fc977a": "Warning",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "b50b8da87d02a041": "Filter by group",
+  "30ff4bdce0b555f6": "All groups",
+  "6a85643bbf8085e6": "Comment on this row…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment queued for reply"],
+        "other": [["count"], " comments queued for reply"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "No matching rows.",
+  "32ad6b9868508897": "Comment",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27906,12 +27958,49 @@
     },
     " comments per reply."
   ],
+  "7cc4f7bad77f0a3f": "Contents",
+  "c6861240108ac6e2": "Loading document",
+  "0308991226fe08fa": "Contents",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "405bccce26475b79": "Show the rest",
   "239e02315a53e240": "Message",
   "22c3f74b661aa973": ["By ", ["writer"]],
   "13b82c9c44fd37c4": "View summarized message",
   "c5cef962664c63f1": "Original message",
   "31e588b657f61760": "Showing original message",
   "9f8c8420d7fd325b": "View summarized message",
+  "6b0c6d6f0bccbec9": "No pictures in this card.",
+  "f28a6dd2e5c4e2e7": "Choose return date",
+  "10525b9d5f72e872": "Edit time options",
+  "34892cdfe4c4c129": "Lost the connection",
+  "d1d759e4c7a6cd4a": [
+    "\"",
+    ["mail"],
+    "\" may already be put off. The list updates once you're back online."
+  ],
+  "6bae053f82e9c606": "This may already be undone. The list updates once you're back online.",
+  "b49cc3f8407c84b9": "This mailbox machine needs a newer T3 Code for that.",
+  "a32eae7d0c61c82d": "Put off until",
+  "7fa8f0b7ebc57296": "Put off until",
+  "7a1b563637e91f13": "Put off for",
+  "0199b556ba125874": "Put off",
+  "1656d4d1c5ec967b": "Put off",
+  "841005f07ce84d4d": ["\"", ["mail"], "\": not put off"],
+  "9af34eeec7d2d597": "Could not put mail off",
+  "6899b043726cca2a": "That time has passed. Choose another time.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": not brought back"],
+  "2f88b1fcd84a0c17": ["Put off until ", ["when"]],
+  "195b10b09743fc6c": [
+    "\"",
+    ["mail"],
+    "\" may already be back. The list updates once you're back online."
+  ],
+  "83f9e0d063c6d52d": "Bring back now",
+  "189bc5dc87d208c7": "Delayed mail",
+  "c9ee04b0f7713b87": "Delayed",
   "dd02fa6f15d1ff8c": "Screened by",
   "c7ef6e2f465cc849": "Checks new mail against your rules before it reaches you.",
   "5aab6ca9e6fb8c2e": "Could not change who screens mail",

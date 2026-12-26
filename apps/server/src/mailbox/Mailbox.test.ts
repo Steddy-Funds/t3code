@@ -775,4 +775,52 @@ describe("a mail the user put off", () => {
       assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "open");
     }).pipe(Effect.provide(layerMachine)),
   );
+
+  it.effect(
+    "keeps cards and card-comment drafts across a delay and accepts a reply while delayed",
+    () =>
+      Effect.gen(function* () {
+        yield* setTime("10:00:00");
+        const { mailbox, arrivals } = yield* startMailbox;
+        const card = {
+          title: "Checks",
+          preview: { show: "bullets", bullets: ["1 failed"] },
+          full: {
+            preset: "results",
+            rows: [{ id: "types", title: "Types", state: "failed", detail: "3 errors" }],
+          },
+        } as const;
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailId, {
+            body: "See [Checks](card:checks).",
+            cards: { checks: card },
+          }),
+          key,
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open");
+        const cardComment = {
+          id: "c1",
+          text: "Fix types first.",
+          seq: 1,
+          on: { what: "result", card: "checks", row: "types" },
+        } as const;
+        const draft = words("", { comments: [cardComment] });
+        yield* mailbox.saveDraft({ mailId, newest: 1, reply: draft });
+        yield* mailbox.delay(putOff(at("12:00:00")));
+
+        const delayed = yield* mailbox.get({ mailId });
+        assert.strictEqual(delayed.status.state, "delayed");
+        assert.deepStrictEqual(
+          delayed.messages[0]?.by === "agent" ? delayed.messages[0].cards : null,
+          { checks: card },
+        );
+        assert.deepStrictEqual(delayed.draft?.reply.comments, [cardComment]);
+
+        yield* mailbox.reply(says("reply-delayed", draft));
+        yield* setTime("10:00:10");
+        const [news] = (yield* arrivals.answers(asked())).mails;
+        assert.deepStrictEqual(news?.messages[0]?.reply.comments, [cardComment]);
+      }).pipe(Effect.provide(layerMachine)),
+  );
 });

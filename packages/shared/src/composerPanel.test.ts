@@ -66,6 +66,12 @@ describe("applyComposerPanelFill", () => {
     const first = applyComposerPanelFill("", "Run tests", null);
     expect(applyComposerPanelFill(first.text, "/compact", first.state)).toEqual(first);
 
+    const defused = applyComposerPanelFill(first.text, "/\u2060compact", first.state);
+    expect(defused.text).toBe("/\u2060compact");
+
+    const rootedPath = applyComposerPanelFill(defused.text, "/etc/hosts", defused.state);
+    expect(rootedPath.text).toBe("/etc/hosts");
+
     const appended = applyComposerPanelFill("Inspect file", "/etc/hosts", null);
     expect(appended.text).toBe("Inspect file\n\n/etc/hosts");
   });

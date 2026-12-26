@@ -1,17 +1,32 @@
 import {
   composerPanelRelayDocument as buildComposerPanelRelayDocument,
-  readHtmlRenderComposerFill,
+  readHtmlRenderComposerFillResult,
 } from "@t3tools/shared/htmlRender";
+import type { ThemeAppearance } from "@t3tools/shared/themePalettes";
 import * as Predicate from "effect/Predicate";
 
-export function composerPanelRelayDocument(src: string, secret: string, title?: string) {
+export type ComposerPanelRelayEvent =
+  | { readonly kind: "error" }
+  | { readonly kind: "fill"; readonly text: string }
+  | { readonly kind: "refused" };
+
+export function composerPanelRelayDocument(
+  src: string,
+  secret: string,
+  title?: string,
+  appearance?: ThemeAppearance,
+) {
   return buildComposerPanelRelayDocument(src, {
     secret,
     ...(title !== undefined ? { title } : {}),
+    ...(appearance !== undefined ? { appearance } : {}),
   });
 }
 
-export function readComposerPanelRelay(data: string, secret: string): string | null | undefined {
+export function readComposerPanelRelay(
+  data: string,
+  secret: string,
+): ComposerPanelRelayEvent | undefined {
   let envelope: unknown;
   try {
     envelope = JSON.parse(data);
@@ -19,7 +34,12 @@ export function readComposerPanelRelay(data: string, secret: string): string | n
     return undefined;
   }
   if (!Predicate.isObject(envelope) || envelope.secret !== secret) return undefined;
-  return envelope.message === null ? null : readHtmlRenderComposerFill(envelope.message);
+  if (envelope.message === null) return { kind: "error" };
+  const result = readHtmlRenderComposerFillResult(envelope.message);
+  if (result === undefined) return undefined;
+  return result.status === "accepted"
+    ? { kind: "fill", text: result.text }
+    : { kind: "refused" };
 }
 
 export function canLoadComposerPanel(url: string, src: string) {

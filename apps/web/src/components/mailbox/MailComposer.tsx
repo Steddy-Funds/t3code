@@ -159,7 +159,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
             environmentId={mailRef.environmentId}
             mail={control.mail}
             panel={panel}
-            onFill={fill}
+            onFill={fill.onFill}
+            onRefused={fill.onRefused}
+            refused={fill.refused}
           />
         </div>
       ) : null}

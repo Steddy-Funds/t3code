@@ -6,6 +6,7 @@ import {
 } from "./themePalettes.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
 import {
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
@@ -32,10 +33,18 @@ import {
   nativeOpenImage,
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
-import { graphemeCutIndex } from "./String.ts";
-import { sanitizeLinkedPrompt } from "./promptLinks.ts";
+import { collectAssistantCitations } from "./assistantCitations.ts";
+import { collectComposerContextReferences } from "./composerContextReferences.ts";
+import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
+import { normalizeComposerFillText } from "./htmlRender/composerFill.ts";
+import { breakMentions, graphemeCutIndex } from "./String.ts";
 
-export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, SIZE_CHANGED_METHOD };
+export {
+  COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_ERROR_METHOD,
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+  SIZE_CHANGED_METHOD,
+};
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
@@ -44,7 +53,6 @@ export const HTML_RENDER_MAX_HEIGHT = 2000;
 // page that grows with its frame, since vh units are rejected at publish.
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
-export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
 export const COMPOSER_PANEL_META_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'";
 export const HTML_RENDER_COMMENT_PART_FRAGMENT = `&${COMMENT_PART_FRAGMENT_KEY}`;
@@ -423,33 +431,35 @@ export function readHtmlRenderImageRequest(
     : { images: [clicked], index: 0 };
 }
 
-const COMPOSER_FILL_BLANK_LINE = /^(?:[^\S\n]|[\u180E\u2800])*$/;
-const COMPOSER_FILL_DISALLOWED_TOKEN =
-  /t3-citation:|t3-context:|(?:^|\s)@(?!\s)|\]\([^\s)]+\)|\b[A-Za-z_][A-Za-z0-9_]{0,63} \(saved in `[^`\r\n]+[\\/]secrets[\\/]files[\\/][0-9a-f]{32}`; read it inside commands and never print it\)/i;
+export type HtmlRenderComposerFillResult =
+  | { readonly status: "accepted"; readonly text: string }
+  | { readonly status: "refused" };
 
-export function readHtmlRenderComposerFill(data: unknown): string | undefined {
+export function readHtmlRenderComposerFillResult(
+  data: unknown,
+): HtmlRenderComposerFillResult | undefined {
   if (typeof data !== "object" || data === null) return undefined;
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== COMPOSER_FILL_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
   const { text } = params as Record<string, unknown>;
+  if (typeof text !== "string") return undefined;
+  const normalized = normalizeComposerFillText(text);
+  if (normalized.status === "refused") return normalized;
+  const defused = breakMentions(normalized.text);
   if (
-    typeof text !== "string" ||
-    text.length > HTML_RENDER_MAX_COMPOSER_FILL_CHARS ||
-    text.includes("\0")
+    collectAssistantCitations(defused).length > 0 ||
+    collectComposerContextReferences(defused).length > 0 ||
+    collectComposerInlineTokens(`${defused} `).length > 0
   ) {
-    return undefined;
+    return { status: "refused" };
   }
-  const sanitized = sanitizeLinkedPrompt(text);
-  if (sanitized.text === "" && sanitized.hiddenCharacters > 0) return undefined;
-  const collapsed = sanitized.text
-    .split("\n")
-    .map((line) => (COMPOSER_FILL_BLANK_LINE.test(line) ? "" : line))
-    .join("\n")
-    .replace(/^\n+|\n+$/g, "")
-    .replace(/\n{3,}/g, "\n\n");
-  if (COMPOSER_FILL_DISALLOWED_TOKEN.test(collapsed)) return undefined;
-  return collapsed;
+  return { status: "accepted", text: defused };
+}
+
+export function readHtmlRenderComposerFill(data: unknown): string | undefined {
+  const result = readHtmlRenderComposerFillResult(data);
+  return result?.status === "accepted" ? result.text : undefined;
 }
 
 export interface HtmlRenderCommentPart {
@@ -578,17 +588,25 @@ export function composerPanelRelayDocument(
   options?: {
     readonly secret?: string;
     readonly title?: string;
+    readonly appearance?: ThemeAppearance;
   },
 ): string {
   const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
   const secret = options?.secret ?? null;
   const title = options?.title ?? "";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${cspAttr}"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
+  const scheme =
+    options?.appearance === "light"
+      ? "light"
+      : options?.appearance === "dark"
+        ? "dark"
+        : "light dark";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${cspAttr}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="${scheme}">
+<style>:root{color-scheme:${scheme}}html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
 <body><script>(function(){
 const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
 let ready=false,loaded=false,live=true,theme=null;
+function setScheme(m){const s=m?.params?.theme;if((s==="light"||s==="dark")&&document.documentElement?.style)document.documentElement.style.colorScheme=s}
 function send(message){
 if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
 if(message!==null&&window.parent&&window.parent!==window)window.parent.postMessage(message,"*");
@@ -599,7 +617,7 @@ live=false;
 frame.remove&&frame.remove();
 send(secret!==null?null:{jsonrpc:"2.0",method:${scriptValue(COMPOSER_PANEL_ERROR_METHOD)}});
 }
-window.t3PostTheme=function(m){theme=m;if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
+window.t3PostTheme=function(m){theme=m;setScheme(m);if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
 document.addEventListener&&document.addEventListener("securitypolicyviolation",fail);
 frame.addEventListener("error",fail);
 frame.addEventListener("load",()=>{
@@ -611,6 +629,7 @@ frame.addEventListener("load",()=>{
 window.addEventListener("message",e=>{
   if(secret===null&&e.source===window.parent&&e.data?.jsonrpc==="2.0"&&e.data.method===${scriptValue(HOST_CONTEXT_CHANGED_METHOD)}){
     theme=e.data;
+    setScheme(theme);
     if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
     return;
   }

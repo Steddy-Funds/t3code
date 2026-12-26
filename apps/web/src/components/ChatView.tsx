@@ -3967,7 +3967,7 @@ export default function ChatView(props: ChatViewProps) {
     composerPanel === null
       ? null
       : `${activeThreadKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`;
-  const onComposerPanelFill = useComposerPanelFill(
+  const composerPanelFill = useComposerPanelFill(
     composerPanelKey,
     () => readComposerDraftPrompt(composerDraftTarget) ?? "",
     (nextPrompt) => {
@@ -4798,7 +4798,9 @@ export default function ChatView(props: ChatViewProps) {
                         <ComposerPanel
                           environmentId={environmentId}
                           panel={composerPanel.panel}
-                          onFill={onComposerPanelFill}
+                          onFill={composerPanelFill.onFill}
+                          onRefused={composerPanelFill.onRefused}
+                          refused={composerPanelFill.refused}
                         />
                       ) : null}
                     </div>

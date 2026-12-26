@@ -715,6 +715,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       ? props.composerPanel
       : null;
   const previousFill = useRef<{ key: string; state: ComposerPanelFillState | null } | null>(null);
+  const [refusedComposerPanelKey, setRefusedComposerPanelKey] = useState<string | null>(null);
+  const composerPanelKey = composerPanel
+    ? `${composerDraftKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`
+    : null;
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
     : canSend;
@@ -1139,8 +1143,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <ComposerPanel
             environmentId={props.environmentId}
             panel={composerPanel.panel}
+            refused={composerPanelKey !== null && refusedComposerPanelKey === composerPanelKey}
             onFill={(text) => {
-              const key = `${composerDraftKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`;
+              const key = composerPanelKey!;
               const prior = previousFill.current;
               const next = applyComposerPanelFill(
                 getComposerDraftSnapshot(composerDraftKey).text,
@@ -1148,9 +1153,25 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 prior?.key === key ? prior.state : null,
               );
               previousFill.current = { key, state: next.state };
+              setRefusedComposerPanelKey(null);
               onChangeDraftMessage(next.text);
               const end = next.text.length;
               requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
+            }}
+            onRefused={() => {
+              const key = composerPanelKey!;
+              const prior = previousFill.current;
+              if (prior?.key === key && prior.state !== null) {
+                const current = getComposerDraftSnapshot(composerDraftKey).text;
+                const next = applyComposerPanelFill(current, "", prior.state);
+                previousFill.current = { key, state: null };
+                if (next.text !== current) {
+                  onChangeDraftMessage(next.text);
+                  const end = next.text.length;
+                  requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
+                }
+              }
+              setRefusedComposerPanelKey(key);
             }}
           />
         ) : null}

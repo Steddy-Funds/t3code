@@ -32,6 +32,8 @@ export interface ComposerPanelProps {
     >;
   };
   readonly onFill: (text: string) => void;
+  readonly onRefused?: (() => void) | undefined;
+  readonly refused?: boolean | undefined;
 }
 
 export type ComposerPanelResolution =

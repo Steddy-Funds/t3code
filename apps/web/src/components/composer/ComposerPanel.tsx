@@ -19,18 +19,38 @@ export function useComposerPanelFill(
   resetKey: string | null,
   readDraft: () => string,
   writeDraft: (next: string) => boolean,
-): (rawFill: string) => void {
+): {
+  readonly onFill: (rawFill: string) => void;
+  readonly onRefused: () => void;
+  readonly refused: boolean;
+} {
   const fillStateRef = useRef<{
     key: string | null;
     fill: ComposerPanelFillState | null;
   }>({ key: resetKey, fill: null });
+  const [refusedKey, setRefusedKey] = useState<string | null>(null);
 
-  return (rawFill: string) => {
-    const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
-    const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
-    if (writeDraft(text)) {
-      fillStateRef.current = { key: resetKey, fill: state };
-    }
+  return {
+    onFill: (rawFill: string) => {
+      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
+      const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
+      if (writeDraft(text)) {
+        fillStateRef.current = { key: resetKey, fill: state };
+        setRefusedKey(null);
+      }
+    },
+    onRefused: () => {
+      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
+      if (previous !== null) {
+        const current = readDraft();
+        const { text } = applyComposerPanelFill(current, "", previous);
+        if (text === current || writeDraft(text)) {
+          fillStateRef.current = { key: resetKey, fill: null };
+        }
+      }
+      setRefusedKey(resetKey);
+    },
+    refused: resetKey !== null && refusedKey === resetKey,
   };
 }
 
@@ -49,6 +69,8 @@ function ComposerPanelBody({
   panel: { title, height },
   resource,
   onFill,
+  onRefused,
+  refused,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
   const [src, setSrc] = useState<string | null>(null);
   const asset = useLongLivedAssetUrl(src === null ? environmentId : null, resource);
@@ -73,6 +95,15 @@ function ComposerPanelBody({
           <T>fills reply</T>
         </span>
       </div>
+      {refused ? (
+        <p
+          role="status"
+          data-composer-panel="refused"
+          className="px-2 pt-1 text-2xs text-muted-foreground"
+        >
+          <T>That pick couldn't be added to the reply.</T>
+        </p>
+      ) : null}
       <div
         className="max-h-[min(24rem,35dvh)] w-full overflow-hidden"
         style={{ height: clampComposerPanelHeight(height) }}
@@ -84,6 +115,7 @@ function ComposerPanelBody({
             className="block size-full"
             containScroll
             onComposerFill={onFill}
+            onComposerFillRefused={onRefused}
             onLoadError={() => setFailed(true)}
           />
         ) : null}

@@ -121,6 +121,18 @@ describe("collectComposerInlineTokens", () => {
     expect(collectComposerInlineTokens(`${reference}\nclass Example {}`)).toEqual([]);
   });
 
+  it("keeps mentions and skills separated by a word joiner as plain text", () => {
+    for (const text of [
+      "Assign to @\u2060sam ",
+      "npm i @\u2060scope/pkg ",
+      "@\u2060Injectable() ",
+      '@\u2060"dir/two lines\nsecond line.md" ',
+      "Run $\u2060review ",
+    ]) {
+      expect(collectComposerInlineTokens(text)).toEqual([]);
+    }
+  });
+
   it.each([[String.raw`@"C:\My Files\notes.md"`, String.raw`C:\My Files\notes.md`]])(
     "decodes quoted file mention %s without losing path characters",
     (source, value) => {

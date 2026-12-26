@@ -1,3 +1,4 @@
+import { isComposerFillAllowed } from "./composerFill.ts";
 import { listenForImages } from "./openImage.js";
 import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
@@ -140,6 +141,7 @@ function installComposerFill() {
   const post = (text) => {
     if (typeof text !== "string") return false;
     if (navigator.userActivation && !navigator.userActivation.isActive) return false;
+    const allowed = isComposerFillAllowed(text);
     const message = {
       jsonrpc: "2.0",
       method: COMPOSER_FILL_METHOD,
@@ -147,12 +149,12 @@ function installComposerFill() {
     };
     if (window.parent !== window) {
       window.parent.postMessage(message, "*");
-      return true;
+      return allowed;
     }
     if (typeof window.ReactNativeWebView?.postMessage === "function") {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- React Native accepts a single serialized message.
       window.ReactNativeWebView.postMessage(JSON.stringify(message));
-      return true;
+      return allowed;
     }
     return false;
   };

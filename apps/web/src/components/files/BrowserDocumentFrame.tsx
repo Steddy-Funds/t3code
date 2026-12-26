@@ -22,7 +22,7 @@ import {
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
   htmlRenderResult,
-  readHtmlRenderComposerFill,
+  readHtmlRenderComposerFillResult,
   type HtmlRenderCommentPart,
   HTML_RENDER_COMMENT_PART_FRAGMENT,
   readHtmlRenderCommentPart,
@@ -372,6 +372,7 @@ export function HtmlRenderDocument(props: {
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
   readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onComposerFillRefused?: (() => void) | undefined;
   readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
@@ -391,7 +392,10 @@ export function HtmlRenderDocument(props: {
     if (!isComposerPanel) return { src: `${base}${fragments}` };
     const resolved = resolveComposerPanelUrl(base, ownerWindow.location.href);
     return {
-      srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, { title: props.title }),
+      srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, {
+        title: props.title,
+        appearance: theme.appearance,
+      }),
     };
   });
   const [loaded, setLoaded] = useState(false);
@@ -528,8 +532,9 @@ export function HtmlRenderDocument(props: {
       if (!frameInteractedRef.current && !pointerOnFrame) {
         return;
       }
-      const fill = readHtmlRenderComposerFill(event.data);
-      if (fill !== undefined) props.onComposerFill(fill);
+      const fill = readHtmlRenderComposerFillResult(event.data);
+      if (fill?.status === "accepted") props.onComposerFill(fill.text);
+      else if (fill?.status === "refused") props.onComposerFillRefused?.();
       return;
     }
     const key = readHtmlRenderKeyDown(event.data);
@@ -689,8 +694,8 @@ export function HtmlRenderDocument(props: {
           postShortcuts();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", props.className)}
-        style={loaded ? { colorScheme: theme.appearance } : undefined}
+        className={cn("border-0", !isComposerPanel && "scheme-light", props.className)}
+        style={loaded || isComposerPanel ? { colorScheme: theme.appearance } : undefined}
       />
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />

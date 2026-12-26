@@ -39,11 +39,13 @@ function PanelPage({
   uri,
   title,
   onFill,
+  onRefused,
   onFailure,
 }: {
   readonly uri: string;
   readonly title: string;
   readonly onFill: (text: string) => void;
+  readonly onRefused?: (() => void) | undefined;
   readonly onFailure: () => void;
 }) {
   const theme = useHtmlRenderTheme();
@@ -57,6 +59,7 @@ function PanelPage({
         HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
       secret,
       title,
+      theme.appearance,
     ),
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay
@@ -86,9 +89,10 @@ function PanelPage({
       onContentProcessDidTerminate={onFailure}
       onRenderProcessGone={onFailure}
       onMessage={({ nativeEvent }) => {
-        const fill = readComposerPanelRelay(nativeEvent.data, secret);
-        if (fill === null) onFailure();
-        else if (fill !== undefined) onFill(fill);
+        const event = readComposerPanelRelay(nativeEvent.data, secret);
+        if (event?.kind === "error") onFailure();
+        else if (event?.kind === "fill") onFill(event.text);
+        else if (event?.kind === "refused") onRefused?.();
       }}
     />
   );
@@ -99,6 +103,8 @@ function ComposerPanelBody({
   panel,
   resource,
   onFill,
+  onRefused,
+  refused,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
   const asset = useAssetUrlState(environmentId, resource);
   const refresh = useRefreshAssetUrl(environmentId, resource);
@@ -145,6 +151,15 @@ function ComposerPanelBody({
           <T>fills reply</T>
         </AppText>
       </View>
+      {refused ? (
+        <AppText
+          accessibilityLiveRegion="polite"
+          textRole="caption"
+          className="px-2 pt-1 text-foreground-muted"
+        >
+          <T>That pick couldn't be added to the reply.</T>
+        </AppText>
+      ) : null}
       <View style={{ height }}>
         {uri !== null ? (
           <PanelPage
@@ -152,6 +167,7 @@ function ComposerPanelBody({
             uri={uri}
             title={panel.title}
             onFill={onFill}
+            onRefused={onRefused}
             onFailure={onFailure}
           />
         ) : null}

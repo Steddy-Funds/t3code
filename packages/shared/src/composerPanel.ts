@@ -86,7 +86,7 @@ export function applyComposerPanelFill(
 
   const result = apply();
   if (
-    nextFill.startsWith("/") &&
+    /^\/(?!\u2060)[^\s/]+(?:$|\s)/.test(nextFill) &&
     result.text.trimStart().startsWith("/") &&
     !current.trimStart().startsWith("/")
   ) {

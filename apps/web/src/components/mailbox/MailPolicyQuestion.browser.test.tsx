@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
+import { AssetUrlMinter } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
@@ -34,6 +35,7 @@ import {
   type MailboxSnapshot,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -52,7 +54,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { RpcSchema } from "effect/rpc";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { APP_VERSION } from "~/branding";
@@ -215,6 +217,7 @@ function createController() {
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   let replyCalls: MailReplyInput[] = [];
   let guidelinesText: string | null = null;
+  let assetUrl: string | null = null;
   let closedRevision = 0;
 
   const snapshot = (): MailboxSnapshot => {
@@ -304,6 +307,12 @@ function createController() {
     [WS_METHODS.mailboxLeft]: () => Effect.void,
     [WS_METHODS.mailboxGuidelines]: () =>
       Effect.sync(() => ({ text: guidelinesText, path: guidelinesText ? "spend.md" : null })),
+    [WS_METHODS.assetsCreateUrl]: () =>
+      Effect.suspend(() =>
+        assetUrl === null
+          ? Effect.never
+          : Effect.succeed({ relativeUrl: assetUrl, expiresAt: 4102444800000 }),
+      ),
   };
 
   const client = new Proxy(handlers, {
@@ -380,6 +389,7 @@ function createController() {
     Runtime.layer,
     cacheLayer,
     sessionsLayer,
+    AssetUrlMinter.layer,
     EnvironmentServers.layer({}).pipe(
       Layer.provide(Layer.mergeAll(registryLayer, cacheLayer, sessionsLayer)),
     ),
@@ -423,13 +433,17 @@ function createController() {
 
   return {
     layer,
-    start(initialMails: ReadonlyArray<MailDetail>, options?: { readonly guidelines?: string }) {
+    start(
+      initialMails: ReadonlyArray<MailDetail>,
+      options?: { readonly guidelines?: string; readonly assetUrl?: string },
+    ) {
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       clearHeldMails();
       mails.clear();
       replyCalls = [];
       guidelinesText = options?.guidelines ?? null;
+      assetUrl = options?.assetUrl ?? null;
       closedRevision = 0;
       for (const detail of initialMails) {
         mails.set(detail.id, detail);
@@ -1033,5 +1047,95 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     const plainPending = items.nth(3);
     await expect.element(plainPending.getByText("Plain pending reply")).toBeVisible();
     expect(plainPending.getByText(/Goes to Office when it's back/u).query()).toBeNull();
+  });
+
+  it("shows both a policy agent question and a composer panel, keeping the panel open after a policy-only reply", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000610");
+    const panel = { title: "Pick slot", height: 140, page: { file: "slots.html" } };
+    const policyQ = {
+      id: "auto-slot",
+      header: "Standing rule",
+      question: "Allow off-peak slot picks without asking next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const detail = makeMail(mailId, {
+      questionCount: 1,
+      questions: [policyQ],
+      panel: { ...panel, seq: 1 },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000641"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Pick a deployment slot.",
+          questions: [policyQ],
+          panel,
+          files: [
+            {
+              name: panel.page.file,
+              sha256: "c".repeat(64),
+              bytes: 240,
+              mimeType: "text/html",
+              state: "here",
+              page: { title: panel.title, height: panel.height },
+            },
+          ],
+        },
+      ],
+    });
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body>
+        <button type="button" onclick="window.t3Fill('Slot B')">Slot B</button>
+      </body></html>`,
+      { composerPanel: true },
+    );
+    const { url: panelPath } = (await (
+      await fetch("/__test-panel/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html }),
+      })
+    ).json()) as { url: string };
+    const panelUrl = new URL(panelPath, window.location.href).href;
+
+    using run = controller.start([detail], { assetUrl: panelUrl });
+    await using view = await openMail(mailId);
+
+    const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+    await expect.element(policyRegion).toBeVisible();
+    await expect
+      .element(policyRegion.getByText("Allow off-peak slot picks without asking next time?"))
+      .toBeVisible();
+
+    const frame = page.getByTitle("Pick slot", { exact: true });
+    await expect.element(frame).toBeVisible();
+
+    await userEvent.click(policyRegion.getByRole("button", { name: "Always allow" }));
+    const sendButton = view.screen.getByRole("button", { name: "Send", exact: true });
+    await expect.element(sendButton).toBeEnabled();
+    await userEvent.click(sendButton);
+
+    await vi.waitFor(() => {
+      expect(run.replyCalls()).toHaveLength(1);
+    });
+    expect(run.replyCalls()[0]?.mails[0]?.reply.answers).toEqual({
+      "auto-slot": { picked: ["Always allow"] },
+    });
+    expect(view.router.state.location.pathname).toBe(`/mailbox/${mailId}`);
+    expect(getHeldMailIds().has(mailId)).toBe(false);
+
+    await expect.element(frame).toBeVisible();
+    const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Pick slot", { exact: true }));
+    await picker.getByRole("button", { name: "Slot B", exact: true }).click();
+    const editor = view.screen.getByRole("textbox", { name: /Reply to/u });
+    await expect.element(editor).toHaveValue("Slot B");
+
+    await userEvent.click(sendButton);
+    await vi.waitFor(() => {
+      expect(run.replyCalls()).toHaveLength(2);
+    });
+    expect(run.replyCalls()[1]?.mails[0]?.reply.text).toBe("Slot B");
   });
 });

@@ -95,13 +95,13 @@ it("keeps previous fill tracking when a write is declined", async () => {
     return (
       <div>
         <output data-testid="draft">{draft}</output>
-        <button type="button" onClick={() => fill("Option A")}>
+        <button type="button" onClick={() => fill.onFill("Option A")}>
           First
         </button>
-        <button type="button" onClick={() => fill("This fill is far too long to fit")}>
+        <button type="button" onClick={() => fill.onFill("This fill is far too long to fit")}>
           Oversized
         </button>
-        <button type="button" onClick={() => fill("Option B")}>
+        <button type="button" onClick={() => fill.onFill("Option B")}>
           Second
         </button>
       </div>
@@ -117,4 +117,55 @@ it("keeps previous fill tracking when a write is declined", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Second" }));
   await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option B");
+});
+
+it("clears an unchanged prior fill on refusal while keeping user edits", async () => {
+  function Harness() {
+    const [draft, setDraft] = useState("");
+    const fill = useComposerPanelFill(
+      "panel-1",
+      () => draft,
+      (next) => {
+        setDraft(next);
+        return true;
+      },
+    );
+    return (
+      <div>
+        <output data-testid="draft">{draft}</output>
+        <output data-testid="refused">{String(fill.refused)}</output>
+        <button type="button" onClick={() => fill.onFill("Assign to Kim")}>
+          Kim
+        </button>
+        <button type="button" onClick={() => setDraft((current) => `${current} tomorrow`)}>
+          Edit
+        </button>
+        <button type="button" onClick={() => fill.onRefused()}>
+          Refuse
+        </button>
+        <button type="button" onClick={() => fill.onFill("Assign to Lee")}>
+          Lee
+        </button>
+      </div>
+    );
+  }
+
+  await using screen = await render(<Harness />);
+  await userEvent.click(screen.getByRole("button", { name: "Kim" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("Assign to Kim");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("false");
+
+  await userEvent.click(screen.getByRole("button", { name: "Refuse" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("true");
+
+  await userEvent.click(screen.getByRole("button", { name: "Kim" }));
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("false");
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await userEvent.click(screen.getByRole("button", { name: "Refuse" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("Assign to Kim tomorrow");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("true");
+
+  await userEvent.click(screen.getByRole("button", { name: "Lee" }));
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("false");
 });

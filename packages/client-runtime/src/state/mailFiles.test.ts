@@ -94,10 +94,28 @@ it("hides card-named pictures and card files from the mail gallery unless the pi
     { name: "keep.pdf", mimeType: "application/pdf" },
   ];
   const inCards = mailCardNamedFiles({
+    body: "Review [Screens](card:screens), [Spec](card:spec), and [Diff](card:diff).",
     cards,
     questions: [{ icon: { picture: "icon.png" } }],
   });
   const { pictures, downloads } = mailFilesToShow(files, new Set(), inCards);
   expect(pictures.map(({ name }) => name)).toEqual(["plain.png", "grouped.png", "after.png"]);
   expect(downloads.map(({ name }) => name)).toEqual(["keep.pdf"]);
+
+  // If rewritten text drops a card link and no question names it, its files stay visible.
+  const afterRewrite = mailCardNamedFiles({
+    body: "Short summary without card links.",
+    cards,
+    questions: [{ card: "spec", icon: { picture: "icon.png" } }],
+  });
+  const shownAfterRewrite = mailFilesToShow(files, new Set(), afterRewrite);
+  expect(shownAfterRewrite.pictures.map(({ name }) => name)).toEqual([
+    "ungrouped.png",
+    "third.png",
+    "before.png",
+    "plain.png",
+    "grouped.png",
+    "after.png",
+  ]);
+  expect(shownAfterRewrite.downloads.map(({ name }) => name)).toEqual(["keep.pdf"]);
 });

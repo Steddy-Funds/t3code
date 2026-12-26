@@ -186,6 +186,7 @@ function MailCardPreviewSurface({
           bullets={mailCardPreviewBullets(mail, message, cardId, preview)}
           note={preview.note}
           badge={preview.badge}
+          badgeClassName={bulletsBadgeClass(card.full)}
         />
       ) : preview.show === "pictures" ? (
         <PicturesPreview
@@ -210,13 +211,23 @@ function MailCardPreviewSurface({
   );
 }
 
-function keyedBullets(bullets: ReadonlyArray<string>) {
+function keyedStrings(values: ReadonlyArray<string>) {
   const seen = new Map<string, number>();
-  return bullets.map((text) => {
-    const count = (seen.get(text) ?? 0) + 1;
-    seen.set(text, count);
-    return { key: count === 1 ? text : `${text}#${count}`, text };
+  return values.map((value) => {
+    const count = (seen.get(value) ?? 0) + 1;
+    seen.set(value, count);
+    return { key: count === 1 ? value : `${value}#${count}`, value };
   });
+}
+
+function bulletsBadgeClass(full: MailCard["full"]): string {
+  if (full.preset !== "results") return "text-muted-foreground";
+  if (full.rows.some(({ state }) => state === "failed")) return "text-destructive";
+  if (full.rows.some(({ state }) => state === "warning")) return "text-warning-foreground";
+  if (full.rows.length > 0 && full.rows.every(({ state }) => state === "passed")) {
+    return "text-success-foreground";
+  }
+  return "text-muted-foreground";
 }
 
 function BulletsPreview({
@@ -225,12 +236,14 @@ function BulletsPreview({
   bullets,
   note,
   badge,
+  badgeClassName,
 }: {
   readonly environmentId: EnvironmentId;
   readonly title: string;
   readonly bullets: ReadonlyArray<string>;
   readonly note?: string | undefined;
   readonly badge?: string | undefined;
+  readonly badgeClassName: string;
 }) {
   return (
     <>
@@ -239,11 +252,11 @@ function BulletsPreview({
           {title}
         </span>
         {badge !== undefined ? (
-          <span className="shrink-0 font-medium text-success-foreground">{badge}</span>
+          <span className={cn("shrink-0 font-medium", badgeClassName)}>{badge}</span>
         ) : null}
       </div>
       <ul className="flex list-disc flex-col gap-1 ps-4 text-xs leading-relaxed text-foreground/80">
-        {keyedBullets(bullets).map(({ key, text }) => (
+        {keyedStrings(bullets).map(({ key, value: text }) => (
           <li key={key}>
             <ChatMarkdown
               text={text}
@@ -284,9 +297,9 @@ function PicturesPreview({
   return (
     <>
       <div className={cn("grid gap-2", columns)}>
-        {pictures.map((name) => (
+        {keyedStrings(pictures).map(({ key, value: name }) => (
           <PreviewThumb
-            key={name}
+            key={key}
             environmentId={environmentId}
             mailId={mailId}
             file={message.files.find((each) => each.name === name)}

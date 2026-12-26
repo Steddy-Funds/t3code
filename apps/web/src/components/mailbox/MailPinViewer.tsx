@@ -18,6 +18,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -26,7 +28,8 @@ import { flushSync } from "react-dom";
 import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { randomUUID } from "~/lib/utils";
+import { observeResize } from "~/lib/observeResize";
+import { cn, randomUUID } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import { PinCardBeside, PinMarker } from "../chat/imageComments/ImagePinLayer";
@@ -318,18 +321,26 @@ export function MailPinStage({
   seq,
   pictures,
   initialFile,
+  actionsRef,
   onHeaderMeta,
 }: {
   readonly pins: MailPins;
   readonly seq: number;
   readonly pictures: ReadonlyArray<MailPicture>;
   readonly initialFile?: string | undefined;
+  readonly actionsRef?:
+    | RefObject<{
+        readonly flush: () => void;
+        readonly dismissActive?: () => boolean;
+      } | null>
+    | undefined;
   readonly onHeaderMeta?: undefined;
 }) {
   const gt = useGT();
   const [layout, setLayout] = useState<"single" | "side-by-side">("side-by-side");
   const [current, setCurrent] = useState(initialFile ?? pictures[0]?.file.name ?? "");
   const [card, setCard] = useState<PinCard | null>(null);
+  const [areaWidth, setAreaWidth] = useState<number>();
   const stageRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<ZoomableImageHandle>(null);
   const secondRef = useRef<ZoomableImageHandle>(null);
@@ -340,6 +351,13 @@ export function MailPinStage({
     stops.findIndex(({ shown }) => shown.some(({ file }) => file.name === current)),
   );
   const stop = stops[index];
+
+  const measureArea = (box: HTMLDivElement) => {
+    setAreaWidth(box.clientWidth);
+    return observeResize(box, ([entry]) => {
+      if (entry) setAreaWidth(Math.round(entry.contentRect.width));
+    });
+  };
 
   const leaveCard = () => {
     if (card === null) return;
@@ -352,6 +370,14 @@ export function MailPinStage({
     flushSync(() => setCard(null));
     stageRef.current?.focus({ preventScroll: true });
   };
+  useImperativeHandle(actionsRef, () => ({
+    flush: leaveCard,
+    dismissActive: () => {
+      if (card === null) return false;
+      changeCard(null);
+      return true;
+    },
+  }));
   const move = (by: -1 | 1) => {
     const next = stops[(index + by + stops.length) % stops.length]?.shown[0];
     if (next === undefined || stops.length < 2) return;
@@ -432,30 +458,53 @@ export function MailPinStage({
           </div>
         ) : null}
       </div>
-      <div className="relative flex min-h-72 flex-1 items-center justify-center p-4">
-        <div className="flex min-w-0 items-start justify-center gap-6">
-          {stop.shown.map(({ file, side }, place) => (
-            <ViewerPicture
-              key={file.name}
-              ref={place === 0 ? firstRef : secondRef}
-              pins={pins}
-              seq={seq}
-              file={file}
-              side={side}
-              title={title}
-              widthShare={
-                stop.shown.length === 1
-                  ? 0.8
-                  : side === "desktop"
-                    ? DESKTOP_SHARE * 0.8
-                    : (1 - DESKTOP_SHARE) * 0.8
-              }
-              card={card?.file === file.name ? card : null}
-              onCard={changeCard}
-              onLeaveCard={leaveCard}
-              onPin={(point) => startPin(file.name, point)}
-            />
-          ))}
+      <div
+        className={cn(
+          "relative flex min-h-72 flex-1 items-center justify-center p-4",
+          stops.length > 1 && "px-14",
+        )}
+      >
+        <div ref={measureArea} className="flex w-full min-w-0 items-start justify-center gap-6">
+          {stop.shown.map(({ file, side }, place) => {
+            const usableWidth =
+              areaWidth !== undefined && areaWidth > 0
+                ? Math.max(1, areaWidth - (stop.shown.length > 1 ? 24 : 0))
+                : undefined;
+            const pictureMaxWidth =
+              usableWidth === undefined
+                ? undefined
+                : stop.shown.length === 1
+                  ? usableWidth
+                  : Math.max(
+                      1,
+                      Math.floor(
+                        usableWidth * (side === "desktop" ? DESKTOP_SHARE : 1 - DESKTOP_SHARE),
+                      ),
+                    );
+            return (
+              <ViewerPicture
+                key={file.name}
+                ref={place === 0 ? firstRef : secondRef}
+                pins={pins}
+                seq={seq}
+                file={file}
+                side={side}
+                title={title}
+                widthShare={
+                  stop.shown.length === 1
+                    ? 0.8
+                    : side === "desktop"
+                      ? DESKTOP_SHARE * 0.8
+                      : (1 - DESKTOP_SHARE) * 0.8
+                }
+                maxWidth={pictureMaxWidth}
+                card={card?.file === file.name ? card : null}
+                onCard={changeCard}
+                onLeaveCard={leaveCard}
+                onPin={(point) => startPin(file.name, point)}
+              />
+            );
+          })}
         </div>
         {stops.length > 1 ? (
           <>
@@ -491,6 +540,7 @@ export function ViewerPicture({
   side,
   title,
   widthShare,
+  maxWidth,
   card,
   onCard,
   onLeaveCard,
@@ -503,6 +553,7 @@ export function ViewerPicture({
   readonly side: Side;
   readonly title: string;
   readonly widthShare: number;
+  readonly maxWidth?: number | undefined;
   readonly card: PinCard | null;
   readonly onCard: (card: PinCard | null) => void;
   readonly onLeaveCard: () => void;
@@ -535,7 +586,10 @@ export function ViewerPicture({
       className="flex min-w-0 flex-col items-center gap-2 [--arrows-width:0rem] sm:[--arrows-width:6rem]"
       style={
         {
-          "--media-width": `calc((92vw - var(--arrows-width)) * ${widthShare})`,
+          "--media-width":
+            maxWidth !== undefined
+              ? `${Math.max(1, Math.floor(maxWidth))}px`
+              : `calc((92vw - var(--arrows-width)) * ${widthShare})`,
         } as CSSProperties
       }
     >
@@ -573,6 +627,7 @@ export function ViewerPicture({
           name={side === "mobile" ? gt`${{ title }} (Mobile)` : title}
           mimeType={file.mimeType}
           widthShare={widthShare}
+          maxWidth={maxWidth}
           onError={() => setFailedSrc(src)}
           onPin={pins.canComment ? onPin : undefined}
         >

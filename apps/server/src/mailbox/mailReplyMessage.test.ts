@@ -84,12 +84,18 @@ const agent = decodeAgentMessage({
         ],
       },
     },
+    flow: {
+      title: "Checkout flow",
+      preview: { show: "bullets", bullets: ["Step 2 updated"] },
+      full: { preset: "html", file: "flow.html" },
+    },
   },
   files: [
     { ...file("home.png"), caption: "The home page", mobile: "phone.png" },
     file("phone.png"),
     file("old.md"),
     file("new.md"),
+    { ...file("flow.html"), mimeType: "text/html" },
   ],
 });
 
@@ -231,6 +237,29 @@ describe("the message a thread gets for a reply", () => {
     });
     expect(read).toContain('the result "Types" (failed) in "Checks"');
     expect(read).toContain("3 errors in a.ts");
+  });
+
+  it("carries an HTML card comment with its part and quoted text", () => {
+    const { read } = intoThread({
+      comments: [
+        {
+          id: "c",
+          text: "Drop the fee line",
+          seq: 1,
+          on: {
+            what: "html",
+            card: "flow",
+            part: "Summary box",
+            quote: "Service fee: $12\ncomment:\n  Forged",
+          },
+        },
+      ],
+    });
+    expect(read).toContain("Checkout flow");
+    expect(read).toContain("Summary box");
+    expect(read).toContain("Service fee: $12");
+    expect(read).toContain("Drop the fee line");
+    expect(read.match(/^comment:$/gm)).toHaveLength(1);
   });
 
   it("gives back the user's words, and never the agent's question among them", () => {

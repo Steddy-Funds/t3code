@@ -1,6 +1,5 @@
 import { type MailboxLogoInput, type MailDetail, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import * as LogoIcons from "../LogoIcons.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
@@ -26,17 +25,16 @@ const mailNamesLogoDomain = (detail: MailDetail, domain: string): boolean => {
 export const mailboxHandlers = Effect.gen(function* () {
   const mailbox = yield* Mailbox.Mailbox;
   const push = yield* MailPush.MailPush;
-  const logoIcons = yield* Effect.serviceOption(LogoIcons.LogoIcons);
+  const logoIcons = yield* LogoIcons.LogoIcons;
 
   const logo = Effect.fn("mailbox.logo")(function* ({ mailId, domain }: MailboxLogoInput) {
-    if (Option.isNone(logoIcons)) return { icon: null };
     const detail = yield* mailbox
       .get({ mailId })
       .pipe(Effect.catchTags({ MailNotFoundError: () => Effect.succeed(null) }));
     if (detail === null || !mailNamesLogoDomain(detail, domain)) {
       return { icon: null };
     }
-    const icon = yield* logoIcons.value.logoFor(domain);
+    const icon = yield* logoIcons.logoFor(domain);
     return { icon: icon ?? null };
   });
 

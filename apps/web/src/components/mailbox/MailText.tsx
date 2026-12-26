@@ -23,7 +23,8 @@ export function MailText({
 }) {
   const cardsContext = useOptionalMailCards();
   const { files } = message;
-  const linked = linkMailFiles(text ?? message.body, files);
+  const shownBody = text ?? message.body;
+  const linked = linkMailFiles(shownBody, files);
   const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
     const file = linkedMailFile(files, { kind, contextId });
     if (file === undefined) return label;
@@ -52,7 +53,7 @@ export function MailText({
         renderContextReference={showFile}
         renderCardLink={showCard}
       />
-      <MailFiles message={message} named={linked.named} />
+      <MailFiles message={message} named={linked.named} body={shownBody} />
     </>
   );
 }

@@ -14,8 +14,14 @@ import { createContext, type ReactNode, use, useState } from "react";
 
 import type { MailRef } from "../mailDraft";
 import { useMailPins } from "../MailPins";
+import { useMailTextComments } from "../MailTextComments";
 import { type CardFocusTarget, MailCardOverlay } from "./MailCardFullView";
 import { withMailHtmlComment, withMailResultComment } from "./mailCards.logic";
+
+export interface MailCardOverlayActions {
+  readonly flush: () => void;
+  readonly dismissActive?: () => boolean;
+}
 
 interface MailCardsContextValue {
   readonly mail: MailDetail;
@@ -24,6 +30,8 @@ interface MailCardsContextValue {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly isTextCommentOpen: boolean;
+  readonly openTextComment: (commentId: string) => void;
   readonly openCard: (seq: number, cardId: string, focus?: CardFocusTarget) => void;
   readonly saveResultComment: (input: {
     readonly id: string;
@@ -65,7 +73,8 @@ export function useOpenMailComment({ id, seq, on }: MailComment) {
   if (cards === null) return null;
   if (on.what === "result") return () => cards.openCard(seq, on.card, { rowId: on.row });
   if (on.what === "html") return () => cards.openCard(seq, on.card);
-  if (on.what !== "text" || on.file === null) return null;
+  if (on.what !== "text") return null;
+  if (on.file === null) return () => cards.openTextComment(id);
   const message = cards.messages.find((each) => each.seq === seq);
   if (message?.by !== "agent" || message.cards === undefined) return null;
   const match = Object.entries(message.cards).find(([, { full }]) =>
@@ -74,7 +83,13 @@ export function useOpenMailComment({ id, seq, on }: MailComment) {
       : full.preset === "before_after" &&
         full.pairs.some(({ before, after }) => before === on.file || after === on.file),
   );
-  return match === undefined ? null : () => cards.openCard(seq, match[0]);
+  if (match === undefined) return null;
+  const [cardId, card] = match;
+  const pairIndex =
+    card.full.preset === "before_after"
+      ? card.full.pairs.findIndex(({ before, after }) => before === on.file || after === on.file)
+      : -1;
+  return () => cards.openCard(seq, cardId, pairIndex >= 0 ? { pairIndex } : undefined);
 }
 
 export function useMailCards(): MailCardsContextValue {
@@ -103,6 +118,7 @@ export function MailCardsProvider({
   readonly children: ReactNode;
 }) {
   const router = useRouter();
+  const textComments = useMailTextComments();
   const [opened, setOpened] = useState<OpenedCard | null>(null);
   if (opened !== null && opened.mailId !== mail.id) setOpened(null);
 
@@ -144,6 +160,8 @@ export function MailCardsProvider({
     messages,
     comments,
     canComment,
+    isTextCommentOpen: textComments.activeComposer !== null,
+    openTextComment: textComments.openComment,
     openCard,
     saveResultComment: (input) =>
       void onChange((reply) => withMailResultComment(messages, reply, input)),

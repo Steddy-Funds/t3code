@@ -67,9 +67,22 @@ export const isGloballyRoutable = (address: string): boolean => {
 
 const hostOf = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
 
-const resolveAll = (host: string) =>
+export type DnsLookupAll = (
+  hostname: string,
+  options: NodeDns.LookupAllOptions,
+  callback: (
+    error: NodeJS.ErrnoException | null,
+    addresses: ReadonlyArray<NodeDns.LookupAddress>,
+  ) => void,
+) => void;
+
+const defaultDnsLookup: DnsLookupAll = (hostname, options, callback) => {
+  NodeDns.lookup(hostname, options, callback);
+};
+
+const resolveAll = (host: string, dnsLookup: DnsLookupAll) =>
   Effect.callback<ReadonlyArray<NodeDns.LookupAddress>, Error>((resume) => {
-    NodeDns.lookup(host, { all: true }, (error, addresses) =>
+    dnsLookup(host, { all: true }, (error, addresses) =>
       resume(error === null ? Effect.succeed(addresses) : Effect.fail(error)),
     );
   });
@@ -79,7 +92,10 @@ const resolveAll = (host: string) =>
  * as it connects, to the address it checks, so DNS rebinding cannot reach a private address;
  * TLS still sees the host name. Undici's dispatcher never follows redirects.
  */
-export const make = (hosts: ReadonlyArray<string>) => {
+export const make = (
+  hosts: ReadonlyArray<string>,
+  dnsLookup: DnsLookupAll = defaultDnsLookup,
+) => {
   const allowed = new Set(hosts.map((host) => host.trim().toLowerCase()));
   const check = Effect.fn("McpWebhookTransport.check")(function* (url: URL) {
     const host = hostOf(url);
@@ -87,7 +103,7 @@ export const make = (hosts: ReadonlyArray<string>) => {
     const addresses =
       NodeNet.isIP(host) !== 0
         ? [host]
-        : (yield* resolveAll(host).pipe(
+        : (yield* resolveAll(host, dnsLookup).pipe(
             // A subscribe holds its slot while this runs, and a delivery's request timeout
             // does not cover it, so a slow resolver counts as no answer.
             Effect.timeout("5 seconds"),
@@ -101,7 +117,7 @@ export const make = (hosts: ReadonlyArray<string>) => {
     }
   });
   const lookup: NodeNet.LookupFunction = (hostname, lookupOptions, callback) => {
-    NodeDns.lookup(hostname, { ...lookupOptions, all: true }, (error, addresses) => {
+    dnsLookup(hostname, { ...lookupOptions, all: true }, (error, addresses) => {
       if (error !== null) return callback(error, "");
       if (
         !allowed.has(hostname.toLowerCase()) &&
@@ -115,7 +131,7 @@ export const make = (hosts: ReadonlyArray<string>) => {
           "",
         );
       }
-      if (lookupOptions.all === true) return callback(null, addresses);
+      if (lookupOptions.all === true) return callback(null, [...addresses]);
       const [first] = addresses;
       return callback(null, first!.address, first!.family);
     });

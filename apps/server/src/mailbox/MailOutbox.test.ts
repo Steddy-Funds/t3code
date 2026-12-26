@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { HtmlRenderViewportHeightError } from "../htmlRender/HtmlRender.ts";
 import { linkTo } from "../peer/PeerLinks.testkit.ts";
 import {
   agent,
@@ -485,6 +486,248 @@ describe("what an agent sends", () => {
         );
         assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
         assert.deepStrictEqual(here.wire.calls, []);
+      }),
+    ),
+  );
+
+  it.effect("prepares HTML files attached by path when a card names them and drops raw copies", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const preparedInputs: Array<string> = [];
+        const here = yield* senderMachine({
+          prepareHtml: (html, localImages) => {
+            assert.isFalse(localImages);
+            preparedInputs.push(html);
+            if (html.includes("100vh")) {
+              return Effect.fail(new HtmlRenderViewportHeightError({ found: "100vh" }));
+            }
+            return Effect.succeed(`<!-- prepared -->\n${html}`);
+          },
+        });
+        const { outbox, store } = yield* here.start;
+        const page = yield* here.file("flow.html", "<!doctype html><html><body>Flow</body></html>");
+        const drawing = yield* here.file(
+          "thumb.html",
+          "<!doctype html><html><body>Thumb</body></html>",
+        );
+        const plainDownload = yield* here.file(
+          "raw.html",
+          "<!doctype html><html><body>Plain download</body></html>",
+        );
+        const bad = yield* here.file(
+          "bad.html",
+          "<!doctype html><html><body style='height:100vh'>Bad</body></html>",
+        );
+
+        const refused = yield* outbox
+          .send({
+            caller: agent,
+            draft: {
+              ...picksAColour,
+              body: "See [Bad](card:bad).",
+              cards: {
+                bad: {
+                  title: "Bad",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "html", file: "bad.html" },
+                },
+              },
+              files: [{ path: bad }],
+            },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.include(refused.message, "100vh");
+        preparedInputs.length = 0;
+
+        const { id } = yield* outbox.send({
+          caller: agent,
+          draft: {
+            ...picksAColour,
+            body: "See [Flow](card:flow).",
+            cards: {
+              flow: {
+                title: "Flow",
+                preview: { show: "drawing", html: "thumb.html" },
+                full: { preset: "html", file: "flow.html" },
+              },
+            },
+            files: [{ path: page }, { path: drawing }, { path: plainDownload }],
+          },
+        });
+        assert.deepStrictEqual(preparedInputs, [
+          "<!doctype html><html><body>Flow</body></html>",
+          "<!doctype html><html><body>Thumb</body></html>",
+        ]);
+        const sent = yield* store.mail(id);
+        const storedFiles = sent?.envelope.files ?? [];
+        const flowFile = storedFiles.find(({ name }) => name === "flow.html")!;
+        const rawFlow = yield* fileOf("<!doctype html><html><body>Flow</body></html>");
+        const rawThumb = yield* fileOf("<!doctype html><html><body>Thumb</body></html>");
+        const storedDir = `${here.stateDir}/mailbox/outbox-files/${id}`;
+        const onDisk = yield* here.fileSystem.readDirectory(storedDir);
+        const storedHashes = onDisk.filter((entry) => /^[a-f0-9]{64}$/.test(entry));
+        assert.deepStrictEqual(
+          storedHashes.toSorted(),
+          storedFiles.map((file) => file.sha256).toSorted(),
+        );
+        assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawFlow.sha256}`));
+        assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawThumb.sha256}`));
+        const flowContent = yield* here.fileSystem.readFileString(`${storedDir}/${flowFile.sha256}`);
+        assert.isTrue(flowContent.startsWith("<!-- prepared -->"));
+      }),
+    ),
+  );
+
+  it.effect("refuses cards and question icons whose files cannot render in that slot", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const here = yield* senderMachine();
+        const { outbox } = yield* here.start;
+        const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+        const pdfHeader = new TextEncoder().encode("%PDF-1.7\n1 0 obj\n");
+        const pngPath = yield* here.file("pic.png", pngHeader);
+        const pdfAsHtml = yield* here.file("fake.html", pdfHeader);
+        const pdfAsMd = yield* here.file("fake.md", pdfHeader);
+        const videoPath = yield* here.file("demo.mp4", "mp4-bytes");
+        const mdPath = yield* here.file("spec.md", "# Spec\n");
+
+        const cases: ReadonlyArray<{
+          readonly name: string;
+          readonly draft: Parameters<typeof outbox.send>[0]["draft"];
+          readonly mentions: ReadonlyArray<string>;
+        }> = [
+          {
+            name: "video in picture preview",
+            draft: {
+              ...picksAColour,
+              body: "See [Demo](card:demo).",
+              cards: {
+                demo: {
+                  title: "Demo",
+                  preview: { show: "pictures", pictures: ["demo.mp4"] },
+                  full: { preset: "gallery", pictures: ["demo.mp4"] },
+                },
+              },
+              files: [{ path: videoPath }],
+            },
+            mentions: ['"demo"', '"demo.mp4"'],
+          },
+          {
+            name: "non-HTML in drawing preview",
+            draft: {
+              ...picksAColour,
+              body: "See [Spec](card:spec).",
+              cards: {
+                spec: {
+                  title: "Spec",
+                  preview: { show: "drawing", html: "spec.md" },
+                  full: { preset: "document", file: "spec.md" },
+                },
+              },
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"spec"', '"spec.md"'],
+          },
+          {
+            name: "PDF disguised as HTML card",
+            draft: {
+              ...picksAColour,
+              body: "See [Fake](card:fake).",
+              cards: {
+                fake: {
+                  title: "Fake",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "html", file: "fake.html" },
+                },
+              },
+              files: [{ path: pdfAsHtml }],
+            },
+            mentions: ['"fake"', '"fake.html"'],
+          },
+          {
+            name: "PDF disguised as document card",
+            draft: {
+              ...picksAColour,
+              body: "See [Doc](card:doc).",
+              cards: {
+                doc: {
+                  title: "Doc",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "document", file: "fake.md" },
+                },
+              },
+              files: [{ path: pdfAsMd }],
+            },
+            mentions: ['"doc"', '"fake.md"'],
+          },
+          {
+            name: "PNG in document card",
+            draft: {
+              ...picksAColour,
+              body: "See [Doc](card:doc).",
+              cards: {
+                doc: {
+                  title: "Doc",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "document", file: "pic.png" },
+                },
+              },
+              files: [{ path: pngPath }],
+            },
+            mentions: ['"doc"', '"pic.png"'],
+          },
+          {
+            name: "mismatched before_after pair",
+            draft: {
+              ...picksAColour,
+              body: "See [Mix](card:mix).",
+              cards: {
+                mix: {
+                  title: "Mix",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "before_after", pairs: [{ before: "pic.png", after: "spec.md" }] },
+                },
+              },
+              files: [{ path: pngPath }, { path: mdPath }],
+            },
+            mentions: ['"mix"', '"pic.png"', '"spec.md"'],
+          },
+          {
+            name: "gallery card with no pictures in message",
+            draft: {
+              ...picksAColour,
+              body: "See [Shots](card:shots).",
+              cards: {
+                shots: {
+                  title: "Shots",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "gallery" },
+                },
+              },
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"shots"'],
+          },
+          {
+            name: "non-picture in question icon",
+            draft: {
+              ...picksAColour,
+              questions: [{ ...colour, icon: { picture: "spec.md" } }],
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"colour"', '"spec.md"'],
+          },
+        ];
+
+        for (const testCase of cases) {
+          const error = yield* outbox.send({ caller: agent, draft: testCase.draft }).pipe(Effect.flip);
+          assert.strictEqual(error._tag, "MailDraftRefusedError", testCase.name);
+          for (const fragment of testCase.mentions) {
+            assert.include(error.message, fragment, testCase.name);
+          }
+        }
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
       }),
     ),
   );

@@ -8,7 +8,11 @@ import {
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
-import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
+import {
+  HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_FULLSCREEN_PARAM,
+  injectHtmlRenderBootstrap,
+} from "@t3tools/shared/htmlRender";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -26,7 +30,11 @@ import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
 import { MailQuestions } from "../MailQuestions";
 import { MailText } from "../MailText";
-import { MailTextCommentsProvider } from "../MailTextComments";
+import {
+  MailCommentableText,
+  MailTextCommentsProvider,
+  MailTextCommentViewport,
+} from "../MailTextComments";
 import type { MailReplyControl } from "../useMailReply";
 import { MailCardWorkspaceView } from "./MailCardFullView";
 import { MailCardsProvider } from "./MailCardsContext";
@@ -34,13 +42,13 @@ import { MailCardsProvider } from "./MailCardsContext";
 const environmentId = EnvironmentId.make("mail-env");
 const mailId = MailId.make("3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f");
 
-const pictureUrl = (fill: string) => {
+const pictureUrl = (fill: string, width = 400, height = 240) => {
   const canvas = document.createElement("canvas");
-  canvas.width = 400;
-  canvas.height = 240;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d")!;
   context.fillStyle = fill;
-  context.fillRect(0, 0, 400, 240);
+  context.fillRect(0, 0, width, height);
   return canvas.toDataURL("image/png");
 };
 
@@ -53,7 +61,9 @@ const hashes = {
   specDoc: hash("e"),
 };
 
-const mail = Schema.decodeSync(MailDetail)({
+const decodeMailDetail = Schema.decodeSync(MailDetail);
+
+const mail = decodeMailDetail({
   id: mailId,
   revision: 1,
   kind: "decision",
@@ -669,4 +679,638 @@ it("keeps page text out of the reader's own comment and queues both part and who
   ]);
   expect(draft.comments[1]?.on).toEqual({ what: "html", card: "flow" });
   expect(mailReplyProblem(mail.messages, draft)).toBeNull();
+});
+
+it("closes an HTML card on Escape after clicking into the page and adds t3-fullscreen to asset URLs", async () => {
+  await page.viewport(1280, 800);
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  const html =
+    injectHtmlRenderBootstrap('<button type="button">Inspect checkout</button>') +
+    HTML_RENDER_ESCAPE_SCRIPT;
+  const url = assetEnvironment.createUrl({
+    environmentId,
+    input: { resource: { _tag: "mail-file", mailId, sha256: hash("f") } },
+  });
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const setAssetUrl = (relativeUrl: string) => {
+    registry
+      .ensureNode(environmentSession.preparedConnectionValueAtom(environmentId))
+      .setInitialValue(preparedConnection);
+    registry.ensureNode(url).setInitialValue(
+      AsyncResult.success({
+        relativeUrl,
+        expiresAt: 4_000_000_000_000,
+      }),
+    );
+  };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <Subject onReply={onReply} />
+    </RegistryContext>,
+    { router: `/mailbox/${mailId}` },
+  );
+
+  await screen.getByRole("button", { name: "checkout flow" }).click();
+  const dialog = page.getByRole("dialog", { name: "Checkout review" });
+  await expect.element(dialog).toBeVisible();
+  setAssetUrl("/api/assets/token-1/flow.html");
+  await expect.element(dialog.getByTitle("Cart")).toBeVisible();
+  const iframeSrc = (dialog.getByTitle("Cart").element() as HTMLIFrameElement).getAttribute("src");
+  expect(iframeSrc).toContain(`${HTML_RENDER_FULLSCREEN_PARAM}=`);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "checkout flow" }).click();
+  await expect.element(dialog).toBeVisible();
+  setAssetUrl(`data:text/html,${encodeURIComponent(html)}`);
+  await expect.element(dialog.getByTitle("Cart")).toBeVisible();
+  await page.frameLocator(dialog.getByTitle("Cart")).getByRole("button", { name: "Inspect checkout" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("saves typed HTML, Results, PicturePair, and modal Gallery comments on close or switch, and keeps Escape inside open pins", async () => {
+  await page.viewport(1280, 800);
+  const customMail = decodeMailDetail({
+    ...mail,
+    written: {
+      title: mail.title,
+      message:
+        "See [results](card:checks), [pairs](card:diff), [modal gallery](card:screens), and [flow](card:flow).",
+      writtenBy: "gemini-4-neon",
+    },
+    messages: [
+      {
+        ...firstAgentMessage,
+        cards: {
+          ...firstAgentMessage.cards,
+          screens: {
+            ...firstAgentMessage.cards!.screens!,
+            opens: "modal",
+          },
+          diff: {
+            title: "Two pairs",
+            preview: { show: "pictures", pictures: ["before.png", "after.png"] },
+            full: {
+              preset: "before_after",
+              pairs: [
+                { title: "Pair one", before: "before.png", after: "after.png" },
+                { title: "Pair two", before: "screen-a.png", after: "screen-b.png" },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  });
+  const html = injectHtmlRenderBootstrap('<button type="button">Ready</button>');
+  const imgAtom = Atom.make(
+    AsyncResult.success({ relativeUrl: pictureUrl("#dbeafe"), expiresAt: 4_000_000_000_000 }),
+  );
+  const htmlAtom = Atom.make(
+    AsyncResult.success({
+      relativeUrl: `data:text/html,${encodeURIComponent(html)}`,
+      expiresAt: 4_000_000_000_000,
+    }),
+  );
+  const connection = Atom.make(preparedConnection);
+  using _conn = vi
+    .spyOn(environmentSession, "preparedConnectionValueAtom")
+    .mockReturnValue(connection);
+  using _assets = vi
+    .spyOn(assetEnvironment, "createUrl")
+    .mockImplementation(({ input: { resource } }) =>
+      resource._tag === "mail-file" && resource.sha256 === hash("f") ? htmlAtom : imgAtom,
+    );
+
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  function CustomSubject() {
+    const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+    onReply(reply);
+    const first = customMail.messages[0];
+    if (first.by !== "agent") return null;
+    const update = (change: (current: MailReply) => MailReply) => {
+      setReply(change);
+      return true;
+    };
+    return (
+      <MailPinsProvider
+        mailRef={{ environmentId, mailId }}
+        machine="Laptop"
+        messages={customMail.messages}
+        comments={reply.comments}
+        canComment
+        onChange={update}
+      >
+        <MailTextCommentsProvider
+          environmentId={environmentId}
+          mailId={mailId}
+          messages={customMail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={(change) => void update(change)}
+        >
+          <MailCardsProvider
+            mail={customMail}
+            mailRef={{ environmentId, mailId }}
+            machine="Laptop"
+            messages={customMail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={update}
+          >
+            <MailText
+              environmentId={environmentId}
+              message={first}
+              text={customMail.written?.message ?? first.body}
+            />
+          </MailCardsProvider>
+        </MailTextCommentsProvider>
+      </MailPinsProvider>
+    );
+  }
+
+  await using screen = await render(<CustomSubject />, { router: `/mailbox/${mailId}` });
+
+  // Results card: switch row saves, close saves, Escape drops only the editor.
+  await screen.getByRole("button", { name: "results" }).click();
+  const resultsDialog = page.getByRole("dialog", { name: "14 contract checks" });
+  await resultsDialog.getByRole("button", { name: /Out-of-order retry/ }).click();
+  await resultsDialog.getByRole("button", { name: "Comment", exact: true }).click();
+  await resultsDialog.getByRole("textbox").fill("Keep on row switch");
+  await resultsDialog.getByRole("button", { name: /Concurrent webhook burst/ }).click();
+  await expect.poll(() => onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toEqual([
+    "Keep on row switch",
+  ]);
+  await resultsDialog.getByRole("button", { name: "Comment", exact: true }).click();
+  await resultsDialog.getByRole("textbox").fill("Drop on escape");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(resultsDialog).toBeVisible();
+  await expect.element(resultsDialog.getByRole("textbox")).not.toBeInTheDocument();
+  await resultsDialog.getByRole("button", { name: "Comment", exact: true }).click();
+  await resultsDialog.getByRole("textbox").fill("Keep on results close");
+  await resultsDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(resultsDialog).not.toBeInTheDocument();
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toEqual([
+    "Keep on row switch",
+    "Keep on results close",
+  ]);
+
+  // HTML card: Escape/Cancel drop, Close saves.
+  await screen.getByRole("button", { name: "flow" }).click();
+  const flowDialog = page.getByRole("dialog", { name: "Checkout review" });
+  await flowDialog.getByRole("button", { name: "Comment on this view" }).click();
+  await flowDialog.getByRole("textbox").fill("Discard html draft");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(flowDialog).toBeVisible();
+  await expect.element(flowDialog.getByRole("textbox")).not.toBeInTheDocument();
+  await flowDialog.getByRole("button", { name: "Comment on this view" }).click();
+  await flowDialog.getByRole("textbox").fill("Keep html on close");
+  await flowDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(flowDialog).not.toBeInTheDocument();
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toContain("Keep html on close");
+
+  // PicturePair: pair switch saves, Escape over open pin closes only pin, Close saves.
+  await screen.getByRole("button", { name: "pairs" }).click();
+  const pairsDialog = page.getByRole("dialog", { name: "Two pairs" });
+  await pairsDialog.getByRole("img", { name: "After cart" }).click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Keep on pair switch");
+  await pairsDialog.getByRole("button", { name: "Next pair" }).click();
+  await expect.element(pairsDialog.getByText("Pair two")).toBeVisible();
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toContain("Keep on pair switch");
+  await pairsDialog
+    .getByRole("img", { name: "Mobile pay sheet" })
+    .click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Drop pin on escape");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(pairsDialog).toBeVisible();
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  await pairsDialog
+    .getByRole("img", { name: "Mobile pay sheet" })
+    .click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Keep pin on pair close");
+  await pairsDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(pairsDialog).not.toBeInTheDocument();
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toContain(
+    "Keep pin on pair close",
+  );
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).not.toContain(
+    "Drop pin on escape",
+  );
+
+  // Modal Gallery (MailPinStage): Escape closes only open pin, Close saves.
+  await screen.getByRole("button", { name: "modal gallery" }).click();
+  const galleryDialog = page.getByRole("dialog", { name: "Checkout screens" });
+  await galleryDialog
+    .getByRole("img", { name: "Checkout empty" })
+    .click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Drop stage pin");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(galleryDialog).toBeVisible();
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  await galleryDialog
+    .getByRole("img", { name: "Checkout empty" })
+    .click({ position: { x: 24, y: 24 } });
+  await page.getByRole("textbox").fill("Keep stage pin on close");
+  await galleryDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(galleryDialog).not.toBeInTheDocument();
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toContain(
+    "Keep stage pin on close",
+  );
+  expect(onReply.mock.lastCall?.[0].comments.map((c) => c.text)).not.toContain("Drop stage pin");
+});
+
+it("sizes before/after pictures to fit their columns at 390px and 2560px", async () => {
+  const wideAtom = Atom.make(
+    AsyncResult.success({
+      relativeUrl: pictureUrl("#dbeafe", 1200, 800),
+      expiresAt: 4_000_000_000_000,
+    }),
+  );
+  const connection = Atom.make(preparedConnection);
+  using _conn = vi
+    .spyOn(environmentSession, "preparedConnectionValueAtom")
+    .mockReturnValue(connection);
+  using _assets = vi.spyOn(assetEnvironment, "createUrl").mockReturnValue(wideAtom);
+
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  await page.viewport(390, 844);
+  await using screen = await render(<Subject onReply={onReply} />, {
+    router: `/mailbox/${mailId}`,
+  });
+
+  await screen.getByRole("button", { name: "before and after" }).click();
+  const dialog = page.getByRole("dialog", { name: "Checkout before and after" });
+  await expect.element(dialog.getByRole("img", { name: "Before cart" })).toBeVisible();
+  await vi.waitFor(() => {
+    const img = dialog.getByRole("img", { name: "Before cart" }).element() as HTMLImageElement;
+    const slot = img.closest("figure")?.parentElement;
+    expect(slot).not.toBeNull();
+    const imgRect = img.getBoundingClientRect();
+    const slotRect = slot!.getBoundingClientRect();
+    expect(imgRect.width).toBeGreaterThan(220);
+    expect(imgRect.width).toBeLessThanOrEqual(slotRect.width + 2);
+  });
+
+  await page.viewport(2560, 1200);
+  await vi.waitFor(() => {
+    const beforeImg = dialog.getByRole("img", { name: "Before cart" }).element() as HTMLImageElement;
+    const afterImg = dialog.getByRole("img", { name: "After cart" }).element() as HTMLImageElement;
+    const beforeSlot = beforeImg.closest("figure")!.parentElement!;
+    const afterSlot = afterImg.closest("figure")!.parentElement!;
+    const beforeRect = beforeImg.getBoundingClientRect();
+    const afterRect = afterImg.getBoundingClientRect();
+    expect(beforeRect.width).toBeGreaterThan(300);
+    expect(beforeRect.width).toBeLessThanOrEqual(beforeSlot.getBoundingClientRect().width + 2);
+    expect(afterRect.width).toBeGreaterThan(300);
+    expect(afterRect.width).toBeLessThanOrEqual(afterSlot.getBoundingClientRect().width + 2);
+  });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+});
+
+it("handles empty galleries, shared card ids across messages, strip jumps, badge tone, and card links in documents", async () => {
+  await page.viewport(1280, 800);
+  const hashDocA = hash("1");
+  const hashDocB = hash("2");
+  const hashDocC = hash("3");
+  const hashDocD = hash("4");
+  const multiMail = decodeMailDetail({
+    ...mail,
+    written: null,
+    messages: [
+      {
+        ...firstAgentMessage,
+        body: "Run [first checks](card:checks), [empty screen](card:emptyScreen), [empty modal](card:emptyModal), [text pairs](card:textPairs), [doc with link](card:spec), and [all green](card:green).",
+        cards: {
+          checks: firstAgentMessage.cards!.checks!,
+          green: {
+            title: "All green checks",
+            preview: { show: "bullets", bullets: ["Every check green"], badge: "2 / 2 passed" },
+            full: {
+              preset: "results",
+              rows: [
+                { id: "r1", title: "One", state: "passed" },
+                { id: "r2", title: "Two", state: "passed" },
+              ],
+            },
+          },
+          emptyScreen: {
+            title: "Empty screen gallery",
+            opens: "screen",
+            preview: { show: "bullets", bullets: ["No shots"] },
+            full: { preset: "gallery", pictures: ["spec.md"] },
+          },
+          emptyModal: {
+            title: "Empty modal gallery",
+            opens: "modal",
+            preview: { show: "bullets", bullets: ["No shots"] },
+            full: { preset: "gallery", pictures: ["spec.md"] },
+          },
+          textPairs: {
+            title: "Two text pairs",
+            opens: "modal",
+            preview: { show: "bullets", bullets: ["Two pairs"] },
+            full: {
+              preset: "before_after",
+              pairs: [
+                { title: "First pair", before: "a1.md", after: "a2.md" },
+                { title: "Second pair", before: "b1.md", after: "b2.md" },
+              ],
+            },
+          },
+          spec: {
+            title: "Spec with card link",
+            opens: "modal",
+            preview: { show: "bullets", bullets: ["Links to checks"] },
+            full: { preset: "document", file: "spec.md" },
+          },
+        },
+        files: [
+          ...firstAgentMessage.files,
+          { sha256: hashDocA, name: "a1.md", mimeType: "text/markdown", bytes: 20, state: "here" },
+          { sha256: hashDocB, name: "a2.md", mimeType: "text/markdown", bytes: 20, state: "here" },
+          { sha256: hashDocC, name: "b1.md", mimeType: "text/markdown", bytes: 20, state: "here" },
+          { sha256: hashDocD, name: "b2.md", mimeType: "text/markdown", bytes: 20, state: "here" },
+        ],
+      },
+      {
+        id: "5f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f",
+        seq: 2,
+        at: "2026-12-25T20:05:00.000Z",
+        by: "agent",
+        body: "Second message [second checks](card:checks).",
+        cards: {
+          checks: {
+            title: "Second message checks",
+            preview: { show: "bullets", bullets: ["Follow-up run"] },
+            full: {
+              preset: "results",
+              rows: [{ id: "follow", title: "Follow-up row", state: "passed" }],
+            },
+          },
+        },
+        files: [],
+      },
+    ],
+  });
+
+  const mdAtom = (text: string) =>
+    Atom.make(
+      AsyncResult.success({
+        relativeUrl: `data:text/markdown;charset=utf-8,${encodeURIComponent(text)}`,
+        expiresAt: 4_000_000_000_000,
+      }),
+    );
+  const specAtom = mdAtom("Read [jump to checks](card:checks) for details.");
+  const b2Atom = mdAtom("Second pair after text.");
+  const otherAtom = mdAtom("Other document text.");
+  const connection = Atom.make(preparedConnection);
+  using _conn = vi
+    .spyOn(environmentSession, "preparedConnectionValueAtom")
+    .mockReturnValue(connection);
+  using _assets = vi
+    .spyOn(assetEnvironment, "createUrl")
+    .mockImplementation(({ input: { resource } }) => {
+      if (resource._tag === "mail-file" && resource.sha256 === hashes.specDoc) return specAtom;
+      if (resource._tag === "mail-file" && resource.sha256 === hashDocD) return b2Atom;
+      return otherAtom;
+    });
+
+  const initialComments: MailReply["comments"] = [
+    {
+      id: "comment-pair-2",
+      seq: 1,
+      text: "Check pair two",
+      on: { what: "text", file: "b2.md", start: 0, end: 6, quote: "Second", prefix: "", suffix: "" },
+    },
+    {
+      id: "comment-body",
+      seq: 1,
+      text: "Body note",
+      on: { what: "text", file: null, start: 0, end: 3, quote: "Run", prefix: "", suffix: "" },
+    },
+  ];
+
+  function MultiSubject() {
+    const [reply, setReply] = useState<MailReply>({
+      text: "",
+      answers: {},
+      comments: initialComments,
+      files: [],
+    });
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+    const update = (change: (current: MailReply) => MailReply) => {
+      setReply(change);
+      return true;
+    };
+    const msg1 = multiMail.messages[0]!;
+    const msg2 = multiMail.messages[1]!;
+    if (msg1.by !== "agent" || msg2.by !== "agent") return null;
+    return (
+      <MailPinsProvider
+        mailRef={{ environmentId, mailId }}
+        machine="Laptop"
+        messages={multiMail.messages}
+        comments={reply.comments}
+        canComment
+        onChange={update}
+      >
+        <MailTextCommentsProvider
+          environmentId={environmentId}
+          mailId={mailId}
+          messages={multiMail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={(change) => void update(change)}
+        >
+          <MailCardsProvider
+            mail={multiMail}
+            mailRef={{ environmentId, mailId }}
+            machine="Laptop"
+            messages={multiMail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={update}
+          >
+            <div ref={setViewport}>
+              <MailTextCommentViewport viewport={viewport}>
+                <MailCommentableText seq={msg1.seq} file={null}>
+                  <MailText environmentId={environmentId} message={msg1} />
+                </MailCommentableText>
+                <MailText environmentId={environmentId} message={msg2} />
+              </MailTextCommentViewport>
+            </div>
+            <MailCommentStrip />
+          </MailCardsProvider>
+        </MailTextCommentsProvider>
+      </MailPinsProvider>
+    );
+  }
+
+  await using screen = await render(<MultiSubject />, { router: `/mailbox/${mailId}` });
+
+  // Badge tone: failure is not green; all passed is green.
+  await screen.getByRole("button", { name: "first checks" }).hover();
+  const failBadge = page.getByText("13 / 14 passed");
+  await expect.element(failBadge).toBeVisible();
+  expect(failBadge.element().className).toContain("text-destructive");
+  expect(failBadge.element().className).not.toContain("text-success-foreground");
+
+  await screen.getByRole("button", { name: "all green" }).hover();
+  const passBadge = page.getByText("2 / 2 passed");
+  await expect.element(passBadge).toBeVisible();
+  expect(passBadge.element().className).toContain("text-success-foreground");
+
+  // Same card id across two messages opens the right message's card.
+  await screen.getByRole("button", { name: "second checks" }).click();
+  const secondDialog = page.getByRole("dialog", { name: "Second message checks" });
+  await expect.element(secondDialog).toBeVisible();
+  await expect.element(secondDialog.getByText("Follow-up row")).toBeVisible();
+  await secondDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Empty gallery renders an explicit empty message in screen and modal.
+  await screen.getByRole("button", { name: "empty screen" }).click();
+  const emptyScreenDialog = page.getByRole("dialog", { name: "Empty screen gallery" });
+  await expect.element(emptyScreenDialog.getByText("No pictures in this card.")).toBeVisible();
+  await emptyScreenDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  await screen.getByRole("button", { name: "empty modal" }).click();
+  const emptyModalDialog = page.getByRole("dialog", { name: "Empty modal gallery" });
+  await expect.element(emptyModalDialog.getByText("No pictures in this card.")).toBeVisible();
+  await emptyModalDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Strip opens the right before/after pair directly.
+  await screen.getByText("Check pair two").click();
+  const pairDialog = page.getByRole("dialog", { name: "Two text pairs" });
+  await expect.element(pairDialog.getByText("Second pair")).toBeVisible();
+  await expect.element(pairDialog.getByText("2 / 2")).toBeVisible();
+  await pairDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Strip jumps to a comment on the mail's own body text.
+  await screen.getByText("Body note").click();
+  await expect.element(page.getByRole("textbox")).toHaveValue("Body note");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+
+  // Card links inside a Markdown document open the target card.
+  await screen.getByRole("button", { name: "doc with link" }).click();
+  const docDialog = page.getByRole("dialog", { name: "Spec with card link" });
+  await expect.element(docDialog.getByRole("button", { name: "jump to checks" })).toBeVisible();
+  await docDialog.getByRole("button", { name: "jump to checks" }).click();
+  await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
+});
+
+it("keeps a modal and full-screen document card open while editing and saving a text comment", async () => {
+  await page.viewport(1280, 800);
+  const docMail = decodeMailDetail({
+    ...mail,
+    written: null,
+    messages: [
+      {
+        ...firstAgentMessage,
+        body: "Open [modal spec](card:modalSpec) or [screen spec](card:screenSpec).",
+        cards: {
+          modalSpec: {
+            title: "Modal spec",
+            opens: "modal",
+            preview: { show: "bullets", bullets: ["Encoding"] },
+            full: { preset: "document", file: "spec.md" },
+          },
+          screenSpec: {
+            title: "Screen spec",
+            opens: "screen",
+            preview: { show: "bullets", bullets: ["Encoding"] },
+            full: { preset: "document", file: "spec.md" },
+          },
+        },
+      },
+    ],
+  });
+  using _assets = stubAssets();
+  const onReply = vi.fn<(reply: MailReply) => void>();
+
+  function DocDialogSubject() {
+    const [reply, setReply] = useState<MailReply>({
+      text: "",
+      answers: {},
+      comments: [
+        {
+          id: "existing-doc-comment",
+          seq: 1,
+          text: "Existing note",
+          on: {
+            what: "text",
+            file: "spec.md",
+            start: 0,
+            end: 18,
+            quote: "1. Encoding Rules",
+            prefix: "",
+            suffix: "",
+          },
+        },
+      ],
+      files: [],
+    });
+    onReply(reply);
+    const first = docMail.messages[0]!;
+    if (first.by !== "agent") return null;
+    const update = (change: (current: MailReply) => MailReply) => {
+      setReply(change);
+      return true;
+    };
+    return (
+      <MailPinsProvider
+        mailRef={{ environmentId, mailId }}
+        machine="Laptop"
+        messages={docMail.messages}
+        comments={reply.comments}
+        canComment
+        onChange={update}
+      >
+        <MailTextCommentsProvider
+          environmentId={environmentId}
+          mailId={mailId}
+          messages={docMail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={(change) => void update(change)}
+        >
+          <MailCardsProvider
+            mail={docMail}
+            mailRef={{ environmentId, mailId }}
+            machine="Laptop"
+            messages={docMail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={update}
+          >
+            <MailText environmentId={environmentId} message={first} />
+          </MailCardsProvider>
+        </MailTextCommentsProvider>
+      </MailPinsProvider>
+    );
+  }
+
+  await using screen = await render(<DocDialogSubject />, { router: `/mailbox/${mailId}` });
+
+  for (const [linkName, dialogName, nextText] of [
+    ["modal spec", "Modal spec", "Updated inside modal"],
+    ["screen spec", "Screen spec", "Updated inside screen"],
+  ] as const) {
+    await screen.getByRole("button", { name: linkName }).click();
+    const dialog = page.getByRole("dialog", { name: dialogName });
+    await expect.element(dialog.getByText("Prepend UTF-8 BOM for Excel.")).toBeVisible();
+    await dialog.getByRole("button", { name: /Existing note|Updated inside modal/ }).click();
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveFocus();
+    await editor.fill(nextText);
+    await page.getByRole("button", { name: "Save comment", exact: true }).click();
+    await expect.element(editor).not.toBeInTheDocument();
+    await expect.element(dialog).toBeVisible();
+    expect(onReply.mock.lastCall?.[0].comments[0]?.text).toBe(nextText);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+  }
 });

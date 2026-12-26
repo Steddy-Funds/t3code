@@ -13,7 +13,7 @@ import {
   Trash2Icon,
   XCircleIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useImperativeHandle, useState } from "react";
 
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { cn, randomUUID } from "~/lib/utils";
@@ -22,7 +22,7 @@ import { textDirection } from "~/textDirection";
 import ChatMarkdown from "../../ChatMarkdown";
 import { Button } from "../../ui/button";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
-import { useMailCards } from "./MailCardsContext";
+import { type MailCardOverlayActions, useMailCards } from "./MailCardsContext";
 import {
   filterMailResultRows,
   mailCardResultCounts,
@@ -64,12 +64,14 @@ export function MailCardResultsView({
   card,
   rows,
   initialRowId,
+  actionsRef,
 }: {
   readonly seq: number;
   readonly cardId: string;
   readonly card: MailCard;
   readonly rows: ReadonlyArray<MailResultRow>;
   readonly initialRowId?: string | undefined;
+  readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
 }) {
   const gt = useGT();
   const { mailRef, messages, comments, canComment, saveResultComment, removeComments } =
@@ -82,6 +84,7 @@ export function MailCardResultsView({
     readonly rowId: string;
     readonly id: string;
     readonly text: string;
+    readonly openedWith: string;
   } | null>(null);
 
   const visible = filterMailResultRows(rows, stateFilter, groupFilter);
@@ -89,6 +92,30 @@ export function MailCardResultsView({
     .length;
   const showStateFilter = counts.states.length > 1;
   const showGroupFilter = counts.groups.length > 1;
+
+  const flushEditing = () => {
+    if (editing === null) return;
+    const trimmed = editing.text.trim();
+    if (trimmed !== "" && trimmed !== editing.openedWith.trim()) {
+      saveResultComment({
+        id: editing.id,
+        seq,
+        card: cardId,
+        row: editing.rowId,
+        text: trimmed,
+      });
+    }
+    setEditing(null);
+  };
+
+  useImperativeHandle(actionsRef, () => ({
+    flush: flushEditing,
+    dismissActive: () => {
+      if (editing === null) return false;
+      setEditing(null);
+      return true;
+    },
+  }));
 
   const stateLabel = (state: MailResultState): string => {
     switch (state) {
@@ -104,6 +131,7 @@ export function MailCardResultsView({
   };
 
   const startNewComment = (rowId: string) => {
+    flushEditing();
     if (comments.length >= MAIL_REPLY_MAX_COMMENTS) {
       toastManager.add(
         stackedThreadToast({
@@ -114,12 +142,12 @@ export function MailCardResultsView({
       );
       return;
     }
-    setEditing({ rowId, id: randomUUID(), text: "" });
+    setEditing({ rowId, id: randomUUID(), text: "", openedWith: "" });
   };
 
   const toggleRow = (rowId: string) => {
+    flushEditing();
     setExpandedRowId((current) => (current === rowId ? null : rowId));
-    if (editing !== null && editing.rowId !== rowId) setEditing(null);
   };
 
   return (
@@ -273,12 +301,15 @@ export function MailCardResultsView({
                           sent={false}
                           onEdit={
                             canComment
-                              ? () =>
+                              ? () => {
+                                  flushEditing();
                                   setEditing({
                                     rowId: row.id,
                                     id: comment.id,
                                     text: comment.text,
-                                  })
+                                    openedWith: comment.text,
+                                  });
+                                }
                               : undefined
                           }
                           onRemove={canComment ? () => removeComments([comment.id]) : undefined}

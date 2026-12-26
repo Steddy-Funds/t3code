@@ -22,6 +22,7 @@ import * as MailPush from "../mailbox/MailPush.ts";
 import { mailboxHandlers } from "./mailbox.ts";
 
 const missingMailId = mailIdOf("missing");
+const otherMailId = mailIdOf("other");
 
 it.layer(layerMachine)("mailboxHandlers", (it) => {
   it.effect(
@@ -45,7 +46,23 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
           key,
           arrivedOver: overLink,
         });
-        yield* untilMailIs(mailbox, "open");
+        yield* arrivals.deliver({
+          envelope: envelopeOf(otherMailId, {
+            questions: [
+              {
+                id: "issue",
+                header: "Issue",
+                question: "Close the issue?",
+                icon: { logo: "linear.app" },
+                options: [{ label: "Yes" }, { label: "No" }],
+              },
+            ],
+          }),
+          key,
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open", mailId);
+        yield* untilMailIs(mailbox, "open", otherMailId);
         yield* arrivals.writeBack({
           mailId,
           key,
@@ -94,10 +111,14 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
         });
         assert.deepStrictEqual(yield* logo({ mailId, domain: "stripe.com" }), { icon: null });
         assert.deepStrictEqual(yield* logo({ mailId, domain: "evil.example" }), { icon: null });
+        assert.deepStrictEqual(yield* logo({ mailId, domain: "linear.app" }), { icon: null });
         assert.deepStrictEqual(yield* logo({ mailId: missingMailId, domain: "cloudflare.com" }), {
           icon: null,
         });
-        assert.deepStrictEqual(fetched, ["Cloudflare.com", "stripe.com"]);
+        assert.deepStrictEqual(yield* logo({ mailId: otherMailId, domain: "linear.app" }), {
+          icon: null,
+        });
+        assert.deepStrictEqual(fetched, ["Cloudflare.com", "stripe.com", "linear.app"]);
       }),
   );
 });

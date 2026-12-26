@@ -20,7 +20,14 @@ import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ComposerAction } from "./composerAction.ts";
 import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
-import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
+import {
+  linkedMailCardIds,
+  MailCardId,
+  mailCardFiles,
+  mailCardOf,
+  MailCards,
+  MailDocument,
+} from "./mailCard.ts";
 import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
 import {
   type MailAnswer,
@@ -304,13 +311,14 @@ const namedFiles = ({
 ];
 
 const draftPartsProblem = (draft: {
+  readonly body: string;
   readonly files?: ReadonlyArray<MailDraftFile>;
   readonly documents?: ReadonlyArray<MailDocument>;
   readonly cards?: MailCards;
   readonly questions?: ReadonlyArray<MailQuestion>;
   readonly actions?: ReadonlyArray<ComposerAction>;
 }): string | null => {
-  const { files = [], cards = {}, questions = [], actions = [] } = draft;
+  const { body, files = [], cards = {}, questions = [], actions = [] } = draft;
   const names = files.map(mailDraftFileName);
   const sameName = repeated(names.filter((name) => name !== undefined));
   if (sameName !== undefined) {
@@ -333,10 +341,36 @@ const draftPartsProblem = (draft: {
   }
   const sameAction = repeated(actions.map(({ id }) => id));
   if (sameAction !== undefined) return `Two actions share the id "${sameAction}".`;
-  for (const [id, { full }] of Object.entries(cards)) {
+  for (const [id, { preview, full }] of Object.entries(cards)) {
+    const samePreviewPicture =
+      preview.show === "pictures" ? repeated(preview.pictures) : undefined;
+    if (samePreviewPicture !== undefined) {
+      return `The card "${id}" lists the picture "${samePreviewPicture}" twice in its preview.`;
+    }
+    const sameGalleryPicture =
+      full.preset === "gallery" && full.pictures !== undefined
+        ? repeated(full.pictures)
+        : undefined;
+    if (sameGalleryPicture !== undefined) {
+      return `The card "${id}" lists the picture "${sameGalleryPicture}" twice.`;
+    }
     const sameRow =
       full.preset === "results" ? repeated(full.rows.map((row) => row.id)) : undefined;
     if (sameRow !== undefined) return `Two rows of the card "${id}" share the id "${sameRow}".`;
+    if (full.preset === "before_after") {
+      const samePair = full.pairs.find(({ before, after }) => before === after);
+      if (samePair !== undefined) {
+        return `The card "${id}" compares "${samePair.before}" with itself.`;
+      }
+    }
+  }
+  const linkedCards = linkedMailCardIds(body);
+  const questionCards = new Set(
+    questions.flatMap(({ card }) => (card === undefined ? [] : [card])),
+  );
+  const unlinked = Object.keys(cards).find((id) => !linkedCards.has(id) && !questionCards.has(id));
+  if (unlinked !== undefined) {
+    return `The card "${unlinked}" isn't linked in the body or named by a question: link it as [label](card:${unlinked}), name it on a question, or leave it out.`;
   }
   return null;
 };

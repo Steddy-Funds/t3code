@@ -4,7 +4,7 @@ import {
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { EnvironmentId, MailFileView, MailId } from "@t3tools/contracts";
+import { type EnvironmentId, mailCardOf, type MailFileView, type MailId } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -22,6 +22,8 @@ import { textDirection } from "~/textDirection";
 import ChatMarkdown, { type ChatMarkdownContextReference } from "../../ChatMarkdown";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
+import { MailCardLink } from "../cards/MailCardPreview";
+import { useOptionalMailCards } from "../cards/MailCardsContext";
 import { MailFileLink, MailInlinePicture } from "../MailPictures";
 import { MailCommentableText, useMailTextComments } from "../MailTextComments";
 import {
@@ -325,6 +327,7 @@ function MailDocumentContent({
   onOpenDocument,
 }: MailDocumentBodyProps & { readonly file: MailFileView | undefined }) {
   const gt = useGT();
+  const cardsContext = useOptionalMailCards();
   const { messages, comments } = useMailTextComments();
   const resource =
     file !== undefined && file.state === "here"
@@ -501,6 +504,17 @@ function MailDocumentContent({
     );
   };
 
+  const showCard = ({ id, children }: { readonly id: string; readonly children: ReactNode }) => {
+    if (cardsContext === null) return null;
+    const card = mailCardOf(message.cards, id);
+    if (card === undefined) return null;
+    return (
+      <MailCardLink message={message} cardId={id} card={card}>
+        {children}
+      </MailCardLink>
+    );
+  };
+
   return (
     <div data-mail-document-state="ready">
       <MailCommentableText seq={message.seq} file={file.name}>
@@ -509,6 +523,7 @@ function MailDocumentContent({
           cwd={undefined}
           environmentId={environmentId}
           renderContextReference={showFile}
+          renderCardLink={showCard}
         />
       </MailCommentableText>
       {split.truncated ? (

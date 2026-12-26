@@ -115,9 +115,13 @@ interface SenderMachine {
   readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
+  readonly prepareHtml?: HtmlRender.HtmlRender["Service"]["prepare"];
 }
 
-const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
+const layerWorkspace = (
+  threads: NonNullable<SenderMachine["threads"]>,
+  prepareHtml: HtmlRender.HtmlRender["Service"]["prepare"] = (html) => Effect.succeed(html),
+) =>
   Layer.mergeAll(
     Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
     Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
@@ -125,11 +129,17 @@ const layerWorkspace = (threads: NonNullable<SenderMachine["threads"]>) =>
       getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),
     } as unknown as ProjectService.ProjectService["Service"]),
     Layer.succeed(HtmlRender.HtmlRender, {
-      prepare: (html: string) => Effect.succeed(html),
+      prepare: prepareHtml,
     } as unknown as HtmlRender.HtmlRender["Service"]),
   );
 
-export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMachine = {}) =>
+export const senderMachine = ({
+  mailboxIs,
+  threads,
+  peers,
+  receipts,
+  prepareHtml,
+}: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
     const thread = { title: "Paint the door" };
@@ -143,7 +153,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerWorkspace(threads ?? threadsTitled(thread, received)),
+        layerWorkspace(threads ?? threadsTitled(thread, received), prepareHtml),
         receipts === undefined
           ? CommandReceiptStore.layer
           : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),

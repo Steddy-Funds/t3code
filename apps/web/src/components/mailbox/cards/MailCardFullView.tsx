@@ -4,7 +4,7 @@ import type { MailCard, MailDetail } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ChevronLeftIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -18,7 +18,7 @@ import { MailPinStage, MailPinViewer } from "../MailPinViewer";
 import { MailCardBeforeAfterView } from "./MailCardBeforeAfterView";
 import { MailDocumentBody } from "../documents/MailDocuments";
 import { MailTextCommentViewport } from "../MailTextComments";
-import { useMailCards } from "./MailCardsContext";
+import { type MailCardOverlayActions, useMailCards } from "./MailCardsContext";
 import { MailCardHtmlView } from "./MailCardHtmlView";
 import { MailCardPresetIcon } from "./MailCardPreview";
 import { MailCardResultsSummaryBadge, MailCardResultsView } from "./MailCardResultsView";
@@ -26,7 +26,14 @@ import { mailCardGalleryPictures } from "./mailCards.logic";
 
 export interface CardFocusTarget {
   readonly rowId?: string | undefined;
+  readonly pairIndex?: number | undefined;
 }
+
+const isMailTextCommentChrome = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest(
+    "[data-mail-section-comment-trigger], [data-mail-text-selection-toolbar], [data-mail-text-comment-editor]",
+  ) !== null;
 
 export function MailCardOverlay({
   message,
@@ -47,15 +54,16 @@ export function MailCardOverlay({
   if (mode === "screen" && card.full.preset === "gallery") {
     const pictures = mailCardGalleryPictures(message, card.full.pictures);
     const first = pictures[0];
-    if (first === undefined) return null;
-    return (
-      <MailPinViewer
-        pins={pins}
-        at={{ mailId: pins.mailRef.mailId, seq: message.seq, file: first.file.name, opening: 1 }}
-        pictures={pictures}
-        onClosed={onClose}
-      />
-    );
+    if (first !== undefined) {
+      return (
+        <MailPinViewer
+          pins={pins}
+          at={{ mailId: pins.mailRef.mailId, seq: message.seq, file: first.file.name, opening: 1 }}
+          pictures={pictures}
+          onClosed={onClose}
+        />
+      );
+    }
   }
   return mode === "screen" ? (
     <MailCardScreenDialog
@@ -90,10 +98,41 @@ function MailCardModalDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const { isTextCommentOpen } = useMailCards();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const actionsRef = useRef<MailCardOverlayActions | null>(null);
   const isWide = card.full.preset === "before_after" || card.full.preset === "gallery";
+  const hasTextComments = card.full.preset === "document" || card.full.preset === "before_after";
+  const close = () => {
+    actionsRef.current?.flush();
+    onClose();
+  };
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      modal={hasTextComments ? (isTextCommentOpen ? false : "trap-focus") : true}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (
+          details.reason === "outside-press" &&
+          (isTextCommentOpen || isMailTextCommentChrome(details.event.target))
+        ) {
+          details.cancel();
+          return;
+        }
+        if (details.reason === "escape-key") {
+          if (
+            details.event.defaultPrevented ||
+            isTextCommentOpen ||
+            actionsRef.current?.dismissActive?.()
+          ) {
+            details.cancel();
+            return;
+          }
+        }
+        close();
+      }}
+    >
       <DialogPopup
         showCloseButton={false}
         className={cn(
@@ -114,7 +153,7 @@ function MailCardModalDialog({
           {card.full.preset === "results" ? (
             <MailCardResultsSummaryBadge rows={card.full.rows} />
           ) : null}
-          <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={onClose}>
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={close}>
             <XIcon />
           </Button>
         </div>
@@ -125,7 +164,8 @@ function MailCardModalDialog({
             card={card}
             focus={focus}
             viewport={viewport}
-            onUnhandledEscape={onClose}
+            actionsRef={actionsRef}
+            onUnhandledEscape={close}
           />
         </div>
       </DialogPopup>
@@ -147,9 +187,40 @@ function MailCardScreenDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const { isTextCommentOpen } = useMailCards();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const actionsRef = useRef<MailCardOverlayActions | null>(null);
+  const hasTextComments = card.full.preset === "document" || card.full.preset === "before_after";
+  const close = () => {
+    actionsRef.current?.flush();
+    onClose();
+  };
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      modal={hasTextComments ? (isTextCommentOpen ? false : "trap-focus") : true}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (
+          details.reason === "outside-press" &&
+          (isTextCommentOpen || isMailTextCommentChrome(details.event.target))
+        ) {
+          details.cancel();
+          return;
+        }
+        if (details.reason === "escape-key") {
+          if (
+            details.event.defaultPrevented ||
+            isTextCommentOpen ||
+            actionsRef.current?.dismissActive?.()
+          ) {
+            details.cancel();
+            return;
+          }
+        }
+        close();
+      }}
+    >
       <DialogPopup
         variant="media"
         showCloseButton={false}
@@ -174,7 +245,7 @@ function MailCardScreenDialog({
             {card.full.preset === "results" ? (
               <MailCardResultsSummaryBadge rows={card.full.rows} />
             ) : null}
-            <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={onClose}>
+            <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={close}>
               <XIcon />
             </Button>
           </div>
@@ -186,7 +257,8 @@ function MailCardScreenDialog({
                 card={card}
                 focus={focus}
                 viewport={viewport}
-                onUnhandledEscape={onClose}
+                actionsRef={actionsRef}
+                onUnhandledEscape={close}
               />
             </div>
           </div>
@@ -208,13 +280,20 @@ export function MailCardWorkspaceView({
   readonly card: MailCard | undefined;
 }) {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const actionsRef = useRef<MailCardOverlayActions | null>(null);
   const agent = mailAgentName(mail.origin);
   const backButton = (
     <Button
       size="sm"
       variant="ghost"
       className="-ms-2 max-w-1/2 shrink"
-      render={<Link to="/mailbox/$mailId" params={{ mailId: mail.id }} />}
+      render={
+        <Link
+          to="/mailbox/$mailId"
+          params={{ mailId: mail.id }}
+          onClick={() => actionsRef.current?.flush()}
+        />
+      }
     >
       <ChevronLeftIcon />
       <span className="truncate">{mail.title}</span>
@@ -283,7 +362,13 @@ export function MailCardWorkspaceView({
               </T>
             </p>
           </header>
-          <MailCardPresetBody message={message} cardId={cardId} card={card} viewport={viewport} />
+          <MailCardPresetBody
+            message={message}
+            cardId={cardId}
+            card={card}
+            viewport={viewport}
+            actionsRef={actionsRef}
+          />
         </article>
       </div>
     </MailboxShell>
@@ -296,6 +381,7 @@ function MailCardPresetBody({
   card,
   focus,
   viewport,
+  actionsRef,
   onUnhandledEscape,
 }: {
   readonly message: AgentMailMessage;
@@ -303,6 +389,7 @@ function MailCardPresetBody({
   readonly card: MailCard;
   readonly focus?: CardFocusTarget | undefined;
   readonly viewport?: HTMLElement | null | undefined;
+  readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
   readonly onUnhandledEscape?: (() => void) | undefined;
 }) {
   const pins = useMailPins();
@@ -310,9 +397,21 @@ function MailCardPresetBody({
   switch (card.full.preset) {
     case "gallery": {
       const pictures = mailCardGalleryPictures(message, card.full.pictures);
+      if (pictures.length === 0) {
+        return (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            <T>No pictures in this card.</T>
+          </p>
+        );
+      }
       return (
         <div className="flex min-h-96 flex-col overflow-hidden rounded-lg border border-border">
-          <MailPinStage pins={pins} seq={message.seq} pictures={pictures} />
+          <MailPinStage
+            pins={pins}
+            seq={message.seq}
+            pictures={pictures}
+            actionsRef={actionsRef}
+          />
         </div>
       );
     }
@@ -335,11 +434,18 @@ function MailCardPresetBody({
           card={card}
           rows={card.full.rows}
           initialRowId={focus?.rowId}
+          actionsRef={actionsRef}
         />
       );
     case "before_after":
       return (
-        <MailCardBeforeAfterView message={message} pairs={card.full.pairs} viewport={viewport} />
+        <MailCardBeforeAfterView
+          message={message}
+          pairs={card.full.pairs}
+          initialPairIndex={focus?.pairIndex}
+          viewport={viewport}
+          actionsRef={actionsRef}
+        />
       );
     case "html":
       return (
@@ -349,6 +455,7 @@ function MailCardPresetBody({
           card={card}
           fileName={card.full.file}
           onUnhandledEscape={onUnhandledEscape}
+          actionsRef={actionsRef}
         />
       );
   }

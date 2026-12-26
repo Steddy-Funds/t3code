@@ -1,4 +1,5 @@
 import {
+  linkedMailCardIds,
   mailCardFiles,
   type MailCards,
   type MailFile,
@@ -83,14 +84,22 @@ export interface MailFileGroup<File> {
 }
 
 export function mailCardNamedFiles({
+  body,
   cards,
   questions,
 }: {
+  readonly body: string;
   readonly cards?: MailCards | undefined;
-  readonly questions?: ReadonlyArray<Pick<OpenMailQuestion, "icon">> | undefined;
+  readonly questions?: ReadonlyArray<Pick<OpenMailQuestion, "card" | "icon">> | undefined;
 }): ReadonlySet<string> {
+  const linked = linkedMailCardIds(body);
+  const onQuestion = new Set(
+    (questions ?? []).flatMap(({ card }) => (card === undefined ? [] : [card])),
+  );
   return new Set([
-    ...Object.values(cards ?? {}).flatMap((card) => mailCardFiles(card)),
+    ...Object.entries(cards ?? {}).flatMap(([id, card]) =>
+      linked.has(id) || onQuestion.has(id) ? mailCardFiles(card) : [],
+    ),
     ...(questions ?? []).flatMap(({ icon }) =>
       icon !== undefined && "picture" in icon ? [icon.picture] : [],
     ),

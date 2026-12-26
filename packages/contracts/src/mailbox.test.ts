@@ -112,6 +112,52 @@ describe("a mail draft", () => {
       { cards: { checks: card({ preset: "results", rows: [row, row] }) } },
       'Two rows of the card "checks"',
     ],
+    [
+      "a card that nothing links",
+      { cards: { checks: card({ preset: "results", rows: [row] }) } },
+      'The card "checks" isn\'t linked',
+    ],
+    [
+      "a card mentioned only in code or as an image",
+      {
+        body: "See `[Checks](card:checks)` and ![Checks](card:checks)",
+        cards: { checks: card({ preset: "results", rows: [row] }) },
+      },
+      'The card "checks" isn\'t linked',
+    ],
+    [
+      "a preview listing the same picture twice",
+      {
+        body: "See [Shots](card:shots)",
+        files: [{ path: "/a/one.png" }],
+        cards: {
+          shots: {
+            title: "Shots",
+            preview: { show: "pictures", pictures: ["one.png", "one.png"] },
+            full: { preset: "gallery", pictures: ["one.png"] },
+          },
+        },
+      },
+      'The card "shots" lists the picture "one.png" twice in its preview',
+    ],
+    [
+      "a gallery card listing the same picture twice",
+      {
+        body: "See [Shots](card:shots)",
+        files: [{ path: "/a/one.png" }],
+        cards: { shots: card({ preset: "gallery", pictures: ["one.png", "one.png"] }) },
+      },
+      'The card "shots" lists the picture "one.png" twice',
+    ],
+    [
+      "a before_after pair comparing a file with itself",
+      {
+        body: "See [Diff](card:diff)",
+        files: [{ path: "/a/one.png" }],
+        cards: { diff: card({ preset: "before_after", pairs: [{ before: "one.png", after: "one.png" }] }) },
+      },
+      'The card "diff" compares "one.png" with itself',
+    ],
     ["a day that doesn't exist", { deliverAt: "2026-02-30T08:00:00Z" }, "offset"],
     [
       "a file name with a folder",
@@ -120,6 +166,20 @@ describe("a mail draft", () => {
     ],
   ])("is refused with %s", (_name, fields, message) => {
     expect(() => decode({ ...draft, ...fields })).toThrow(message);
+  });
+
+  it("accepts a card linked from the body or named by a question", () => {
+    const checks = card({ preset: "results", rows: [row] });
+    expect(
+      decode({ ...draft, body: "See [Checks](card:checks).", cards: { checks } }).cards,
+    ).toBeDefined();
+    expect(
+      decode({
+        ...draft,
+        questions: [question({ card: "checks" })],
+        cards: { checks },
+      }).cards,
+    ).toBeDefined();
   });
 
   it.each([

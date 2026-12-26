@@ -7,10 +7,14 @@ import {
   type MailFileView,
   type MailId,
 } from "@t3tools/contracts";
-import { clampHtmlRenderHeight, type HtmlRenderCommentPart } from "@t3tools/shared/htmlRender";
+import {
+  clampHtmlRenderHeight,
+  HTML_RENDER_FULLSCREEN_PARAM,
+  type HtmlRenderCommentPart,
+} from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react";
 import { CircleAlertIcon, MessageCircleIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useImperativeHandle, useState } from "react";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
@@ -21,7 +25,7 @@ import { HtmlRenderDocument } from "../../files/BrowserDocumentFrame";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
-import { useMailCards } from "./MailCardsContext";
+import { type MailCardOverlayActions, useMailCards } from "./MailCardsContext";
 import { type HtmlComment, mailHtmlCommentsOn } from "./mailCards.logic";
 
 const DEFAULT_HTML_CARD_HEIGHT = 420;
@@ -34,12 +38,14 @@ export function MailCardHtmlView({
   card,
   fileName,
   onUnhandledEscape,
+  actionsRef,
 }: {
   readonly message: AgentMailMessage;
   readonly cardId: string;
   readonly card: MailCard;
   readonly fileName: string;
   readonly onUnhandledEscape?: (() => void) | undefined;
+  readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
 }) {
   const gt = useGT();
   const { mailRef, machine, messages, comments, canComment, saveHtmlComment, removeComments } =
@@ -50,9 +56,35 @@ export function MailCardHtmlView({
     readonly part?: string | undefined;
     readonly quote?: string | undefined;
     readonly text: string;
+    readonly openedWith: string;
   } | null>(null);
 
   const htmlComments = mailHtmlCommentsOn(messages, comments, { seq: message.seq, card: cardId });
+
+  const flushDraft = () => {
+    if (draft === null) return;
+    const trimmed = draft.text.trim();
+    if (trimmed !== "" && trimmed !== draft.openedWith.trim()) {
+      saveHtmlComment({
+        id: draft.id,
+        seq: message.seq,
+        card: cardId,
+        part: draft.part,
+        quote: draft.quote,
+        text: trimmed,
+      });
+    }
+    setDraft(null);
+  };
+
+  useImperativeHandle(actionsRef, () => ({
+    flush: flushDraft,
+    dismissActive: () => {
+      if (draft === null) return false;
+      setDraft(null);
+      return true;
+    },
+  }));
 
   const startComment = (part?: string, quote?: string) => {
     if (draft !== null) return;
@@ -66,7 +98,7 @@ export function MailCardHtmlView({
       );
       return;
     }
-    setDraft({ id: randomUUID(), part, quote, text: "" });
+    setDraft({ id: randomUUID(), part, quote, text: "", openedWith: "" });
   };
 
   return (
@@ -139,13 +171,16 @@ export function MailCardHtmlView({
                 sent={false}
                 onEdit={
                   canComment
-                    ? () =>
+                    ? () => {
+                        flushDraft();
                         setDraft({
                           id: comment.id,
                           part: comment.on.part,
                           quote: comment.on.quote,
                           text: comment.text,
-                        })
+                          openedWith: comment.text,
+                        });
+                      }
                     : undefined
                 }
                 onRemove={canComment ? () => removeComments([comment.id]) : undefined}
@@ -199,6 +234,13 @@ export function MailCardHtmlView({
   );
 }
 
+function htmlCardSrc(url: string, forwardEscape: boolean): string {
+  if (!forwardEscape || /^(?:data|blob):/i.test(url)) return url;
+  const parsed = new URL(url, window.location.href);
+  parsed.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  return parsed.href;
+}
+
 function HtmlCardFrame({
   environmentId,
   mailId,
@@ -245,7 +287,7 @@ function HtmlCardFrame({
     >
       <HtmlRenderDocument
         key={onCommentPart === undefined ? "read" : "comment"}
-        src={loadedSrc}
+        src={htmlCardSrc(loadedSrc, onUnhandledEscape !== undefined)}
         title={title}
         className="block size-full"
         onContentHeight={setContentHeight}

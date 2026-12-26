@@ -46,7 +46,7 @@ import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
-const MAX_PAGE_BYTES = 25 * MIB;
+export const MAX_PAGE_BYTES = 25 * MIB;
 const HTML_FILE_EXTENSION = /\.html?$/i;
 // Like the image check, judge the bytes: a renamed .env or key does not start like a page.
 const HTML_DOCUMENT_START = /^\s*<(?:!doctype\s+html|html)[\s>]/i;
@@ -522,6 +522,9 @@ const MEASURE_FRAGMENT = htmlRenderThemeFragment(
   htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark", HTML_RENDER_MEASURE_FONTS),
 );
 
+export const isHtmlFile = (path: string) => HTML_FILE_EXTENSION.test(path);
+export const isHtmlDocument = (html: string) => HTML_DOCUMENT_START.test(html);
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -619,7 +622,7 @@ const make = Effect.gen(function* () {
           : new HtmlRenderFileError({ path: filePath, cause }),
       ),
     );
-    if (!HTML_FILE_EXTENSION.test(realPath) || (yield* isServerInternalPath(realPath))) {
+    if (!isHtmlFile(realPath) || (yield* isServerInternalPath(realPath))) {
       return yield* unreadable;
     }
     // Open without following links and recheck the path, so a link or FIFO swapped in is refused.
@@ -653,7 +656,7 @@ const make = Effect.gen(function* () {
         });
       }),
     );
-    return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
+    return isHtmlDocument(html) ? html : yield* unreadable;
   });
 
   const readSource = (input: HtmlRenderSource) =>

@@ -1,23 +1,33 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
-import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
+import { type MailIcons, mailQueue } from "@t3tools/client-runtime/state/mailbox";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
-import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailId } from "@t3tools/contracts";
+import {
+  type ComposerAction,
+  MAIL_REPLY_MAX_CHARS,
+  type MailId,
+  mailIsMoney,
+} from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { part, plural, T, useGT } from "gt-react";
 import { ArrowUpIcon, FileIcon, MapPinIcon, PaperclipIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { composerSubmissionIntentForKey } from "~/composer-logic";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { formatBytes } from "~/lib/formatBytes";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   TextFieldDictationCover,
   TextFieldSpeechControls,
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
+import { mailboxEnvironment } from "~/state/mailbox";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { readerClock } from "~/timestampFormat";
@@ -39,7 +49,13 @@ import {
 } from "../../ui/menu";
 import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { changeMailDraft, readMailDraft } from "../mailDraft";
 import { MailIcon } from "../MailIcon";
+import {
+  bundleVoiceOwnerKey,
+  composeBundleRowText,
+  splitBundleDraftTexts,
+} from "./mailBundle.logic";
 import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
 
 const SHOWN_COMMENTS_AT_FIRST = 2;
@@ -52,6 +68,7 @@ export function MailBundleComposer({
   readonly icons: MailIcons;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
   const attachTargetMailIdRef = useRef<MailId | null>(null);
@@ -66,6 +83,8 @@ export function MailBundleComposer({
     bundle,
     rows,
     allLoaded,
+    hasLoadedOnce,
+    hasHeldComposer,
     canReply,
     sending,
     awayReason,
@@ -75,18 +94,99 @@ export function MailBundleComposer({
     files,
     uploads,
   } = control;
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  if (allLoaded && !hasLoadedOnce) setHasLoadedOnce(true);
+  const latestComposerTextRef = useRef(composerText);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes latest composer text for off-screen dictation readStoredText
+  useLayoutEffect(() => {
+    latestComposerTextRef.current = composerText;
+  }, [composerText]);
   const locked = sending || !canReply;
-  const editorLocked = locked || !allLoaded;
+  const editorLocked = locked || !hasLoadedOnce;
+
+  const openBundleMails = () => {
+    const view = Option.getOrNull(
+      AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
+    );
+    if (view === null) return [];
+    return mailQueue(view.mails).filter(
+      (mail) =>
+        mail.status.state === "open" &&
+        mail.bundle?.id === bundle.id &&
+        !mailIsMoney(mail) &&
+        mail.origin.claimed.origin !== "t3",
+    );
+  };
 
   const speech = useTextFieldSpeech({
     environmentId,
-    ownerKey: JSON.stringify(["mail-bundle-reply", environmentId, bundle.id]),
+    ownerKey: bundleVoiceOwnerKey(environmentId, bundle.id),
+    label: bundle.title,
     text: composerText,
     textareaRef,
     onTextChange: control.setComposerText,
-    disabled: locked || !hasLoadedOnce,
+    disabled: editorLocked,
+    persistentDraft: {
+      readStoredText: () => {
+        const openMails = openBundleMails();
+        if (openMails.length === 0) return null;
+        if (openMails.length === 1) {
+          return readMailDraft({ environmentId, mailId: openMails[0]!.id }).text;
+        }
+        const loaded = openMails.map((mail) =>
+          Option.getOrNull(
+            AsyncResult.value(
+              appAtomRegistry.get(
+                mailboxEnvironment.mail({ environmentId, input: { mailId: mail.id } }),
+              ),
+            ),
+          ),
+        );
+        if (loaded.some((detail) => detail === null)) return latestComposerTextRef.current;
+        return splitBundleDraftTexts(
+          openMails.map(
+            (mail, index) => readMailDraft({ environmentId, mailId: mail.id }, loaded[index]!).text,
+          ),
+        ).shared;
+      },
+      commitStoredText: (text) => {
+        const openMails = openBundleMails();
+        if (openMails.length === 0) return;
+        if (openMails.length === 1) {
+          const onlyId = openMails[0]!.id;
+          changeMailDraft({ environmentId, mailId: onlyId }, (before) =>
+            before.text === text ? before : { ...before, text },
+          );
+          return;
+        }
+        const loaded = openMails.map((mail) =>
+          Option.getOrNull(
+            AsyncResult.value(
+              appAtomRegistry.get(
+                mailboxEnvironment.mail({ environmentId, input: { mailId: mail.id } }),
+              ),
+            ),
+          ),
+        );
+        if (loaded.some((detail) => detail === null)) return;
+        const freshTexts = openMails.map(
+          (mail, index) => readMailDraft({ environmentId, mailId: mail.id }, loaded[index]!).text,
+        );
+        const { notes } = splitBundleDraftTexts(freshTexts);
+        const nextTexts = notes.map((note) => composeBundleRowText(text, note));
+        if (nextTexts.some((value) => value.length > MAIL_REPLY_MAX_CHARS)) return;
+        for (let index = 0; index < openMails.length; index += 1) {
+          const mailId = openMails[index]!.id;
+          const nextRowText = nextTexts[index]!;
+          changeMailDraft({ environmentId, mailId }, (before) =>
+            before.text === nextRowText ? before : { ...before, text: nextRowText },
+          );
+        }
+      },
+      open: () => {
+        const openMails = openBundleMails();
+        const target = openMails[0]?.id ?? bundle.leadMailId;
+        void router.navigate({ to: "/mailbox/$mailId", params: { mailId: target } });
+      },
+    },
   });
 
   const yesAllAction: ComposerAction | null =
@@ -144,6 +244,7 @@ export function MailBundleComposer({
     speech.preparing ||
     uploads.length > 0 ||
     !allLoaded ||
+    hasHeldComposer ||
     (control.isAllEmpty && !speech.blocksSubmission && !control.hasPendingRowComment);
 
   const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {

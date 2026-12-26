@@ -33,7 +33,7 @@ import {
   ShieldIcon,
   XIcon,
 } from "lucide-react";
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -309,59 +309,15 @@ export function MailBundleItemRow({
       ) : null}
 
       {showNote ? (
-        <div className="flex flex-col gap-1 px-4 pb-3">
-          <div className="flex items-start gap-2">
-            <Textarea
-              ref={commentInputRef}
-              rows={1}
-              maxLength={MAIL_REPLY_MAX_CHARS}
-              disabled={noteDisabled}
-              aria-label={gt`Note for ${{ agent: row.agent }}`}
-              placeholder={gt`Note for ${{ agent: row.agent }} only…`}
-              value={row.note}
-              onFocus={() => control.beginRowNoteEdit(mailId)}
-              onBlur={() => control.endRowNoteEdit(mailId)}
-              onChange={(event) => control.setRowNote(mailId, event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  control.setCommenting(mailId, false);
-                  if (row.note !== "") event.currentTarget.blur();
-                  return;
-                }
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.altKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  control.setCommenting(mailId, false);
-                  if (row.note !== "") event.currentTarget.blur();
-                }
-              }}
-            />
-            {row.note !== "" ? (
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={noteDisabled}
-                aria-label={gt`Remove note for ${{ agent: row.agent }}`}
-                onClick={() => {
-                  control.setRowNote(mailId, "");
-                  control.setCommenting(mailId, false);
-                }}
-              >
-                <XIcon />
-              </Button>
-            ) : null}
-          </div>
-          {row.noteLimitError !== null ? (
-            <p role="alert" className="text-2xs text-destructive-foreground">
-              {row.noteLimitError}
-            </p>
-          ) : null}
-        </div>
+        <BundleRowNoteField
+          inputRef={commentInputRef}
+          mailId={mailId}
+          agent={row.agent}
+          note={row.note}
+          noteLimitError={row.noteLimitError}
+          disabled={noteDisabled}
+          control={control}
+        />
       ) : null}
 
       {combinedChoices.length > 0 ? (
@@ -447,8 +403,7 @@ export function MailBundleItemRow({
       {offeredActions.length > 0 ? (
         <div className="flex flex-wrap gap-1.5 px-4 pb-3">
           {offeredActions.map((action) => {
-            const selected =
-              row.draft.action?.id === action.id && row.draft.action.label === action.label;
+            const selected = row.action?.id === action.id && row.action.label === action.label;
             return (
               <Button
                 key={action.id}
@@ -691,6 +646,85 @@ function RowCommentBridge({
   useEffect(consumePending, [consumePending, control.pendingRowComment, isExpanded]);
 
   return null;
+}
+
+function BundleRowNoteField({
+  inputRef,
+  mailId,
+  agent,
+  note,
+  noteLimitError,
+  disabled,
+  control,
+}: {
+  readonly inputRef: RefObject<HTMLTextAreaElement | null>;
+  readonly mailId: MailId;
+  readonly agent: string;
+  readonly note: string;
+  readonly noteLimitError: string | null;
+  readonly disabled: boolean;
+  readonly control: MailBundleControl;
+}) {
+  const gt = useGT();
+  const endEdit = useStableCallback(() => control.endRowNoteEdit(mailId));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends row-note pinning whenever the note input unmounts without firing blur
+  useEffect(() => endEdit, [endEdit]);
+
+  return (
+    <div className="flex flex-col gap-1 px-4 pb-3">
+      <div className="flex items-start gap-2">
+        <Textarea
+          ref={inputRef}
+          rows={1}
+          maxLength={MAIL_REPLY_MAX_CHARS}
+          disabled={disabled}
+          aria-label={gt`Note for ${{ agent }}`}
+          placeholder={gt`Note for ${{ agent }} only…`}
+          value={note}
+          onFocus={() => control.beginRowNoteEdit(mailId)}
+          onBlur={endEdit}
+          onChange={(event) => control.setRowNote(mailId, event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              control.setCommenting(mailId, false);
+              if (note !== "") event.currentTarget.blur();
+              return;
+            }
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              control.setCommenting(mailId, false);
+              if (note !== "") event.currentTarget.blur();
+            }
+          }}
+        />
+        {note !== "" ? (
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            disabled={disabled}
+            aria-label={gt`Remove note for ${{ agent }}`}
+            onClick={() => {
+              control.setRowNote(mailId, "");
+              control.setCommenting(mailId, false);
+            }}
+          >
+            <XIcon />
+          </Button>
+        ) : null}
+      </div>
+      {noteLimitError !== null ? (
+        <p role="alert" className="text-2xs text-destructive-foreground">
+          {noteLimitError}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function BundleComplexQuestion({

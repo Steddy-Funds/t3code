@@ -35,6 +35,7 @@ import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
+import { clearBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
@@ -493,6 +494,7 @@ export function sendMailBatch({
       for (const { mail } of entries) {
         clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
       }
+      if (bundleId !== undefined) clearBundleRowActions(environmentId, bundleId);
       const first = mails[0]!;
       const firstReply = entries[0]?.reply ?? first.reply;
       const itemsWithStaysOpen = mails.map((each, index) => {
@@ -621,6 +623,7 @@ export function finishMailBatch({
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear", what: "done" };
     if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
+    if (bundleId !== undefined) clearBundleRowActions(environmentId, bundleId);
     hold(
       {
         environmentId,
@@ -760,6 +763,9 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
       if (messageId !== null && reply !== null) {
         putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
       }
+    }
+    if (held.kind === "reply" && held.bundleId !== undefined) {
+      restoreBundleRowActions(held.environmentId, held.bundleId, items);
     }
     return { state: "undone" };
   });

@@ -159,7 +159,10 @@ export function useMailReply(
     }
   };
   const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
-    const latest = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
+    const { action: _ignoredAction, ...latest } = openMailReply(
+      readMailDraft(ref, mail),
+      usersTurn ? questions : [],
+    );
     const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);

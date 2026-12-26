@@ -11,6 +11,7 @@ import {
   openMailReply,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
+  type EnvironmentId,
   type MailAnswer,
   type MailDetail,
   type MailId,
@@ -162,7 +163,10 @@ export const isSingleInlineRowQuestion = (questions: ReadonlyArray<OpenMailQuest
 };
 
 const optionIsWord = (option: OpenMailQuestion["options"][number], word: "yes" | "no"): boolean =>
-  option.label.trim().toLowerCase() === word || option.value?.trim().toLowerCase() === word;
+  option.label.trim().toLowerCase() === word;
+
+export const bundleVoiceOwnerKey = (environmentId: EnvironmentId, bundleId: string): string =>
+  JSON.stringify(["mail-bundle-reply", environmentId, bundleId]);
 
 export function findYesOptionValue(question: OpenMailQuestion): string | null {
   if (
@@ -282,6 +286,7 @@ export interface BundleRowReplySource {
   readonly shownMessages: MailMessages;
   readonly lastSeen: number;
   readonly draft: MailReply;
+  readonly action?: MailReply["action"] | undefined;
   readonly openQuestions: ReadonlyArray<OpenMailQuestion>;
 }
 
@@ -295,20 +300,6 @@ export function composeBundleRowText(composerText: string, rowNote: string): str
   if (composerText === "") return rowNote;
   if (rowNote === "") return composerText;
   return `${rowNote}\n\n${composerText}`;
-}
-
-function splitParagraphsFromRight(text: string): ReadonlyArray<string> {
-  const parts: Array<string> = [];
-  let end = text.length;
-  while (end >= 2) {
-    const index = text.lastIndexOf("\n\n", end - 2);
-    if (index < 0) break;
-    parts.push(text.slice(index + 2, end));
-    end = index;
-  }
-  parts.push(text.slice(0, end));
-  parts.reverse();
-  return parts;
 }
 
 export function splitBundleDraftTexts(
@@ -333,24 +324,29 @@ export function splitBundleDraftTexts(
   if (texts.every((text) => text === first)) {
     return { shared: first, notes: texts.map(() => "") };
   }
-  const split = texts.map(splitParagraphsFromRight);
-  const minParts = Math.min(...split.map((parts) => parts.length));
-  let common = 0;
-  while (common < minParts) {
-    const candidate = split[0]![split[0]!.length - 1 - common]!;
-    if (split.every((parts) => parts[parts.length - 1 - common] === candidate)) {
-      common += 1;
-    } else {
-      break;
+  let shortest = first;
+  for (const text of texts) {
+    if (text.length < shortest.length) shortest = text;
+  }
+  if (shortest === "") return { shared: "", notes: [...texts] };
+  const starts: Array<number> = [0];
+  for (let index = 0; index + 1 < shortest.length; index += 1) {
+    if (shortest[index] === "\n" && shortest[index + 1] === "\n") {
+      starts.push(index + 2);
     }
   }
-  if (common === 0) return { shared: "", notes: [...texts] };
-  const shared = split[0]!.slice(split[0]!.length - common).join("\n\n");
-  if (shared === "") return { shared: "", notes: [...texts] };
-  return {
-    shared,
-    notes: split.map((parts) => parts.slice(0, parts.length - common).join("\n\n")),
-  };
+  for (const start of starts) {
+    const candidate = shortest.slice(start);
+    if (candidate === "") continue;
+    const suffix = `\n\n${candidate}`;
+    if (texts.every((text) => text === candidate || text.endsWith(suffix))) {
+      return {
+        shared: candidate,
+        notes: texts.map((text) => (text === candidate ? "" : text.slice(0, -suffix.length))),
+      };
+    }
+  }
+  return { shared: "", notes: [...texts] };
 }
 
 export function bundleYesAllPlan(
@@ -381,7 +377,7 @@ export function bundleYesAllPlan(
         if (!isYes) hasNonYesAnswer = true;
       }
     }
-    if (!rowHasQuestion && isMailReplyEmpty(cleaned)) {
+    if (!rowHasQuestion && isMailReplyEmpty(cleaned) && row.action === undefined) {
       return null;
     }
     if (Object.keys(additions).length > 0) {
@@ -437,9 +433,9 @@ export function buildBundleReplyEntries(
     const extra = extraAnswersByMailId?.get(row.mail.id);
     const { actions } = mailOpenAsks(row.shownMessages);
     const action =
-      cleaned.action !== undefined &&
-      actions.some(({ id, label }) => id === cleaned.action?.id && label === cleaned.action.label)
-        ? cleaned.action
+      row.action !== undefined &&
+      actions.some(({ id, label }) => id === row.action?.id && label === row.action.label)
+        ? row.action
         : undefined;
     const comments = cleaned.comments
       .map((comment) => ({ ...comment, text: comment.text.trim() }))

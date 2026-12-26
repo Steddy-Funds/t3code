@@ -6,6 +6,8 @@ import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
+import { useRetainedVoiceInputSession } from "~/speech/voiceInputSession";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -35,6 +37,7 @@ export function MailboxPage({
   mailId?: MailId;
   workspaceCard?: WorkspaceMailCardTarget;
 }) {
+  useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();

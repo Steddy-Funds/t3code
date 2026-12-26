@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { MailFileName } from "./mailFile.ts";
+import { MailFileReference } from "./mailFile.ts";
 
 const Title = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
 const Markdown = Schema.NonEmptyString;
@@ -27,9 +27,9 @@ export const MailPreview = Schema.Union([
   Schema.Struct({
     ...underTheTitle,
     show: Schema.Literal("pictures"),
-    pictures: Schema.NonEmptyArray(MailFileName).check(Schema.isMaxLength(3)),
+    pictures: Schema.NonEmptyArray(MailFileReference).check(Schema.isMaxLength(3)),
   }),
-  Schema.Struct({ ...underTheTitle, show: Schema.Literal("drawing"), html: MailFileName }),
+  Schema.Struct({ ...underTheTitle, show: Schema.Literal("drawing"), html: MailFileReference }),
 ]);
 export type MailPreview = typeof MailPreview.Type;
 
@@ -46,21 +46,21 @@ export type MailResultRow = typeof MailResultRow.Type;
 export const MailFull = Schema.Union([
   Schema.Struct({
     preset: Schema.Literal("gallery"),
-    pictures: Schema.optionalKey(Schema.NonEmptyArray(MailFileName)),
+    pictures: Schema.optionalKey(Schema.NonEmptyArray(MailFileReference)),
   }),
-  Schema.Struct({ preset: Schema.Literal("document"), file: MailFileName }),
+  Schema.Struct({ preset: Schema.Literal("document"), file: MailFileReference }),
   Schema.Struct({ preset: Schema.Literal("results"), rows: Schema.NonEmptyArray(MailResultRow) }),
   Schema.Struct({
     preset: Schema.Literal("before_after"),
     pairs: Schema.NonEmptyArray(
       Schema.Struct({
         title: Schema.optionalKey(Title),
-        before: MailFileName,
-        after: MailFileName,
+        before: MailFileReference,
+        after: MailFileReference,
       }),
     ),
   }),
-  Schema.Struct({ preset: Schema.Literal("html"), file: MailFileName }),
+  Schema.Struct({ preset: Schema.Literal("html"), file: MailFileReference }),
 ]);
 export type MailFull = typeof MailFull.Type;
 
@@ -90,7 +90,7 @@ export type MailCards = typeof MailCards.Type;
 export const mailCardOf = (cards: MailCards | undefined, id: string): MailCard | undefined =>
   cards !== undefined && Object.hasOwn(cards, id) ? cards[id] : undefined;
 
-export const MailDocument = Schema.Struct({ title: Title, file: MailFileName });
+export const MailDocument = Schema.Struct({ title: Title, file: MailFileReference });
 export type MailDocument = typeof MailDocument.Type;
 
 const previewFiles = (preview: MailPreview): ReadonlyArray<string> => {

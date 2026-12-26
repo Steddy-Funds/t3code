@@ -1,17 +1,25 @@
+import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
   MailFile,
   MailId,
+  MailMessageId,
   type MailMessageView,
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { assetEnvironment } from "~/state/assets";
+import { environmentSession } from "~/state/session";
+
 import { act, fakeTimers, render } from "../../../test/render";
 import ChatMarkdown from "../ChatMarkdown";
 import {
@@ -20,6 +28,7 @@ import {
 } from "../chat/messageSwipeReply.logic";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailPinsProvider } from "./MailPins";
+import { MailText } from "./MailText";
 import {
   MailCommentableText,
   MailTextCommentsProvider,
@@ -830,5 +839,199 @@ describe("MailTextComments", () => {
 
     expect(dataRow.hasAttribute("data-mail-commented-row")).toBe(true);
     await expect.element(page.getByText("Row: Range by region")).toBeVisible();
+  });
+
+  it("keeps table-row comments anchored and quotes free of digits when inline pictures have pins", async () => {
+    await page.viewport(1280, 900);
+    const connection = Atom.make(
+      Option.some({
+        environmentId,
+        label: "Mail",
+        httpBaseUrl: location.origin,
+        socketUrl: "",
+        httpAuthorization: null,
+        target: new PrimaryConnectionTarget({
+          environmentId,
+          label: "Mail",
+          httpBaseUrl: location.origin,
+          wsBaseUrl: location.origin,
+        }),
+      }),
+    );
+    using _connection = vi
+      .spyOn(environmentSession, "preparedConnectionValueAtom")
+      .mockReturnValue(connection);
+    const assetUrl = Atom.make(
+      AsyncResult.success({ relativeUrl: "/favicon-32x32.png", expiresAt: 4_000_000_000_000 }),
+    );
+    using _addresses = vi.spyOn(assetEnvironment, "createUrl").mockReturnValue(assetUrl);
+
+    const pictureTableMarkdown = [
+      "## Visual Check",
+      "",
+      "| Shot | Preview |",
+      "| --- | --- |",
+      "| A | ![](a.png) |",
+      "| B | ![](b.png) |",
+    ].join("\n");
+
+    const pictureMessage: AgentMailMessage = {
+      id: MailMessageId.make("4b7a3d2e-9c1f-4e6a-8b5d-2c3a4f5e6d7c"),
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: pictureTableMarkdown,
+      files: [
+        {
+          sha256: MailFile.fields.sha256.make("a".repeat(64)),
+          name: "a.png",
+          mimeType: "image/png",
+          bytes: 100,
+          state: "here",
+        },
+        {
+          sha256: MailFile.fields.sha256.make("b".repeat(64)),
+          name: "b.png",
+          caption: "Before deploy",
+          mimeType: "image/png",
+          bytes: 100,
+          state: "here",
+        },
+      ],
+    };
+    const pictureMessages: ReadonlyArray<MailMessageView> = [pictureMessage];
+
+    type UpdateReply = (update: (reply: MailReply) => MailReply) => void;
+    const onReply = vi.fn<(reply: MailReply, setReply: UpdateReply) => void>();
+
+    function PictureTableMail() {
+      const [reply, setReply] = useState<MailReply>({
+        text: "",
+        answers: {},
+        comments: [],
+        files: [],
+      });
+      onReply(reply, setReply);
+      const handleChange = (update: (current: MailReply) => MailReply) => {
+        setReply(update);
+        return true;
+      };
+      return (
+        <MailPinsProvider
+          mailRef={{ environmentId, mailId }}
+          machine="Laptop"
+          messages={pictureMessages}
+          comments={reply.comments}
+          canComment
+          onChange={handleChange}
+        >
+          <MailTextCommentsProvider
+            environmentId={environmentId}
+            mailId={mailId}
+            messages={pictureMessages}
+            comments={reply.comments}
+            onChange={handleChange}
+          >
+            <MailTextCommentViewport className="h-[720px] w-[760px] overflow-y-auto p-6">
+              <MailText environmentId={environmentId} message={pictureMessage} />
+            </MailTextCommentViewport>
+          </MailTextCommentsProvider>
+        </MailPinsProvider>
+      );
+    }
+
+    await using screen = await render(<PictureTableMail />);
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => expect(messageSource.querySelectorAll("tbody > tr")).toHaveLength(2));
+    const [rowA, rowB] = [...messageSource.querySelectorAll<HTMLElement>("tbody > tr")];
+    expect(rowA).toBeDefined();
+    expect(rowB).toBeDefined();
+
+    const editor = page.getByRole("textbox");
+    await swipeRight(rowA!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Check shot A{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    await swipeRight(rowB!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Check shot B{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const beforePins = onReply.mock.lastCall![0].comments;
+    expect(beforePins).toHaveLength(2);
+    const quoteABefore = beforePins[0]!.on.what === "text" ? beforePins[0]!.on.quote : "";
+    const quoteBBefore = beforePins[1]!.on.what === "text" ? beforePins[1]!.on.quote : "";
+    expect(quoteABefore).not.toMatch(/\d/);
+    expect(quoteBBefore).toContain("| B | Before deploy |");
+    expect(quoteBBefore).not.toMatch(/\d/);
+    expect(rowA!.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(rowB!.hasAttribute("data-mail-commented-row")).toBe(true);
+
+    await act(() => {
+      onReply.mock.lastCall![1]((reply) => ({
+        ...reply,
+        comments: [
+          ...reply.comments,
+          {
+            id: "pin-a",
+            seq: 1,
+            text: "Crop top bar",
+            on: { what: "picture", file: "a.png", x: 0.25, y: 0.25, pin: 1 },
+          },
+          {
+            id: "pin-b",
+            seq: 1,
+            text: "Shift badge right",
+            on: { what: "picture", file: "b.png", x: 0.5, y: 0.5, pin: 1 },
+          },
+        ],
+      }));
+    });
+
+    await vi.waitFor(() => {
+      const badges = messageSource.querySelectorAll('[data-mail-pins="waiting"]');
+      expect(badges).toHaveLength(2);
+      expect([...badges].map((badge) => badge.textContent)).toEqual(["1", "1"]);
+    });
+
+    await vi.waitFor(() => {
+      expect(rowA!.hasAttribute("data-mail-commented-row")).toBe(true);
+      expect(rowB!.hasAttribute("data-mail-commented-row")).toBe(true);
+      expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+    });
+
+    await swipeRight(rowA!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Follow-up on shot A{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    await swipeRight(rowB!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Follow-up on shot B{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const latest = onReply.mock.lastCall![0];
+    expect(mailReplyProblem(pictureMessages, latest)).toBeNull();
+    const followUpA = latest.comments.find((c) => c.text === "Follow-up on shot A")!;
+    const followUpB = latest.comments.find((c) => c.text === "Follow-up on shot B")!;
+    expect(followUpA.on.what).toBe("text");
+    expect(followUpB.on.what).toBe("text");
+    if (followUpA.on.what !== "text" || followUpB.on.what !== "text") {
+      throw new Error("Expected text comments");
+    }
+    expect(followUpA.on.quote).toBe(quoteABefore);
+    expect(followUpA.on.quote).not.toMatch(/\d/);
+    expect(followUpB.on.quote).toBe(quoteBBefore);
+    expect(followUpB.on.quote).not.toMatch(/\d/);
+    expect(followUpA.on.prefix ?? "").not.toMatch(/\d/);
+    expect(followUpA.on.suffix ?? "").not.toMatch(/\d/);
+    expect(followUpB.on.prefix ?? "").not.toMatch(/\d/);
+    expect(followUpB.on.suffix ?? "").not.toMatch(/\d/);
+    expect(rowA!.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(rowB!.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
   });
 });

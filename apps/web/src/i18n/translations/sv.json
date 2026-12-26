@@ -3719,6 +3719,83 @@
   "f5655e9e3559a718": "Arbetar",
   "8f87dd57633cf866": "Behöver godkännande",
   "775c4a4f12684201": "Behöver din input",
+  "8cd4abe646d0d310": [["amount"], " över"],
+  "9d077fd976b240fa": [["amount"], " kvar"],
+  "330774e4bcfd5576": [["duration"], " kvar"],
+  "0e6f65452b924e78": [["duration"], " sen"],
+  "503fa95dd2751f9f": "Förfallen",
+  "ed3604c14baa5c2c": "Budgeten slut",
+  "d9484c96fea5e647": "Över sin budget",
+  "e953303d60bd8ffe": "Förfallotiden har passerat",
+  "1f952b11dc5bab25": "Stoppad av sin budget",
+  "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
+  "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
+  "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
+  "e885333e4a220d54": [
+    "Stoppad: ",
+    ["used"],
+    " använt, ",
+    ["percent"],
+    " % över budgeten på ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Förfaller: ", ["time"], ". Stoppar då."],
+  "3db58b59e46d5db8": ["Förfaller: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Förföll: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Förföll: ", ["time"], ". Fortsätter till ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " över budgeten på ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " över budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": [["amount"], " kvar av budgeten på ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    ["amount"],
+    " kvar av budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " är använt, så det här stoppar tråden."],
+  "cb85ab90322ce999": [["used"], " är använt. Med det här stoppar tråden vid ", ["stop"], "."],
+  "a5950b9316b9269b": "Tråden ovanför förfaller före det.",
+  "fde783b88a186a93": "Budgeten ovanför har inte plats för det.",
+  "6d45bb0f3a3c1a51": "Du kan inte ändra den här budgeten.",
+  "ddd28774da5fe2bd": "Dess dator behöver ett nyare T3 Code för budgetar.",
+  "f335eeb33cd25318": [["machine"], " svarar inte. Dess trådar stoppar av sig själva."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " saknar pris och räknas inte."],
+        "other": [["models"], " saknar pris och räknas inte."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stoppad av en budget på en annan maskin",
+  "d997fe276e7293c7": [["thread"], " ska vara klar ", ["time"], ". Det här kan inte vara senare."],
+  "e8295413471c68ed": ["Stoppad av en budget på ", ["machine"]],
+  "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
+  "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "f7a09b6f55f03b01": ["Stoppad av budgeten för ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stoppad efter förfallotiden (",
+    ["time"],
+    "): ",
+    ["used"],
+    " använt av budgeten på ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agenten varnad: ", ["timeLeft"], ", förfaller: ", ["time"]],
+  "99d1120c54a1331f": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt"],
+  "27371e681109dcba": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt, ", ["timeLeft"]],
   "0a85b907cb9dc873": "Klar",
   "7648cd8201317d85": "Misslyckades",
   "cfc3f175863ddf0f": "Stoppad",
@@ -8168,6 +8245,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "En del av kostnaden räknas inte.",
   "4f55be1fe16f685e": "Finns på en annan dator, så den här datorns agent kan inte läsa den. Ta bort den eller byt tillbaka för att skicka.",
   "5bbac0e5afeec779": "Aktuell tråd",
   "1f5e04895bb5ed00": ["Tråd, ", ["title"]],
@@ -10768,6 +10846,31 @@
   "bc4f9e0dbf9ed78b": [["item"], " har lagts tillbaka."],
   "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
   "01c4c228140e4c4d": ["Flytta ", ["name"]],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Inte sparat. Försök igen.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Ändra."],
+  "b55953735750dab5": "Enter tar bort budgeten.",
+  "7e179aa0daebe56d": "Enter tar bort förfallotiden.",
+  "d375955c3cebae80": "Skriv en tid, till exempel 20:00, i morgon 9:00 eller 3 timmar.",
+  "612f170cd1d43716": "Den tiden har passerat.",
+  "d274ce8ac3d996e9": ["Förfaller: ", ["time"], ". Enter sparar."],
+  "e0021368afe3af3a": "Förfaller",
+  "bedc6cf70e85288b": "Den har förfallit. Enter tar bort beloppet och stoppar tråden.",
+  "b2b01d5cbb80a81e": "Enter tar bort beloppet.",
+  "7acc5cde129bdb38": "Skriv ett belopp, till exempel 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter sparar."],
+  "ca864f0bf9af0c32": [["warning"], " Enter sparar."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " till"],
+        "other": [["count"], " till"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Tråddetaljer",
   "43c5fbd02c6f330a": "Visa mindre",
   "28d123ab4d64cf98": [
@@ -11612,6 +11715,7 @@
   "6420d1b544e25bc0": "Tillåt kommandon och ändringar utan att fråga.",
   "176a04cb74bd9045": "Göra allt i sin sandlåda. Den når ingen dator.",
   "f3e628efe079a3fc": [["organization"], " begränsar trådar till ", ["mode"], "."],
+  "71d440181f7ff3a1": "Förfallotid och budget",
   "d7cb45af5c78b157": "Lokal utcheckning eller worktree",
   "4a5b2fa42b4f00e5": "Gren och pull request",
   "aa3c0b142e86e0b7": "Ändringar",
@@ -16357,6 +16461,16 @@
   "c3634a39f8c033a6": "Återkalla",
   "09ba343962484e0f": "Slutpunkt som parkopplingens QR-kod och URL använder",
   "dd89d1ad1667ec1e": ["Ansluten i ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Länken har gått ut men stoppar fortfarande ", ["count"], " tråd."],
+        "other": ["Länken har gått ut men stoppar fortfarande ", ["count"], " trådar."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Senast ansluten ", ["time"]],
   "3590f38baae16865": "Inte ansluten än.",
   "6926af8ef81aa40a": "Skrivbord",
@@ -16993,7 +17107,41 @@
     ["environment"],
     " från den här enheten?\nDet här glömmer dess parkoppling, autentiseringsuppgifter och cachade trådar här. Stäng av den i stället för att behålla den sparad."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " tråd som en budget där stoppade fortsätter om 2 minuter, med sina agenter."
+        ],
+        "other": [
+          ["count"],
+          " trådar som en budget där stoppade fortsätter om 2 minuter, med sina agenter."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Trådar här som budgetar på andra maskiner stoppade fortsätter om 2 minuter.",
   "9601411b66e0e2a4": "Återkalla alla andra klienter?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " tråd som en budget på en annan maskin stoppade fortsätter om 2 minuter, med sina agenter."
+        ],
+        "other": [
+          "Upp till ",
+          ["count"],
+          " trådar som budgetar på andra maskiner stoppade fortsätter om 2 minuter, med sina agenter."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Aktivera nätverksåtkomst",
   "22bc67cd349cb76e": "Det gick inte att uppdatera WSL-backenden.",
   "51ea846864fce77a": "Kunde inte ändra WSL-backenden",
@@ -19638,6 +19786,7 @@
   "388f38e8ab00ab3f": "Behåll trådar med en PR",
   "b30df6c651944a20": "Markera mergade trådar som klara automatiskt",
   "0b9bf3c26e587da8": "Återuppta efter användningsgränser",
+  "0ba0d1d29225bef5": "Budgetar",
   "f969738f6417c716": "Snooza tills gränserna återställs",
   "d5110e041bd41b25": "Snooze-alternativ",
   "ce4c1599719b5fd0": "Radbrytning",
@@ -21223,6 +21372,11 @@
   "ca8b75a7d7d7ce7e": "Duplicera tema",
   "f2043e87a10cb831": "Redigera tema",
   "595bdeefcdc9bf31": "Exportera temafil",
+  "309874a62c9b1564": "Innan dess får bara dess agent veta det. Agenter under en tråd rapporterar till den tråden.",
+  "8cd50474ddc577b4": "Av tiden den fick.",
+  "3bd3da478ce50303": "Dess agenter stoppar med den. En förfallotid utan belopp stoppar den i tid.",
+  "9dc76d2b73ee33f8": "Från 90 % av budgeten.",
+  "108269e690af714a": [["percent"], " % över"],
   "fa7d4ad3c25e571f": "Välj vad kortet med tråddetaljer visar. På kortet högerklickar du för den här listan eller drar ett objekt för att flytta det.",
   "924e03e2b25540c1": "Återställ tråddetaljer till standard",
   "6376ba05eace0f70": ["Tråddetaljer: ", ["enabled"], " av ", ["total"], " på"],
@@ -21762,6 +21916,14 @@
   "fab797610f6e1fe3": "Agenternas uppgifter i sandlådor",
   "cd19901ce59764de": "Antal minuter som agenternas uppgifter väntar på en användningsgräns",
   "c6228500ba1b2b95": "delegate delegera underagent uppgift tråd användning gräns budget vänta starta återställning",
+  "20562fd54d0f30a1": "Meddela mig vid",
+  "26c47561417b9d4d": "budget pengar kostnad överskridande varning avisering belopp",
+  "f36733bd0166dfc1": "Meddela mig vid försening på",
+  "d5e7ebd97537b21d": "budget förfallotid försening varning avisering tid",
+  "a5ff62baaeb2c6e2": "Stoppa en tråd vid",
+  "2ebcf98274d4a8c1": "budget pengar kostnad överskridande gräns paus stopp belopp",
+  "5e2b7d8dcf10cdfe": "Varna agenten var",
+  "086eb917555713fa": "budget pengar kostnad förfallotid varning agent",
   "07b88f0e514ec75b": "Färgschema",
   "814fc53dfb629524": "utseende ljust mörkt system läge",
   "8892e553d5365d77": "Teman",
@@ -24076,6 +24238,11 @@
   "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " är inte online i T3 Code."],
   "8b02d3cdb4d6ac64": "Starta T3 Code där och återanslut sedan för att länka utan parkopplingskod.",
+  "308cc6f4ce992c57": [
+    "Den gamla länken finns kvar på ",
+    ["label"],
+    ". Återkalla den där under Inställningar → Delning och åtkomst."
+  ],
   "fa895ba7c209a3e5": [
     "Din session på ",
     {
@@ -24469,6 +24636,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste trådens budget ", ["count"], " gång"],
+        "other": ["Läste trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa trådens budget ", ["count"], " gång"],
+        "other": ["Försökte läsa trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Angav trådens budget ", ["count"], " gång"],
+        "other": ["Angav trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ange trådens budget ", ["count"], " gång"],
+        "other": ["Försökte ange trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -24838,7 +25045,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Den här tråden",
+  "e976825cbf7180e1": ["förfaller: ", ["time"]],
+  "23e92e3261917fe3": "Appanrop",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " använt"
+    ]
+  },
+  "f956e8f432d286ec": "Per agent",
+  "f0ebd17721c50a75": [
+    "Förfaller: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Den här tråden och allt under den, ", ["threads"], " trådar"],
   "c6dcb7df47b9a2df": "Cost",
@@ -27723,6 +27962,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Trådar där som en budget här stoppade fortsätter om 2 minuter.",
   "39dbf39462276c85": "Bekräfta…",
   "bf0b3f29084653f0": "sandbox sandlåda compute beräkningskraft docker boat api-nyckel api key konto inloggning budget utgifter tak pris gränser länkad maskin används av",
   "6adf51568f767e0a": [

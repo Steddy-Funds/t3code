@@ -56,6 +56,7 @@ import {
 } from "./models.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { workingBackgroundTasks } from "./stoppedAgents.ts";
 import { mSource, msg, plural, part, type Msg } from "gt-i18n";
 import { markedTextEnglish } from "../errors/translatable.ts";
 import type { M } from "gt-i18n";
@@ -962,7 +963,7 @@ export function deriveThreadPendingBackgroundTasks(
   const latestRun =
     usageLimitRunPresentedAsLatest(projection.runs, projection.turnItems, sessionError) ??
     latestUnheldRun(projection.runs.filter((run) => !liveRunIds.has(run.id)));
-  return derivePendingBackgroundWork({
+  const tasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads.map((thread) => ({
       ...thread,
@@ -978,6 +979,7 @@ export function deriveThreadPendingBackgroundTasks(
     runs: projection.runs,
     pullRequests: projection.thread.pullRequests,
   });
+  return workingBackgroundTasks(projection.thread, tasks);
 }
 
 export function presentPendingBackgroundWork(

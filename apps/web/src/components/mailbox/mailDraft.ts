@@ -137,8 +137,8 @@ export function resumeMailDraft(ref: MailRef): void {
   else changeMailDraft(ref, (reply) => reply);
 }
 
-export const readMailDraft = (ref: MailRef): MailReply =>
-  mailDraftReply(readLocal(ref), readMail(ref));
+export const readMailDraft = (ref: MailRef, mail: MailDetail | null = readMail(ref)): MailReply =>
+  mailDraftReply(readLocal(ref), mail);
 
 export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
   clearTimeout(timers.get(mailKey(ref)));

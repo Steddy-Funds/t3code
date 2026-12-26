@@ -279,6 +279,7 @@ describe("auto-settlement search availability", () => {
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
+      hasThreadBudgetsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
     });
@@ -327,6 +328,7 @@ it("opens Labs search results under All environments", () => {
     hasFastWorktreeCheckoutEnvironment: true,
     hasAgentFeedbackEnvironment: true,
     hasTextGeneratorsEnvironment: true,
+    hasThreadBudgetsEnvironment: true,
     hasSecretProvidersEnvironment: true,
     hasMcpGatewayEnvironment: true,
   }).filter((item) => item.to === "/settings/labs");

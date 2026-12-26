@@ -22,6 +22,12 @@ export const PeerLink = Schema.Struct({
 });
 export type PeerLink = typeof PeerLink.Type;
 
+export const PeerLinkCreated = Schema.Struct({
+  ...PeerLink.fields,
+  oldLinkLeftThere: Schema.optionalKey(Schema.Boolean),
+});
+export type PeerLinkCreated = typeof PeerLinkCreated.Type;
+
 /** Whether a link can be used now, as worked out when it is listed. */
 export const PeerLinkStatus = Schema.Literals(["reachable", "unreachable", "expired"]);
 export type PeerLinkStatus = typeof PeerLinkStatus.Type;

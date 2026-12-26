@@ -1,12 +1,13 @@
 import {
   EnvironmentId,
+  MAIL_COMMENT_MAX_CHARS,
   MailFile,
   MailId,
   type MailMessageView,
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -94,27 +95,42 @@ function MailSurface({
   docText = DOC_MARKDOWN,
   startReply = initialReply,
   showStrip = false,
+  viewportClassName = "h-[720px] w-[760px] overflow-y-auto p-6",
+  renderContextReference,
+  allowChange = () => true,
   onReply,
 }: {
   readonly messageText?: string;
   readonly docText?: string;
   readonly startReply?: MailReply;
   readonly showStrip?: boolean;
+  readonly viewportClassName?: string;
+  readonly renderContextReference?: ComponentProps<typeof ChatMarkdown>["renderContextReference"];
+  readonly allowChange?: () => boolean;
   readonly onReply: (reply: MailReply) => void;
 }) {
   const [reply, setReply] = useState<MailReply>(startReply);
   onReply(reply);
+  const handleChange = (update: (current: MailReply) => MailReply) => {
+    if (!allowChange()) return false;
+    setReply(update);
+    return true;
+  };
   return (
     <MailTextCommentsProvider
       environmentId={environmentId}
       mailId={mailId}
       messages={messages}
       comments={reply.comments}
-      onChange={setReply}
+      onChange={handleChange}
     >
-      <MailTextCommentViewport className="h-[720px] w-[760px] overflow-y-auto p-6">
+      <MailTextCommentViewport className={viewportClassName}>
         <MailCommentableText seq={1} file={null}>
-          <ChatMarkdown text={messageText} cwd={undefined} />
+          <ChatMarkdown
+            text={messageText}
+            cwd={undefined}
+            renderContextReference={renderContextReference}
+          />
         </MailCommentableText>
         <div className="mt-6 border-t border-border pt-4">
           <MailCommentableText seq={1} file="partitioning.md">
@@ -129,10 +145,7 @@ function MailSurface({
           messages={messages}
           comments={reply.comments}
           canComment
-          onChange={(change) => {
-            setReply(change);
-            return true;
-          }}
+          onChange={handleChange}
         >
           <MailCommentStrip />
         </MailPinsProvider>
@@ -513,5 +526,309 @@ describe("MailTextComments", () => {
     await expect.element(page.getByText("Keep second dual-write")).toBeVisible();
     await expect.element(page.getByText("Second Range row")).toBeVisible();
     expect(remountedSource.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+  });
+
+  it("commits changed comments on outside click, discards only on Esc or Cancel, and stays open when save is refused or invalid", async () => {
+    await page.viewport(1280, 900);
+    let canSave = true;
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        allowChange={() => canSave}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    const paragraph = messageSource.querySelector("p")!;
+    const outsideHeading = messageSource.querySelector("h2")!;
+
+    await swipeRight(paragraph);
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await editor.fill("Saved by outside click");
+    await userEvent.click(outsideHeading);
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(1);
+    expect(onReply.mock.lastCall![0].comments[0]?.text).toBe("Saved by outside click");
+
+    await page.getByText("Saved by outside click").click();
+    await expect.element(editor).toHaveValue("Saved by outside click");
+    await editor.fill("Edited by outside click");
+    await userEvent.click(outsideHeading);
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall![0].comments[0]?.text).toBe("Edited by outside click");
+
+    await page.getByText("Edited by outside click").click();
+    await editor.fill("Dropped by Escape");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall![0].comments[0]?.text).toBe("Edited by outside click");
+
+    await page.getByText("Edited by outside click").click();
+    await editor.fill("Dropped by Cancel");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall![0].comments[0]?.text).toBe("Edited by outside click");
+
+    canSave = false;
+    await page.getByText("Edited by outside click").click();
+    await editor.fill("Blocked while sending");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveValue("Blocked while sending");
+    await userEvent.click(outsideHeading);
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveValue("Blocked while sending");
+
+    canSave = true;
+    await editor.fill("x".repeat(MAIL_COMMENT_MAX_CHARS + 1));
+    await userEvent.click(outsideHeading);
+    await expect.element(editor).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(onReply.mock.lastCall![0].comments[0]?.text).toBe("Edited by outside click");
+  });
+
+  it("opens only one editor across decaying swipe momentum and survives hover changes mid-swipe", async () => {
+    await page.viewport(1280, 900);
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    const paragraphs = [...messageSource.querySelectorAll<HTMLElement>("p")];
+    const firstParagraph = paragraphs[0]!;
+    const secondParagraph = paragraphs[1]!;
+
+    {
+      using _timers = fakeTimers();
+      await act(() => {
+        for (let i = 0; i < 4; i += 1) {
+          firstParagraph.dispatchEvent(
+            new WheelEvent("wheel", { deltaX: -10, deltaY: 0, bubbles: true }),
+          );
+        }
+      });
+      const secondRect = secondParagraph.getBoundingClientRect();
+      await act(() => {
+        secondParagraph.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+            clientX: secondRect.left + 12,
+            clientY: secondRect.top + 8,
+          }),
+        );
+      });
+      await act(() => {
+        for (let i = 0; i < 6; i += 1) {
+          firstParagraph.dispatchEvent(
+            new WheelEvent("wheel", { deltaX: -10, deltaY: 0, bubbles: true }),
+          );
+        }
+      });
+      await act(() => {
+        vi.advanceTimersByTime(SWIPE_REPLY_RELEASE_IDLE_MS);
+      });
+      const editor = page.getByRole("textbox");
+      await expect.element(editor).toBeVisible();
+      await editor.fill("First swipe note");
+
+      await act(() => {
+        for (const deltaX of [-10, -9, -8, -7, -6, -5, -4, -3, -2]) {
+          secondParagraph.dispatchEvent(
+            new WheelEvent("wheel", { deltaX, deltaY: 0, bubbles: true }),
+          );
+        }
+      });
+      await act(() => {
+        vi.advanceTimersByTime(SWIPE_REPLY_RELEASE_IDLE_MS);
+      });
+      await expect.element(editor).toBeVisible();
+      await expect.element(editor).toHaveValue("First swipe note");
+      await act(() => {
+        vi.advanceTimersByTime(SWIPE_REPLY_COOLDOWN_MS);
+      });
+    }
+
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(0);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    expect(onReply.mock.lastCall![0].comments).toHaveLength(1);
+    expect(onReply.mock.lastCall![0].comments[0]).toMatchObject({
+      text: "First swipe note",
+      on: { quote: firstParagraph.textContent?.trim() },
+    });
+  });
+
+  it("skips horizontal rules and uncaptioned image paragraphs for hover and keyboard picking", async () => {
+    await page.viewport(1280, 900);
+    const emptySectionMarkdown = [
+      "## Visual Check",
+      "",
+      "---",
+      "",
+      "![](t3-context://v1/mail-file/0)",
+      "",
+      "Real paragraph with text.",
+    ].join("\n");
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        messageText={emptySectionMarkdown}
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        renderContextReference={() => (
+          <img
+            alt=""
+            src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+            className="block size-12"
+          />
+        )}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    const rule = messageSource.querySelector<HTMLElement>("hr")!;
+    const image = messageSource.querySelector<HTMLElement>("img")!;
+    expect(rule).not.toBeNull();
+    expect(image).not.toBeNull();
+
+    for (const emptyElement of [rule, image]) {
+      const rect = emptyElement.getBoundingClientRect();
+      await act(() => {
+        emptyElement.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+            clientX: rect.left + 4,
+            clientY: rect.top + 2,
+          }),
+        );
+      });
+      expect(document.querySelector("[data-mail-section-comment-trigger]")).toBeNull();
+    }
+
+    const picker = messageSource.querySelector<HTMLButtonElement>("[data-mail-section-picker]")!;
+    picker.focus();
+    await userEvent.keyboard("{Enter}");
+    const seenTags: string[] = [];
+    for (let step = 0; step < 5; step += 1) {
+      const highlighted = messageSource.querySelector<HTMLElement>("[data-swipe-reply-section]");
+      expect(highlighted).not.toBeNull();
+      expect(highlighted?.tagName).not.toBe("HR");
+      expect(highlighted?.querySelector("img")).toBeNull();
+      seenTags.push(highlighted!.tagName);
+      await userEvent.keyboard("{ArrowDown}");
+    }
+    expect(seenTags).toContain("H2");
+    expect(seenTags).toContain("P");
+  });
+
+  it("keeps the hover comment button clear of a fenced code block's Copy button", async () => {
+    await page.viewport(1280, 900);
+    const codeMarkdown = ["## Retry Config", "", "```ts", "const retryMs = 250;", "```"].join("\n");
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    using writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+
+    await using screen = await render(
+      <MailSurface
+        messageText={codeMarkdown}
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    const copyButton = screen.getByRole("button", { name: "Copy code" });
+    await expect.element(copyButton).toBeVisible();
+    await vi.waitFor(() => {
+      expect(messageSource.querySelector(".chat-markdown-shiki")).not.toBeNull();
+    });
+    const codeBlock = messageSource.querySelector<HTMLElement>(".chat-markdown-codeblock")!;
+
+    const copyRect = copyButton.element().getBoundingClientRect();
+    await act(() => {
+      codeBlock.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: copyRect.left + 4,
+          clientY: copyRect.top + 4,
+        }),
+      );
+    });
+
+    const hoverTrigger = page.getByRole("button", { name: "Comment on section" });
+    await expect.element(hoverTrigger).toBeVisible();
+    const hoverRect = hoverTrigger.element().getBoundingClientRect();
+    const overlaps =
+      hoverRect.left < copyRect.right &&
+      hoverRect.right > copyRect.left &&
+      hoverRect.top < copyRect.bottom &&
+      hoverRect.bottom > copyRect.top;
+    expect(overlaps).toBe(false);
+    expect(hoverRect.left).toBeGreaterThanOrEqual(codeBlock.getBoundingClientRect().right);
+
+    await copyButton.click();
+    expect(writeText).toHaveBeenCalledWith("const retryMs = 250;");
+  });
+
+  it("distinguishes a whole 1-row table comment from a single-row comment on the same table", async () => {
+    await page.viewport(1280, 900);
+    const singleRowTableMarkdown = [
+      "## Single Row Summary",
+      "",
+      "| Strategy | P99 enqueue |",
+      "| --- | ---: |",
+      "| **Range by region** | 14 ms |",
+    ].join("\n");
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        messageText={singleRowTableMarkdown}
+        startReply={{ text: "", answers: {}, comments: [], files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => expect(messageSource.querySelector("tbody > tr")).not.toBeNull());
+    const headerCell = messageSource.querySelector<HTMLElement>("thead th")!;
+    const dataRow = messageSource.querySelector<HTMLElement>("tbody > tr")!;
+
+    await swipeRight(headerCell);
+    const editor = page.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Comment on the whole table{Enter}");
+
+    expect(dataRow.hasAttribute("data-mail-commented-row")).toBe(false);
+    await vi.waitFor(() => {
+      const card = screen.container.querySelector("[data-mail-inline-comment]");
+      expect(card?.textContent ?? "").toContain("Single Row Summary");
+      expect(card?.textContent ?? "").not.toContain("Row: Range by region");
+    });
+
+    await swipeRight(dataRow);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Comment on just the row{Enter}");
+
+    expect(dataRow.hasAttribute("data-mail-commented-row")).toBe(true);
+    await expect.element(page.getByText("Row: Range by region")).toBeVisible();
   });
 });

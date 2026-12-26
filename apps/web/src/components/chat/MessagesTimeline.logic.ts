@@ -26,6 +26,11 @@ import {
   IDLE_COMPACTION_TITLES,
 } from "@t3tools/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
+import {
+  turnItemIsBudgetInterrupt,
+  turnItemIsBudgetStopLine,
+  turnItemRepeatsBudgetStop,
+} from "@t3tools/client-runtime/state/turn-item-presentation";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
@@ -1472,6 +1477,7 @@ function deriveTurnFolds(input: {
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
+  const runIdsStoppedByBudget = new Set<RunId>();
   // Interrupt events stay out of turn groups, but a stopped turn ran until its stop landed.
   const stoppedAtByRunId = new Map<RunId, string>();
   for (const entry of input.timelineEntries) {
@@ -1483,6 +1489,7 @@ function deriveTurnFolds(input: {
     ) {
       const { runId } = entry.projectedItem.item;
       interruptedRunIds.add(runId);
+      if (turnItemIsBudgetInterrupt(entry.projectedItem.item)) runIdsStoppedByBudget.add(runId);
       if (entry.projectedItem.item.type === "run_interrupt_result") {
         stoppedAtByRunId.set(
           runId,
@@ -1568,7 +1575,7 @@ function deriveTurnFolds(input: {
     }
 
     const isStoppedTurn =
-      interruptedRunIds.has(runId) ||
+      (interruptedRunIds.has(runId) && !runIdsStoppedByBudget.has(runId)) ||
       (input.latestRun?.runId === runId && input.latestRun.status === "interrupted");
     // A turn cut short by a steer leaves trailing work entries behind its
     // terminal message — take whichever ended last. A subagent card after it was
@@ -1837,6 +1844,7 @@ function workShownAsFinalAnswerOnly(
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
+    turnItemIsBudgetStopLine(item) ||
     work.tone === "error" ||
     work.sourceActivityKind === "runtime.error" ||
     (work.itemType === "error" && work.toolLifecycleStatus !== "completed")
@@ -2145,6 +2153,12 @@ export function deriveMessagesTimelineRows(
   const activeTurnHeaderIndex = input.isWorking
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
+
+  const budgetStopLineRunIds = new Set<RunId | null>();
+  for (const entry of timelineEntries) {
+    const item = entry.kind === "work" ? entry.entry.projectedItem?.item : undefined;
+    if (item !== undefined && turnItemIsBudgetStopLine(item)) budgetStopLineRunIds.add(item.runId);
+  }
 
   const agentDisclosures = new Map<string, AgentDisclosure>();
   const agentsByRun = new Map<RunId, TurnAgents>();
@@ -2466,6 +2480,13 @@ export function deriveMessagesTimelineRows(
         agents: agentsByRun.get(turnFold.runId),
         expanded,
       });
+    }
+
+    if (
+      timelineEntry.kind === "event" &&
+      turnItemRepeatsBudgetStop(timelineEntry.projectedItem.item, budgetStopLineRunIds)
+    ) {
+      continue;
     }
 
     // A stopped compaction's own divider already says it stopped.

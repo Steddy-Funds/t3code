@@ -40,6 +40,7 @@ import {
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { ThreadBudget, ThreadManagedFrom } from "./threadBudget.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
+import { ThreadBudgetDueAbove } from "./threadBudget.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   ThreadGatewayKey,
@@ -1418,5 +1419,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "target_required",
     ]),
     message: Schema.String,
+    dueAbove: Schema.optional(ThreadBudgetDueAbove),
   },
 ) {}

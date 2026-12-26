@@ -26,6 +26,7 @@ import {
   userEventsOf,
   warningOf,
 } from "./budgetPolicy.ts";
+import { turnLine, warningText } from "./budgetText.ts";
 
 const settings: ThreadBudgetSettings = {
   overPercent: 25,
@@ -433,5 +434,18 @@ describe("what raises a budget", () => {
     const next = figuresAfter(current, { usd: 100, dueAt: at(5) });
     expect(isRaise(current, next, true, settings)).toBe(false);
     expect(next !== null && isSameFigures(current, next)).toBe(false);
+  });
+});
+
+describe("the words about a due date", () => {
+  const due = { dueAt: at(2), dueTime: "7:00 AM America/New_York", stopAt: null, stopTime: null };
+
+  it.each([
+    { hours: 1, said: "This thread is due 7:00 AM America/New_York, 1h left." },
+    { hours: 2, said: "This thread is due now, 7:00 AM America/New_York." },
+    { hours: 2.5, said: "This thread was due 7:00 AM America/New_York, 30m late." },
+  ])("say $said", ({ hours, said }) => {
+    expect(turnLine({ money: null, moneyAbove: null, due }, at(hours))).toBe(`[T3 Code] ${said}`);
+    expect(warningText({ money: null, due }, at(hours)).startsWith(said)).toBe(true);
   });
 });

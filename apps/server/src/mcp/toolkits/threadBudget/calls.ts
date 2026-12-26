@@ -28,6 +28,12 @@ export const budgetRefused = (error: ThreadBudgetError) =>
     message: error.detail,
   });
 
+export const budgetRefusedElsewhere = (error: ThreadBudgetError) => {
+  const { code, message } = budgetRefused(error);
+  const { dueAbove } = error;
+  return new OrchestratorMcpFailure({ code, message, ...(dueAbove && { dueAbove }) });
+};
+
 const startRefused = (error: ThreadBudgetError) =>
   new OrchestratorMcpFailure({
     code: budgetRefused(error).code,

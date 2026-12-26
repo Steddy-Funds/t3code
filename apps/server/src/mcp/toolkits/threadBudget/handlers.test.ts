@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadBudgetError, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -147,6 +147,26 @@ it.effect("passes the service's refusal on in its words", () =>
         message: "Only $4.20 is left above.",
       });
     }
+  }),
+);
+
+it.effect("gives the plain moment of a refused date to a linked machine only", () =>
+  Effect.gen(function* () {
+    const dueAbove = { title: "Lead", dueAt: DateTime.makeUnsafe("2026-01-30T23:00:00.000Z") };
+    const detail = '"Lead" above it is due 6:00 PM America/New_York.';
+    const { call } = toolWith(
+      recordingBudgets({
+        refuse: () => new ThreadBudgetError({ reason: "dueAfterManager", detail, dueAbove }),
+      }),
+    );
+    const later = { action: "set", threadId: child, due: "2026-01-31T12:00:00Z" } as const;
+    const linked = byClient({
+      access: "full-access",
+      linked: true,
+      senderThread: sentFrom(elsewhere),
+    });
+    assert.deepInclude(yield* call(later, linked), { message: detail, dueAbove });
+    assert.notProperty(yield* call(later), "dueAbove");
   }),
 );
 

@@ -172,6 +172,7 @@ import {
   elsewhereCommandsNote,
   WAKE_CUT_SHORT_NOTE,
 } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
+import { BUDGET_LINES, BUDGET_MESSAGES } from "./budgetTexts.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -454,7 +455,11 @@ const McpToolUseWorld = Schema.StructWithRest(
   Rest,
 );
 
-const ProductPrompt = Schema.Literals(["machine-buckets", "budget-pause"]);
+const ProductPrompt = Schema.Literals([
+  "machine-buckets",
+  "budget-pause",
+  ...Struct.keys(BUDGET_MESSAGES),
+]);
 
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
@@ -556,6 +561,7 @@ export const McpToolUseCase = Schema.Struct({
         ownWorktree: Schema.optionalKey(Schema.Boolean),
       }),
     ),
+    budgetLine: Schema.optional(Schema.Literals(Struct.keys(BUDGET_LINES))),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The sandbox its agent had asked for did not start: T3 says why ahead of `prompt`. */
@@ -618,6 +624,7 @@ const PRODUCT_PROMPTS = {
     ],
     "first",
   ),
+  ...BUDGET_MESSAGES,
 };
 const pausedByBudget = {
   cutRunId: null,
@@ -1963,6 +1970,8 @@ export const buildMessages = (sample: Sample) => {
         },
       ])}\n\n`
     : "";
+  const { budgetLine } = testCase.setup;
+  const budgetNote = budgetLine === undefined ? "" : `${BUDGET_LINES[budgetLine]}\n\n`;
   const cutShortNote = testCase.setup.lastTurnCutShort ? `${WAKE_CUT_SHORT_NOTE}\n\n` : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
@@ -1970,6 +1979,7 @@ export const buildMessages = (sample: Sample) => {
     startNote +
     cutShortNote +
     elsewhereNote +
+    budgetNote +
     withInlineContext(
       sideChatContext ??
         (handoff

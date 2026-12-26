@@ -1,7 +1,9 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { dueAboveText } from "../../../budget/budgetText.ts";
 import type { UserClock } from "../../../userClock/UserClock.ts";
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
 import type { ThreadBudgetAnswer } from "./tools.ts";
@@ -54,4 +56,17 @@ export const onUsersClock = Effect.fn("threadBudget.onUsersClock")(function* (
     ),
     now: yield* say(clock, answer.now),
   };
+});
+
+export const refusalOnUsersClock = Effect.fn("threadBudget.refusalOnUsersClock")(function* (
+  clock: Clock,
+  { code, message, dueAbove }: OrchestratorMcpFailure,
+): Effect.fn.Return<never, OrchestratorMcpFailure> {
+  return yield* new OrchestratorMcpFailure({
+    code,
+    message:
+      dueAbove === undefined
+        ? message
+        : dueAboveText(dueAbove.title, yield* clock.say(dueAbove.dueAt)),
+  });
 });

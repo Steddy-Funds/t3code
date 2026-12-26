@@ -79,7 +79,7 @@ let remoteCheckOf: <Handler>(declaration: Declaration<Handler>) => RemoteCheck<n
 type Forwarded<P, A, E, R> = (
   params: P,
   environmentId: EnvironmentId,
-  result: A,
+  answered: Effect.Effect<A, OrchestratorMcpFailure>,
 ) => Effect.Effect<A, E, R>;
 let forwardedOf: <Handler>(
   declaration: Declaration<Handler>,
@@ -397,11 +397,7 @@ export const either = <P, A, E, R, A2, E2, R2>(
   );
 };
 
-/**
- * `declaration`, whose result from a linked environment then goes through
- * `forwarded` here, for what this environment records about the call.
- */
-export const afterForwarding = <P, A, E, R, E2, R2>(
+export const aroundForwarding = <P, A, E, R, E2, R2>(
   declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
   forwarded: Forwarded<P, A, E2, R2>,
 ) =>
@@ -409,6 +405,20 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
     checkedHandler(declaration) as (params: P) => Effect.Effect<A, E | E2, R | R2>,
     remoteCheckOf(declaration) as RemoteCheck<P> | undefined,
     forwarded,
+  );
+
+/**
+ * `declaration`, whose result from a linked environment then goes through
+ * `forwarded` here, for what this environment records about the call.
+ */
+export const afterForwarding = <P, A, E, R, E2, R2>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+  forwarded: (params: P, environmentId: EnvironmentId, result: A) => Effect.Effect<A, E2, R2>,
+) =>
+  aroundForwarding(
+    declaration,
+    (params: P, environmentId, answered: Effect.Effect<A, OrchestratorMcpFailure>) =>
+      Effect.flatMap(answered, (result) => forwarded(params, environmentId, result)),
   );
 
 class Outgoing {
@@ -599,11 +609,8 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         ) as {
           readonly delegatedFrom?: unknown;
         };
-        const result = yield* forwarding.value.call(scope, tool, target, {
-          ...sent,
-          environmentId,
-        });
-        return forwarded === undefined ? result : yield* forwarded(params, target, result);
+        const answered = forwarding.value.call(scope, tool, target, { ...sent, environmentId });
+        return yield* forwarded === undefined ? answered : forwarded(params, target, answered);
       });
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.

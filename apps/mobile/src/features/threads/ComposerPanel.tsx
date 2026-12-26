@@ -3,9 +3,15 @@ import {
   type ComposerPanelProps,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
-import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
+import {
+  applyComposerPanelFill,
+  clampComposerPanelHeight,
+  remainingComposerPanelFillChars,
+  type ComposerPanelFillState,
+} from "@t3tools/shared/composerPanel";
 import {
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
+  htmlRenderComposerFillLimitMessage,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
 } from "@t3tools/shared/htmlRender";
@@ -24,6 +30,63 @@ import {
   readComposerPanelRelay,
 } from "./composerPanelRelay";
 
+export function useComposerPanelFill(
+  resetKey: string | null,
+  readDraft: () => string,
+  writeDraft: (next: string) => boolean,
+  limit?: { readonly draft: string; readonly maxChars: number },
+): {
+  readonly onFill: (rawFill: string) => void;
+  readonly onRefused: () => void;
+  readonly refused: boolean;
+  readonly maxFillChars: number | undefined;
+} {
+  const fillStateRef = useRef<{
+    key: string | null;
+    fill: ComposerPanelFillState | null;
+  }>({ key: resetKey, fill: null });
+  const [trackedFill, setTrackedFill] = useState<{
+    readonly key: string | null;
+    readonly fill: ComposerPanelFillState | null;
+  }>({ key: resetKey, fill: null });
+  const [refusedKey, setRefusedKey] = useState<string | null>(null);
+  const activeTracked = trackedFill.key === resetKey ? trackedFill.fill : null;
+  const maxFillChars =
+    limit !== undefined
+      ? remainingComposerPanelFillChars(limit.draft, activeTracked, limit.maxChars)
+      : undefined;
+
+  return {
+    onFill: (rawFill: string) => {
+      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
+      const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
+      if (writeDraft(text)) {
+        const next = { key: resetKey, fill: state };
+        fillStateRef.current = next;
+        setTrackedFill(next);
+        setRefusedKey(null);
+      } else {
+        setRefusedKey(resetKey);
+      }
+    },
+    onRefused: () => {
+      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
+      if (previous !== null) {
+        const current = readDraft();
+        const { text, state } = applyComposerPanelFill(current, "", previous);
+        if (text === current || writeDraft(text)) {
+          const next = { key: resetKey, fill: state };
+          fillStateRef.current = next;
+          setTrackedFill(next);
+        }
+      }
+      setRefusedKey(resetKey);
+    },
+    refused: resetKey !== null && refusedKey === resetKey,
+    maxFillChars,
+  };
+}
+
 function ComposerPanelFailure({ title }: { readonly title: string }) {
   return (
     <AppText numberOfLines={1} className="px-2 py-0.5 text-xs text-foreground-muted">
@@ -40,12 +103,14 @@ function PanelPage({
   onFill,
   onRefused,
   onFailure,
+  maxFillChars,
 }: {
   readonly uri: string;
   readonly title: string;
   readonly onFill: (text: string) => void;
   readonly onRefused?: (() => void) | undefined;
   readonly onFailure: () => void;
+  readonly maxFillChars?: number | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const webViewRef = useRef<WebView<object>>(null);
@@ -56,6 +121,7 @@ function PanelPage({
       secret,
       title,
       theme.appearance,
+      maxFillChars,
     ),
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay
@@ -64,6 +130,13 @@ function PanelPage({
       `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`,
     );
   }, [theme]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget into the sandboxed WebView relay
+  useEffect(() => {
+    if (maxFillChars === undefined) return;
+    webViewRef.current?.injectJavaScript(
+      `window.t3PostFillLimit?.(${JSON.stringify(htmlRenderComposerFillLimitMessage(maxFillChars)).replaceAll("<", "\\u003c")});true;`,
+    );
+  }, [maxFillChars]);
   return (
     <WebView<object>
       ref={webViewRef}
@@ -101,6 +174,7 @@ function ComposerPanelBody({
   onFill,
   onRefused,
   refused,
+  maxFillChars,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
   const asset = useAssetUrlState(environmentId, resource);
   const refresh = useRefreshAssetUrl(environmentId, resource);
@@ -165,6 +239,7 @@ function ComposerPanelBody({
             onFill={onFill}
             onRefused={onRefused}
             onFailure={onFailure}
+            maxFillChars={maxFillChars}
           />
         ) : null}
       </View>

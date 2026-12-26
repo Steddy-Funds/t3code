@@ -15,11 +15,13 @@ export function composerPanelRelayDocument(
   secret: string,
   title?: string,
   appearance?: ThemeAppearance,
+  maxFillChars?: number,
 ) {
   return buildComposerPanelRelayDocument(src, {
     secret,
     ...(title !== undefined ? { title } : {}),
     ...(appearance !== undefined ? { appearance } : {}),
+    ...(maxFillChars !== undefined ? { maxFillChars } : {}),
   });
 }
 

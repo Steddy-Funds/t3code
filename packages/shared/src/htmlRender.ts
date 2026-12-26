@@ -629,6 +629,7 @@ frame.remove&&frame.remove();
 send(secret!==null?null:{jsonrpc:"2.0",method:${scriptValue(COMPOSER_PANEL_ERROR_METHOD)}});
 }
 window.t3PostTheme=function(m){theme=m;setScheme(m);if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
+window.t3PostFillLimit=function(m){fillLimit=m;if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
 document.addEventListener&&document.addEventListener("securitypolicyviolation",fail);
 frame.addEventListener("error",fail);
 frame.addEventListener("load",()=>{

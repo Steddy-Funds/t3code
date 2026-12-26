@@ -162,8 +162,7 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
-import { applyComposerPanelFill, type ComposerPanelFillState } from "@t3tools/shared/composerPanel";
-import { ComposerPanel } from "./ComposerPanel";
+import { ComposerPanel, useComposerPanelFill } from "./ComposerPanel";
 import { ComposerActionRow } from "./ComposerActionRow";
 import { ThreadBudgetRow } from "./ThreadBudgetRow";
 import { useReaderClock } from "./useMessageTimeFormatter";
@@ -714,11 +713,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     canUseOffers && queuedEdit === null && !props.redirectsApproval && !isSubmissionLocked
       ? props.composerPanel
       : null;
-  const previousFill = useRef<{ key: string; state: ComposerPanelFillState | null } | null>(null);
-  const [refusedComposerPanelKey, setRefusedComposerPanelKey] = useState<string | null>(null);
   const composerPanelKey = composerPanel
     ? `${composerDraftKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`
     : null;
+  const panelFill = useComposerPanelFill(
+    composerPanelKey,
+    () => getComposerDraftSnapshot(composerDraftKey).text,
+    (next) => {
+      onChangeDraftMessage(next);
+      const end = next.length;
+      requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
+      return true;
+    },
+  );
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
     : canSend;
@@ -1143,36 +1150,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <ComposerPanel
             environmentId={props.environmentId}
             panel={composerPanel.panel}
-            refused={composerPanelKey !== null && refusedComposerPanelKey === composerPanelKey}
-            onFill={(text) => {
-              const key = composerPanelKey!;
-              const prior = previousFill.current;
-              const next = applyComposerPanelFill(
-                getComposerDraftSnapshot(composerDraftKey).text,
-                text,
-                prior?.key === key ? prior.state : null,
-              );
-              previousFill.current = { key, state: next.state };
-              setRefusedComposerPanelKey(null);
-              onChangeDraftMessage(next.text);
-              const end = next.text.length;
-              requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
-            }}
-            onRefused={() => {
-              const key = composerPanelKey!;
-              const prior = previousFill.current;
-              if (prior?.key === key && prior.state !== null) {
-                const current = getComposerDraftSnapshot(composerDraftKey).text;
-                const next = applyComposerPanelFill(current, "", prior.state);
-                previousFill.current = { key, state: next.state };
-                if (next.text !== current) {
-                  onChangeDraftMessage(next.text);
-                  const end = next.text.length;
-                  requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
-                }
-              }
-              setRefusedComposerPanelKey(key);
-            }}
+            refused={panelFill.refused}
+            onFill={panelFill.onFill}
+            onRefused={panelFill.onRefused}
           />
         ) : null}
         <ComposerSurface

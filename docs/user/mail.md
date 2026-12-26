@@ -9,7 +9,12 @@ palette. The number beside **Mail** counts the mails that wait for you. **Thread
 where you were.
 
 While T3 Code is open, arriving mail follows your notification settings in **Settings → General →
-Notifications**. Click a notification to open the mail.
+Notifications**. Click a notification to open the mail. To hear about mail while T3 Code is closed,
+turn on **Notify me** in **Settings → Environments → Mail** in each browser you want it in. It needs T3
+Code over HTTPS, and on an iPhone or iPad T3 Code added to the Home Screen.
+
+A long first message is summarized for you. **Original message**, under the panel button at the top
+right, shows what the agent wrote.
 
 ## Answer a mail
 
@@ -31,6 +36,27 @@ the whole conversation.
 With the composer focused, press `Option` (macOS) or `Alt` and a number to pick an answer. Outside it,
 the number alone is enough.
 
+An answer that can't get through yet says why under your reply. If a machine takes
+[only signed messages](./signed-messages.md), answers from Mail wait there until you turn **Signed
+only** off for it.
+
+### Put a mail off
+
+The clock at the top right puts a mail off until a time you choose. It leaves the list and comes back
+then. **Delayed**, under the list, shows what you put off, and **Bring back now** returns a mail early.
+
+### Answer several asks at once
+
+Small asks that belong together arrive as one row. Answer each on its own row, or write in the composer
+to reply to all of them. If every ask is a plain yes or no, **Yes to all** answers them together. Each
+agent gets only its own answer and the words you wrote to all. A comment or file on a row goes to that
+row's agent.
+
+### Use an agent's panel
+
+An agent can put a small control above the composer, such as a date picker. What you pick there goes
+into your reply as text. You can change it, and nothing is sent until you send.
+
 ## Comment on a picture
 
 Click a picture in a mail to open it, click the spot you mean, write your comment and choose
@@ -40,6 +66,25 @@ next picture with the arrow keys.
 Your comments wait above the composer, and the grid shows how many each picture has. They go to the
 agent together, in one reply, when you send it. The agent gets every comment with its spot, and a copy
 of the picture with your pins drawn on.
+
+## Comment on text and documents
+
+Select words in a mail to comment on them. To comment on a whole section or a table row, use the comment
+button beside it. Documents an agent attaches open in the mail, with their contents list, and take
+comments the same way.
+
+Some links in a mail open a card instead of a page: pictures, results, a before and after, or a
+document. Point at one for a preview, click it for all of it. You can comment in there as well.
+
+## Let an agent screen your mail
+
+In **Settings → Environments → Mail**, **Screened by** names a thread that knows your rules. It checks
+questions and galleries before they reach you, and mail from outside. It lets a mail in, puts small asks
+together, or answers the agent with what you said before. A mail it hasn't decided on after 5 minutes
+reaches you anyway. Mail about money always comes straight to you, with your spend guidelines.
+
+When none of your rules fits, the mail carries one question from the **Policy agent**. Your answer to
+that question goes to your policy thread, not to the agent that wrote.
 
 ## Choose the mailbox machine
 

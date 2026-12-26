@@ -276,7 +276,7 @@ describe("MailTextComments", () => {
   });
 
   it("returns from the waiting strip to the named section and row without changing the draft", async () => {
-    await page.viewport(1280, 920);
+    await page.viewport(1280, 900);
     const onReply = vi.fn<(reply: MailReply) => void>();
     const draft: MailReply = {
       ...initialReply,
@@ -304,7 +304,8 @@ describe("MailTextComments", () => {
             what: "text",
             file: null,
             heading: "2. Benchmark Comparison",
-            quote: "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Range by region** | 14 ms | Manual split |",
+            quote:
+              "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Range by region** | 14 ms | Manual split |",
             start: 0,
             end: 28,
             prefix: "",

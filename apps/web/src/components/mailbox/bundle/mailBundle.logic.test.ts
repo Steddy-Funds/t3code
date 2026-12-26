@@ -175,6 +175,47 @@ describe("mailBundle.logic", () => {
     expect(openBundleForMail([m1, incoming], m1.id)).toBeNull();
   });
 
+  it("keeps money mails, closed mails, and T3's own mails out of bundles", () => {
+    const open = makeSummary("11111111-1111-4111-8111-111111111111", {
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "open" },
+    });
+    const moneyByKind = makeSummary("22222222-2222-4222-8222-222222222222", {
+      kind: "money",
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "open" },
+    });
+    const moneyByAmount = makeSummary("33333333-3333-4333-8333-333333333333", {
+      kind: "decision",
+      amount: "$420",
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "open" },
+    });
+    const closed = makeSummary("44444444-4444-4444-8444-444444444444", {
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "closed", outcome: "answered", closedAt: "2026-12-26T10:05:00.000Z" },
+    });
+    const fromT3 = makeSummary("55555555-5555-4555-8555-555555555555", {
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "open" },
+      origin: {
+        arrivedOver: { via: "this_machine", machine: "Desk" },
+        claimed: {
+          environmentId: ENV_ID,
+          machine: "Desk",
+          origin: "t3",
+        },
+      },
+    });
+
+    const all = [open, moneyByKind, moneyByAmount, closed, fromT3];
+    const rows = mailQueueRows(all);
+    expect(rows.map(({ kind }) => kind)).toEqual(["mail", "mail", "mail", "mail", "mail"]);
+    for (const each of all) {
+      expect(openBundleForMail(all, each.id)).toBeNull();
+    }
+  });
+
   it("identifies inline row questions and builds Yes to all / Yes to remaining plans", () => {
     const q = yesNoQuestion("proceed", "Deploy web?");
     expect(isSingleInlineRowQuestion([q])).toBe(true);

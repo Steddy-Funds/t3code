@@ -638,7 +638,6 @@ function createBundleController() {
       initial: ReadonlyArray<StoredMail>,
       options?: { readonly undoWindowMs?: number },
     ) {
-      window.localStorage.removeItem("t3code:mail-bundle-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
@@ -683,7 +682,6 @@ function createBundleController() {
         saveDraftCalls: () => saveDraftCalls,
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
-          window.localStorage.removeItem("t3code:mail-bundle-unclear-sends:v1");
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
         },

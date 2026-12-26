@@ -203,4 +203,107 @@ describe("mobile mail drafts", () => {
 
     secondSession.dispose();
   });
+
+  it("resumes a restored draft after cold-start storage hydrates even when the mail opened first", async () => {
+    const draftBacking = memoryBacking();
+    const savedOnServer: Array<MailReply> = [];
+    const mailOnServer = makeMail("From desktop", "2026-12-25T20:05:00.000Z");
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => makeMail("Initial", "2026-12-25T20:00:00.000Z"),
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({ ...reply, text: "From phone" }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let releaseRead!: (raw: string | null) => void;
+    const delayedBacking: MailStorageBacking = {
+      read: () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+      write: draftBacking.write,
+    };
+    let resolveSave!: () => void;
+    const saved = new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    });
+
+    const secondSession = createMailDraftStore({
+      kept: createKeptPerMail(delayedBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        resolveSave();
+        return { _tag: "Success" };
+      },
+      saveAfterMs: 60_000,
+    });
+
+    const hydrating = secondSession.hydrate();
+    secondSession.resumeMailDraft(ref);
+    releaseRead(draftBacking.raw);
+    await hydrating;
+
+    expect(secondSession.getLocal(ref)?.restored).not.toBe(true);
+    expect(secondSession.readMailDraft(ref).text).toBe("From desktop\n\nFrom phone");
+    secondSession.flushAllMailDrafts();
+    await saved;
+    expect(savedOnServer).toHaveLength(1);
+    expect(savedOnServer[0]?.text).toBe("From desktop\n\nFrom phone");
+
+    secondSession.dispose();
+  });
+
+  it("stays restored until the mail loads, then resumes and flushes to the mailbox", async () => {
+    const draftBacking = memoryBacking();
+    const savedOnServer: Array<MailReply> = [];
+    let loadedMail: MailDetail | null = null;
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => makeMail("Initial", "2026-12-25T20:00:00.000Z"),
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({ ...reply, text: "From phone" }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let resolveSave!: () => void;
+    const saved = new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    });
+
+    const secondSession = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => loadedMail,
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        resolveSave();
+        return { _tag: "Success" };
+      },
+      saveAfterMs: 60_000,
+    });
+
+    await secondSession.hydrate();
+    expect(secondSession.getLocal(ref)?.restored).toBe(true);
+    secondSession.flushAllMailDrafts();
+    expect(savedOnServer).toHaveLength(0);
+
+    loadedMail = makeMail("From desktop", "2026-12-25T20:05:00.000Z");
+    secondSession.resumeMailDraft(ref);
+    expect(secondSession.getLocal(ref)?.restored).not.toBe(true);
+    secondSession.flushAllMailDrafts();
+    await saved;
+    expect(savedOnServer).toHaveLength(1);
+    expect(savedOnServer[0]?.text).toBe("From desktop\n\nFrom phone");
+
+    secondSession.dispose();
+  });
 });

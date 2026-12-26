@@ -1327,6 +1327,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
+  context: Schema.optional(OrchestrationMessageContext),
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
@@ -1841,7 +1842,10 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       urgent: Schema.optional(Schema.Literal(true)),
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
-    Schema.Struct({ kind: Schema.Literal("system") }),
+    Schema.Struct({
+      kind: Schema.Literal("system"),
+      urgent: Schema.optional(Schema.Literal(true)),
+    }),
     /** What somebody said on a page the thread published. Never the user's own message. */
     Schema.Struct({
       kind: Schema.Literal("hosted_page"),
@@ -2686,6 +2690,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       childThreadId: Schema.NullOr(ThreadId),
       remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
       prompt: Schema.String,
+      context: Schema.optional(OrchestrationMessageContext),
       progress: Schema.optional(Schema.String),
       result: Schema.NullOr(Schema.String),
       /** Omitted on the wire by body deduplication or `compactItemBodies`; restore from subagent `subagentId` or fetch via `getTurnItem`. */
@@ -2753,6 +2758,13 @@ const OrchestrationV2EventBase = Schema.Struct({
   cleanup: Schema.optional(Schema.Literal(true)),
   occurredAt: Schema.DateTimeUtc,
 });
+
+export const OrchestrationV2MessageSignatureAttached = Schema.Struct({
+  messageId: MessageId,
+  signature: MessageSignature,
+});
+export type OrchestrationV2MessageSignatureAttached =
+  typeof OrchestrationV2MessageSignatureAttached.Type;
 
 export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
@@ -2871,6 +2883,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("message.updated"),
     payload: OrchestrationV2ConversationMessage,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("message.signature-attached"),
+    payload: OrchestrationV2MessageSignatureAttached,
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3768,6 +3785,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("message.updated"),
     payload: OrchestrationV2ConversationMessageJson,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("message.signature-attached"),
+    payload: OrchestrationV2MessageSignatureAttached,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

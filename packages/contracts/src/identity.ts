@@ -121,6 +121,7 @@ export const OverrideRecord = Schema.Struct({
   text: Schema.String,
   statement: SignedStatement,
   armored: TrimmedNonEmptyString,
+  targetUnchecked: Schema.optional(Schema.Boolean),
 });
 export type OverrideRecord = typeof OverrideRecord.Type;
 

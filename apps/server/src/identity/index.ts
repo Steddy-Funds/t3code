@@ -52,11 +52,11 @@ const rosterAndCheck = SignatureCheck.layer.pipe(
   Layer.provideMerge(SignatureCheck.layerAttachBridge),
 );
 
-export const layerBase = Layer.mergeAll(rosterAndCheck, GitHubKeys.layer, QuoteResolver.layer);
+export const layerBase = Layer.mergeAll(rosterAndCheck, GitHubKeys.layer);
 
 export const layerOrchestration = Layer.mergeAll(Overrides.layer, BackSigning.layer);
 
-export const layer = layerOrchestration.pipe(Layer.provideMerge(layerBase));
+const layer = layerOrchestration.pipe(Layer.provideMerge(layerBase));
 
 export const identityHandlers = Effect.gen(function* () {
   return handlerGroup<`identity.${string}`>()({
@@ -66,3 +66,5 @@ export const identityHandlers = Effect.gen(function* () {
     ...(yield* backSigningHandlers),
   });
 });
+
+export const layerWithQuotes = QuoteResolver.layer.pipe(Layer.provideMerge(layer));

@@ -119,9 +119,10 @@ export function MailBundleComposer({
       return detail !== null && detail.status.state === "open" ? [{ mailId: mail.id, detail }] : [];
     });
 
+  const bundleOwnerKey = bundleVoiceOwnerKey(environmentId, bundle.id);
   const speech = useTextFieldSpeech({
     environmentId,
-    ownerKey: bundleVoiceOwnerKey(environmentId, bundle.id),
+    ownerKey: hasLoadedOnce ? bundleOwnerKey : `${bundleOwnerKey}:loading`,
     label: bundle.title,
     text: composerText,
     textareaRef,

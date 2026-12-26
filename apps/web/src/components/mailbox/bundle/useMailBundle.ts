@@ -65,6 +65,7 @@ import {
   type BundleYesAllPlan,
   captureBundleSendSnapshot,
   composeBundleRowText,
+  draftCarriesSharedText,
   offeredBundleRowActions,
   type OpenMailBundleSummary,
   splitBundleDraftTexts,
@@ -141,6 +142,11 @@ type RawBundleBlocker =
     }
   | {
       readonly kind: "invalid_row";
+      readonly mailId: MailId;
+      readonly mailTitle: string;
+    }
+  | {
+      readonly kind: "missing_shared";
       readonly mailId: MailId;
       readonly mailTitle: string;
     }
@@ -541,6 +547,26 @@ export function useMailBundle(
     for (const mailId of syncedMailIdsRef.current) {
       if (!present.has(mailId)) syncedMailIdsRef.current.delete(mailId);
     }
+    const syncedDrifted =
+      composerText !== "" &&
+      !isAnyMailSending(environmentId, mailIds) &&
+      rows.some(
+        (row) =>
+          row.detail !== null &&
+          row.detail.status.state === "open" &&
+          syncedMailIdsRef.current.has(row.summary.id) &&
+          !draftCarriesSharedText(row.draft.text, composerText),
+      );
+    if (syncedDrifted) {
+      const loadedOpenTexts = rows
+        .filter((row) => row.detail !== null && row.detail.status.state === "open")
+        .map((row) => row.draft.text);
+      const nextShared =
+        loadedOpenTexts.length >= 2 ? splitBundleDraftTexts(loadedOpenTexts).shared : "";
+      composerTextRef.current = nextShared;
+      setComposerTextState(nextShared);
+      return;
+    }
     let firstTooLongRowIndex: number | null = null;
     for (const row of rows) {
       if (row.detail === null) continue;
@@ -552,7 +578,7 @@ export function useMailBundle(
         continue;
       }
       const fresh = readMailDraft({ environmentId, mailId }, row.detail).text;
-      if (fresh === composerText || fresh.endsWith(`\n\n${composerText}`)) {
+      if (draftCarriesSharedText(fresh, composerText)) {
         syncedMailIdsRef.current.add(mailId);
         continue;
       }
@@ -574,13 +600,14 @@ export function useMailBundle(
       );
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies shared composer text to newly loaded open rows while the bundle is open
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies shared composer text to newly loaded open rows and splits drifted drafts into notes
   useLayoutEffect(syncLoadedRows, [
     syncLoadedRows,
     hasLoadedOnce,
     composerText,
     canReply,
     detailResults,
+    localDrafts,
     mailIdsKey,
   ]);
 
@@ -717,6 +744,18 @@ export function useMailBundle(
             : gt`Check your answer on row ${{ row: rowNumber }} and try again.`,
       };
     }
+    if (rawBlocker.kind === "missing_shared") {
+      return {
+        kind: "refused",
+        mailId: rawBlocker.mailId,
+        mailIds: mailIdsForBlocker,
+        title: gt`Nothing was sent: "${{ mail: rawBlocker.mailTitle }}"`,
+        description:
+          rowNumber === null
+            ? gt`This row doesn't have the shared reply. Check its draft before sending again.`
+            : gt`Row ${{ row: rowNumber }} doesn't have the shared reply. Check its draft before sending again.`,
+      };
+    }
     return { ...rawBlocker, mailIds: mailIdsForBlocker };
   })();
 
@@ -760,7 +799,9 @@ export function useMailBundle(
     composerLimitRejectedRef.current = false;
     setComposerLimitError(null);
     setRowNoteLimitErrors({});
-    if (rawBlocker?.kind === "empty_row") setRawBlocker(null);
+    if (rawBlocker?.kind === "empty_row" || rawBlocker?.kind === "missing_shared") {
+      setRawBlocker(null);
+    }
   };
 
   const clearBlockerForMail = (mailId: MailId) => {
@@ -1123,6 +1164,28 @@ export function useMailBundle(
       });
       const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
       if (mode === "yes_all" && plan === null) return;
+
+      const sharedOnScreen = text !== "" ? text : composerTextRef.current;
+      if (sharedOnScreen !== "") {
+        const missingShared = latestSources.find(
+          ({ draft }) => !draftCarriesSharedText(draft.text, sharedOnScreen),
+        );
+        if (missingShared !== undefined) {
+          const nextShared =
+            latestSources.length >= 2
+              ? splitBundleDraftTexts(latestSources.map(({ draft }) => draft.text)).shared
+              : "";
+          composerTextRef.current = nextShared;
+          setComposerTextState(nextShared);
+          setExpanded(missingShared.mail.id, true);
+          setRawBlocker({
+            kind: "missing_shared",
+            mailId: missingShared.mail.id,
+            mailTitle: missingShared.mail.title,
+          });
+          return;
+        }
+      }
 
       const stale = rows.find(
         (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),

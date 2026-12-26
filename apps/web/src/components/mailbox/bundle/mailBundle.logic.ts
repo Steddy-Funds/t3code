@@ -304,6 +304,10 @@ export function composeBundleRowText(composerText: string, rowNote: string): str
   return `${rowNote}\n\n${composerText}`;
 }
 
+export function draftCarriesSharedText(text: string, shared: string): boolean {
+  return shared === "" || text === shared || text.endsWith(`\n\n${shared}`);
+}
+
 export function stripSharedSuffix(text: string, shared: string): string {
   if (shared === "") return text;
   if (text === shared) return "";

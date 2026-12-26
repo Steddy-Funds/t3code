@@ -246,25 +246,24 @@ const writtenBack = Effect.fn("mailboxGate.writtenBack")(function* (pair: Pair) 
   });
   const { mailId } = sent;
   yield* inQueue(desk, title);
-  const first = { text: "Which count do you need?", answers: {} };
-  const firstId = yield* reply(desk, mailId, first);
-  yield* reachesThreadOnce(pair, { mailId, messageId: firstId, threadId, saying: first.text });
-  yield* check(
-    "answered, it leaves the queue",
-    !(yield* queue(desk)).some((mail) => mail.id === mailId),
-  );
-  yield* callFrom(
-    laptop,
-    threadId,
-    "t3_mail",
+  const asked = "Which count do you need?";
+  const writesBack = laptop.said([
     {
-      action: "reply",
-      mailId,
-      body: "The count of the failed ones: 12.",
-      questions: [yesOrNo("Retry", "Do they run again?")],
+      tool: "t3_mail",
+      arguments: {
+        action: "reply",
+        mailId,
+        body: "The count of the failed ones: 12.",
+        questions: [yesOrNo("Retry", "Do they run again?")],
+      },
     },
-    SentMail,
+  ]);
+  const firstId = yield* reply(desk, mailId, { text: `${asked}\n${writesBack}`, answers: {} });
+  yield* check(
+    "answered, it no longer waits for the user",
+    !(yield* queue(desk)).some(({ id, status }) => id === mailId && status.state === "open"),
   );
+  yield* reachesThreadOnce(pair, { mailId, messageId: firstId, threadId, saying: asked });
   yield* inQueue(desk, title);
   const back = (yield* queue(desk)).filter((mail) => mail.id === mailId);
   yield* check("the agent's message brings it back once", back.length === 1, back);
@@ -277,10 +276,15 @@ const writtenBack = Effect.fn("mailboxGate.writtenBack")(function* (pair: Pair) 
   yield* untilUndoIsOver(desk, mailId);
   yield* laptop.start;
   yield* reachesThreadOnce(pair, { mailId, messageId, threadId, saying });
-  const { messages } = yield* read(desk, mailId);
+  const { messages } = yield* until(
+    "what the agent says only in its thread is in the mail",
+    read(desk, mailId).pipe(
+      Effect.map((mail) => (mail.messages.at(-1)?.by === "agent" ? mail : null)),
+    ),
+  );
   yield* check(
     "the conversation has every message once, in order",
-    messages.map(({ by }) => by).join() === "agent,user,agent,user",
+    messages.map(({ by }) => by).join() === "agent,user,agent,user,agent",
     messages,
   );
 });

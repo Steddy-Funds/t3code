@@ -1,3 +1,4 @@
+import { useIsFocused } from "@react-navigation/native";
 import { withoutMailComments } from "@t3tools/client-runtime/mail-pins";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { createContext, use, useState, type ReactNode } from "react";
 
+import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import type { MailRef } from "../mailDraft";
 import { useMailPins } from "../MailPins";
 import { MailCardOverlay } from "./MailCardFullView";
@@ -28,6 +30,7 @@ export interface MailCardOverlayActions {
 export interface CardFocusTarget {
   readonly rowId?: string | undefined;
   readonly pairIndex?: number | undefined;
+  readonly side?: "before" | "after" | undefined;
 }
 
 export interface MailCardsContextValue {
@@ -67,6 +70,13 @@ interface OpenedCard {
   readonly opening: number;
   readonly focus?: CardFocusTarget | undefined;
 }
+
+interface CardOverlayState {
+  readonly nextOpening: number;
+  readonly stack: ReadonlyArray<OpenedCard>;
+}
+
+const EMPTY_OVERLAY: CardOverlayState = { nextOpening: 0, stack: [] };
 
 const MailCardsContext = createContext<MailCardsContextValue | null>(null);
 
@@ -111,7 +121,13 @@ export function useOpenMailComment({ id, seq, on }: MailComment): (() => void) |
     card.full.preset === "before_after"
       ? card.full.pairs.findIndex(({ before, after }) => before === on.file || after === on.file)
       : -1;
-  return () => cards.openFull(seq, cardId, pairIndex >= 0 ? { pairIndex } : undefined);
+  const side =
+    card.full.preset === "before_after" && pairIndex >= 0
+      ? card.full.pairs[pairIndex]?.after === on.file
+        ? "after"
+        : "before"
+      : undefined;
+  return () => cards.openFull(seq, cardId, pairIndex >= 0 ? { pairIndex, side } : undefined);
 }
 
 export function MailCardsProvider(props: {
@@ -138,8 +154,15 @@ export function MailCardsProvider(props: {
     onRegisterEditor,
     children,
   } = props;
-  const [opened, setOpened] = useState<OpenedCard | null>(null);
-  if (opened !== null && opened.mailId !== mail.id) setOpened(null);
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const screenActive = useIsFocused() && (tabActivity?.active ?? true);
+  const [overlay, setOverlay] = useState<CardOverlayState>(EMPTY_OVERLAY);
+  if (
+    overlay.stack.length > 0 &&
+    (!screenActive || overlay.stack.some((entry) => entry.mailId !== mail.id))
+  ) {
+    setOverlay((current) => ({ nextOpening: current.nextOpening, stack: [] }));
+  }
 
   const findCard = (seq: number, cardId: string) => {
     const message = messages.find(
@@ -151,26 +174,55 @@ export function MailCardsProvider(props: {
   };
 
   const openPreview = (seq: number, cardId: string) => {
-    if (findCard(seq, cardId) === null) return;
-    setOpened((last) => ({
-      stage: "preview",
-      mailId: mail.id,
-      seq,
-      cardId,
-      opening: (last?.opening ?? 0) + 1,
-    }));
+    if (!screenActive || findCard(seq, cardId) === null) return;
+    setOverlay((current) => {
+      const opening = current.nextOpening + 1;
+      const nextEntry: OpenedCard = {
+        stage: "preview",
+        mailId: mail.id,
+        seq,
+        cardId,
+        opening,
+      };
+      const base =
+        current.stack.at(-1)?.stage === "preview" ? current.stack.slice(0, -1) : current.stack;
+      const deduped = base.filter((entry) => !(entry.seq === seq && entry.cardId === cardId));
+      return { nextOpening: opening, stack: [...deduped, nextEntry] };
+    });
   };
 
   const openFull = (seq: number, cardId: string, focus?: CardFocusTarget) => {
-    if (findCard(seq, cardId) === null) return;
-    setOpened((last) => ({
-      stage: "full",
-      mailId: mail.id,
-      seq,
-      cardId,
-      opening: (last?.opening ?? 0) + 1,
-      focus,
-    }));
+    if (!screenActive || findCard(seq, cardId) === null) return;
+    setOverlay((current) => {
+      const opening = current.nextOpening + 1;
+      const base =
+        current.stack.at(-1)?.stage === "preview" ? current.stack.slice(0, -1) : current.stack;
+      const deduped = base.filter((entry) => !(entry.seq === seq && entry.cardId === cardId));
+      return {
+        nextOpening: opening,
+        stack: [...deduped, { stage: "full", mailId: mail.id, seq, cardId, opening, focus }],
+      };
+    });
+  };
+
+  const promoteTopToFull = () => {
+    setOverlay((current) => {
+      const top = current.stack.at(-1);
+      if (top === undefined) return current;
+      const opening = current.nextOpening + 1;
+      return {
+        nextOpening: opening,
+        stack: [...current.stack.slice(0, -1), { ...top, stage: "full", opening }],
+      };
+    });
+  };
+
+  const closeTop = () => {
+    setOverlay((current) =>
+      current.stack.length === 0
+        ? current
+        : { nextOpening: current.nextOpening, stack: current.stack.slice(0, -1) },
+    );
   };
 
   const value: MailCardsContextValue = {
@@ -196,21 +248,28 @@ export function MailCardsProvider(props: {
     registerEditor: (flush) => onRegisterEditor?.(flush) ?? (() => {}),
   };
 
-  const active = opened?.mailId === mail.id ? findCard(opened.seq, opened.cardId) : null;
+  const resolvedStack = screenActive
+    ? overlay.stack.flatMap((entry) => {
+        if (entry.mailId !== mail.id) return [];
+        const found = findCard(entry.seq, entry.cardId);
+        return found === null ? [] : [{ entry, ...found }];
+      })
+    : [];
+  const top = resolvedStack.at(-1);
 
   return (
     <MailCardsContext value={value}>
       {children}
-      {opened !== null && active !== null ? (
+      {top !== undefined ? (
         <MailCardOverlay
-          stage={opened.stage}
-          message={active.message}
-          cardId={opened.cardId}
-          card={active.card}
-          opening={opened.opening}
-          focus={opened.focus}
-          onOpenFull={() => openFull(opened.seq, opened.cardId)}
-          onClose={() => setOpened(null)}
+          stage={top.entry.stage}
+          message={top.message}
+          cardId={top.entry.cardId}
+          card={top.card}
+          opening={top.entry.opening}
+          focus={top.entry.focus}
+          onOpenFull={promoteTopToFull}
+          onClose={closeTop}
         />
       ) : null}
     </MailCardsContext>

@@ -1,3 +1,4 @@
+import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import type {
   EnvironmentId,
@@ -284,7 +285,9 @@ function PreviewThumb(props: {
   const { environmentId, mailId, file } = props;
   const resource =
     file !== undefined && file.state === "here"
-      ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
+      ? mailFileShows(file) === "image"
+        ? ({ _tag: "mail-file", mailId, sha256: file.sha256, variant: "thumbnail" } as const)
+        : ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
       : null;
   const asset = useImageAssetUrlState(environmentId, resource);
   const url = asset._tag === "Success" ? asset.url : null;

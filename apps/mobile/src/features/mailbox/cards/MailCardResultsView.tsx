@@ -7,18 +7,18 @@ import {
 } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import { part, plural, T, useGT } from "gt-react-native";
-import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
-import { useStableCallback } from "../../../lib/useStableCallback";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
+import { useAutosavedCommentEditor } from "../mailCommentEditor";
 import { useMailCards, type MailCardOverlayActions } from "./MailCardsContext";
 import {
   filterMailResultRows,
@@ -71,6 +71,7 @@ export function MailCardResultsView(props: {
   readonly card: MailCard;
   readonly rows: ReadonlyArray<MailResultRow>;
   readonly initialRowId?: string | undefined;
+  readonly onScrollToRow?: ((y: number) => void) | undefined;
   readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
 }) {
   const gt = useGT();
@@ -85,7 +86,7 @@ export function MailCardResultsView(props: {
     flushDraft,
     registerEditor,
   } = useMailCards();
-  const { seq, cardId, card, rows, initialRowId, actionsRef } = props;
+  const { seq, cardId, card, rows, initialRowId, onScrollToRow, actionsRef } = props;
   const counts = mailCardResultCounts(rows);
   const [stateFilter, setStateFilter] = useState<"all" | MailResultState>("all");
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
@@ -98,6 +99,7 @@ export function MailCardResultsView(props: {
     readonly id: string;
     readonly text: string;
     readonly openedWith: string;
+    readonly isNew: boolean;
   } | null>(null);
 
   const visible = filterMailResultRows(rows, stateFilter, groupFilter);
@@ -108,66 +110,53 @@ export function MailCardResultsView(props: {
   const message = messages.find((each) => each.by === "agent" && each.seq === seq);
   const messageCards = message?.by === "agent" ? message.cards : undefined;
 
-  const savedRef = useRef<{ readonly id: string; readonly text: string } | null>(null);
-  const discardedEditingRef = useRef<typeof editing>(null);
+  const listYRef = useRef<number | null>(null);
+  const targetRowYRef = useRef<number | null>(null);
+  const scrolledToInitialRowRef = useRef(false);
 
-  const clearEditing = () => {
-    discardedEditingRef.current = editing;
-    setEditing(null);
+  const maybeScrollToInitialRow = () => {
+    if (
+      scrolledToInitialRowRef.current ||
+      onScrollToRow === undefined ||
+      listYRef.current === null ||
+      targetRowYRef.current === null
+    ) {
+      return;
+    }
+    scrolledToInitialRowRef.current = true;
+    onScrollToRow(listYRef.current + targetRowYRef.current);
   };
 
-  const savePending = useStableCallback((clearEditor: boolean): boolean => {
-    if (editing === null || discardedEditingRef.current === editing) return false;
-    const trimmed = editing.text.trim();
-    const baseline =
-      savedRef.current?.id === editing.id ? savedRef.current.text : editing.openedWith.trim();
-    let saved = false;
-    if (canComment && trimmed !== "" && trimmed !== baseline) {
-      saved = saveResultComment({
-        id: editing.id,
+  const editor = useAutosavedCommentEditor({
+    draft: editing,
+    canComment,
+    storedText: (id) => comments.find((comment) => comment.id === id)?.text,
+    save: (draft, text) =>
+      saveResultComment({
+        id: draft.id,
         seq,
         card: cardId,
-        row: editing.rowId,
-        text: trimmed,
-      });
-      if (saved) savedRef.current = { id: editing.id, text: trimmed };
-    }
-    if (clearEditor) {
-      discardedEditingRef.current = editing;
-      setEditing(null);
-    }
-    return saved;
+        row: draft.rowId,
+        text,
+      }),
+    remove: (draft) => removeComments([draft.id]),
+    onClose: () => setEditing(null),
+    onRefused: (draft) => {
+      if (draft.isNew && comments.length >= MAIL_REPLY_MAX_COMMENTS) {
+        setLimitRowId(draft.rowId);
+      }
+    },
+    flushDraft,
+    registerEditor,
   });
-
-  const flushEditing = () => {
-    savePending(true);
-  };
-
-  const registerActiveEditor = useStableCallback((flush: () => void) => registerEditor(flush));
-  const flushDraftIfSaved = useStableCallback(() => {
-    if (savePending(false)) flushDraft();
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes an unsaved row comment to the mail draft when backgrounded, delayed, or unmounted
-  useEffect(() => {
-    const unregister = registerActiveEditor(() => {
-      savePending(false);
-    });
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") flushDraftIfSaved();
-    });
-    return () => {
-      subscription.remove();
-      unregister();
-      flushDraftIfSaved();
-    };
-  }, [flushDraftIfSaved, registerActiveEditor, savePending]);
 
   useImperativeHandle(actionsRef, () => ({
-    flush: flushEditing,
+    flush: () => {
+      editor.saveAndClose();
+    },
     dismissActive: () => {
-      if (editing === null || discardedEditingRef.current === editing) return false;
-      flushEditing();
+      if (!editor.hasActive()) return false;
+      editor.saveAndClose();
       return true;
     },
   }));
@@ -186,17 +175,17 @@ export function MailCardResultsView(props: {
   };
 
   const startNewComment = (rowId: string) => {
-    flushEditing();
+    if (!editor.saveAndClose()) return;
     if (comments.length >= MAIL_REPLY_MAX_COMMENTS) {
       setLimitRowId(rowId);
       return;
     }
     setLimitRowId(null);
-    setEditing({ rowId, id: uuidv4(), text: "", openedWith: "" });
+    setEditing({ rowId, id: uuidv4(), text: "", openedWith: "", isNew: true });
   };
 
   const toggleRow = (rowId: string) => {
-    flushEditing();
+    if (!editor.saveAndClose()) return;
     setLimitRowId(null);
     setExpandedRowId((current) => (current === rowId ? null : rowId));
   };
@@ -204,7 +193,7 @@ export function MailCardResultsView(props: {
   const handleDetailLinkPress = (href: string) => {
     const linkedCardId = parseMailCardHref(href);
     if (linkedCardId !== null && mailCardOf(messageCards, linkedCardId) !== undefined) {
-      flushEditing();
+      if (!editor.saveAndClose()) return;
       openPreview(seq, linkedCardId);
       return;
     }
@@ -225,7 +214,7 @@ export function MailCardResultsView(props: {
             active={stateFilter === "all"}
             label={gt`All ${{ count: counts.total }}`}
             onPress={() => {
-              flushEditing();
+              if (!editor.saveAndClose()) return;
               setStateFilter("all");
             }}
           />
@@ -235,7 +224,7 @@ export function MailCardResultsView(props: {
               active={stateFilter === state}
               label={`${stateLabel(state)} ${counts.byState[state]}`}
               onPress={() => {
-                flushEditing();
+                if (!editor.saveAndClose()) return;
                 setStateFilter(state);
               }}
             />
@@ -254,7 +243,7 @@ export function MailCardResultsView(props: {
             active={groupFilter === null}
             label={showStateFilter ? gt`All groups` : gt`All ${{ count: counts.total }}`}
             onPress={() => {
-              flushEditing();
+              if (!editor.saveAndClose()) return;
               setGroupFilter(null);
             }}
           />
@@ -264,7 +253,7 @@ export function MailCardResultsView(props: {
               active={groupFilter === name}
               label={`${name} ${count}`}
               onPress={() => {
-                flushEditing();
+                if (!editor.saveAndClose()) return;
                 setGroupFilter(name);
               }}
             />
@@ -272,7 +261,17 @@ export function MailCardResultsView(props: {
         </ScrollView>
       ) : null}
 
-      <View className="overflow-hidden rounded-2xl border border-border bg-card">
+      <View
+        className="overflow-hidden rounded-2xl border border-border bg-card"
+        onLayout={
+          initialRowId !== undefined
+            ? (event) => {
+                listYRef.current = event.nativeEvent.layout.y;
+                maybeScrollToInitialRow();
+              }
+            : undefined
+        }
+      >
         {visible.length === 0 ? (
           <View className="px-4 py-8">
             <Text textRole="footnote" className="text-center text-foreground-muted">
@@ -302,6 +301,14 @@ export function MailCardResultsView(props: {
                 key={row.id}
                 style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
                 className={cn(index > 0 && "border-border", isOpen && "bg-subtle/50")}
+                onLayout={
+                  initialRowId === row.id
+                    ? (event) => {
+                        targetRowYRef.current = event.nativeEvent.layout.y;
+                        maybeScrollToInitialRow();
+                      }
+                    : undefined
+                }
               >
                 <Pressable
                   accessibilityRole="button"
@@ -381,7 +388,8 @@ export function MailCardResultsView(props: {
                     ))}
 
                     {rowComments.waiting.map((comment) =>
-                      rowEditing?.id === comment.id ? (
+                      rowEditing?.isNew && rowEditing.id === comment.id ? null : rowEditing?.id ===
+                        comment.id ? (
                         <ResultCommentEditor
                           key={comment.id}
                           text={rowEditing.text}
@@ -391,10 +399,10 @@ export function MailCardResultsView(props: {
                               text: text.slice(0, MAIL_COMMENT_MAX_CHARS),
                             })
                           }
-                          onCancel={clearEditing}
+                          onCancel={editor.cancel}
                           onSave={() => {
                             if (rowEditing.text.trim() === "") return;
-                            flushEditing();
+                            editor.saveAndClose();
                           }}
                         />
                       ) : (
@@ -405,13 +413,14 @@ export function MailCardResultsView(props: {
                           onEdit={
                             canComment
                               ? () => {
-                                  flushEditing();
+                                  if (!editor.saveAndClose()) return;
                                   setLimitRowId(null);
                                   setEditing({
                                     rowId: row.id,
                                     id: comment.id,
                                     text: comment.text,
                                     openedWith: comment.text,
+                                    isNew: false,
                                   });
                                 }
                               : undefined
@@ -432,10 +441,11 @@ export function MailCardResultsView(props: {
                       </View>
                     ) : null}
 
-                    {canComment &&
-                    rowEditing !== null &&
-                    !rowComments.waiting.some(({ id }) => id === rowEditing.id) ? (
+                    {rowEditing !== null &&
+                    (rowEditing.isNew ||
+                      !rowComments.waiting.some(({ id }) => id === rowEditing.id)) ? (
                       <ResultCommentEditor
+                        key={rowEditing.id}
                         text={rowEditing.text}
                         onChangeText={(text) =>
                           setEditing({
@@ -443,10 +453,10 @@ export function MailCardResultsView(props: {
                             text: text.slice(0, MAIL_COMMENT_MAX_CHARS),
                           })
                         }
-                        onCancel={clearEditing}
+                        onCancel={editor.cancel}
                         onSave={() => {
                           if (rowEditing.text.trim() === "") return;
-                          flushEditing();
+                          editor.saveAndClose();
                         }}
                       />
                     ) : canComment && rowEditing === null ? (

@@ -12,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -57,6 +58,7 @@ export function MailCardOverlay(props: {
   const { stage, message, cardId, card, opening, focus, onOpenFull, onClose } = props;
   const actionsRef = useRef<MailCardOverlayActions | null>(null);
   const embeddedActionsRef = useRef<MailCardOverlayActions | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [embeddedPicture, setEmbeddedPicture] = useState<EmbeddedPictureState | null>(null);
 
   const openEmbeddedPicture = (
@@ -106,6 +108,8 @@ export function MailCardOverlay(props: {
   const isHtmlPlaceholder = stage === "full" && card.full.preset === "html";
   const titleDirection = textDirection(card.title);
 
+  const showingEmbeddedPicture = activeEmbeddedPicture !== null;
+
   return (
     <Modal
       visible
@@ -124,21 +128,6 @@ export function MailCardOverlay(props: {
           onOpenFull={onOpenFull}
           onClose={onClose}
         />
-      ) : activeEmbeddedPicture !== null ? (
-        <MailPictureViewer
-          key={`embedded:${activeEmbeddedPicture.opening}`}
-          embedded
-          pins={pins}
-          at={{
-            mailId: pins.mailRef.mailId,
-            seq: activeEmbeddedPicture.seq,
-            file: activeEmbeddedPicture.file,
-            opening: activeEmbeddedPicture.opening,
-          }}
-          pictures={activeEmbeddedPicture.pictures}
-          actionsRef={embeddedActionsRef}
-          onClosed={() => setEmbeddedPicture(null)}
-        />
       ) : firstGalleryPicture !== undefined && galleryPictures !== null ? (
         <MailPictureViewer
           key={`gallery:${opening}`}
@@ -155,107 +144,135 @@ export function MailCardOverlay(props: {
           onClosed={closeFull}
         />
       ) : (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1 bg-screen"
-        >
-          <View
-            style={{
-              paddingTop: Math.max(insets.top, 12),
-              paddingLeft: Math.max(insets.left, 12),
-              paddingRight: Math.max(insets.right, 12),
-              borderBottomWidth: StyleSheet.hairlineWidth,
-            }}
-            className="flex-row items-center gap-2 border-border bg-header pb-2.5"
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Close`}
-              onPress={closeFull}
-              hitSlop={8}
-              className="size-10 shrink-0 items-center justify-center rounded-full active:bg-subtle"
-            >
-              <SymbolView name="xmark" size={16} tintColorClassName="accent-icon" />
-            </Pressable>
-            {isHtmlPlaceholder ? (
-              <View className="flex-1" />
-            ) : (
-              <>
-                <MailCardPresetIcon card={card} size={16} />
-                <Text
-                  accessibilityRole="header"
-                  textRole="headline"
-                  numberOfLines={1}
-                  className="min-w-0 flex-1 font-t3-semibold text-foreground"
-                  style={titleDirection ? { writingDirection: titleDirection } : undefined}
-                >
-                  {card.title}
-                </Text>
-                {card.full.preset === "results" ? (
-                  <MailCardResultsSummaryBadge rows={card.full.rows} />
-                ) : null}
-              </>
-            )}
-          </View>
-
-          <ScrollView
-            className="flex-1"
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            contentContainerStyle={{
-              paddingTop: 16,
-              paddingBottom: Math.max(insets.bottom, 24),
-              paddingLeft: Math.max(insets.left, 16),
-              paddingRight: Math.max(insets.right, 16),
-              flexGrow: isHtmlPlaceholder ? 1 : undefined,
-            }}
+        <View className="flex-1">
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            pointerEvents={showingEmbeddedPicture ? "none" : "auto"}
+            accessibilityElementsHidden={showingEmbeddedPicture}
+            importantForAccessibility={showingEmbeddedPicture ? "no-hide-descendants" : "auto"}
+            className="flex-1 bg-screen"
           >
             <View
-              className={cn(
-                "w-full max-w-[720px] self-center",
-                isHtmlPlaceholder && "flex-1 justify-center",
-              )}
+              style={{
+                paddingTop: Math.max(insets.top, 12),
+                paddingLeft: Math.max(insets.left, 12),
+                paddingRight: Math.max(insets.right, 12),
+                borderBottomWidth: StyleSheet.hairlineWidth,
+              }}
+              className="flex-row items-center gap-2 border-border bg-header pb-2.5"
             >
-              {card.full.preset === "gallery" ? (
-                <View className="py-10">
-                  <Text textRole="footnote" className="text-center text-foreground-muted">
-                    <T>No pictures in this card.</T>
-                  </Text>
-                </View>
-              ) : card.full.preset === "document" ? (
-                <MailDocumentBody
-                  environmentId={mailRef.environmentId}
-                  mailId={mailRef.mailId}
-                  machine={machine}
-                  message={message}
-                  fileName={card.full.file}
-                  allowPlainText
-                  onOpenPicture={(seq, file) => openEmbeddedPicture(seq, file)}
-                />
-              ) : card.full.preset === "results" ? (
-                <MailCardResultsView
-                  key={`results:${message.seq}:${cardId}:${opening}`}
-                  seq={message.seq}
-                  cardId={cardId}
-                  card={card}
-                  rows={card.full.rows}
-                  initialRowId={focus?.rowId}
-                  actionsRef={actionsRef}
-                />
-              ) : card.full.preset === "before_after" ? (
-                <MailCardBeforeAfterView
-                  key={`before-after:${message.seq}:${cardId}:${opening}`}
-                  message={message}
-                  pairs={card.full.pairs}
-                  initialPairIndex={focus?.pairIndex}
-                  onOpenPicture={openEmbeddedPicture}
-                />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Close`}
+                onPress={closeFull}
+                hitSlop={8}
+                className="size-10 shrink-0 items-center justify-center rounded-full active:bg-subtle"
+              >
+                <SymbolView name="xmark" size={16} tintColorClassName="accent-icon" />
+              </Pressable>
+              {isHtmlPlaceholder ? (
+                <View className="flex-1" />
               ) : (
-                <MailCardHtmlPlaceholder seq={message.seq} cardId={cardId} title={card.title} />
+                <>
+                  <MailCardPresetIcon card={card} size={16} />
+                  <Text
+                    accessibilityRole="header"
+                    textRole="headline"
+                    numberOfLines={1}
+                    className="min-w-0 flex-1 font-t3-semibold text-foreground"
+                    style={titleDirection ? { writingDirection: titleDirection } : undefined}
+                  >
+                    {card.title}
+                  </Text>
+                  {card.full.preset === "results" ? (
+                    <MailCardResultsSummaryBadge rows={card.full.rows} />
+                  ) : null}
+                </>
               )}
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
+
+            <ScrollView
+              ref={scrollRef}
+              className="flex-1"
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              contentContainerStyle={{
+                paddingTop: 16,
+                paddingBottom: Math.max(insets.bottom, 24),
+                paddingLeft: Math.max(insets.left, 16),
+                paddingRight: Math.max(insets.right, 16),
+                flexGrow: isHtmlPlaceholder ? 1 : undefined,
+              }}
+            >
+              <View
+                className={cn(
+                  "w-full max-w-[720px] self-center",
+                  isHtmlPlaceholder && "flex-1 justify-center",
+                )}
+              >
+                {card.full.preset === "gallery" ? (
+                  <View className="py-10">
+                    <Text textRole="footnote" className="text-center text-foreground-muted">
+                      <T>No pictures in this card.</T>
+                    </Text>
+                  </View>
+                ) : card.full.preset === "document" ? (
+                  <MailDocumentBody
+                    environmentId={mailRef.environmentId}
+                    mailId={mailRef.mailId}
+                    machine={machine}
+                    message={message}
+                    fileName={card.full.file}
+                    allowPlainText
+                    onOpenPicture={(seq, file) => openEmbeddedPicture(seq, file)}
+                  />
+                ) : card.full.preset === "results" ? (
+                  <MailCardResultsView
+                    key={`results:${message.seq}:${cardId}:${opening}`}
+                    seq={message.seq}
+                    cardId={cardId}
+                    card={card}
+                    rows={card.full.rows}
+                    initialRowId={focus?.rowId}
+                    onScrollToRow={(y) =>
+                      scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: false })
+                    }
+                    actionsRef={actionsRef}
+                  />
+                ) : card.full.preset === "before_after" ? (
+                  <MailCardBeforeAfterView
+                    key={`before-after:${message.seq}:${cardId}:${opening}`}
+                    message={message}
+                    pairs={card.full.pairs}
+                    initialPairIndex={focus?.pairIndex}
+                    initialSide={focus?.side}
+                    onOpenPicture={openEmbeddedPicture}
+                  />
+                ) : (
+                  <MailCardHtmlPlaceholder seq={message.seq} cardId={cardId} title={card.title} />
+                )}
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+          {activeEmbeddedPicture !== null ? (
+            <View style={StyleSheet.absoluteFill}>
+              <MailPictureViewer
+                key={`embedded:${activeEmbeddedPicture.opening}`}
+                embedded
+                pins={pins}
+                at={{
+                  mailId: pins.mailRef.mailId,
+                  seq: activeEmbeddedPicture.seq,
+                  file: activeEmbeddedPicture.file,
+                  opening: activeEmbeddedPicture.opening,
+                }}
+                pictures={activeEmbeddedPicture.pictures}
+                actionsRef={embeddedActionsRef}
+                onClosed={() => setEmbeddedPicture(null)}
+              />
+            </View>
+          ) : null}
+        </View>
       )}
     </Modal>
   );

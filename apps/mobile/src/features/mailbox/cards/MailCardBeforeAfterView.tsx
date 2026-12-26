@@ -29,6 +29,7 @@ export function MailCardBeforeAfterView(props: {
   readonly message: AgentMailMessage;
   readonly pairs: ReadonlyArray<Pair>;
   readonly initialPairIndex?: number | undefined;
+  readonly initialSide?: Side | undefined;
   readonly onOpenPicture: (
     seq: number,
     file: string,
@@ -36,7 +37,7 @@ export function MailCardBeforeAfterView(props: {
   ) => void;
 }) {
   const gt = useGT();
-  const { message, pairs, initialPairIndex, onOpenPicture } = props;
+  const { message, pairs, initialPairIndex, initialSide, onOpenPicture } = props;
   const [index, setIndex] = useState(initialPairIndex ?? 0);
   const [containerWidth, setContainerWidth] = useState(0);
   const clamped = Math.max(0, Math.min(index, Math.max(0, pairs.length - 1)));
@@ -44,6 +45,7 @@ export function MailCardBeforeAfterView(props: {
   if (pair === undefined) return null;
   const kind = mailCardBeforeAfterKind(message, pair);
   const sideBySide = containerWidth >= SIDE_BY_SIDE_MIN_WIDTH;
+  const startingSide = clamped === (initialPairIndex ?? 0) ? initialSide : undefined;
 
   return (
     <View
@@ -107,6 +109,7 @@ export function MailCardBeforeAfterView(props: {
           key={`${clamped}:${pair.before}:${pair.after}`}
           message={message}
           pair={pair}
+          initialSide={startingSide}
           sideBySide={sideBySide}
           onOpenPicture={onOpenPicture}
         />
@@ -115,6 +118,7 @@ export function MailCardBeforeAfterView(props: {
           key={`${clamped}:${pair.before}:${pair.after}`}
           message={message}
           pair={pair}
+          initialSide={startingSide}
           sideBySide={sideBySide}
           onOpenPicture={onOpenPicture}
         />
@@ -190,6 +194,7 @@ function SideSwitcher(props: {
 function PicturePair(props: {
   readonly message: AgentMailMessage;
   readonly pair: Pair;
+  readonly initialSide?: Side | undefined;
   readonly sideBySide: boolean;
   readonly onOpenPicture: (
     seq: number,
@@ -199,8 +204,8 @@ function PicturePair(props: {
 }) {
   const gt = useGT();
   const pins = useMailPins();
-  const { message, pair, sideBySide, onOpenPicture } = props;
-  const [activeSide, setActiveSide] = useState<Side>("before");
+  const { message, pair, initialSide, sideBySide, onOpenPicture } = props;
+  const [activeSide, setActiveSide] = useState<Side>(initialSide ?? "before");
   const beforeFile = message.files.find(({ name }) => name === pair.before);
   const afterFile = message.files.find(({ name }) => name === pair.after);
   if (beforeFile === undefined || afterFile === undefined) return null;
@@ -364,6 +369,7 @@ function BeforeAfterImageTile(props: {
 function TextPair(props: {
   readonly message: AgentMailMessage;
   readonly pair: Pair;
+  readonly initialSide?: Side | undefined;
   readonly sideBySide: boolean;
   readonly onOpenPicture: (
     seq: number,
@@ -372,7 +378,7 @@ function TextPair(props: {
   ) => void;
 }) {
   const { mailRef, machine } = useMailCards();
-  const [activeSide, setActiveSide] = useState<Side>("before");
+  const [activeSide, setActiveSide] = useState<Side>(props.initialSide ?? "before");
 
   if (props.sideBySide) {
     return (

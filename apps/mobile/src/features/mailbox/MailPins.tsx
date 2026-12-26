@@ -1,3 +1,4 @@
+import { useIsFocused } from "@react-navigation/native";
 import {
   type MailPicturePlace,
   type MailPin,
@@ -15,6 +16,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import type { MailRef } from "./mailDraft";
 import { MailPictureViewer } from "./MailPictureViewer";
 
@@ -66,9 +68,11 @@ export function MailPinsProvider(
     onRegisterEditor,
     children,
   } = props;
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const screenActive = useIsFocused() && (tabActivity?.active ?? true);
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
   const { mailId } = mailRef;
-  if (opened !== null && opened.mailId !== mailId) setOpened(null);
+  if (opened !== null && (opened.mailId !== mailId || !screenActive)) setOpened(null);
 
   const pins: MailPins = {
     mailRef,
@@ -76,8 +80,10 @@ export function MailPinsProvider(
     messages,
     comments,
     canComment,
-    open: (seq, file, pinId) =>
-      setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 })),
+    open: (seq, file, pinId) => {
+      if (!screenActive) return;
+      setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 }));
+    },
     countOf: mailPinCounts(messages, comments),
     save: (pin) => canComment && onChange((reply) => withMailPin(messages, reply, pin)),
     remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
@@ -90,7 +96,7 @@ export function MailPinsProvider(
   return (
     <MailPinsContext value={pins}>
       {children}
-      {opened?.mailId === mailId ? (
+      {screenActive && opened?.mailId === mailId ? (
         <MailPictureViewer
           key={opened.opening}
           pins={pins}

@@ -1,6 +1,12 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { MessageId, type OverrideRecord, type IdentityOverridesSnapshot } from "@t3tools/contracts";
+import {
+  MessageId,
+  type ManagedPolicySummary,
+  type OverrideRecord,
+  type IdentityOverridesSnapshot,
+} from "@t3tools/contracts";
+import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -53,6 +59,7 @@ const makeIdentity = Effect.gen(function* () {
 });
 const makePair = Effect.fn("Test.makePair")(function* (
   client: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+  policy?: ManagedPolicySummary,
 ) {
   const left = yield* makeIdentity;
   const right = yield* makeIdentity;
@@ -61,6 +68,7 @@ const makePair = Effect.fn("Test.makePair")(function* (
     McpHttpServer.toolkitRegistration(tools, McpToolAccess.toLayer(tools, {})),
     Layer.empty,
     right,
+    policy,
   );
   const context = yield* Layer.build(
     Sync.layer.pipe(
@@ -164,29 +172,32 @@ it.effect(
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect(
-  "a peer that pins later gets refused entries on the next exchange, never a manual pin",
-  () =>
-    Effect.gen(function* () {
-      yield* clock(10);
-      const { links, sync, peer, left, right } = yield* pair;
-      yield* linkTo(links, peer);
-      const a = yield* key("ash");
-      const b = yield* key("brook");
-      yield* left.roster.pinFirst(a);
-      yield* clock(12);
-      yield* left.roster.append(yield* entry(a, b, 11));
-      expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
-        status: "synced",
-        peerRejectedHashes: [expect.any(String)],
-      });
-      expect((yield* right.roster.current).log).toHaveLength(0);
-      yield* clock(10);
-      yield* right.roster.pinFirst(a);
-      yield* clock(12);
-      yield* sync.syncPeer(box.environmentId);
-      expect((yield* right.roster.current).keys).toHaveLength(2);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+it.effect("a late pin rejects earlier entries, then accepts newly signed entries", () =>
+  Effect.gen(function* () {
+    yield* clock(10);
+    const { links, sync, peer, left, right } = yield* pair;
+    yield* linkTo(links, peer);
+    const a = yield* key("ash");
+    const b = yield* key("brook");
+    yield* left.roster.pinFirst(a);
+    yield* clock(12);
+    yield* left.roster.append(yield* entry(a, b, 11));
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
+      status: "synced",
+      peerRejectedHashes: [expect.any(String)],
+    });
+    expect((yield* right.roster.current).log).toHaveLength(0);
+    yield* clock(13);
+    yield* right.roster.pinFirst(a);
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
+      peerRejectedHashes: [expect.any(String)],
+    });
+    expect((yield* right.roster.current).keys).toHaveLength(1);
+    yield* clock(15);
+    yield* left.roster.append(yield* entry(a, b, 14));
+    yield* sync.syncPeer(box.environmentId);
+    expect((yield* right.roster.current).keys).toHaveLength(2);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect(
@@ -257,5 +268,141 @@ it.effect("a new link exchanges the roster and local changes send both kinds of 
     yield* waitFor(true);
     yield* SubscriptionRef.set(left.snapshot, { overrides: yield* records(1, "push") });
     expect(yield* Queue.take(right.received)).toBe(1);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("the receiver's managed policy refuses identity sync even with a link session", () =>
+  Effect.gen(function* () {
+    const { peer } = yield* makePair(FetchHttpClient.layer, {
+      organization: "Test",
+      lockedSettings: [],
+      limits: { linkedEnvironments: false },
+    });
+    const session = yield* peer.auth.issueMcpClientSession({
+      label: "Test link",
+      access: "full-access",
+      peerLink: true,
+      client: { deviceType: "bot" },
+    });
+    const response = yield* HttpClient.execute(
+      HttpClientRequest.post(`${peer.url}/api/peer-link/identity-sync`).pipe(
+        HttpClientRequest.bearerToken(session.token),
+        HttpClientRequest.setBody(
+          HttpBody.text(JSON.stringify({ rosterEntries: [], overrides: [] }), "application/json"),
+        ),
+      ),
+    ).pipe(Effect.provide(FetchHttpClient.layer));
+    expect(response.status).toBe(403);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("identity exchange alone keeps a renewed link usable past the original expiry", () =>
+  Effect.gen(function* () {
+    const { links, sync, peer } = yield* pair;
+    yield* linkTo(links, peer);
+    yield* TestClock.adjust("20 days");
+    expect((yield* sync.syncPeer(box.environmentId)).status).toBe("synced");
+    yield* TestClock.adjust("11 days");
+    expect((yield* sync.syncPeer(box.environmentId)).status).toBe("synced");
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("splits large multi-byte overrides below the server body limit in both directions", () =>
+  Effect.gen(function* () {
+    const { links, sync, peer, left, right } = yield* pair;
+    yield* linkTo(links, peer);
+    const big = "🍁".repeat(3000);
+    for (const [side, tag] of [
+      [left, "left"],
+      [right, "right"],
+    ] as const) {
+      const rows = yield* records(100, tag);
+      yield* SubscriptionRef.set(side.snapshot, {
+        overrides: rows.map((item) => ({ ...item, text: big })),
+      });
+    }
+    expect((yield* sync.syncPeer(box.environmentId)).status).toBe("synced");
+    for (const side of [left, right]) {
+      expect((yield* SubscriptionRef.get(side.snapshot)).overrides).toHaveLength(200);
+      expect(side.sizes.length).toBeGreaterThan(1);
+    }
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("retries the same refused entry after its signer is linked to a local root", () =>
+  Effect.gen(function* () {
+    yield* clock(10);
+    const { links, sync, peer, left, right } = yield* pair;
+    yield* linkTo(links, peer);
+    const a = yield* key("ash");
+    const b = yield* key("brook");
+    const c = yield* key("clay");
+    yield* left.roster.pinFirst(b);
+    yield* right.roster.pinFirst(a);
+    yield* clock(14);
+    yield* left.roster.append(yield* entry(b, c, 13));
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
+      peerRejectedHashes: [expect.any(String)],
+    });
+    yield* clock(15);
+    yield* right.roster.append(yield* entry(a, b, 11));
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({ peerRejectedHashes: [] });
+    expect((yield* right.roster.current).keys).toHaveLength(3);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("syncs a 1 ms self-replacement to a linked server with only the old key pinned", () =>
+  Effect.gen(function* () {
+    yield* clock(10);
+    const { links, sync, peer, left, right } = yield* pair;
+    yield* linkTo(links, peer);
+    const oldKey = yield* key("ash");
+    const newKey = yield* key("ash");
+    yield* left.roster.pinFirst(oldKey);
+    yield* right.roster.pinFirst(oldKey);
+    yield* clock(12);
+    const addAt = "2026-01-05T12:00:00.000Z";
+    const removeAt = "2026-01-05T12:00:00.001Z";
+    const addNew = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-add",
+          person: newKey.person,
+          github: newKey.github,
+          role: "person",
+          publicKey: newKey.publicKey,
+          createdAt: addAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        addAt,
+      ),
+    );
+    const removeOld = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-remove",
+          person: oldKey.person,
+          github: oldKey.github,
+          role: "person",
+          publicKey: oldKey.publicKey,
+          createdAt: removeAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        removeAt,
+      ),
+    );
+    expect(yield* left.roster.sync([removeOld, addNew])).toMatchObject({ added: 2, rejected: 0 });
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
+      status: "synced",
+      peerRejectedHashes: [],
+    });
+    const remote = yield* right.roster.current;
+    expect(remote.log).toHaveLength(3);
+    expect(
+      remote.keys.find((k) => k.fingerprint === newKey.fingerprint)?.removedAt,
+    ).toBeUndefined();
+    expect(remote.keys.find((k) => k.fingerprint === oldKey.fingerprint)?.removedAt).toBe(removeAt);
   }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

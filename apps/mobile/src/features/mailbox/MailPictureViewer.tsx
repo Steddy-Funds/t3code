@@ -376,27 +376,30 @@ export function MailPictureViewer(props: {
           {pictures.map((item, index) => {
             const side = sideFor(item);
             const file = side === "mobile" && item.mobile !== undefined ? item.mobile : item.file;
+            const isNear = Math.abs(index - pageIndex) <= 1;
             return (
               <View key={item.file.name} style={{ width: pageWidth, flex: 1 }}>
-                <ViewerStage
-                  pins={pins}
-                  seq={seq}
-                  file={file}
-                  active={index === pageIndex}
-                  card={card?.file === file.name ? card : null}
-                  onSelectPin={(pin, kind) => {
-                    if (card?.id === pin.id || !editor.saveAndClose()) return;
-                    setCard({
-                      ...pin,
-                      kind,
-                      isNew: false,
-                      readOnly: kind === "sent" || !pins.canComment,
-                      file: file.name,
-                      openedWith: pin.text,
-                    });
-                  }}
-                  onPlacePin={(point) => startPin(file.name, point)}
-                />
+                {isNear ? (
+                  <ViewerStage
+                    pins={pins}
+                    seq={seq}
+                    file={file}
+                    active={index === pageIndex}
+                    card={card?.file === file.name ? card : null}
+                    onSelectPin={(pin, kind) => {
+                      if (card?.id === pin.id || !editor.saveAndClose()) return;
+                      setCard({
+                        ...pin,
+                        kind,
+                        isNew: false,
+                        readOnly: kind === "sent" || !pins.canComment,
+                        file: file.name,
+                        openedWith: pin.text,
+                      });
+                    }}
+                    onPlacePin={(point) => startPin(file.name, point)}
+                  />
+                ) : null}
               </View>
             );
           })}

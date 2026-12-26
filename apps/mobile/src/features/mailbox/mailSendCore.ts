@@ -1,4 +1,5 @@
 import { errorI18nMessage, type Marked } from "@t3tools/client-runtime/errors";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   type MailDetail,
   type MailHeldResult,
@@ -11,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
 import { replyProblem } from "./mailReplyProblem";
+import { isSelectedMailKey } from "./mailRouteParams";
 import { type KeptPerMail, mailKey, type MailRef } from "./mailStorage";
 
 export const OneMailSchema = Schema.Struct({
@@ -31,12 +33,33 @@ const DELAY_UNDO_MS = 10_000;
 
 export type UndoableMail = MailRef &
   (
-    | { readonly kind: "reply"; readonly messageId: MailMessageId; readonly reply: MailReply }
+    | {
+        readonly kind: "reply";
+        readonly messageId: MailMessageId;
+        readonly reply: MailReply;
+        readonly staysOpen?: boolean;
+      }
     | { readonly kind: "done" }
     | { readonly kind: "delay"; readonly until: string }
   );
 
 export type HeldMail = UndoableMail & { readonly undoUntil: number };
+
+export interface HeldMailRecord {
+  readonly entry: HeldMail;
+  readonly notice: boolean;
+}
+
+export const isHeldHiddenOnOpenMail = (entry: HeldMail, openMailKey: string | null): boolean =>
+  isSelectedMailKey(openMailKey, String(entry.environmentId), entry.mailId) &&
+  (entry.kind === "delay" || (entry.kind === "reply" && entry.staysOpen === true));
+
+export const newestHeldMailNotice = (
+  records: ReadonlyArray<HeldMailRecord>,
+  openMailKey: string | null = null,
+): HeldMail | null =>
+  records.findLast(({ entry, notice }) => notice && !isHeldHiddenOnOpenMail(entry, openMailKey))
+    ?.entry ?? null;
 
 export type MailDelayResult =
   | { readonly state: "delayed" }
@@ -143,6 +166,7 @@ export function createMailSender(deps: MailSenderDeps) {
   const now = deps.now ?? Date.now;
   const schedule = deps.schedule ?? setTimeout;
 
+  let heldRecords: ReadonlyArray<HeldMailRecord> = [];
   let heldList: ReadonlyArray<HeldMail> = [];
   let sentHereIds: ReadonlySet<string> = new Set();
   let sendingMailKeys: ReadonlySet<string> = new Set();
@@ -162,24 +186,36 @@ export function createMailSender(deps: MailSenderDeps) {
     };
   };
 
-  const release = (matches: (held: HeldMail) => boolean) => {
-    const remaining = heldList.filter((entry) => !matches(entry));
-    if (remaining.length === heldList.length) return;
-    heldList = remaining;
+  const setHeld = (next: ReadonlyArray<HeldMailRecord>) => {
+    heldRecords = next;
+    heldList = next.map(({ entry }) => entry);
     notify(heldListeners);
+  };
+
+  const release = (matches: (held: HeldMail) => boolean) => {
+    const remaining = heldRecords.filter(({ entry }) => !matches(entry));
+    if (remaining.length === heldRecords.length) return;
+    setHeld(remaining);
   };
 
   const clearDelay = (ref: MailRef) =>
     release((held) => held.kind === "delay" && mailKey(held) === mailKey(ref));
 
   const hold = (mail: UndoableMail, result: MailHeldResult | number) => {
-    clearDelay(mail);
+    const key = mailKey(mail);
     const left =
       typeof result === "number" ? result : Date.parse(result.undoUntil) - Date.parse(result.now);
-    if (left <= 0) return;
+    const dismissed = heldRecords
+      .filter(({ entry }) => !(entry.kind === "delay" && mailKey(entry) === key))
+      .map((record) => (record.notice ? { ...record, notice: false } : record));
+    if (left <= 0) {
+      if (dismissed.length !== heldRecords.length || heldRecords.some(({ notice }) => notice)) {
+        setHeld(dismissed);
+      }
+      return;
+    }
     const held = { ...mail, undoUntil: now() + left };
-    heldList = [...heldList, held];
-    notify(heldListeners);
+    setHeld([...dismissed, { entry: held, notice: true }]);
     schedule(() => release((entry) => entry === held), left);
   };
 
@@ -235,7 +271,16 @@ export function createMailSender(deps: MailSenderDeps) {
           deps.unclearSends.write(key, null);
           if (result.state !== "taken") return result;
           deps.clearSentDraft(ref, mail, typed);
-          hold({ ...ref, kind: "reply", messageId: message.messageId, reply: typed }, result.held);
+          hold(
+            {
+              ...ref,
+              kind: "reply",
+              messageId: message.messageId,
+              reply: typed,
+              staysOpen: isPolicyOnlyReply(mail.messages, typed),
+            },
+            result.held,
+          );
           return { state: "sent" };
         };
 
@@ -339,6 +384,7 @@ export function createMailSender(deps: MailSenderDeps) {
     delayMail,
     undoMail,
     subscribeHeld: subscribe(heldListeners),
+    getHeldRecords: () => heldRecords,
     getHeldList: () => heldList,
     subscribeSentHere: subscribe(sentHereListeners),
     wasSentHere: (id: string | null) => id !== null && sentHereIds.has(id),

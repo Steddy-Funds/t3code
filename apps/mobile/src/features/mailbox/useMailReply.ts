@@ -2,6 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
+  answerableMailQuestions,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import {
   isMailReplyEmpty,
   isUsersTurn,
   type MailChip,
@@ -56,7 +60,10 @@ export type MailReplyControl = ReturnType<typeof useMailReply>;
 export function useMailReply(
   ref: MailRef,
   mail: MailDetail,
-  { refresh, onSent }: { readonly refresh: () => void; readonly onSent: () => void },
+  {
+    refresh,
+    onSent,
+  }: { readonly refresh: () => void; readonly onSent: (staysOpen: boolean) => void },
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -85,7 +92,8 @@ export function useMailReply(
   const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
-  const reply = openMailReply(draft, usersTurn ? questions : []);
+  const answerableQuestions = answerableMailQuestions(mail, questions);
+  const reply = openMailReply(draft, answerableQuestions);
   const isEmpty = isMailReplyEmpty(reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => {
@@ -107,10 +115,10 @@ export function useMailReply(
     });
   };
 
-  const settle = (result: MailSendResult) => {
+  const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       setNotice(null);
-      onSent();
+      onSent(staysOpen);
       return;
     }
     if (result.state === "moved_on") {
@@ -136,8 +144,8 @@ export function useMailReply(
   };
 
   const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
-    const latestReply = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
-    const typed = chip ? replyWithChip({ ...latestReply, text }, chip) : { ...latestReply, text };
+    const latest = openMailReply(readMailDraft(ref, mail), answerableQuestions);
+    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (
       !canReply ||
       awayReason !== null ||
@@ -150,7 +158,7 @@ export function useMailReply(
     const newest = newestAgentSeq(mail.messages);
     if (atSeen < newest) return tellMovedOn(newest);
     setNotice(null);
-    settle(await sendMailReply(ref, mail, atSeen, typed));
+    settle(await sendMailReply(ref, mail, atSeen, typed), isPolicyOnlyReply(messages, typed));
   });
 
   return {
@@ -162,6 +170,7 @@ export function useMailReply(
     waiting,
     showWaiting,
     questions,
+    answerableQuestions,
     usersTurn,
     canReply,
     awayReason,

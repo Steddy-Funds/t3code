@@ -534,6 +534,8 @@ describe("cross-platform anchor parity (Phone <-> Web through shared code)", () 
     const raw = [
       "# ![](a.png)",
       "",
+      "Compare against a.png before shipping.",
+      "",
       "## 1. See [plan.md](plan.md)",
       "",
       "| Option | Look |",
@@ -550,22 +552,42 @@ describe("cross-platform anchor parity (Phone <-> Web through shared code)", () 
       imageDisplayText: (href) => mailImageDisplayText(message, href),
     });
     const imageHeading = doc.blocks[0] as MailCommentHeadingBlock;
-    const numberedHeading = doc.blocks[1] as MailCommentHeadingBlock;
-    const table = doc.blocks[2] as MailCommentTableBlock;
+    const prose = doc.blocks[1]!;
+    const numberedHeading = doc.blocks[2] as MailCommentHeadingBlock;
+    const table = doc.blocks[3] as MailCommentTableBlock;
 
-    // Image-only heading has non-empty quote and resolves back onto the heading block
-    expect(imageHeading.anchor.quote.length).toBeGreaterThan(0);
+    expect(imageHeading.anchor.quote).toBe("a.png");
     const imageHeadingComment = makeComment("c-img-heading", {
       what: "text",
       file: null,
       ...imageHeading.anchor,
     });
+    const proseStart = doc.fullPlainText.indexOf("a.png");
+    expect(proseStart).toBeGreaterThanOrEqual(0);
+    const proseSelector = createAssistantTextSelector(
+      doc.fullPlainText,
+      proseStart,
+      proseStart + "a.png".length,
+    )!;
+    const proseFileComment = makeComment("c-prose-file", {
+      what: "text",
+      file: null,
+      quote: proseSelector.text,
+      start: proseSelector.start,
+      end: proseSelector.end,
+      prefix: proseSelector.prefix,
+      suffix: proseSelector.suffix,
+    });
     const resolvedImageHeading = resolveMobileTextComments(doc, [
       { comment: imageHeadingComment, sent: false },
+      { comment: proseFileComment, sent: false },
     ]);
     expect(
       resolvedImageHeading.headingComments.get(imageHeading.id)?.map((e) => e.comment.id),
     ).toEqual(["c-img-heading"]);
+    expect(resolvedImageHeading.proseComments.get(prose.id)?.map((e) => e.comment.id)).toEqual([
+      "c-prose-file",
+    ]);
     expect(resolvedImageHeading.unresolved).toEqual([]);
 
     // Numbered heading with link escapes leading `1.` so it isn't rendered as an ordered list

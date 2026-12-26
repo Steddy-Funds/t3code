@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useStableCallback } from "../../../lib/useStableCallback";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { isMailCommentSent, type CommentSaveOptions } from "../mailCommentEditor";
 import type { MailRef } from "../mailDraft";
@@ -69,6 +70,7 @@ export interface MailCardsContextValue {
   readonly removeComments: (ids: ReadonlyArray<string>) => boolean;
   readonly flushDraft: () => void;
   readonly registerEditor: (flush: () => void) => () => void;
+  readonly notifyEditorClosed: () => void;
 }
 
 export interface OpenedCard {
@@ -248,6 +250,12 @@ export function MailCardsProvider(props: {
     );
   };
 
+  const notifyEditorClosed = useStableCallback(() => {
+    if (screenActive || overlay.stack.length === 0) return;
+    onFlushDraft?.();
+    setOverlay((current) => ({ nextOpening: current.nextOpening, stack: [] }));
+  });
+
   const value: MailCardsContextValue = {
     mail,
     mailRef,
@@ -282,6 +290,7 @@ export function MailCardsProvider(props: {
       !sending && onChange((reply) => withoutMailComments(messages, reply, ids)),
     flushDraft: () => onFlushDraft?.(),
     registerEditor: (flush) => onRegisterEditor?.(flush) ?? (() => {}),
+    notifyEditorClosed,
   };
 
   const resolvedStack: ReadonlyArray<ResolvedCardLayer> = overlay.stack.flatMap((entry) => {

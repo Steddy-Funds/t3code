@@ -115,6 +115,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   let loadedFromKept = false;
   const awaitingHydrate = new Set<string>();
   const sentBeforeLoad = new Map<string, Array<MailReply>>();
+  const sendLocked = new Set<string>();
+  const deferredLoaded = new Map<string, StoredMailDraft>();
   const listeners = new Set<() => void>();
   const editors = new Map<string, Set<() => void>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -135,17 +137,19 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     }
     if (local !== null) next[key] = local;
     drafts = next;
-    deps.kept.write(
-      key,
-      local?.unsaved
-        ? {
-            reply: local.reply,
-            newest: local.newest,
-            basedOn: local.basedOn,
-            base: local.base,
-          }
-        : null,
-    );
+    if (!deferredLoaded.has(key)) {
+      deps.kept.write(
+        key,
+        local?.unsaved
+          ? {
+              reply: local.reply,
+              newest: local.newest,
+              basedOn: local.basedOn,
+              base: local.base,
+            }
+          : null,
+      );
+    }
     notify();
   };
 
@@ -188,7 +192,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     clearTimeout(timers.get(key));
     timers.delete(key);
     const unsaved = readLocal(ref);
-    if (!unsaved?.unsaved || saving.has(key)) return;
+    if (!unsaved?.unsaved || saving.has(key) || sendLocked.has(key)) return;
     const mail = deps.readMail(ref);
     if (unsaved.restored === true && mail === null) return;
     if (mail !== null && !localMailDraftStands(unsaved, mail)) {
@@ -256,13 +260,43 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
 
   const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void => {
     const key = mailKey(ref);
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    const deferred = deferredLoaded.get(key);
+    if (deferred !== undefined) {
+      deferredLoaded.delete(key);
+      const sentReplies = [...(sentBeforeLoad.get(key) ?? []), sentReply ?? EMPTY_MAIL_REPLY];
+      sentBeforeLoad.delete(key);
+      const restored = restoredMailDraft(deferred);
+      const unseen = unseenBeforeSend(restored.reply, sentReplies);
+      const sentBase = sentMailDraft(mail);
+      if (
+        !isMailReplyEmpty(unseen) &&
+        localMailDraftStands(
+          { ...restored, reply: unseen, base: EMPTY_MAIL_REPLY, basedOn: null },
+          mail,
+        )
+      ) {
+        writeLocal(ref, {
+          reply: unseen,
+          newest: Math.max(sentBase.newest, restored.newest),
+          unsaved: true,
+          basedOn: sentBase.basedOn,
+          base: EMPTY_MAIL_REPLY,
+          saved: [],
+          undone: [],
+        });
+        saveIn(ref, saveAfterMs);
+      } else {
+        writeLocal(ref, sentBase);
+      }
+      return;
+    }
     if (!deps.kept.isLoaded()) {
       const sent = sentBeforeLoad.get(key) ?? [];
       sent.push(sentReply ?? EMPTY_MAIL_REPLY);
       sentBeforeLoad.set(key, sent);
     }
-    clearTimeout(timers.get(key));
-    timers.delete(key);
     writeLocal(ref, sentMailDraft(mail));
   };
 
@@ -287,46 +321,103 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     }
   };
 
+  const applyStoredEntry = (
+    key: string,
+    entry: StoredMailDraft,
+  ):
+    | { readonly kind: "restored"; readonly draft: LocalMailDraft }
+    | { readonly kind: "merged" }
+    | { readonly kind: "ignored" } => {
+    const current = drafts[key];
+    if (current === undefined) {
+      return { kind: "restored", draft: restoredMailDraft(entry) };
+    }
+    const sentWhileUnloaded = sentBeforeLoad.get(key);
+    sentBeforeLoad.delete(key);
+    const ref = mailRefFromKey(key);
+    if (ref === null) return { kind: "ignored" };
+    let restored = restoredMailDraft(entry);
+    const mail = deps.readMail(ref);
+    if (sentWhileUnloaded !== undefined) {
+      const unseen = unseenBeforeSend(restored.reply, sentWhileUnloaded);
+      if (isMailReplyEmpty(unseen)) return { kind: "ignored" };
+      restored = {
+        ...restored,
+        reply: unseen,
+        base: EMPTY_MAIL_REPLY,
+        basedOn: null,
+      };
+    }
+    if (mail !== null && !localMailDraftStands(restored, mail)) return { kind: "ignored" };
+    const merged = mergeStoredIntoLocal(
+      current,
+      restored,
+      sentWhileUnloaded !== undefined ? null : mail,
+    );
+    if (
+      !Equal.equals(merged.reply, current.reply) ||
+      merged.basedOn !== current.basedOn ||
+      merged.newest !== current.newest
+    ) {
+      writeLocal(ref, merged);
+      saveIn(ref, saveAfterMs);
+      return { kind: "merged" };
+    }
+    return { kind: "ignored" };
+  };
+
+  const setSendLocked = (ref: MailRef, locked: boolean): void => {
+    const key = mailKey(ref);
+    if (locked) {
+      sendLocked.add(key);
+      return;
+    }
+    sendLocked.delete(key);
+    const deferred = deferredLoaded.get(key);
+    if (deferred !== undefined) {
+      deferredLoaded.delete(key);
+      const outcome = applyStoredEntry(key, deferred);
+      if (outcome.kind === "restored") {
+        drafts = { ...drafts, [key]: outcome.draft };
+        notify();
+        if (hydrated && deps.readMail(ref) !== null) resumeMailDraft(ref);
+        return;
+      }
+      if (outcome.kind === "ignored") {
+        const local = drafts[key];
+        deps.kept.write(
+          key,
+          local?.unsaved
+            ? {
+                reply: local.reply,
+                newest: local.newest,
+                basedOn: local.basedOn,
+                base: local.base,
+              }
+            : null,
+        );
+      }
+    }
+    if (drafts[key]?.unsaved && !timers.has(key) && !saving.has(key)) {
+      saveIn(ref, saveAfterMs);
+    }
+  };
+
   const reconcileLoaded = (stored: Readonly<Record<string, StoredMailDraft>>): void => {
     loadedFromKept = true;
     const loaded: Record<string, LocalMailDraft> = {};
     for (const [key, entry] of Object.entries(stored)) {
-      const current = drafts[key];
-      if (current === undefined) {
-        loaded[key] = restoredMailDraft(entry);
+      if (sendLocked.has(key)) {
+        deferredLoaded.set(key, entry);
+        deps.kept.write(key, entry);
         continue;
       }
-      const sentWhileUnloaded = sentBeforeLoad.get(key);
-      const ref = mailRefFromKey(key);
-      if (ref === null) continue;
-      let restored = restoredMailDraft(entry);
-      const mail = deps.readMail(ref);
-      if (sentWhileUnloaded !== undefined) {
-        const unseen = unseenBeforeSend(restored.reply, sentWhileUnloaded);
-        if (isMailReplyEmpty(unseen)) continue;
-        restored = {
-          ...restored,
-          reply: unseen,
-          base: EMPTY_MAIL_REPLY,
-          basedOn: null,
-        };
-      }
-      if (mail !== null && !localMailDraftStands(restored, mail)) continue;
-      const merged = mergeStoredIntoLocal(
-        current,
-        restored,
-        sentWhileUnloaded !== undefined ? null : mail,
-      );
-      if (
-        !Equal.equals(merged.reply, current.reply) ||
-        merged.basedOn !== current.basedOn ||
-        merged.newest !== current.newest
-      ) {
-        writeLocal(ref, merged);
-        saveIn(ref, saveAfterMs);
-      }
+      const outcome = applyStoredEntry(key, entry);
+      if (outcome.kind === "restored") loaded[key] = outcome.draft;
     }
-    sentBeforeLoad.clear();
+    for (const key of Array.from(sentBeforeLoad.keys())) {
+      if (!sendLocked.has(key)) sentBeforeLoad.delete(key);
+    }
     if (Object.keys(loaded).length > 0) {
       drafts = { ...loaded, ...drafts };
       notify();
@@ -375,6 +466,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     resumeMailDraft,
     saveMailDraft,
     clearSentMailDraft,
+    setSendLocked,
     putBackUndoneMail,
     registerMailDraftEditor,
     flushMailDraftEditors,

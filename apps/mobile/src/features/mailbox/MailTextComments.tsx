@@ -14,7 +14,6 @@ import {
   mailTextSourceKey,
   type MailTextTarget,
   withMailTextComment,
-  withMailTextCommentsBack,
   withoutMailTextComments,
   withUpdatedMailTextComment,
 } from "@t3tools/client-runtime/state/mailTextComments";
@@ -95,6 +94,7 @@ import {
 } from "./mailCommentBlocks";
 import {
   isMailCommentSent,
+  sentMailCommentText,
   useAutosavedCommentEditor,
   useCommentEditorProblemMessage,
   type CommentEditorProblem,
@@ -151,15 +151,7 @@ export interface MailTextCommentsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly activeCommentId: string | null;
-  readonly saveNew: (
-    target: MailTextTarget,
-    anchor: MailTextAnchor,
-    text: string,
-    id?: string,
-  ) => boolean;
-  readonly update: (id: string, text: string) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
-  readonly putBack: (removed: ReadonlyArray<MailComment>) => boolean;
   readonly startNew: (target: MailTextTarget, anchor: MailTextAnchor) => void;
   readonly startPassageSelection: (
     target: MailTextTarget,
@@ -422,37 +414,29 @@ export function MailTextCommentsProvider(props: {
   const writeRemove = (ids: ReadonlyArray<string>): boolean =>
     !sending && onChange((reply) => withoutMailTextComments(reply, ids));
 
-  const saveNew = (
-    target: MailTextTarget,
-    anchor: MailTextAnchor,
-    text: string,
-    id = uuidv4(),
-  ): boolean => (canComment && !sending ? writeNew(target, anchor, text, id) : false);
-
-  const update = (id: string, text: string): boolean =>
-    canComment && !sending ? writeUpdate(id, text) : false;
-
   const remove = (ids: ReadonlyArray<string>): boolean =>
     canComment && !sending ? writeRemove(ids) : false;
 
-  const putBack = (removed: ReadonlyArray<MailComment>): boolean => {
-    if (!canComment || sending) return false;
-    return onChange((reply) => withMailTextCommentsBack(reply, removed));
-  };
+  const editorTarget = (draft: ActiveMobileTextEditor): MailTextTarget =>
+    draft.kind === "edit"
+      ? { seq: draft.comment.seq, file: draft.comment.on.file }
+      : draft.target;
+
+  const editorAnchor = (draft: ActiveMobileTextEditor): MailTextAnchor =>
+    draft.kind === "edit" ? draft.comment.on : draft.anchor;
 
   const commentEditor = useAutosavedCommentEditor({
     mailId,
     draft: editor,
     sending,
-    atLimit: editor?.isNew === true && comments.length >= MAIL_REPLY_MAX_COMMENTS,
+    atLimit: comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
-    isSent: (id) => isMailCommentSent(messages, id),
-    canSaveDraft: (draft) =>
-      draft.kind === "edit" || canCommentOnMailTextTarget(messages, draft.target),
+    sentText: (id) => sentMailCommentText(messages, id),
+    canSaveDraft: (draft) => !draft.isNew || canCommentOnMailTextTarget(messages, editorTarget(draft)),
     save: (draft, trimmed, options) =>
-      draft.kind === "edit" || options.updateOnly
+      options.updateOnly
         ? writeUpdate(draft.id, trimmed)
-        : writeNew(draft.target, draft.anchor, trimmed, draft.id),
+        : writeNew(editorTarget(draft), editorAnchor(draft), trimmed, draft.id),
     remove: (draft) => writeRemove([draft.id]),
     onClose: () => {
       setEditor(null);
@@ -625,10 +609,7 @@ export function MailTextCommentsProvider(props: {
     comments,
     canComment,
     activeCommentId,
-    saveNew,
-    update,
     remove,
-    putBack,
     startNew,
     startPassageSelection,
     openEdit,
@@ -665,6 +646,7 @@ export function MailTextCommentsProvider(props: {
           cannotDismiss={commentEditor.cannotDismiss}
           problem={commentEditor.problem}
           removedElsewhere={commentEditor.removedElsewhere}
+          sentElsewhere={commentEditor.sentElsewhere}
           onChangeText={(nextText) => {
             setEditor((current) =>
               current !== null && current.id === editor.id
@@ -674,7 +656,7 @@ export function MailTextCommentsProvider(props: {
           }}
           onSave={() => {
             if (!commentEditor.canSave) return;
-            commentEditor.saveAndClose();
+            commentEditor.save();
           }}
           onDelete={
             editor.kind === "edit"
@@ -746,6 +728,7 @@ function CommentEditorSheet(props: {
   readonly cannotDismiss: boolean;
   readonly problem: CommentEditorProblem | null;
   readonly removedElsewhere: boolean;
+  readonly sentElsewhere: boolean;
   readonly onChangeText: (text: string) => void;
   readonly onSave: () => void;
   readonly onDelete?: (() => void) | undefined;
@@ -763,6 +746,7 @@ function CommentEditorSheet(props: {
     cannotDismiss,
     problem,
     removedElsewhere,
+    sentElsewhere,
     onChangeText,
     onSave,
     onDelete,
@@ -851,7 +835,7 @@ function CommentEditorSheet(props: {
                 icon="trash"
                 tone="danger"
                 size="compact"
-                disabled={!canComment || sending || removedElsewhere}
+                disabled={!canComment || sending || removedElsewhere || sentElsewhere}
                 onPress={onDelete}
               />
             ) : (

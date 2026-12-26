@@ -1,7 +1,17 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
+  AuthOrchestrationOperateScope,
   EnvironmentId,
   IsoDateTime,
   MAIL_COMMENT_MAX_CHARS,
@@ -9,15 +19,20 @@ import {
   type MailCards,
   type MailComment,
   type MailDetail,
+  type MailFileHash,
   type MailFileView,
   MailId,
   MailMessageId,
   type MailMessageView,
   type MailReply,
   type MailResultRow,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { act, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,24 +42,30 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { assetEnvironment } from "../../state/assets";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { MailCardsProvider } from "./cards/MailCardsContext";
+import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
 import {
   isMailCommentSent,
   MailCommentEditorsProvider,
+  sentMailCommentText,
   useAutosavedCommentEditor,
   useCommentEditorProblemMessage,
   type AutosavedCommentEditor,
   type CommentEditorProblem,
 } from "./mailCommentEditor";
 import { MailComposer } from "./MailComposer";
+import { changeMailDraft, registerMailDraftEditor, saveMailDraft } from "./mailDraft";
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
 import { MailPinsProvider, useMailPins } from "./MailPins";
 import { createKeptPerMail, type MailStorageBacking } from "./mailStorage";
 import { MailText } from "./MailText";
-import type { MailReplyControl } from "./useMailReply";
+import { useMailReply, type MailReplyControl } from "./useMailReply";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,6 +73,8 @@ const ENV = EnvironmentId.make("env-editor");
 const MAIL_A = MailId.make("00000000-0000-4000-8000-000000000051");
 const MAIL_B = MailId.make("00000000-0000-4000-8000-000000000052");
 const AT = IsoDateTime.make("2026-12-26T00:00:00.000Z");
+
+type ReadyMailboxView = Extract<MailboxState, { readonly state: "ready" }>["view"];
 
 const origin = {
   arrivedOver: { via: "this_machine", machine: "desk" },
@@ -135,6 +158,38 @@ function makeRegistry() {
   hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
   hold(serverEnvironment.configValueAtom(ENV), null);
   hold(serverEnvironment.connectedProvidersAtom(ENV), []);
+  hold(
+    environmentSession.sessionStateAtom(ENV),
+    AsyncResult.success({
+      authenticated: true,
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["bearer-access-token"],
+        sessionCookieName: "session",
+      },
+      scopes: [AuthOrchestrationOperateScope],
+    }),
+  );
+  hold(
+    environmentSession.preparedConnectionValueAtom(ENV),
+    Option.some({ httpBaseUrl: "https://desk.test" } as never),
+  );
+  for (const name of ["shot.png", "second.png"]) {
+    hold(
+      assetEnvironment.createUrl({
+        environmentId: ENV,
+        input: {
+          resource: {
+            _tag: "mail-file",
+            mailId: MAIL_A,
+            sha256: `sha-${name}` as MailFileHash,
+          },
+        },
+      }),
+      AsyncResult.success({ relativeUrl: `/assets/${name}`, expiresAt: AT } as never),
+    );
+  }
   return registry;
 }
 
@@ -244,9 +299,9 @@ function PlainTextCommentHarness(props: {
     mailId,
     draft,
     sending,
-    atLimit: draft !== null && draft.isNew && comments.length >= MAIL_REPLY_MAX_COMMENTS,
+    atLimit: comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
-    isSent: (id) => isMailCommentSent(messages, id),
+    sentText: (id) => sentMailCommentText(messages, id),
     save: (active, text, options) =>
       !sending &&
       onChange((reply) => {
@@ -325,7 +380,7 @@ function PlainTextCommentHarness(props: {
             disabled={!editor.canSave}
             onPress={() => {
               if (!editor.canSave) return;
-              editor.saveAndClose();
+              editor.save();
             }}
           />
           <Pressable
@@ -568,11 +623,32 @@ async function mountEditorHarness(options: HarnessOptions = {}) {
           dom.querySelector<HTMLElement>('[aria-label="Open existing pin"]')!.click();
         });
       } else {
+        if (dom.querySelector('[aria-label="Close picture"]') === null) {
+          await act(async () => {
+            dom.querySelector<HTMLElement>('[aria-label="Open picture viewer"]')!.click();
+          });
+        }
         await act(async () => {
-          dom.querySelector<HTMLElement>('[aria-label="Open picture viewer"]')!.click();
+          for (const el of Array.from(dom.querySelectorAll<HTMLElement>("[data-has-layout]"))) {
+            el.dispatchEvent(
+              new CustomEvent("t3-layout", { detail: { x: 0, y: 0, width: 400, height: 300 } }),
+            );
+          }
+          for (const img of Array.from(dom.querySelectorAll<HTMLElement>("[data-image]"))) {
+            img.dispatchEvent(
+              new CustomEvent("t3-image-load", { detail: { width: 800, height: 600 } }),
+            );
+          }
         });
-        const img = dom.querySelector<HTMLElement>('[aria-label="Open picture viewer"]');
-        expect(img).not.toBeNull();
+        const placeSurface = dom.querySelector<HTMLElement>(
+          '[aria-label="Tap to place a comment pin on shot.png"]',
+        );
+        expect(placeSurface).not.toBeNull();
+        await act(async () => {
+          placeSurface!.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, clientX: 120, clientY: 90 }),
+          );
+        });
       }
       return;
     }
@@ -753,41 +829,91 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
       expect(h.readInput(target)).toBeNull();
       expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
 
-      if (target !== "pin") {
-        await h.openEditor(target, "new");
-        await h.typeInEditor(target, "Autosaved new on phone");
-        await h.triggerBackground();
-        expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(1);
-        const autoId = h.store.readMailDraft(h.mailRef).comments[0]!.id;
+      await h.openEditor(target, "new");
+      await h.typeInEditor(target, "Autosaved new on phone");
+      await h.triggerBackground();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(1);
+      const autoId = h.store.readMailDraft(h.mailRef).comments[0]!.id;
 
-        await act(async () => {
-          h.store.changeMailDraft(h.mailRef, (reply) => ({
-            ...reply,
-            comments: reply.comments.filter((c) => c.id !== autoId),
-          }));
-        });
-        await h.typeInEditor(target, "Autosaved new on phone v2");
-        expect(h.dom.textContent).toContain(
-          "This comment was removed elsewhere. Your text is still here.",
-        );
-        await h.triggerBackground();
-        await h.clickClose(target);
-        expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
-        expect(h.readInput(target)?.value).toBe("Autosaved new on phone v2");
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({
+          ...reply,
+          comments: reply.comments.filter((c) => c.id !== autoId),
+        }));
+      });
+      await h.typeInEditor(target, "Autosaved new on phone v2");
+      expect(h.dom.textContent).toContain(
+        "This comment was removed elsewhere. Your text is still here.",
+      );
+      await h.triggerBackground();
+      await h.clickClose(target);
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
+      expect(h.readInput(target)?.value).toBe("Autosaved new on phone v2");
 
-        await act(async () => {
-          h.dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
-        });
-        expect(h.readInput(target)).toBeNull();
-        expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
-      }
+      await act(async () => {
+        h.dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+      });
+      expect(h.readInput(target)).toBeNull();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
       h.dispose();
     }
   });
 
-  it("row 4: comment already sent elsewhere closes the editor and is never added again", async () => {
+  it("row 4a: comment already sent elsewhere closes when trimmed text matches what was sent", async () => {
     for (const target of TARGETS) {
-      const id = `r4-${target}`;
+      const id = `r4a-${target}`;
+      const comment = makeCommentForTarget(target, id, "Original");
+      const h = await mountEditorHarness({ initialComments: [comment] });
+      await h.openEditor(target, "existing", id);
+      await h.typeInEditor(target, "  Original  ");
+
+      const sentMessage: MailMessageView = {
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000298"),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "web",
+        reply: { ...EMPTY_MAIL_REPLY, comments: [comment] },
+        delivery: { reached: "thread" },
+      } as unknown as MailMessageView;
+
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({ ...reply, comments: [] }));
+      });
+      await h.rerender({ mail: makeMail(MAIL_A, [sentMessage]) });
+
+      expect(h.readInput(target)).toBeNull();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
+
+      await h.openEditor(target, "new");
+      await h.typeInEditor(target, "Autosaved then sent unchanged");
+      await h.triggerBackground();
+      const autoComment = h.store.readMailDraft(h.mailRef).comments[0]!;
+      const sentNewMessage: MailMessageView = {
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000297"),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "web",
+        reply: { ...EMPTY_MAIL_REPLY, comments: [autoComment] },
+        delivery: { reached: "thread" },
+      } as unknown as MailMessageView;
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({ ...reply, comments: [] }));
+      });
+      await h.rerender({ mail: makeMail(MAIL_A, [sentMessage, sentNewMessage]) });
+
+      expect(h.readInput(target)).toBeNull();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
+      h.dispose();
+    }
+  });
+
+  it("row 4b: comment already sent elsewhere stays open with newer text; X and Back stay open, Save adds under a new id, Cancel drops", async () => {
+    for (const target of TARGETS) {
+      const id = `r4b-${target}`;
       const comment = makeCommentForTarget(target, id, "Original");
       const h = await mountEditorHarness({ initialComments: [comment] });
       await h.openEditor(target, "existing", id);
@@ -809,8 +935,100 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
       });
       await h.rerender({ mail: makeMail(MAIL_A, [sentMessage]) });
 
-      expect(h.readInput(target)).toBeNull();
+      expect(h.readInput(target)?.value).toBe("Unfinished follow-up");
+      expect(h.dom.textContent).toContain(
+        "This comment was already sent. Your text is still here.",
+      );
       expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
+
+      await h.triggerBackground();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(0);
+
+      await h.clickClose(target);
+      expect(h.readInput(target)?.value).toBe("Unfinished follow-up");
+
+      const modal = h.dom.querySelector<HTMLElement>("[data-modal]");
+      if (modal !== null) {
+        await act(async () => {
+          modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        });
+        expect(h.readInput(target)?.value).toBe("Unfinished follow-up");
+      }
+
+      if (target === "pin") {
+        await act(async () => {
+          h.dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+        });
+        expect(h.readInput(target)?.value).toBe("Unfinished follow-up");
+      }
+
+      await act(async () => {
+        h.dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
+      });
+      expect(h.readInput(target)).toBeNull();
+      const added = h.store.readMailDraft(h.mailRef).comments;
+      expect(added).toHaveLength(1);
+      expect(added[0]?.id).not.toBe(id);
+      expect(added[0]?.text).toBe("Unfinished follow-up");
+
+      await h.openEditor(target, "new");
+      await h.typeInEditor(target, "Autosaved new v1");
+      await h.triggerBackground();
+      const autoComment = h.store
+        .readMailDraft(h.mailRef)
+        .comments.find((c) => c.text === "Autosaved new v1")!;
+      await h.typeInEditor(target, "Autosaved new v2");
+
+      const sentAutoMessage: MailMessageView = {
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000296"),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "web",
+        reply: { ...EMPTY_MAIL_REPLY, comments: [autoComment] },
+        delivery: { reached: "thread" },
+      } as unknown as MailMessageView;
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({
+          ...reply,
+          comments: reply.comments.filter((c) => c.id !== autoComment.id),
+        }));
+      });
+      await h.rerender({ mail: makeMail(MAIL_A, [sentMessage, sentAutoMessage]) });
+
+      expect(h.readInput(target)?.value).toBe("Autosaved new v2");
+      expect(h.dom.textContent).toContain(
+        "This comment was already sent. Your text is still here.",
+      );
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({
+          ...reply,
+          comments: Array.from({ length: MAIL_REPLY_MAX_COMMENTS }, (_, index) =>
+            makeCommentForTarget("row", `filler-${index}`, `Filler ${index}`),
+          ),
+        }));
+      });
+      expect(
+        h.dom
+          .querySelector<HTMLElement>('[aria-label="Save comment"]')!
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(h.dom.textContent).toContain(
+        `One reply takes ${MAIL_REPLY_MAX_COMMENTS} comments. Send these first, then go on.`,
+      );
+      await act(async () => {
+        h.store.changeMailDraft(h.mailRef, (reply) => ({
+          ...reply,
+          comments: [makeCommentForTarget(target, "kept-after-limit", "Unfinished follow-up")],
+        }));
+      });
+      await act(async () => {
+        h.dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+      });
+      expect(h.readInput(target)).toBeNull();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(1);
+      expect(h.store.readMailDraft(h.mailRef).comments[0]?.text).toBe("Unfinished follow-up");
       h.dispose();
     }
   });
@@ -859,20 +1077,18 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
         "Before edit",
       );
 
-      if (target !== "pin") {
-        await h.openEditor(target, "new");
-        await h.typeInEditor(target, "Will erase");
-        await h.triggerBackground();
-        expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(2);
-        await h.typeInEditor(target, "");
-        await h.triggerBackground();
-        expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(1);
-      }
+      await h.openEditor(target, "new");
+      await h.typeInEditor(target, "Will erase");
+      await h.triggerBackground();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(2);
+      await h.typeInEditor(target, "");
+      await h.triggerBackground();
+      expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(1);
       h.dispose();
     }
   });
 
-  it("row 7: X, Back, and tab blur stay open when a save is refused, with Cancel as the way out", async () => {
+  it("row 7: X, Back, pin swipe, and tab blur stay open when a save is refused, and Cancel on an inactive tab closes the overlay", async () => {
     for (const target of TARGETS) {
       const id = `r7-${target}`;
       const h = await mountEditorHarness({
@@ -892,16 +1108,91 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
         expect(h.readInput(target)?.value.length).toBe(MAIL_COMMENT_MAX_CHARS + 5);
       }
 
+      if (target === "pin") {
+        const scroller = h.dom.querySelector<HTMLElement>("[data-scroll-view]");
+        expect(scroller).not.toBeNull();
+        await act(async () => {
+          scroller!.dispatchEvent(
+            new CustomEvent("t3-momentum-scroll-end", {
+              detail: {
+                contentOffset: { x: 402, y: 0 },
+                layoutMeasurement: { width: 402, height: 300 },
+              },
+            }),
+          );
+        });
+        expect(h.dom.textContent).toContain("1 / 2");
+        expect(h.readInput(target)?.value.length).toBe(MAIL_COMMENT_MAX_CHARS + 5);
+      }
+
       await h.rerender({ tabActive: false });
       expect(h.readInput(target)?.value.length).toBe(MAIL_COMMENT_MAX_CHARS + 5);
 
-      await h.rerender({ tabActive: true });
       await act(async () => {
         h.dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
       });
       expect(h.readInput(target)).toBeNull();
+      if (target === "row" || target === "pin") {
+        expect(h.dom.querySelector("[data-modal]")).toBeNull();
+      }
       h.dispose();
     }
+
+    const pinArrows = await mountEditorHarness({
+      initialComments: [makeCommentForTarget("pin", "r7-arrows", "Pin text")],
+    });
+    await pinArrows.openEditor("pin", "existing", "r7-arrows");
+    await pinArrows.typeInEditor("pin", "Saved before paging");
+    await act(async () => {
+      pinArrows.dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(pinArrows.store.readMailDraft(pinArrows.mailRef).comments[0]?.text).toBe(
+      "Saved before paging",
+    );
+    await act(async () => {
+      pinArrows.dom.querySelector<HTMLElement>('[aria-label="Next picture"]')!.click();
+    });
+    expect(pinArrows.dom.textContent).toContain("2 / 2");
+    pinArrows.dispose();
+  });
+
+  it("pin card small X saves new and existing pins and stays open on refusal while Cancel drops", async () => {
+    const h = await mountEditorHarness({
+      initialComments: [makeCommentForTarget("pin", "pin-x-existing", "Initial pin")],
+    });
+    await h.openEditor("pin", "existing", "pin-x-existing");
+    await h.typeInEditor("pin", "Edited via small X");
+    await act(async () => {
+      h.dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(h.readInput("pin")).toBeNull();
+    expect(
+      h.store.readMailDraft(h.mailRef).comments.find((c) => c.id === "pin-x-existing")?.text,
+    ).toBe("Edited via small X");
+
+    await h.openEditor("pin", "new");
+    await h.typeInEditor("pin", "New pin via small X");
+    await act(async () => {
+      h.dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(h.readInput("pin")).toBeNull();
+    expect(h.store.readMailDraft(h.mailRef).comments.map((c) => c.text)).toEqual([
+      "Edited via small X",
+      "New pin via small X",
+    ]);
+
+    await h.openEditor("pin", "new");
+    await h.typeInEditor("pin", "m".repeat(MAIL_COMMENT_MAX_CHARS + 3));
+    await act(async () => {
+      h.dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(h.readInput("pin")?.value.length).toBe(MAIL_COMMENT_MAX_CHARS + 3);
+    await act(async () => {
+      h.dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(h.readInput("pin")).toBeNull();
+    expect(h.store.readMailDraft(h.mailRef).comments).toHaveLength(2);
+    h.dispose();
   });
 
   it("row 8: Save while sending is disabled with an inline reason and X stays open", async () => {
@@ -960,7 +1251,7 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
   });
 
   it("row 10: Send with an editor open enables Send, hides Done, settles the comment, and aborts on refusal", async () => {
-    for (const target of ["row", "text"] as const) {
+    for (const target of TARGETS) {
       const sentReplies: Array<MailReply> = [];
       const h = await mountEditorHarness({
         withComposer: { onSend: (reply) => sentReplies.push(reply) },
@@ -1013,6 +1304,263 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
     expect(pinSentReplies).toHaveLength(1);
     expect(pinSentReplies[0]?.comments.map((c) => c.text)).toEqual(["Updated pin before send"]);
     pinHarness.dispose();
+  });
+
+  it("settles an open comment editor through the real useMailReply hook for both Send and an action chip", async () => {
+    const realEnv = EnvironmentId.make("env-real-reply");
+    const mailSendId = MailId.make("00000000-0000-4000-8000-000000000061");
+    const mailChipId = MailId.make("00000000-0000-4000-8000-000000000062");
+    const makeActionMail = (mailId: MailId, withChip: boolean): MailDetail => {
+      const agentMessage: AgentMailMessage = {
+        ...baseAgentMessage,
+        actions: withChip ? [{ id: "approve", label: "Approve" }] : [],
+      } as unknown as AgentMailMessage;
+      return {
+        ...makeMail(mailId),
+        origin: {
+          ...origin,
+          claimed: { ...origin.claimed, environmentId: realEnv },
+        },
+        messages: [agentMessage],
+        actions: withChip ? [{ id: "approve", label: "Approve" }] : [],
+      } as unknown as MailDetail;
+    };
+
+    const posted: Array<{ readonly mailId: MailId; readonly reply: MailReply }> = [];
+    const target = new PrimaryConnectionTarget({
+      environmentId: realEnv,
+      label: "Desk",
+      httpBaseUrl: "https://desk.test",
+      wsBaseUrl: "wss://desk.test",
+    });
+    const envLayer = Layer.effect(
+      EnvironmentRegistry.EnvironmentRegistry,
+      Effect.gen(function* () {
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target,
+          state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+            ...AVAILABLE_CONNECTION_STATE,
+            phase: "connected",
+            desired: true,
+            network: "online",
+            attempt: 1,
+            generation: 1,
+          }),
+          session: yield* SubscriptionRef.make(
+            Option.some({
+              client: {
+                [WS_METHODS.mailboxReply]: (input: {
+                  readonly mails: ReadonlyArray<{
+                    readonly mailId: MailId;
+                    readonly reply: MailReply;
+                  }>;
+                }) =>
+                  Effect.sync(() => {
+                    for (const mail of input.mails) {
+                      posted.push({ mailId: mail.mailId, reply: mail.reply });
+                    }
+                    return { now: AT, undoUntil: AT };
+                  }),
+                [WS_METHODS.mailboxSaveDraft]: () =>
+                  Effect.succeed({ outcome: "saved" as const, draft: null }),
+              },
+              ready: Effect.void,
+            } as unknown as RpcSession),
+          ),
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const environment = {
+          entries,
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          stateChanges: () => SubscriptionRef.changes(supervisor.state),
+        } satisfies Pick<
+          EnvironmentRegistry.EnvironmentRegistry["Service"],
+          "entries" | "run" | "followStream" | "stateChanges"
+        >;
+        return environment as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+      }),
+    );
+
+    const holdReal = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+      appAtomRegistry.ensureNode(atom).setInitialValue(value);
+      appAtomRegistry.mount(atom);
+    };
+    holdReal(connectionAtomRuntime.layer, envLayer as never);
+    holdReal(mobilePreferencesAtom, AsyncResult.success({}));
+    holdReal(environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() });
+    holdReal(
+      environmentCatalog.stateAtom(realEnv),
+      AsyncResult.success(AVAILABLE_CONNECTION_STATE),
+    );
+    holdReal(serverEnvironment.configValueAtom(realEnv), null);
+    holdReal(serverEnvironment.connectedProvidersAtom(realEnv), []);
+    holdReal(
+      environmentSession.sessionStateAtom(realEnv),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+    holdReal(mailboxStateAtom, {
+      state: "ready",
+      environmentId: realEnv,
+      name: "desk",
+      away: null,
+      view: {
+        mails: [],
+        counts: { open: 0, incoming: 0 },
+        icons: {},
+        closedRevision: 1,
+        stuck: [],
+      } as unknown as ReadyMailboxView,
+    });
+
+    function RealReplyHarness(props: { readonly mail: MailDetail }) {
+      const ref = { environmentId: realEnv, mailId: props.mail.id };
+      const control = useMailReply(ref, props.mail, {
+        refresh: () => undefined,
+        onSent: () => undefined,
+      });
+      const canComment = control.canReply && !control.sending;
+      const onChange = (update: (reply: MailReply) => MailReply) =>
+        !control.sending && changeMailDraft(ref, update);
+      return (
+        <MailCommentEditorsProvider mailId={props.mail.id} sending={control.sending}>
+          <MailPinsProvider
+            mailRef={ref}
+            machine="desk"
+            messages={control.messages}
+            comments={control.reply.comments}
+            canComment={canComment}
+            sending={control.sending}
+            onChange={onChange}
+            onFlushDraft={() => void saveMailDraft(ref)}
+            onRegisterEditor={(flush) => registerMailDraftEditor(ref, flush)}
+          >
+            <MailCardsProvider
+              mail={props.mail}
+              mailRef={ref}
+              machine="desk"
+              messages={control.messages}
+              comments={control.reply.comments}
+              canComment={canComment}
+              sending={control.sending}
+              onChange={onChange}
+              onFlushDraft={() => void saveMailDraft(ref)}
+              onRegisterEditor={(flush) => registerMailDraftEditor(ref, flush)}
+            >
+              <MailText message={props.mail.messages[0] as AgentMailMessage} />
+              <MailComposer control={control} bottomInset={0} />
+            </MailCardsProvider>
+          </MailPinsProvider>
+        </MailCommentEditorsProvider>
+      );
+    }
+
+    const sendMail = makeActionMail(mailSendId, false);
+    holdReal(
+      mailboxEnvironment.mail({ environmentId: realEnv, input: { mailId: mailSendId } }),
+      AsyncResult.success(sendMail),
+    );
+    const dom = await renderNode(<RealReplyHarness mail={sendMail} />, appAtomRegistry);
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "Settled through real Send",
+      );
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.mailId).toBe(mailSendId);
+    expect(posted[0]?.reply.comments.map((c) => c.text)).toEqual(["Settled through real Send"]);
+    expect(dom.querySelector('[aria-label="Comment on this row…"]')).toBeNull();
+
+    const chipMail = makeActionMail(mailChipId, true);
+    holdReal(
+      mailboxEnvironment.mail({ environmentId: realEnv, input: { mailId: mailChipId } }),
+      AsyncResult.success(chipMail),
+    );
+    await renderNode(<RealReplyHarness mail={chipMail} />, appAtomRegistry);
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "x".repeat(MAIL_COMMENT_MAX_CHARS + 5),
+      );
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Approve"]')!.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(posted).toHaveLength(1);
+    expect(
+      dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')?.value.length,
+    ).toBe(MAIL_COMMENT_MAX_CHARS + 5);
+
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "Settled through real Approve chip",
+      );
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Approve"]')!.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(posted).toHaveLength(2);
+    expect(posted[1]?.mailId).toBe(mailChipId);
+    expect(posted[1]?.reply.action).toEqual({ id: "approve", label: "Approve" });
+    expect(posted[1]?.reply.comments.map((c) => c.text)).toEqual([
+      "Settled through real Approve chip",
+    ]);
+    expect(dom.querySelector('[aria-label="Comment on this row…"]')).toBeNull();
   });
 
   it("row 11: switching mailId flushes the previous mail's comment to the previous mail and resets saved state", async () => {
@@ -1127,6 +1675,16 @@ describe("mailCommentEditor 12-row contract across card row, pin, and plain text
       expect(h.readInput(target)).toBeNull();
       expect(h.store.readMailDraft(h.mailRef).comments.find((c) => c.id === id)?.text).toBe(
         "Saved while offline",
+      );
+
+      await h.rerender({ canComment: true, sending: false });
+      await h.openEditor(target, "existing", id);
+      await h.rerender({ canComment: false, sending: false });
+      await h.typeInEditor(target, "Saved via X while offline");
+      await h.clickClose(target);
+      expect(h.readInput(target)).toBeNull();
+      expect(h.store.readMailDraft(h.mailRef).comments.find((c) => c.id === id)?.text).toBe(
+        "Saved via X while offline",
       );
       h.dispose();
     }

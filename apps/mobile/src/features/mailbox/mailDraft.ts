@@ -68,6 +68,9 @@ export const readMailDraft = (ref: MailRef, mail?: MailDetail | null): MailReply
 export const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void =>
   store.clearSentMailDraft(ref, mail, sentReply);
 
+export const setMailDraftSendLocked = (ref: MailRef, locked: boolean): void =>
+  store.setSendLocked(ref, locked);
+
 export const putBackUndoneMail = (
   ref: MailRef,
   undone: { readonly messageId: MailMessageId; readonly reply: MailReply },

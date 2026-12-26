@@ -18,7 +18,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import {
-  isMailCommentSent,
+  sentMailCommentText,
   useAutosavedCommentEditor,
   useCommentEditorProblemMessage,
 } from "../mailCommentEditor";
@@ -90,6 +90,7 @@ export function MailCardResultsView(props: {
     removeComments,
     flushDraft,
     registerEditor,
+    notifyEditorClosed,
   } = useMailCards();
   const { seq, cardId, card, rows, initialRowId, onScrollToRow, actionsRef } = props;
   const counts = mailCardResultCounts(rows);
@@ -136,9 +137,9 @@ export function MailCardResultsView(props: {
     mailId: mailRef.mailId,
     draft: editing,
     sending,
-    atLimit: editing?.isNew === true && comments.length >= MAIL_REPLY_MAX_COMMENTS,
+    atLimit: comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
-    isSent: (id) => isMailCommentSent(messages, id),
+    sentText: (id) => sentMailCommentText(messages, id),
     save: (draft, text, options) =>
       saveResultComment(
         {
@@ -151,7 +152,10 @@ export function MailCardResultsView(props: {
         options,
       ),
     remove: (draft) => removeComments([draft.id]),
-    onClose: () => setEditing(null),
+    onClose: () => {
+      setEditing(null);
+      notifyEditorClosed();
+    },
     flushDraft,
     registerEditor,
   });
@@ -406,7 +410,7 @@ export function MailCardResultsView(props: {
                           }}
                           onSave={() => {
                             if (!editor.canSave) return;
-                            editor.saveAndClose();
+                            editor.save();
                           }}
                         />
                       ) : (
@@ -459,7 +463,7 @@ export function MailCardResultsView(props: {
                         }}
                         onSave={() => {
                           if (!editor.canSave) return;
-                          editor.saveAndClose();
+                          editor.save();
                         }}
                       />
                     ) : canComment && rowEditing === null ? (

@@ -85,7 +85,7 @@ import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 
-import { render } from "../../../../test/render";
+import { render, stubGlobal } from "../../../../test/render";
 import { SharedTooltipProvider } from "../../ui/shared-tooltip";
 import { SidebarProvider } from "../../ui/sidebar";
 import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
@@ -95,52 +95,47 @@ import { MailQueue } from "../MailQueue";
 import { clearHeldMails, getHeldMailIds } from "../mailSend";
 import { mailKey } from "../mailStorage";
 
-const voiceMocks = vi.hoisted(() => ({
-  transcript: null as Promise<string> | null,
-}));
-
-vi.mock(import("~/speech/runEnvironmentSpeech"), () => ({
-  runEnvironmentSpeech: Effect.runPromise as never,
-}));
-
-vi.mock(import("@t3tools/client-runtime/voice-input"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getEnvironmentSpeechStatus: (() =>
-    Effect.succeed({
-      supported: true,
-      state: "ready",
-      modelId: "test-model",
-      model: "Test",
-      size: 1,
-      supportsStreaming: false,
-      supportsTranslation: false,
-      acceleration: "auto",
-      benchmarkTier: "accelerated",
-      modelUnloadTimeout: "min_15",
-      gpuDevices: [],
-    })) as never,
-  prewarmEnvironmentSpeech: (() => Effect.void) as never,
-}));
-
-vi.mock(import("~/speech/browserVoiceInput"), () => ({
-  createAppleSpeechVoiceInputPlatform: vi.fn() as never,
-  createBrowserVoiceInputPlatform: (() => ({
-    recorder: {
-      uri: "blob:recording",
-      prepareToRecordAsync: async () => {},
-      record() {},
-      stop: async () => {},
-    },
-    transcriber: {
-      prepare: async () => ({
-        locale: "en",
-        transcribe: async () => voiceMocks.transcript ?? "dictated reply",
-      }),
-    },
-    cancelRecording() {},
-    deleteRecording() {},
-  })) as never,
-}));
+function stubMicrophone() {
+  let receive: ((event: { data: Float32Array<ArrayBuffer> | "stopped" }) => void) | undefined;
+  const resources = new DisposableStack();
+  resources.use(
+    stubGlobal(
+      "AudioContext",
+      class {
+        audioWorklet = { addModule: async () => {} };
+        createMediaStreamSource() {
+          return { connect() {} };
+        }
+        resume = async () => {};
+        close = async () => {};
+      },
+    ),
+  );
+  resources.use(
+    stubGlobal(
+      "AudioWorkletNode",
+      class {
+        port = {
+          set onmessage(handler: typeof receive) {
+            receive = handler;
+          },
+          postMessage(message: string) {
+            if (message === "start") receive?.({ data: new Float32Array([0.1, 0.2]) });
+            if (message === "stop") receive?.({ data: "stopped" });
+          },
+          close() {},
+        };
+        connect() {}
+        disconnect() {}
+      },
+    ),
+  );
+  const media = {
+    getTracks: () => [{ stop() {}, addEventListener() {} }],
+  } as unknown as MediaStream;
+  resources.use(vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue(media));
+  return { [Symbol.dispose]: () => resources.dispose() };
+}
 
 const ENV_ID = EnvironmentId.make("bundle-browser-test-env");
 const BASE_TIME = "2026-12-26T10:00:00.000Z";
@@ -471,14 +466,13 @@ function createBundleController() {
           }),
         ),
       [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           if (failGetIds.has(mailId)) {
-            return Effect.fail(new MailboxUnreachableError({ environmentId: ENV_ID }));
+            return yield* new MailboxUnreachableError({ environmentId: ENV_ID });
           }
           const stored = mails.get(mailId);
-          return stored === undefined
-            ? Effect.fail(new MailNotFoundError({ mailId }))
-            : Effect.succeed(stored.detail);
+          if (stored === undefined) return yield* new MailNotFoundError({ mailId });
+          return stored.detail;
         }),
       [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
         Effect.gen(function* () {
@@ -827,6 +821,8 @@ function createBundleController() {
     registryLayer,
   );
 
+  let voiceTranscript: Promise<string> | null = null;
+
   const installHttp = (): Disposable => {
     const realFetch = globalThis.fetch;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -834,7 +830,9 @@ function createBundleController() {
         input instanceof Request ? input.url : String(input),
         window.location.href,
       );
-      if (url.origin !== window.location.origin) return realFetch(input, init);
+      if (url.protocol !== window.location.protocol || url.origin !== window.location.origin) {
+        return realFetch(input, init);
+      }
       if (url.pathname === "/.well-known/t3/environment") {
         return new Response(JSON.stringify(ENCODED_DESCRIPTOR), {
           status: 200,
@@ -852,6 +850,31 @@ function createBundleController() {
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
+      }
+      if (url.pathname === "/api/voice/status") {
+        return Response.json({
+          supported: true,
+          state: "ready",
+          modelId: "test-model",
+          model: "Test",
+          size: 1,
+          supportsStreaming: false,
+          supportsBufferedStreaming: false,
+          supportsTranslation: false,
+          languages: ["en"],
+          supportsLanguageDetection: false,
+          acceleration: "auto",
+          benchmarkTier: "accelerated",
+          modelUnloadTimeout: "min_15",
+          gpuDevices: [],
+        });
+      }
+      if (url.pathname === "/api/voice/models/prepare") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === "/api/voice/transcribe") {
+        const text = await (voiceTranscript ?? Promise.resolve("dictated reply"));
+        return Response.json({ text });
       }
       return realFetch(input, init);
     });
@@ -889,7 +912,7 @@ function createBundleController() {
       clearHeldMails();
       showMailQueue();
       chooseAudioDestination(null);
-      voiceMocks.transcript = null;
+      voiceTranscript = null;
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
@@ -962,6 +985,9 @@ function createBundleController() {
         },
         disconnect,
         reconnect,
+        setVoiceTranscript: (transcript: Promise<string> | null) => {
+          voiceTranscript = transcript;
+        },
         failNextReplyMovedOn: (mailId: MailId, newBody: string) => {
           movedOnOnce = { mailId, newBody };
         },
@@ -982,7 +1008,7 @@ function createBundleController() {
           clearHeldMails();
           showMailQueue();
           chooseAudioDestination(null);
-          voiceMocks.transcript = null;
+          voiceTranscript = null;
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
           window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
@@ -1702,10 +1728,13 @@ describe("mailbox bundles", () => {
       }),
     ]);
     chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
     let resolveTranscript!: (text: string) => void;
-    voiceMocks.transcript = new Promise<string>((resolve) => {
-      resolveTranscript = resolve;
-    });
+    env.setVoiceTranscript(
+      new Promise<string>((resolve) => {
+        resolveTranscript = resolve;
+      }),
+    );
 
     await using opened = await openBundleScreen(`/mailbox/${m1}`);
     const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
@@ -1996,7 +2025,7 @@ describe("mailbox bundles", () => {
             lastSeen: 1,
             surface: "web",
             reply: { text: "Earlier user reply text", answers: {}, comments: [], files: [] },
-            delivery: { reached: "thread" },
+            delivery: { reached: "thread", at: "2026-12-26T10:02:01.000Z" },
           },
           {
             id: MailMessageId.make("15000000-0000-4000-8000-000000000003"),

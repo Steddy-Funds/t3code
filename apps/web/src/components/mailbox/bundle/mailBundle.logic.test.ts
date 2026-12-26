@@ -510,12 +510,14 @@ describe("mailBundle.logic", () => {
       mailId: r2.summary.id,
     });
 
+    const [firstMessage, ...restMessages] = r2.detail!.messages;
     const r2Moved = {
       ...r2,
       detail: {
         ...r2.detail!,
         messages: [
-          ...r2.detail!.messages,
+          firstMessage,
+          ...restMessages,
           {
             id: MailMessageId.make("99999999-9999-4999-8999-999999999999"),
             seq: 2,
@@ -524,7 +526,7 @@ describe("mailBundle.logic", () => {
             body: "New note",
             files: [],
           },
-        ],
+        ] as const,
       },
     };
     expect(bundleSnapshotDrift(snapshot, [r1, r2Moved])).toEqual({

@@ -4542,10 +4542,11 @@ describe("mailbox bundles", () => {
 
     await opened.screen.getByRole("button", { name: "Send" }).click();
     await vi.waitFor(() => {
-      expect(env.replyCalls()).toHaveLength(2);
+      expect(env.replyCalls()).toHaveLength(1);
     }, DRAFT_SAVE_WAIT);
-    const sent1 = env.replyCalls().find(({ mailId }) => mailId === m1);
-    const sent2 = env.replyCalls().find(({ mailId }) => mailId === m2);
+    const sent = env.replyCalls()[0]!.mails;
+    const sent1 = sent.find(({ mailId }) => mailId === m1);
+    const sent2 = sent.find(({ mailId }) => mailId === m2);
     expect(sent1?.reply.text).toBe("Run on staging");
     expect(sent2?.reply.text).toBe("");
     expect(sent2?.reply.answers).toEqual({ approve: { picked: ["yes"] } });

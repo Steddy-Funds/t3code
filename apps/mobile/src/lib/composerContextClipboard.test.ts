@@ -327,8 +327,39 @@ describe("mobile context clipboard imports", () => {
       expect(quoteRecord.request.carried).toBe(block);
     }
 
-    const disallowed = await importComposerContextClipboard(
+    const disallowedWithLink = await importComposerContextClipboard(
       { text: block, fragment: "", html: "" },
+      0,
+      new AbortController().signal,
+      0,
+      EnvironmentId.make("destination"),
+      new Map(),
+      new Set(),
+      false,
+    );
+    expect(disallowedWithLink?.context.records.some((r) => r.kind === "quote")).toBe(false);
+
+    const plainBlock = signedBlock.render(
+      {
+        statement: {
+          version: 1,
+          signers: ["github:maravance" as Signer],
+          to: {
+            environmentId: EnvironmentId.make("destination"),
+            threadId: ThreadId.make("local-thread"),
+          },
+          id: MessageId.make("msg-plain-sig"),
+          date: "2026-12-26T00:00:00.000Z",
+          kind: "message",
+          files: [],
+        },
+        text: "Plain signed note",
+        armored: "-----BEGIN PGP SIGNATURE-----\n\nZmFrZQ==\n-----END PGP SIGNATURE-----",
+      },
+      "sig",
+    );
+    const disallowed = await importComposerContextClipboard(
+      { text: plainBlock, fragment: "", html: "" },
       0,
       new AbortController().signal,
       0,

@@ -149,10 +149,10 @@ export function QuoteCard(props: {
       : (quote.signer?.person ??
         (quote.author.createdBy === "agent" ? m(msg("Agent")) : m(msg("Unsigned"))));
   const canOpenOriginal = quote.found === "original" && quote.source.threadId.length > 0;
-  const answersInfo = inspectQuoteAnswers(quote);
-  const answerText = answersInfo.preview;
+  const answersInfo = inspectQuoteAnswers(quote.answers);
+  const answerText = answersInfo.primaryAnswer?.text;
   const answerMismatched = answersInfo.hasMismatch;
-  const answerUnsigned = answersInfo.hasUnsigned;
+  const answerUnsigned = answersInfo.hasUncovered || answersInfo.hasUncheckedHash;
   const carriedText = quote.found === "original" ? quote.carriedText : undefined;
   const carriedDiffers = carriedText !== undefined && carriedText !== quote.text;
   const attestedBy = quote.found === "original" ? quote.attestedBy : undefined;

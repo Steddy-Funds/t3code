@@ -47,7 +47,7 @@ import {
   ComposerContextRecordsContext,
   ComposerContextReferenceChip,
 } from "../composerContextPresentation";
-import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readPastedComposerClipboard } from "../composerInlineTokenPaste";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
@@ -1590,7 +1590,12 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
         messageId: MessageId.make("msg-outer"),
         records: [],
       });
-      await writeComposerContextClipboard(built.text, built.fragment);
+      if (!built) throw new Error("expected signed clipboard payload");
+      await writeTextToClipboard(
+        built.plain,
+        undefined,
+        built.fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: built.fragment } : undefined,
+      );
       const latest = writes.at(-1);
       expect(latest?.["text/plain"]).toContain("<sig");
       expect(latest?.["text/html"]).toContain("data-t3-context-fragment=");
@@ -1598,7 +1603,7 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       const fromAll = readPastedComposerClipboard({
         getData: (type) => {
           if (type === COMPOSER_CONTEXT_CLIPBOARD_MIME) {
-            return encodeComposerContextFragment(built.fragment) ?? "";
+            return built.fragment ?? "";
           }
           if (type === "text/html") return latest?.["text/html"] ?? "";
           if (type === "text/plain") return latest?.["text/plain"] ?? "";
@@ -1650,6 +1655,10 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
         records: [threadRecord],
       };
 
+      appAtomRegistry.set(seededIdentityOverridesAtom, new Map([[ENV_ID, { overrides: [] }]]));
+      appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+      using _bridge = stubFullDesktopIdentity({});
+
       await using screen = await render(
         <AppAtomRegistryProvider>
           <MessageIdentityMenu
@@ -1660,17 +1669,17 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
             rawText={unsignedCopyText}
             plainText="See Spec thread"
             copyText={unsignedCopyText}
-            contextClipboardFragment={unsignedFragment}
+            contextClipboardFragment={encodeComposerContextFragment(unsignedFragment)}
             sentAt="2026-12-25T19:32:15.747Z"
             records={[threadRecord]}
-            roster={ROSTER}
-            createdBy="user"
+            isUserMessage
+            hasRoster
           />
         </AppAtomRegistryProvider>,
       );
 
       writes.length = 0;
-      await userEvent.click(screen.getByRole("button", { name: "Message actions" }));
+      await userEvent.click(screen.getByRole("button", { name: "More message actions" }));
       await userEvent.click(page.getByRole("menuitem", { name: "Copy" }));
       await expect.poll(() => writes.length).toBeGreaterThan(0);
       expect(writes.at(-1)?.["text/plain"]).toBe(unsignedCopyText);

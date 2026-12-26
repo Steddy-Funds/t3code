@@ -976,6 +976,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       sendToScreen,
       bringToScreen,
       answeredPolicyAgent,
+      deliveries,
       heldBack,
       policyAnswer,
       isTold,
@@ -1269,6 +1270,32 @@ describe("the user's message in the thread that sent the mail", () => {
           `,
           [],
         );
+      }),
+    ),
+  );
+
+  it.effect("no longer names the link once its thread is back, and waits for its question", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, deliveries, heldBack } = yield* world.start;
+        const id = yield* send();
+        yield* world.moveAway;
+        world.next.movedIs = "out of reach";
+        yield* reply(id, "answer", blue("Not too dark."));
+        assert.deepStrictEqual(yield* heldBack(id), [
+          { reached: "not_yet", waits: linkRefuses(there) },
+        ]);
+
+        yield* world.move("departed", null);
+        const resolve = yield* world.openRequest("user_input");
+        yield* TestClock.adjust("5 minutes");
+        const plainly = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits === undefined;
+        assert.deepStrictEqual(yield* deliveries(id, plainly), [{ reached: "not_yet" }]);
+
+        yield* resolve;
+        yield* TestClock.adjust("5 seconds");
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "thread");
       }),
     ),
   );

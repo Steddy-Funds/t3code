@@ -94,8 +94,20 @@ export const makeThreadReception = Effect.gen(function* () {
     return receptionOf(yield* threads.getThreadShell(threadId));
   });
 
-  const isOver = Effect.fn("threadReception.isOver")(function* ({ reason, thread }: MailWait) {
-    if (reason !== "signed_only") return false;
+  const isOver = Effect.fn("threadReception.isOver")(function* (
+    { reason, thread }: MailWait,
+    sentTo: Iterable<OrchestrationV2ThreadShell["id"]>,
+  ) {
+    if (reason === "link_access") {
+      const received = yield* Effect.forEach(sentTo, receive);
+      return !received.some(
+        (each) =>
+          typeof each !== "string" &&
+          "moved" in each &&
+          each.moved.environmentId === thread.environmentId &&
+          each.moved.threadId === thread.threadId,
+      );
+    }
     if (!(yield* settings.getSettings).signedMessagesOnly) return true;
     const received = yield* receive(thread.threadId);
     return received === "nobody" || (received !== "hold" && "moved" in received);

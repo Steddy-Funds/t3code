@@ -246,7 +246,8 @@ const make = Effect.gen(function* () {
       }
       const next = said.find((each) => each.by === "user" && each.arrival === null);
       if (next?.by !== "user") return "all_arrived" as const;
-      if (next.wait !== null && (yield* reception.isOver(next.wait))) {
+      const sentTo = mail.threadId === null ? [] : [mail.threadId];
+      if (next.wait !== null && (yield* reception.isOver(next.wait, sentTo))) {
         yield* store.recordWait(mailId, null).pipe(store.change("toThread.waitIsOver"));
         continue;
       }

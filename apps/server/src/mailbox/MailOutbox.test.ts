@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -400,11 +401,20 @@ describe("mail over a link", () => {
 });
 
 describe("why the user's answer waits", () => {
+  const forASignature = {
+    reason: "signed_only",
+    thread: {
+      environmentId: EnvironmentId.make("environment-laptop"),
+      threadId: agent.threadId,
+    },
+  } as const;
+
   it.effect("reaches an older mailbox once that is updated", () =>
     onTwoMachines(
       Effect.gen(function* () {
         const { desk, laptop } = yield* linkedMachines;
         laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
         const { outbox, store, until } = yield* laptop.start;
         const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
         yield* untilMailIs(desk.mailbox, "open", id);
@@ -412,15 +422,8 @@ describe("why the user's answer waits", () => {
         yield* TestClock.adjust("10 seconds");
         yield* until(store.said(id).pipe(store.read("test")), (said) => said.length === 2);
 
-        const waits = {
-          reason: "link_access",
-          thread: {
-            environmentId: EnvironmentId.make("environment-attic"),
-            threadId: ThreadId.make("thread-there"),
-          },
-        } as const;
         desk.older.knowsNoWaits = true;
-        yield* store.recordWait(id, waits).pipe(store.change("test.recordWait"));
+        yield* store.recordWait(id, forASignature).pipe(store.change("test.recordWait"));
         yield* Queue.take(desk.older.asked);
         desk.older.knowsNoWaits = false;
         yield* store.mail(id).pipe(store.change("test.somethingElse"));
@@ -428,6 +431,39 @@ describe("why the user's answer waits", () => {
           Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
           Stream.map(({ messages }) => messages.at(-1)),
           Stream.filter((said) => said?.by === "user" && "waits" in said.delivery),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(delivery));
+      }),
+    ),
+  );
+
+  it.effect("goes when it is over while the mailbox is still being told of it", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { outbox, store, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        yield* desk.mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(store.said(id).pipe(store.read("test")), (said) => said.length === 2);
+
+        const isOver = yield* Deferred.make<void>();
+        desk.whileTold.run = Effect.suspend(() => {
+          desk.whileTold.run = Effect.void;
+          return store
+            .recordWait(id, null)
+            .pipe(store.change("test.waitIsOver"), Effect.orDie, Deferred.into(isOver));
+        });
+        yield* store.recordWait(id, forASignature).pipe(store.change("test.recordWait"));
+        yield* Deferred.await(isOver);
+        const delivery = yield* desk.mailbox.changes.pipe(
+          Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+          Stream.map(({ messages }) => messages.at(-1)),
+          Stream.filter((said) => said?.by === "user" && !("waits" in said.delivery)),
           Stream.runHead,
         );
         assert.isTrue(Option.isSome(delivery));

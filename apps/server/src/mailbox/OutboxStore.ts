@@ -258,7 +258,7 @@ export class OutboxStore extends Context.Service<
 
     readonly waits: (mailbox: EnvironmentId) => Rows<NonNullable<MailAnswersRequest["waits"]>>;
     readonly waitsReported: (
-      messageIds: ReadonlyArray<MailMessageId>,
+      reported: NonNullable<MailAnswersRequest["waits"]>,
       now: IsoDateTime,
     ) => Rows<void>;
 
@@ -851,11 +851,13 @@ const make = Effect.gen(function* () {
         ORDER BY said.position
       `.pipe(Effect.flatMap(decodeWaits));
     }),
-    waitsReported: Effect.fn("OutboxStore.waitsReported")(function* (messageIds, now) {
-      yield* sql`
-        UPDATE mailbox_outbox_wait SET reported_at = ${now}
-        WHERE message_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(messageIds)}))
-      `;
+    waitsReported: Effect.fn("OutboxStore.waitsReported")(function* (reported, now) {
+      for (const { messageId, wait } of reported) {
+        yield* sql`
+          UPDATE mailbox_outbox_wait SET reported_at = ${now}
+          WHERE message_id = ${messageId} AND wait_json = ${yield* jsonOf.wait(wait)}
+        `;
+      }
     }),
 
     stuck: Effect.gen(function* () {

@@ -162,7 +162,7 @@ const make = Effect.gen(function* () {
         store.change("toPolicyAgent.recordWait"),
       );
     });
-    if (noted !== undefined && (yield* reception.isOver(noted))) {
+    if (noted !== undefined && (yield* reception.isOver(noted, threadIds))) {
       yield* noteWait(null);
       return "again" as const;
     }

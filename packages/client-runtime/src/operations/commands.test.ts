@@ -72,6 +72,7 @@ import {
   stopThreadSession,
 } from "./commands.ts";
 import { captureSignedAnswers, computeSignedAnswers } from "./signedMessageHelpers.ts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 const layerTestRandom = Layer.merge(
   MessageSigner.unavailableLayer,
@@ -1446,7 +1447,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
             return {
               is: "available" as const,
               fingerprint: "A".repeat(40),
-              signers: ["github:akiva-quickvett" as Signer],
+              signers: ["github:mira-example" as Signer],
             };
           }),
         sign: (statement, text) =>
@@ -1858,6 +1859,74 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         expect(signedCalls).toEqual([]);
         expect(commands).toHaveLength(2);
         expect("signature" in (commands[1] as Record<string, unknown>)).toBe(false);
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it("extracts Answers from serialized swipe and Cite assistant citations in outgoing prompt text (A5)", () => {
+    const citationA = serializeAssistantCitation({
+      version: 1,
+      environmentId: TARGET.environmentId,
+      threadId: v2ThreadId,
+      messageId: MessageId.make("a1"),
+      text: "alpha",
+      start: 0,
+      end: 5,
+      prefix: "",
+      suffix: "",
+    });
+    const citationC = serializeAssistantCitation({
+      version: 1,
+      environmentId: TARGET.environmentId,
+      threadId: v2ThreadId,
+      messageId: MessageId.make("a3"),
+      text: "gamma",
+      start: 0,
+      end: 5,
+      prefix: "",
+      suffix: "",
+    });
+    const messages = [
+      { id: "a1", role: "assistant", text: "alpha reply" },
+      { id: "a2", role: "assistant", text: "beta newer reply" },
+      { id: "a3", role: "assistant", text: "gamma reply" },
+    ];
+    const answers = captureSignedAnswers(messages);
+    expect(answers(undefined, `${citationA}\nyes`)).toEqual([
+      { id: "a1", sha256: canonicalAnswerSha256("alpha reply") },
+    ]);
+    expect(answers(undefined, `${citationA} and ${citationC}`)).toEqual([
+      { id: "a1", sha256: canonicalAnswerSha256("alpha reply") },
+      { id: "a3", sha256: canonicalAnswerSha256("gamma reply") },
+    ]);
+  });
+
+  it.effect(
+    "chooses a strictly later Date when editing a queued message whose prior signed Date is not behind the clock (A4)",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+        const futurePrev = "2099-12-31T23:59:59.000Z";
+        yield* editQueuedRun({
+          commandId: CommandId.make("monotonic-edit"),
+          threadId: v2ThreadId,
+          runId: RunId.make("run-monotonic"),
+          previousDate: futurePrev as never,
+          edit: { messageId: MessageId.make("msg-monotonic"), attachments: [] },
+          text: "edited after clock skew",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner()),
+        );
+        const editCmd = commands.find((c) => c.type === "queued-run.edit");
+        assert.isDefined(editCmd);
+        if (editCmd?.type === "queued-run.edit") {
+          expect(editCmd.signature?.statement.date).toBe("2099-12-31T23:59:59.001Z");
+        }
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });

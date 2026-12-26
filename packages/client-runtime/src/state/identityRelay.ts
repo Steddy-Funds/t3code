@@ -78,9 +78,40 @@ interface ActiveEnvironmentRelayState {
   overridesInitialized: boolean;
 }
 
+const MAX_SYNC_BATCH_SIZE = 500;
+
+function chunkItems<T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<ReadonlyArray<T>> {
+  const chunks: Array<ReadonlyArray<T>> = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+}
+
+function compareIsoTimestamps(left: string, right: string): number {
+  const leftMs = Date.parse(left);
+  const rightMs = Date.parse(right);
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) {
+    if (leftMs !== rightMs) return leftMs < rightMs ? -1 : 1;
+    const leftSubMs = (/(?:\.\d{3})(\d+)/.exec(left)?.[1] ?? "").padEnd(6, "0");
+    const rightSubMs = (/(?:\.\d{3})(\d+)/.exec(right)?.[1] ?? "").padEnd(6, "0");
+    if (leftSubMs !== rightSubMs) return leftSubMs < rightSubMs ? -1 : 1;
+    return 0;
+  }
+  return left.localeCompare(right);
+}
+
+function compareSignedRosterEntries(left: SignedRosterEntry, right: SignedRosterEntry): number {
+  const byTime = compareIsoTimestamps(left.createdAt, right.createdAt);
+  if (byTime !== 0) return byTime;
+  if (left.kind === right.kind) return 0;
+  return left.kind === "key-add" ? -1 : 1;
+}
+
 export interface IdentityRelayOptions {
   readonly isActive: Effect.Effect<boolean>;
   readonly localRosterChanges?: Stream.Stream<unknown>;
+  readonly getLocalRoster?: Effect.Effect<IdentityRosterSnapshot, string>;
   readonly syncLocalRoster?: (
     entries: ReadonlyArray<SignedRosterEntry>,
   ) => Effect.Effect<IdentityRosterSnapshot, string>;
@@ -107,16 +138,41 @@ const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOp
   const knownRosterEntries = new Map<string, SignedRosterEntry>();
   const knownOverrides = new Map<string, OverrideRecord>();
   const syncedLocalRosterKeys = new Set<string>();
-  const envWatchers = new Map<EnvironmentId, Fiber.Fiber<void, never>>();
+  const envWatchers = new Map<
+    EnvironmentId,
+    { readonly entry: unknown; readonly fiber: Fiber.Fiber<void, never> }
+  >();
 
   const localSyncLock = yield* Semaphore.make(1);
+  const loadLocalRoster = localSyncLock.withPermits(1)(
+    Effect.gen(function* () {
+      const readLocal = options.getLocalRoster;
+      if (!readLocal) return;
+      const snapshot = yield* readLocal.pipe(Effect.option);
+      if (Option.isNone(snapshot)) return;
+      const localEntries = extractSignedRosterEntries(snapshot.value.log);
+      yield* stateLock.withPermits(1)(
+        Effect.sync(() => {
+          for (const entry of localEntries) {
+            const key = signedRosterEntryKey(entry);
+            syncedLocalRosterKeys.add(key);
+            if (!knownRosterEntries.has(key)) {
+              knownRosterEntries.set(key, entry);
+            }
+          }
+        }),
+      );
+    }),
+  );
+
   const syncLocalRosterIfNeeded = localSyncLock.withPermits(1)(
     Effect.gen(function* () {
       const syncLocal = options.syncLocalRoster;
       if (!syncLocal) return;
       const missing = Array.from(knownRosterEntries)
         .filter(([key]) => !syncedLocalRosterKeys.has(key))
-        .map(([, entry]) => entry);
+        .map(([, entry]) => entry)
+        .sort(compareSignedRosterEntries);
       if (missing.length === 0) return;
       const snapshot = yield* syncLocal(missing).pipe(Effect.retry({ times: 1 }), Effect.option);
       if (Option.isNone(snapshot)) return;
@@ -125,12 +181,6 @@ const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOp
         syncedLocalRosterKeys.add(signedRosterEntryKey(entry));
     }),
   );
-  if (options.localRosterChanges) {
-    yield* options.localRosterChanges.pipe(
-      Stream.runForEach(() => syncLocalRosterIfNeeded),
-      Effect.forkIn(scope),
-    );
-  }
 
   const dispatchPendingSyncs = Effect.fn("IdentityRelay.dispatchPendingSyncs")(function* () {
     const plan = yield* stateLock.withPermits(1)(
@@ -162,6 +212,9 @@ const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOp
               }
             }
             if (missingRoster.length > 0) {
+              missingRoster.sort((left, right) =>
+                compareSignedRosterEntries(left.entry, right.entry),
+              );
               rosterJobs.push({ environmentId, session: envState.session, items: missingRoster });
             }
           }
@@ -193,49 +246,88 @@ const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOp
     yield* Effect.forEach(
       plan.rosterJobs,
       (job) =>
-        runEnvironmentRpcCommand(job.environmentId, IDENTITY_WS_METHODS.identitySyncRoster, {
-          entries: job.items.map((item) => item.entry),
-        }).pipe(
-          Effect.asVoid,
-          Effect.catch(() =>
-            stateLock.withPermits(1)(
-              Effect.sync(() => {
-                const current = activeEnvs.get(job.environmentId);
-                if (current?.session === job.session) {
-                  for (const item of job.items) {
-                    current.sentRosterKeys.delete(item.key);
+        Effect.gen(function* () {
+          const chunks = chunkItems(job.items, MAX_SYNC_BATCH_SIZE);
+          for (let index = 0; index < chunks.length; index += 1) {
+            const chunk = chunks[index]!;
+            const failed = yield* runEnvironmentRpcCommand(
+              job.environmentId,
+              IDENTITY_WS_METHODS.identitySyncRoster,
+              {
+                entries: chunk.map((item) => item.entry),
+              },
+            ).pipe(
+              Effect.as(false),
+              Effect.orElseSucceed(() => true),
+            );
+            if (failed) {
+              const unsent = chunks.slice(index).flat();
+              yield* stateLock.withPermits(1)(
+                Effect.sync(() => {
+                  const current = activeEnvs.get(job.environmentId);
+                  if (current?.session === job.session) {
+                    for (const item of unsent) {
+                      current.sentRosterKeys.delete(item.key);
+                    }
                   }
-                }
-              }),
-            ),
-          ),
-        ),
+                }),
+              );
+              break;
+            }
+          }
+        }),
       { concurrency: "unbounded", discard: true },
     );
 
     yield* Effect.forEach(
       plan.overrideJobs,
       (job) =>
-        runEnvironmentRpcCommand(job.environmentId, IDENTITY_WS_METHODS.identitySyncOverrides, {
-          overrides: job.items.map((item) => item.record),
-        }).pipe(
-          Effect.asVoid,
-          Effect.catch(() =>
-            stateLock.withPermits(1)(
-              Effect.sync(() => {
-                const current = activeEnvs.get(job.environmentId);
-                if (current?.session === job.session) {
-                  for (const item of job.items) {
-                    current.sentOverrideKeys.delete(item.key);
+        Effect.gen(function* () {
+          const chunks = chunkItems(job.items, MAX_SYNC_BATCH_SIZE);
+          for (let index = 0; index < chunks.length; index += 1) {
+            const chunk = chunks[index]!;
+            const failed = yield* runEnvironmentRpcCommand(
+              job.environmentId,
+              IDENTITY_WS_METHODS.identitySyncOverrides,
+              {
+                overrides: chunk.map((item) => item.record),
+              },
+            ).pipe(
+              Effect.as(false),
+              Effect.orElseSucceed(() => true),
+            );
+            if (failed) {
+              const unsent = chunks.slice(index).flat();
+              yield* stateLock.withPermits(1)(
+                Effect.sync(() => {
+                  const current = activeEnvs.get(job.environmentId);
+                  if (current?.session === job.session) {
+                    for (const item of unsent) {
+                      current.sentOverrideKeys.delete(item.key);
+                    }
                   }
-                }
-              }),
-            ),
-          ),
-        ),
+                }),
+              );
+              break;
+            }
+          }
+        }),
       { concurrency: "unbounded", discard: true },
     );
   });
+
+  if (options.localRosterChanges) {
+    yield* options.localRosterChanges.pipe(
+      Stream.runForEach(() =>
+        Effect.gen(function* () {
+          yield* loadLocalRoster;
+          yield* syncLocalRosterIfNeeded;
+          yield* dispatchPendingSyncs();
+        }),
+      ),
+      Effect.forkIn(scope),
+    );
+  }
 
   const handleRosterSnapshot = Effect.fn("IdentityRelay.handleRosterSnapshot")(function* (
     environmentId: EnvironmentId,
@@ -408,27 +500,28 @@ const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOp
     );
 
   const reconcileEnvironments = Effect.fn("IdentityRelay.reconcileEnvironments")(function* (
-    ids: ReadonlySet<EnvironmentId>,
+    entries: ReadonlyMap<EnvironmentId, unknown>,
   ) {
-    for (const [environmentId, fiber] of envWatchers) {
-      if (!ids.has(environmentId)) {
+    for (const [environmentId, watcher] of envWatchers) {
+      if (!entries.has(environmentId) || entries.get(environmentId) !== watcher.entry) {
         envWatchers.delete(environmentId);
-        yield* Fiber.interrupt(fiber);
+        yield* Fiber.interrupt(watcher.fiber);
       }
     }
-    for (const environmentId of ids) {
+    for (const [environmentId, entry] of entries) {
       if (!envWatchers.has(environmentId)) {
         const fiber = yield* watchEnvironment(environmentId).pipe(Effect.forkIn(scope));
-        envWatchers.set(environmentId, fiber);
+        envWatchers.set(environmentId, { entry, fiber });
       }
     }
   });
 
+  yield* loadLocalRoster;
   const initialEntries = yield* SubscriptionRef.get(registry.entries);
-  yield* reconcileEnvironments(new Set(initialEntries.keys()));
+  yield* reconcileEnvironments(initialEntries);
 
   yield* SubscriptionRef.changes(registry.entries).pipe(
-    Stream.runForEach((entries) => reconcileEnvironments(new Set(entries.keys()))),
+    Stream.runForEach((entries) => reconcileEnvironments(entries)),
     Effect.ignore,
     Effect.forkIn(scope),
   );

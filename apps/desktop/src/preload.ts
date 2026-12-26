@@ -309,6 +309,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.IDENTITY_SET_PROJECT_KEY_CHANNEL, input),
     deleteKey: (fingerprint) =>
       ipcRenderer.invoke(IpcChannels.IDENTITY_DELETE_KEY_CHANNEL, fingerprint),
+    replaceKey: async (fingerprint) => {
+      try {
+        return await ipcRenderer.invoke(IpcChannels.IDENTITY_REPLACE_KEY_CHANNEL, fingerprint);
+      } finally {
+        window.dispatchEvent(new Event("t3:local-roster-changed"));
+      }
+    },
     signMessage: (input) => ipcRenderer.invoke(IpcChannels.IDENTITY_SIGN_MESSAGE_CHANNEL, input),
     signRosterEntry: (input) =>
       ipcRenderer.invoke(IpcChannels.IDENTITY_SIGN_ROSTER_ENTRY_CHANNEL, input),

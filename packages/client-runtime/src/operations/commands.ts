@@ -18,6 +18,7 @@ import {
   type ChatAttachment,
   type ComputeStartAccess,
   type ComputeStartPlace,
+  type IsoDateTime,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -39,7 +40,6 @@ import {
   type RuntimeRequestId,
   type Sha256Hex,
   type SignedAnswerRef,
-  type SignedMessageSubmission,
   type SignedStatement,
   type ThreadGroup,
   ThreadId,
@@ -294,6 +294,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly onDispatch?: () => void;
   readonly manualContinuationOfRunId?: RunId;
   readonly projectId?: ProjectId;
+  readonly previousDate?: IsoDateTime;
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
@@ -404,6 +405,7 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
   readonly text: string;
   readonly projectId?: ProjectId;
+  readonly previousDate?: IsoDateTime;
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
@@ -1065,6 +1067,17 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string): string {
+  const nowMs = DateTime.toEpochMillis(now);
+  if (previousDate !== undefined) {
+    const previousMs = Date.parse(previousDate);
+    if (Number.isFinite(previousMs) && nowMs <= previousMs) {
+      return DateTime.formatIso(DateTime.makeUnsafe(previousMs + 1));
+    }
+  }
+  return DateTime.formatIso(now);
+}
+
 const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
   function* (input: {
     readonly kind: "message" | "edit";
@@ -1079,25 +1092,13 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
     readonly sendUnsigned?: boolean | undefined;
-  }): Effect.fn.Return<
-    SignedMessageSubmission | undefined,
-    MessageSigningFailedError,
-    EnvironmentSupervisor.EnvironmentSupervisor | MessageSigner.MessageSigner
-  > {
+  }) {
     if (input.sendUnsigned === true) {
       return undefined;
     }
     const signer = yield* MessageSigner.MessageSigner;
     if (signer === MessageSigner.unavailable) return undefined;
-    const config = yield* getInitialServerConfig().pipe(
-      Effect.mapError(
-        (cause) =>
-          new MessageSigningFailedError({
-            cause: cause._tag,
-            message: "Could not check whether this environment supports signing.",
-          }),
-      ),
-    );
+    const config = yield* getInitialServerConfig();
     if (config.environment.capabilities.signedMessages !== true) return undefined;
     const keyOptions = input.projectId !== undefined ? { projectId: input.projectId } : undefined;
     const activeKey = yield* signer.resolveKey(keyOptions);
@@ -1108,7 +1109,9 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       return yield* new MessageSigningFailedError({ message: activeKey.message });
     }
     const answers =
-      typeof input.answers === "function" ? input.answers(input.context) : input.answers;
+      typeof input.answers === "function"
+        ? input.answers(input.context, input.text)
+        : input.answers;
     const hashMap = yield* Effect.tryPromise({
       try: async () =>
         buildAttachmentHashesMap({
@@ -1740,7 +1743,8 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
-  const editDate = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
+  const editDate =
+    input.createdAt ?? nextStrictlyLaterIsoDate(yield* DateTime.now, input.previousDate);
   const attachments =
     input.edit === undefined
       ? undefined

@@ -1822,8 +1822,7 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: {
           threadId: threadIdForSend,
-          projectId: activeProject.id,
-          answers,
+          sendUnsigned: true,
           message: {
             messageId: newMessageId(),
             role: "user",

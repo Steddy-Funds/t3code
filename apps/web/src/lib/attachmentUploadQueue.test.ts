@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   runAtomCommand: vi.fn(),
   readEnvironmentScope: vi.fn(),
   readPreparedConnection: vi.fn(),
+  serverConfigAtom: vi.fn(),
   // Verification and minting run as Effects; tests steer them with the settled results above.
   settledEffect: (
     Effect: typeof import("effect/Effect"),
@@ -63,6 +64,10 @@ vi.mock("../connection/catalog", () => ({
 
 vi.mock("../state/assets", () => ({
   assetEnvironment: { createUrl: mocks.createAssetUrl },
+}));
+
+vi.mock("../state/server", () => ({
+  serverEnvironment: { configValueAtom: mocks.serverConfigAtom },
 }));
 
 vi.mock("../state/attachments", async () => {
@@ -192,6 +197,12 @@ const connectionStates = Atom.family((_environmentId: EnvironmentId) =>
   Atom.make(AsyncResult.success({ phase: "connected" })),
 );
 
+const serverConfigs = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make<{
+    readonly environment: { readonly capabilities: { readonly signedMessages?: boolean } };
+  } | null>(null).pipe(Atom.keepAlive),
+);
+
 function setConnected(environmentId: EnvironmentId, connected: boolean) {
   appAtomRegistry.set(
     connectionStates(environmentId),
@@ -199,11 +210,20 @@ function setConnected(environmentId: EnvironmentId, connected: boolean) {
   );
 }
 
+function setSignedMessages(environmentId: EnvironmentId, enabled: boolean) {
+  appAtomRegistry.set(serverConfigs(environmentId), {
+    environment: { capabilities: { signedMessages: enabled } },
+  });
+}
+
 describe("attachmentUploadQueue", () => {
   beforeEach(() => {
     mocks.connectionStateAtom.mockImplementation(connectionStates);
+    mocks.serverConfigAtom.mockImplementation(serverConfigs);
     setConnected(firstEnvironment, true);
     setConnected(secondEnvironment, true);
+    setSignedMessages(firstEnvironment, false);
+    setSignedMessages(secondEnvironment, false);
     TestXmlHttpRequest.requests = [];
     mocks.createAssetUrl.mockReset();
     mocks.createAssetUrl.mockImplementation((target: unknown) => target);
@@ -253,6 +273,53 @@ describe("attachmentUploadQueue", () => {
     expect(hashes).toEqual({ upload: sha256Hex(new Uint8Array([1, 2, 3])) });
   });
 
+  it("refuses restored draft signing when server returns tampered bytes or digest is missing (A5)", async () => {
+    const file = makeFile("tampered");
+    const originalHash = sha256Hex(new Uint8Array([1, 2, 3]));
+    const upload = {
+      type: "file" as const,
+      id: "uploaded",
+      name: file.name,
+      mimeType: file.mimeType,
+      sizeBytes: 3,
+    };
+    mocks.executeAtomQuery.mockResolvedValue({
+      _tag: "Success",
+      value: { relativeUrl: "/assets/test" },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([9, 9, 9]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [{ ...file, file: null }], firstEnvironment),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [], firstEnvironment, {
+        uploaded: originalHash,
+      }),
+    ).toEqual({});
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({ uploaded: originalHash });
+  });
+
   it.each(["queued edit", "restored draft"])(
     "hashes the visible attachment after restart: %s",
     async (kind) => {
@@ -264,12 +331,13 @@ describe("attachmentUploadQueue", () => {
         mimeType: file.mimeType,
         sizeBytes: 3,
       };
-      const sources = kind === "queued edit" ? [] : [{ ...file, file: null }];
+      const bytes = new Uint8Array([3, 2, 1]);
+      const sources =
+        kind === "queued edit" ? [] : [{ ...file, file: null, uploadedSha256: sha256Hex(bytes) }];
       mocks.executeAtomQuery.mockResolvedValue({
         _tag: "Success",
         value: { relativeUrl: "/assets/test" },
       });
-      const bytes = new Uint8Array([3, 2, 1]);
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => new Response(bytes)),
@@ -401,6 +469,186 @@ describe("attachmentUploadQueue", () => {
           id: file.id,
           uploadedAttachmentId: "pending-environment-1-background.pdf",
           uploadEnvironmentId: firstEnvironment,
+        },
+      ]);
+      expect(
+        useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+      ).toBeUndefined();
+    } finally {
+      useComposerDraftStore.getState().clearComposerContent(draftId);
+    }
+  });
+
+  it("skips hashing without the desktop identity bridge or on servers without signedMessages, and stamps asynchronously without overriding removed or replaced uploads when both are present", async () => {
+    const draftId = DraftId.make("draft-gated-upload-hash");
+    const store = useComposerDraftStore.getState();
+
+    try {
+      setSignedMessages(firstEnvironment, true);
+      const noBridgeFile = makeFile("no-bridge");
+      const noBridgeSpy = vi.spyOn(noBridgeFile.file!, "arrayBuffer");
+      store.addFiles(draftId, [noBridgeFile]);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: noBridgeFile,
+        draftTarget: draftId,
+      });
+      await Promise.resolve();
+      const noBridgeSettled = awaitAttachmentUploads([noBridgeFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await noBridgeSettled;
+      expect(readAttachmentUpload(noBridgeFile.id)).toMatchObject({ status: "ready" });
+      expect(noBridgeSpy).not.toHaveBeenCalled();
+      expect(
+        useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+      ).toBeUndefined();
+      store.clearComposerContent(draftId);
+
+      vi.stubGlobal("window", { desktopBridge: { identity: {} } });
+      setSignedMessages(firstEnvironment, false);
+      const legacyFile = makeFile("legacy-server");
+      const legacySpy = vi.spyOn(legacyFile.file!, "arrayBuffer");
+      store.addFiles(draftId, [legacyFile]);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: legacyFile,
+        draftTarget: draftId,
+      });
+      await Promise.resolve();
+      const legacySettled = awaitAttachmentUploads([legacyFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await legacySettled;
+      expect(readAttachmentUpload(legacyFile.id)).toMatchObject({ status: "ready" });
+      expect(legacySpy).not.toHaveBeenCalled();
+      expect(
+        useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+      ).toBeUndefined();
+      store.clearComposerContent(draftId);
+
+      setSignedMessages(firstEnvironment, true);
+      const signedFile = makeFile("signed-server");
+      const bytes = new Uint8Array([1, 2, 3]);
+      let resolveHashRead!: (value: ArrayBuffer) => void;
+      const hashReadPromise = new Promise<ArrayBuffer>((resolve) => {
+        resolveHashRead = resolve;
+      });
+      vi.spyOn(signedFile.file!, "arrayBuffer").mockReturnValue(hashReadPromise);
+      store.addFiles(draftId, [signedFile]);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: signedFile,
+        draftTarget: draftId,
+      });
+      await Promise.resolve();
+      const signedSettled = awaitAttachmentUploads([signedFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await signedSettled;
+      expect(readAttachmentUpload(signedFile.id)).toMatchObject({ status: "ready" });
+      expect(
+        useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+      ).toBeUndefined();
+
+      resolveHashRead(bytes.buffer.slice(0));
+      await vi.waitFor(() =>
+        expect(
+          useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+        ).toBe(sha256Hex(bytes)),
+      );
+      store.clearComposerContent(draftId);
+
+      const removedFile = makeFile("removed-while-hashing");
+      let resolveRemovedRead!: (value: ArrayBuffer) => void;
+      vi.spyOn(removedFile.file!, "arrayBuffer").mockReturnValue(
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveRemovedRead = resolve;
+        }),
+      );
+      store.addFiles(draftId, [removedFile]);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: removedFile,
+        draftTarget: draftId,
+      });
+      await Promise.resolve();
+      const removedSettled = awaitAttachmentUploads([removedFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await removedSettled;
+
+      releaseDraftAttachments([removedFile]);
+      store.removeFile(draftId, removedFile.id);
+      resolveRemovedRead(bytes.buffer.slice(0));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(readAttachmentUpload(removedFile.id)).toBeUndefined();
+      expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.files ?? []).toEqual([]);
+
+      const replacedFile = makeFile("replaced-while-hashing");
+      let resolveFirstRead!: (value: ArrayBuffer) => void;
+      const replaceSpy = vi.spyOn(replacedFile.file!, "arrayBuffer");
+      replaceSpy.mockReturnValueOnce(
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveFirstRead = resolve;
+        }),
+      );
+      const secondBytes = new Uint8Array([4, 5, 6]);
+      replaceSpy.mockResolvedValueOnce(secondBytes.buffer.slice(0));
+      let uploadCount = 0;
+      mocks.runAtomCommand.mockImplementation(async (_registry, command) => {
+        if (command !== mocks.createUploadUrl) return { _tag: "Success", value: undefined };
+        const attachmentId = `pending-replaced-${++uploadCount}`;
+        return {
+          _tag: "Success",
+          value: {
+            attachmentId,
+            relativeUrl: `/api/attachments/upload/${attachmentId}`,
+            expiresAt: 1,
+          },
+        };
+      });
+      const beforeFirstXhr = TestXmlHttpRequest.requests.length;
+      store.addFiles(draftId, [replacedFile]);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: replacedFile,
+        draftTarget: draftId,
+      });
+      await vi.waitFor(() => expect(TestXmlHttpRequest.requests).toHaveLength(beforeFirstXhr + 1));
+      const firstUploadSettled = awaitAttachmentUploads([replacedFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await firstUploadSettled;
+
+      const beforeSecondXhr = TestXmlHttpRequest.requests.length;
+      releaseAttachmentUpload(replacedFile.id);
+      startAttachmentUpload({
+        environmentId: firstEnvironment,
+        image: replacedFile,
+        draftTarget: draftId,
+        force: true,
+      });
+      await vi.waitFor(() => expect(TestXmlHttpRequest.requests).toHaveLength(beforeSecondXhr + 1));
+      const secondUploadSettled = awaitAttachmentUploads([replacedFile.id]);
+      TestXmlHttpRequest.requests.at(-1)!.complete();
+      await secondUploadSettled;
+      expect(readAttachmentUpload(replacedFile.id)).toEqual({
+        status: "ready",
+        environmentId: firstEnvironment,
+        attachmentId: "pending-replaced-2",
+      });
+      expect(replaceSpy).toHaveBeenCalledTimes(2);
+
+      await vi.waitFor(() =>
+        expect(
+          useComposerDraftStore.getState().getComposerDraft(draftId)?.files[0]?.uploadedSha256,
+        ).toBe(sha256Hex(secondBytes)),
+      );
+      resolveFirstRead(bytes.buffer.slice(0));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.files).toMatchObject([
+        {
+          id: replacedFile.id,
+          uploadedAttachmentId: "pending-replaced-2",
+          uploadedSha256: sha256Hex(secondBytes),
         },
       ]);
     } finally {

@@ -13,6 +13,7 @@ import {
   identityDeleteKey,
   identityGetKeysState,
   identityGetLocalRoster,
+  identityReplaceKey,
   identitySetDefaultKey,
   identitySetProjectKey,
   identitySignMessage,
@@ -201,6 +202,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(identitySetDefaultKey);
   yield* ipc.handle(identitySetProjectKey);
   yield* ipc.handle(identityDeleteKey);
+  yield* ipc.handle(identityReplaceKey);
   yield* ipc.handle(identitySignMessage);
   yield* ipc.handle(identitySignRosterEntry);
   yield* ipc.handle(identityCheckMessage);

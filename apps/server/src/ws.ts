@@ -3928,6 +3928,9 @@ const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : { context: input.initialMessage.context }),
+                                ...(input.initialMessage.mailAndSettle === true
+                                  ? { mailAndSettle: true }
+                                  : {}),
                               },
                             }),
                         createdBy: "user",

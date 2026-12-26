@@ -120,7 +120,10 @@ import {
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { buildAutonomyInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildAutonomyInstructions,
+  buildMailAndSettleInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -2526,6 +2529,12 @@ export const layer: Layer.Layer<
                 projection.thread.lineage.relationshipToParent === "subagent" ||
                 projection.thread.delegatedFrom !== undefined,
             });
+      const mailAndSettleInstructions =
+        goalCommand ||
+        nativeSlash ||
+        (run.mailAndSettle !== true && projection.thread.mailAndSettle?.state !== "armed")
+          ? ""
+          : buildMailAndSettleInstructions();
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -3830,7 +3839,14 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           const autonomyContext = compact ? "" : autonomyInstructions;
-          const context = [autonomyContext, delivery.context, sideChatContext, turnContext]
+          const mailAndSettleContext = compact ? "" : mailAndSettleInstructions;
+          const context = [
+            autonomyContext,
+            mailAndSettleContext,
+            delivery.context,
+            sideChatContext,
+            turnContext,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -4063,7 +4079,7 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession =
-        carriesPendingContext || autonomyInstructions !== ""
+        carriesPendingContext || autonomyInstructions !== "" || mailAndSettleInstructions !== ""
           ? makeDeliverySession(session, startWithHandoffs)
           : session;
       return runExecution.startRootRun({

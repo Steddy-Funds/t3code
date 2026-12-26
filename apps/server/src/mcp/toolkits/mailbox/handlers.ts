@@ -1,11 +1,13 @@
 import {
   AuthSessionId,
+  CommandId,
   MailDraft,
   type MailId,
   MailSaidDraft,
   type MailThreadRef,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -21,6 +23,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   type Caller,
+  dispatchFailure,
   loadCaller,
   readCaller,
   threadNotFound,
@@ -38,10 +41,16 @@ import {
 
 const ANSWER_COMES_HERE =
   "Go on, or end your turn: don't wait or poll. The user's answer comes into this thread as their message.";
+const ANSWER_COMES_HERE_AND_SETTLES =
+  "End your turn when finished: this thread will settle automatically once your turn and any background work complete. If the user replies to the mail, this thread reopens automatically.";
 const ANSWER_STAYS_THERE = "Read the user's answer with `t3_mail` read.";
 
-const whereTheAnswerGoes = ({ origin }: MailOutbox.MailCaller) =>
-  origin === "internal" ? ANSWER_COMES_HERE : ANSWER_STAYS_THERE;
+const whereTheAnswerGoes = ({ origin }: MailOutbox.MailCaller, settles = false) =>
+  origin === "internal"
+    ? settles
+      ? ANSWER_COMES_HERE_AND_SETTLES
+      : ANSWER_COMES_HERE
+    : ANSWER_STAYS_THERE;
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -216,7 +225,11 @@ const make = Effect.gen(function* () {
     return given({ questions, combined, actions, files: files && attached });
   });
 
-  const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
+  const draftOf = Effect.fnUntraced(function* (
+    caller: Caller,
+    input: MailSendParameters,
+    settleThread: boolean,
+  ) {
     const { title, body, kind, risk, amount, deliverAt, about, userAskedIn, clientRequestId } =
       input;
     const { refs, askedIn, parts } = yield* Effect.all({
@@ -229,7 +242,14 @@ const make = Effect.gen(function* () {
       body,
       kind,
       questions: [],
-      ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
+      ...given({
+        risk,
+        amount,
+        deliverAt,
+        settleThread: settleThread ? true : undefined,
+        about: about && refs,
+        userAskedIn: askedIn,
+      }),
       ...parts,
     }).pipe(Effect.mapError(refusal));
   });
@@ -252,10 +272,31 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const caller = yield* mailCaller();
           const from = yield* loadCaller();
+          if (
+            input.settleThread === true &&
+            (caller.origin !== "internal" ||
+              from.caller === undefined ||
+              from.scope.client?.linked === true ||
+              from.scope.client?.access === "read-only")
+          ) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "`settleThread` is only available when called from inside the T3 thread sending the mail.",
+            });
+          }
           const { clientRequestId } = input;
+          const callerMailAndSettle = from.caller?.mailAndSettle;
+          const willSelfSettle =
+            caller.origin === "internal" &&
+            from.caller !== undefined &&
+            (input.settleThread === true ||
+              (input.settleThread !== false &&
+                (callerMailAndSettle?.state === "armed" ||
+                  callerMailAndSettle?.state === "pending_settle")));
           const sent = yield* sending(
             from,
-            draftOf(from, input).pipe(
+            draftOf(from, input, willSelfSettle).pipe(
               Effect.flatMap((draft) =>
                 outbox
                   .send({ caller, draft, ...given({ clientRequestId }) })
@@ -265,7 +306,28 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-          return { mail: summary(sent), next: whereTheAnswerGoes(caller) };
+          if (willSelfSettle && from.caller !== undefined) {
+            const runId = from.caller.activeRunId ?? from.caller.latestRunId ?? undefined;
+            const requestedAt = DateTime.formatIso(yield* DateTime.now);
+            yield* from.threads
+              .dispatch({
+                type: "thread.metadata.update",
+                commandId: CommandId.make(
+                  `server:mail-self-settle:pending:${caller.threadId}:${sent.id}`,
+                ),
+                threadId: caller.threadId,
+                mailAndSettle: {
+                  state: "pending_settle",
+                  ...(runId === undefined ? {} : { runId }),
+                  mailId: sent.id,
+                  mailboxEnvironmentId: sent.mailbox,
+                  mailTitle: sent.title,
+                  requestedAt,
+                },
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+          }
+          return { mail: summary(sent), next: whereTheAnswerGoes(caller, willSelfSettle) };
         }),
       { linkedCallers: "allowed" },
     ),

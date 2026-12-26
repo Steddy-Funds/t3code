@@ -118,6 +118,10 @@ const MailSendParameters = Schema.Struct({
   deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
     description: "ISO time with offset. Send now with this, as this machine may sleep then.",
   }),
+  settleThread: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Settle the sending thread automatically once your turn and any background work finish. Replies to the mail reopen the thread.",
+  }),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
 

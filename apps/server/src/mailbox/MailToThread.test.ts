@@ -422,6 +422,86 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("reopens a self-settled thread and clears mailAndSettle on reply", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* world.orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:test:self-settled-pending"),
+          threadId,
+          mailAndSettle: {
+            state: "pending_settle",
+            mailId: id,
+            mailboxEnvironmentId: EnvironmentId.make("environment-laptop"),
+            mailTitle: inADraft.title,
+            requestedAt: "2026-12-26T10:00:00.000Z",
+          },
+        });
+        yield* world.command("thread.settle");
+        const settledShell = (yield* world.orchestrator.getThreadShell(threadId))!;
+        assert.strictEqual(settledShell.settledOverride, "settled");
+        assert.strictEqual(settledShell.mailAndSettle?.state, "settled");
+
+        yield* reply(id, "answer", blue("Reopen please."));
+        yield* arrived(id);
+
+        const reopened = (yield* world.orchestrator.getThreadShell(threadId))!;
+        assert.isNull(reopened.settledOverride);
+        assert.isNull(reopened.settledAt);
+        assert.isNull(reopened.mailAndSettle);
+        assert.strictEqual((yield* world.inThread)[0]?.went, "turn_start");
+      }),
+    ),
+  );
+
+  it.effect("keeps a self-settled thread settled when the mail is marked done", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { outbox, mailbox, until } = yield* world.start;
+        const { id } = yield* outbox.send({
+          caller: agent,
+          draft: {
+            title: "Door painted",
+            body: "Finished the coat.",
+            kind: "update",
+            questions: [],
+            userAskedIn: { environmentId: EnvironmentId.make("environment-laptop"), threadId },
+            settleThread: true,
+          },
+        });
+        yield* until(
+          outbox.read({ caller: agent, mailId: id }),
+          ({ status }) => status.state === "open",
+        );
+        yield* untilMailIs(mailbox, "open", id);
+        yield* world.orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:test:self-settled-done-pending"),
+          threadId,
+          mailAndSettle: {
+            state: "pending_settle",
+            mailId: id,
+            mailboxEnvironmentId: EnvironmentId.make("environment-laptop"),
+            mailTitle: "Door painted",
+            requestedAt: "2026-12-26T10:00:00.000Z",
+          },
+        });
+        yield* world.command("thread.settle");
+
+        yield* mailbox.done({ mails: [{ mailId: id, lastSeen: 1 }], surface: "web" });
+        yield* TestClock.adjust("5 seconds");
+
+        const stillSettled = (yield* world.orchestrator.getThreadShell(threadId))!;
+        assert.strictEqual(stillSettled.settledOverride, "settled");
+        assert.isNotNull(stillSettled.settledAt);
+        assert.strictEqual(stillSettled.mailAndSettle?.state, "settled");
+        assert.deepStrictEqual(yield* world.inThread, []);
+      }),
+    ),
+  );
+
   it.effect("brings an archived thread back", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

@@ -1,15 +1,19 @@
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import type { OrchestrationV2MailAndSettle } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
+import { AlarmClockIcon, CheckCircle2Icon, MailCheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
   readonly label: string;
+  readonly secondaryAction?: ReactNode;
   readonly actionLabel: string;
   readonly actionDisabled?: boolean;
   readonly onAction: () => void;
@@ -23,6 +27,12 @@ export function ThreadStatusLine(props: {
     >
       {props.icon}
       <span className="min-w-0 truncate">{props.label}</span>
+      {props.secondaryAction ? (
+        <>
+          <span aria-hidden="true">·</span>
+          {props.secondaryAction}
+        </>
+      ) : null}
       <span aria-hidden="true">·</span>
       <InlineButton disabled={props.actionDisabled} onClick={props.onAction}>
         {props.actionLabel}
@@ -66,6 +76,7 @@ export function SnoozedThreadStatusLine(props: {
 
 export function SettledThreadStatusLine(props: {
   readonly settledAt: string | null;
+  readonly mailAndSettle?: OrchestrationV2MailAndSettle | null;
   readonly isUnsettling: boolean;
   readonly actionDisabled: boolean;
   readonly onAction: () => void;
@@ -74,14 +85,49 @@ export function SettledThreadStatusLine(props: {
   const messages = useMessages();
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
+  const settledMail = props.mailAndSettle?.state === "settled" ? props.mailAndSettle : null;
+  const settledTimestamp = props.settledAt ?? settledMail?.settledAt ?? null;
+  const relativeTime = settledTimestamp
+    ? formatRelativeTimeLabel(settledTimestamp, nowMs, messages)
+    : null;
+  const openMailLink =
+    settledMail === null ? null : settledMail.mailTitle ? (
+      <SharedTooltipTrigger
+        render={
+          <Link
+            to="/mailbox/$mailId"
+            params={{ mailId: settledMail.mailId }}
+            data-chat-settled-mail-link="true"
+            className="shrink-0 whitespace-nowrap font-medium text-foreground/80 transition-colors hover:text-foreground"
+          />
+        }
+        label={settledMail.mailTitle}
+      >
+        {gt`Open mail`}
+      </SharedTooltipTrigger>
+    ) : (
+      <Link
+        to="/mailbox/$mailId"
+        params={{ mailId: settledMail.mailId }}
+        data-chat-settled-mail-link="true"
+        className="shrink-0 whitespace-nowrap font-medium text-foreground/80 transition-colors hover:text-foreground"
+      >
+        {gt`Open mail`}
+      </Link>
+    );
   return (
     <ThreadStatusLine
-      icon={<CheckCircle2Icon />}
+      icon={settledMail !== null ? <MailCheckIcon /> : <CheckCircle2Icon />}
       label={
-        props.settledAt
-          ? gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, nowMs, messages) }}`
-          : gt({ context: "thread status" })`Settled`
+        settledMail !== null
+          ? relativeTime
+            ? gt`Mailed & settled ${{ time: relativeTime }}`
+            : gt`Mailed & settled`
+          : relativeTime
+            ? gt`Settled ${{ time: relativeTime }}`
+            : gt({ context: "thread status" })`Settled`
       }
+      secondaryAction={openMailLink}
       clockMinute={nowMinute}
       actionLabel={props.isUnsettling ? gt`Un-settling...` : gt`Un-settle`}
       actionDisabled={props.actionDisabled}

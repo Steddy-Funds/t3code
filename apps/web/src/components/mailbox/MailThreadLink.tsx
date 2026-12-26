@@ -13,7 +13,14 @@ export function useMailThread({ environmentId, threadId, title }: MailThreadRef)
   const ref = scopeThreadRef(environmentId, threadId);
   const shell = useThreadShell(ref);
   const isInThisApp = useEnvironment(environmentId) !== null;
-  return { ref, title: shell?.title ?? title ?? gt`Thread`, isInThisApp };
+  return {
+    ref,
+    title: shell?.title ?? title ?? gt`Thread`,
+    isInThisApp,
+    hasShell: shell !== null,
+    settled: shell?.settledOverride === "settled",
+    mailAndSettle: shell?.mailAndSettle ?? null,
+  };
 }
 
 export function MailThreadLink({

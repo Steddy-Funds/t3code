@@ -75,6 +75,8 @@ import {
   CpuIcon,
   ImagesIcon,
   InboxIcon,
+  MailCheckIcon,
+  MailIcon,
   ScrollTextIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -97,6 +99,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { toggleMailAndSettle, useMailAndSettleArmed } from "./chat/mailAndSettleArms";
 import { useCapableMachines } from "./nodeResources/capableMachines";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -651,6 +654,12 @@ function OpenCommandPaletteDialog(props: {
             : null;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
+  const activeMailAndSettleThreadKey = activeThread
+    ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
+    : paletteRouteTarget?.kind === "draft" && activeDraftThread?.threadId
+      ? scopedThreadKey(scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId))
+      : null;
+  const activeMailAndSettleArmed = useMailAndSettleArmed(activeMailAndSettleThreadKey);
   const activeCopyProject = activeCopyThreadOrDraft
     ? projects.find(
         (project) =>
@@ -2292,6 +2301,32 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/mailbox" });
     },
   });
+
+  if (activeMailAndSettleThreadKey !== null) {
+    const targetThreadKey = activeMailAndSettleThreadKey;
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-mail-and-settle",
+      searchTerms: [
+        "mail",
+        "settle",
+        "mail and settle",
+        "self-settle",
+        "mailbox",
+        "fire and forget",
+        "background",
+      ],
+      title: activeMailAndSettleArmed ? gt`Disarm Mail & settle` : gt`Arm Mail & settle`,
+      icon: activeMailAndSettleArmed ? (
+        <MailCheckIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <MailIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () => {
+        toggleMailAndSettle(targetThreadKey);
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

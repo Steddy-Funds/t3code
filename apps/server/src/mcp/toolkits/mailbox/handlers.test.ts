@@ -9,7 +9,9 @@ import {
   MailId,
   MailMessageId,
   MailNotFoundError,
+  type OrchestrationV2MailAndSettle,
   ProviderInstanceId,
+  RunId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -59,6 +61,8 @@ const harness = Effect.fnUntraced(function* (options?: {
   readonly client?: Client;
   readonly title?: () => string;
   readonly deleted?: boolean;
+  readonly mailAndSettle?: () => OrchestrationV2MailAndSettle | null;
+  readonly activeRunId?: RunId | null;
   readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
@@ -75,6 +79,9 @@ const harness = Effect.fnUntraced(function* (options?: {
   const sent: Array<Parameters<MailOutbox.MailOutbox["Service"]["send"]>[0]> = [];
   const replied: Array<Parameters<MailOutbox.MailOutbox["Service"]["reply"]>[0]> = [];
   const asked: Array<MailOutbox.MailCaller> = [];
+  const dispatched: Array<
+    Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0]
+  > = [];
   const dependencies = yield* Layer.mergeAll(
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -108,9 +115,18 @@ const harness = Effect.fnUntraced(function* (options?: {
                     ...liveThreadShell(id, { runtimeMode: options?.runtimeMode ?? "full-access" }),
                     title: options?.title?.() ?? `Title of ${id}`,
                     worktreePath: checkout,
+                    ...(options?.activeRunId === undefined
+                      ? {}
+                      : { activeRunId: options.activeRunId }),
+                    mailAndSettle: id === threadId ? (options?.mailAndSettle?.() ?? null) : null,
                   }
                 : null,
             ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { storedEvents: [] } as never;
+            }),
         }),
       ),
     ),
@@ -152,7 +168,7 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.provide(dependencies),
     );
   const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
-  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, call };
+  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, dispatched, call };
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
@@ -526,5 +542,110 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });
       }
     }),
+  );
+
+  it.effect("settleThread marks the sender thread pending_settle and preserves retry parity", () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:self-settle-1");
+      const { sent, dispatched, call } = yield* harness({ activeRunId: runId });
+      const result = yield* call("t3_mail_send", {
+        ...decision,
+        settleThread: true,
+        clientRequestId: "self-settle-1",
+      });
+      expect(result).toMatchObject({
+        mail: { mailId },
+        next: expect.stringContaining("settle automatically"),
+      });
+      expect(sent[0]).toMatchObject({
+        clientRequestId: "self-settle-1",
+        draft: { settleThread: true },
+      });
+      expect(dispatched).toEqual([
+        expect.objectContaining({
+          type: "thread.metadata.update",
+          threadId,
+          mailAndSettle: expect.objectContaining({
+            state: "pending_settle",
+            runId,
+            mailId,
+            mailboxEnvironmentId: environmentId,
+            mailTitle: sentMail.title,
+          }),
+        }),
+      ]);
+    }),
+  );
+
+  it.effect(
+    "an armed thread transitions to pending_settle without settleThread, stays idempotent on retry, and honors settleThread: false",
+    () =>
+      Effect.gen(function* () {
+        let state: OrchestrationV2MailAndSettle | null = {
+          state: "armed",
+          armedAt: "2026-12-26T09:59:00.000Z",
+        };
+        const { sent, dispatched, call } = yield* harness({
+          mailAndSettle: () => state,
+        });
+        const first = yield* call("t3_mail_send", {
+          ...decision,
+          clientRequestId: "armed-1",
+        });
+        expect(first).toMatchObject({
+          mail: { mailId },
+          next: expect.stringContaining("settle automatically"),
+        });
+        expect(sent[0]?.draft.settleThread).toBe(true);
+        expect(dispatched).toHaveLength(1);
+
+        state = {
+          state: "pending_settle",
+          mailId,
+          mailboxEnvironmentId: environmentId,
+          mailTitle: sentMail.title,
+          requestedAt: "2026-12-26T10:00:00.000Z",
+        };
+        yield* call("t3_mail_send", {
+          ...decision,
+          clientRequestId: "armed-1",
+        });
+        expect(sent[1]).toEqual(sent[0]);
+
+        state = {
+          state: "armed",
+          armedAt: "2026-12-26T09:59:00.000Z",
+        };
+        const optOut = yield* call("t3_mail_send", {
+          ...decision,
+          settleThread: false,
+          clientRequestId: "opt-out-1",
+        });
+        expect(optOut).toMatchObject({
+          mail: { mailId },
+          next: expect.not.stringContaining("settle automatically"),
+        });
+        expect(sent[2]?.draft.settleThread).toBeUndefined();
+        expect(dispatched).toHaveLength(2);
+      }),
+  );
+
+  it.effect(
+    "refuses settleThread from external, linked, and read-only callers without sending mail",
+    () =>
+      Effect.gen(function* () {
+        for (const client of [
+          outsideClient,
+          { ...outsideClient, linked: true },
+          { ...outsideClient, access: "read-only" as const },
+        ]) {
+          const { sent, dispatched, call } = yield* harness({ client });
+          expect(yield* call("t3_mail_send", { ...decision, settleThread: true })).toMatchObject({
+            code: "capability_denied",
+          });
+          expect(sent).toEqual([]);
+          expect(dispatched).toEqual([]);
+        }
+      }),
   );
 });

@@ -4065,6 +4065,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      const queuedIsContinuation =
+        queuedMessage.notification !== undefined ||
+        queuedMessage.delegatedCompletion !== undefined ||
+        queuedRun.restartContinuationOfRunId !== undefined ||
+        queuedRun.usageLimitContinuationOfRunId !== undefined ||
+        queuedMessage.idleCompaction !== undefined;
+      const queuedMailAndSettle =
+        queuedRun.mailAndSettle === true
+          ? ({
+              state: "armed" as const,
+              runId: queuedRun.id,
+              armedAt: DateTime.formatIso(now),
+            } as const)
+          : !queuedIsContinuation && projection.thread.mailAndSettle != null
+            ? null
+            : undefined;
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -4081,11 +4097,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ...projection.thread,
                     providerInstanceId: queuedRun.providerInstanceId,
                     modelSelection: queuedRun.modelSelection,
+                    ...(queuedMailAndSettle === undefined
+                      ? {}
+                      : { mailAndSettle: queuedMailAndSettle }),
                     updatedAt: now,
                   },
                 },
               ]
-            : []),
+            : queuedMailAndSettle === undefined
+              ? []
+              : [
+                  {
+                    type: "thread.metadata-updated" as const,
+                    threadId,
+                    providerInstanceId: queuedRun.providerInstanceId,
+                    occurredAt: now,
+                    payload: {
+                      ...projection.thread,
+                      mailAndSettle: queuedMailAndSettle,
+                      updatedAt: now,
+                    },
+                  },
+                ]),
           ...(handoff === null || transferId === null || fromProviderInstanceId === undefined
             ? []
             : [
@@ -6629,11 +6662,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const wasPinned = thread.pinnedAt != null;
           const alreadySettled =
             thread.settledOverride === "settled" && thread.settledAt !== null && !wasPinned;
+          const nextSettledAt = alreadySettled ? thread.settledAt : (command.settledAt ?? now);
+          const nextMailAndSettle =
+            thread.mailAndSettle?.state === "pending_settle"
+              ? {
+                  state: "settled" as const,
+                  mailId: thread.mailAndSettle.mailId,
+                  mailboxEnvironmentId: thread.mailAndSettle.mailboxEnvironmentId,
+                  ...(thread.mailAndSettle.mailTitle === undefined
+                    ? {}
+                    : { mailTitle: thread.mailAndSettle.mailTitle }),
+                  settledAt: DateTime.formatIso(nextSettledAt ?? now),
+                }
+              : thread.mailAndSettle?.state === "settled"
+                ? thread.mailAndSettle
+                : null;
           return {
             ...thread,
             settledOverride: "settled",
-            settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
+            settledAt: nextSettledAt,
             loadPause: null,
+            mailAndSettle: nextMailAndSettle,
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
@@ -6661,6 +6710,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "active",
             settledAt: null,
+            mailAndSettle: null,
             unsettledAt: alreadyPinnedActive
               ? (thread.unsettledAt ?? null)
               : restoredUnsettledAt === undefined
@@ -6719,7 +6769,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             settledOverride:
               thread.settledOverride === "settled" ? "active" : thread.settledOverride,
             settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
-            ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
+            ...(thread.settledOverride === "settled"
+              ? { unsettledAt: now, mailAndSettle: null }
+              : {}),
             snoozedUntil: null,
             snoozedAt: null,
             lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
@@ -6869,6 +6921,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
+            ...(command.mailAndSettle === undefined
+              ? {}
+              : { mailAndSettle: command.mailAndSettle }),
             updatedAt: now,
           };
         }
@@ -9541,12 +9596,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             mapDispatchError(command),
           );
 
+    const isMailAndSettleContinuation =
+      command.notification !== undefined ||
+      command.delegatedCompletion !== undefined ||
+      command.restartContinuationOfRunId !== undefined ||
+      command.usageLimitContinuationOfRunId !== undefined ||
+      command.loadPauseContinuationOfRunId !== undefined ||
+      command.idleCompaction !== undefined;
+
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
         settledOverride: null,
         settledAt: null,
+        ...(!isMailAndSettleContinuation && command.mailAndSettle !== true
+          ? { mailAndSettle: null }
+          : {}),
         unsettledAt:
           projection.thread.settledOverride === "active"
             ? (projection.thread.unsettledAt ?? null)
@@ -9794,7 +9860,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const output = outputSchema === undefined ? {} : { outputSchema };
     if (
-      (freshContext || command.outputSchema !== undefined) &&
+      (freshContext || command.outputSchema !== undefined || command.mailAndSettle === true) &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
     ) {
       dispatchMode = { type: "queue_after_active" };
@@ -10157,6 +10223,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         forceRestart: dispatchMode.type === "restart_active",
       });
+      if (!isMailAndSettleContinuation && projection.thread.mailAndSettle != null) {
+        const steeredAt = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: steeredAt,
+          payload: {
+            ...projection.thread,
+            mailAndSettle: null,
+            updatedAt: steeredAt,
+          },
+        });
+      }
       return;
     }
 
@@ -10459,6 +10542,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.mailAndSettle === true ? { mailAndSettle: true } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -10674,10 +10758,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
+    let threadForMetadata = projection.thread;
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
     ) {
+      threadForMetadata = {
+        ...projection.thread,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        updatedAt: now,
+      };
       yield* emit(
         events,
         command,
@@ -10689,12 +10780,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
-        payload: {
-          ...projection.thread,
-          providerInstanceId: modelSelection.instanceId,
-          modelSelection,
-          updatedAt: now,
-        },
+        payload: threadForMetadata,
       });
     }
     if (
@@ -10916,6 +11002,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(command.mailAndSettle === true ? { mailAndSettle: true } : {}),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -11045,6 +11132,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: run,
       });
+      const reusableMailAndSettle =
+        command.mailAndSettle === true
+          ? ({
+              state: "armed" as const,
+              runId,
+              armedAt: DateTime.formatIso(now),
+            } as const)
+          : !isMailAndSettleContinuation && threadForMetadata.mailAndSettle != null
+            ? null
+            : undefined;
+      if (reusableMailAndSettle !== undefined) {
+        yield* emitEvent({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: {
+            ...threadForMetadata,
+            mailAndSettle: reusableMailAndSettle,
+            updatedAt: now,
+          },
+        });
+      }
       yield* completeSourcePlan(now);
       const supersededForkTransfer = supersedesForkTransfer
         ? pendingForkTransferForThread(projection)
@@ -11780,6 +11890,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
+      ...(command.mailAndSettle === true ? { mailAndSettle: true } : {}),
       ...output,
     };
     const attempt: OrchestrationV2RunAttempt = {
@@ -12150,6 +12261,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: run,
     });
+    const switchedMailAndSettle =
+      command.mailAndSettle === true
+        ? ({
+            state: "armed" as const,
+            runId,
+            armedAt: DateTime.formatIso(now),
+          } as const)
+        : !isMailAndSettleContinuation && threadForMetadata.mailAndSettle != null
+          ? null
+          : undefined;
+    if (switchedMailAndSettle !== undefined) {
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+        payload: {
+          ...threadForMetadata,
+          mailAndSettle: switchedMailAndSettle,
+          updatedAt: now,
+        },
+      });
+    }
     yield* completeSourcePlan(now);
     yield* emitEvent({
       type: "run-attempt.created",

@@ -2,9 +2,11 @@ import {
   AuthOrchestrationOperateScope,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
+  type OrchestrationV2MailAndSettle,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -17,7 +19,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, PauseIcon } from "lucide-react";
+import { ChevronDownIcon, MailCheckIcon, MailIcon, PauseIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -78,6 +80,7 @@ interface ChatHeaderProps {
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
   loadPaused?: boolean;
   loadPauseOfferNormal?: boolean;
+  mailAndSettle?: OrchestrationV2MailAndSettle | null;
 }
 
 function resolveRenameCommit(input: {
@@ -105,6 +108,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
   loadPaused = false,
   loadPauseOfferNormal = false,
+  mailAndSettle = null,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -483,6 +487,10 @@ export const ChatHeader = memo(function ChatHeader({
               offerNormal={loadPauseOfferNormal}
             />
           ) : null}
+          {renamingTitle === null &&
+          (mailAndSettle?.state === "armed" || mailAndSettle?.state === "pending_settle") ? (
+            <MailAndSettleHeaderBadge mailAndSettle={mailAndSettle} />
+          ) : null}
           {renamingTitle === null && isServerThread ? (
             <SandboxBadge threadRef={activeThreadRef} />
           ) : null}
@@ -509,6 +517,43 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
+
+function MailAndSettleHeaderBadge(props: {
+  readonly mailAndSettle: Extract<
+    OrchestrationV2MailAndSettle,
+    { readonly state: "armed" | "pending_settle" }
+  >;
+}) {
+  const gt = useGT();
+  if (props.mailAndSettle.state === "pending_settle") {
+    const mailId = props.mailAndSettle.mailId;
+    return (
+      <SharedTooltipTrigger
+        render={
+          <Badge
+            variant="info"
+            size="sm"
+            className="shrink-0 whitespace-nowrap"
+            render={<Link to="/mailbox/$mailId" params={{ mailId }} />}
+          />
+        }
+        label={gt`Waiting for this turn and background work to finish before settling.`}
+      >
+        <MailCheckIcon aria-hidden className="size-3" />
+        <span>{gt`Mailed · settling`}</span>
+      </SharedTooltipTrigger>
+    );
+  }
+  return (
+    <SharedTooltipTrigger
+      render={<Badge variant="secondary" size="sm" className="shrink-0 whitespace-nowrap" />}
+      label={gt`Delivers the final answer to your mailbox and settles this thread when done.`}
+    >
+      <MailIcon aria-hidden className="size-3" />
+      <span>{gt`Mail & settle`}</span>
+    </SharedTooltipTrigger>
+  );
+}
 
 function LoadPauseBadge(props: {
   environmentId: EnvironmentId;

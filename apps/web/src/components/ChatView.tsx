@@ -81,6 +81,8 @@ import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
+import { armMailAndSettle } from "./chat/mailAndSettleArms";
+import { mailAndSettleFailureBannerItem } from "./chat/MailAndSettleBanner";
 import {
   cancelHeldComposerSend,
   countPreparingComposerImages,
@@ -3414,6 +3416,33 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
+    const mailAndSettleFailed =
+      activeThreadShell?.mailAndSettle?.state === "failed" ? activeThreadShell.mailAndSettle : null;
+    const mailAndSettleFailureItems =
+      mailAndSettleFailed !== null && isServerThread
+        ? [
+            mailAndSettleFailureBannerItem(
+              {
+                state: mailAndSettleFailed,
+                canOperateThread,
+                onReArm: () => {
+                  armMailAndSettle(routeThreadKey);
+                  void updateThreadMetadata({
+                    environmentId,
+                    input: { threadId, mailAndSettle: null },
+                  });
+                },
+                onDismiss: () => {
+                  void updateThreadMetadata({
+                    environmentId,
+                    input: { threadId, mailAndSettle: null },
+                  });
+                },
+              },
+              messages,
+            ),
+          ]
+        : [];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -3430,6 +3459,7 @@ export default function ChatView(props: ChatViewProps) {
         ...extensionStatusItems,
         ...usageLimitsItems,
         ...projectCloneItems,
+        ...mailAndSettleFailureItems,
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
@@ -3444,6 +3474,7 @@ export default function ChatView(props: ChatViewProps) {
       ...extensionStatusItems,
       ...usageLimitsItems,
       ...projectCloneItems,
+      ...mailAndSettleFailureItems,
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
@@ -4462,6 +4493,11 @@ export default function ChatView(props: ChatViewProps) {
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               loadPaused={loadPause.banner !== null}
               loadPauseOfferNormal={loadPause.offerNormal}
+              mailAndSettle={
+                activeThreadShell?.settledOverride === "settled"
+                  ? null
+                  : (activeThreadShell?.mailAndSettle ?? null)
+              }
             />
           </header>
         )}

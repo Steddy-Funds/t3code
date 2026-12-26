@@ -181,6 +181,7 @@ const mailContentFields = {
   amount: Schema.optionalKey(ShortText),
   userAskedIn: Schema.optionalKey(MailThreadRef),
   deliverAt: Schema.optionalKey(MailInstant),
+  settleThread: Schema.optionalKey(Schema.Boolean),
 };
 
 const MailContentFields = Schema.Struct({ ...mailContentFields, ...offered, ...attached });
@@ -796,6 +797,7 @@ export const MailDetail = Schema.Struct({
   messages: Schema.NonEmptyArray(MailMessageView),
   about: Schema.Array(MailThreadRef),
   userAskedIn: Schema.optionalKey(MailThreadRef),
+  senderSelfSettled: Schema.optionalKey(Schema.Boolean),
   closing: Schema.NullOr(MailClosing),
 });
 export type MailDetail = typeof MailDetail.Type;

@@ -223,7 +223,7 @@ export const mailDetailOf = (
   const [first, ...later] = record.said.filter(standsStill).map(messageViewOf(now, stateOf));
   if (summary === null || first === undefined) return null;
   const { iconId: _, ...shown } = summary;
-  const { title, about = [], userAskedIn } = envelope.draft;
+  const { title, about = [], userAskedIn, settleThread } = envelope.draft;
   const asks = mailAsks(agentMessagesOf(record));
   const panel = agentMessagesOf(record).findLast((said) => said.panel !== undefined);
   const icon = envelope.from.project?.icon;
@@ -241,6 +241,7 @@ export const mailDetailOf = (
     messages: [first, ...later],
     about,
     ...(userAskedIn === undefined ? {} : { userAskedIn }),
+    ...(settleThread === true ? { senderSelfSettled: true } : {}),
     closing: mailClosingOf(standing),
   };
 };

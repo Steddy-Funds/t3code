@@ -10,6 +10,7 @@ import {
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
+import { disarmMailAndSettle, readMailAndSettleArm } from "./mailAndSettleArms";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -1141,6 +1142,9 @@ export function useComposerSend(input: ComposerSendInput) {
       freshSessionAvailable && !reviewSend?.keepOutOfDraft
         ? readFreshSessionArm(routeThreadKey)
         : undefined;
+    const mailAndSettleArm = !reviewSend?.keepOutOfDraft
+      ? readMailAndSettleArm(routeThreadKey)
+      : undefined;
     if (!hasSendableContent && !quickAction) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1254,6 +1258,7 @@ export function useComposerSend(input: ComposerSendInput) {
       phase,
       dispatchMode,
       freshContext: freshArm !== undefined,
+      mailAndSettle: mailAndSettleArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {
       setThreadError(
@@ -1881,6 +1886,7 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(mailAndSettleArm === undefined ? {} : { mailAndSettle: true }),
           ...(quickAction
             ? {
                 quickAction: {
@@ -1948,6 +1954,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (mailAndSettleArm !== undefined) disarmMailAndSettle(routeThreadKey, mailAndSettleArm);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);

@@ -41,6 +41,20 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
         ...withoutPinClass(thread),
         snoozedAt: null,
         snoozedUntil: null,
+        mailAndSettle:
+          thread.mailAndSettle?.state === "pending_settle"
+            ? {
+                state: "settled",
+                mailId: thread.mailAndSettle.mailId,
+                mailboxEnvironmentId: thread.mailAndSettle.mailboxEnvironmentId,
+                ...(thread.mailAndSettle.mailTitle === undefined
+                  ? {}
+                  : { mailTitle: thread.mailAndSettle.mailTitle }),
+                settledAt: DateTime.formatIso(now),
+              }
+            : thread.mailAndSettle?.state === "settled"
+              ? thread.mailAndSettle
+              : null,
       };
 
 export const unsettle =
@@ -49,6 +63,7 @@ export const unsettle =
     ...thread,
     settledOverride: input.reason === "user" ? "active" : null,
     settledAt: null,
+    mailAndSettle: null,
     unsettledAt:
       thread.settledOverride === "active"
         ? (thread.unsettledAt ?? null)

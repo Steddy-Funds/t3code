@@ -143,6 +143,7 @@ import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
 import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
 import * as MailboxServices from "./mailbox/MailboxServices.ts";
+import * as MailSelfSettle from "./mailbox/MailSelfSettle.ts";
 import * as MailLinkHttp from "./mailbox/mailLinkHttp.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
@@ -1031,11 +1032,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     HostedSiteComments.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
-  MailboxServices.layer.pipe(
-    Layer.provide(PreviewBrowser.layer),
-    Layer.provide(PeerMcpClient.layer),
-    Layer.provide(PeerLinks.layer),
-    Layer.provide(CommandReceiptStore.layer),
+  Layer.effectDiscard(MailSelfSettle.make.pipe(Effect.flatMap((service) => service.start()))).pipe(
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provideMerge(
+      MailboxServices.layer.pipe(
+        Layer.provide(PreviewBrowser.layer),
+        Layer.provide(PeerMcpClient.layer),
+        Layer.provide(PeerLinks.layer),
+        Layer.provide(CommandReceiptStore.layer),
+      ),
+    ),
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {

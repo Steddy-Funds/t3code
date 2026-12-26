@@ -26,6 +26,7 @@ import {
   GuestMessageId,
   GuestShareId,
   IsoDateTime,
+  MailId,
   MessageId,
   EnvironmentId,
   NodeId,
@@ -585,6 +586,50 @@ export const OrchestrationV2LoadPause = Schema.Struct({
 });
 export type OrchestrationV2LoadPause = typeof OrchestrationV2LoadPause.Type;
 
+export const OrchestrationV2MailAndSettleFailureReason = Schema.Literals([
+  "turn_failed",
+  "turn_interrupted",
+  "needs_input",
+  "empty_reply",
+  "delivery_failed",
+]);
+export type OrchestrationV2MailAndSettleFailureReason =
+  typeof OrchestrationV2MailAndSettleFailureReason.Type;
+
+export const OrchestrationV2MailAndSettle = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("armed"),
+    runId: Schema.optionalKey(Schema.NullOr(RunId)),
+    armedAt: IsoDateTime,
+  }),
+  Schema.Struct({
+    state: Schema.Literal("pending_settle"),
+    runId: Schema.optionalKey(Schema.NullOr(RunId)),
+    mailId: MailId,
+    mailboxEnvironmentId: EnvironmentId,
+    mailTitle: Schema.optionalKey(Schema.String),
+    requestedAt: IsoDateTime,
+  }),
+  Schema.Struct({
+    state: Schema.Literal("settled"),
+    mailId: MailId,
+    mailboxEnvironmentId: EnvironmentId,
+    mailTitle: Schema.optionalKey(Schema.String),
+    settledAt: IsoDateTime,
+  }),
+  Schema.Struct({
+    state: Schema.Literal("failed"),
+    runId: Schema.optionalKey(Schema.NullOr(RunId)),
+    reason: OrchestrationV2MailAndSettleFailureReason,
+    message: Schema.String,
+    failedAt: IsoDateTime,
+    mailId: Schema.optionalKey(MailId),
+    mailboxEnvironmentId: Schema.optionalKey(EnvironmentId),
+    mailTitle: Schema.optionalKey(Schema.String),
+  }),
+]);
+export type OrchestrationV2MailAndSettle = typeof OrchestrationV2MailAndSettle.Type;
+
 /**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
@@ -701,6 +746,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  mailAndSettle: Schema.optional(Schema.NullOr(OrchestrationV2MailAndSettle)),
   quickActions: Schema.optional(ForwardCompatibleNullable(ThreadQuickActions)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -1130,6 +1176,7 @@ export const OrchestrationV2Run = Schema.Struct({
   continuesSandbox: Schema.optional(Schema.Literal(true)),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
+  mailAndSettle: Schema.optional(Schema.Boolean),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   /**
@@ -3050,6 +3097,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  mailAndSettle: Schema.optional(Schema.NullOr(OrchestrationV2MailAndSettle)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3133,6 +3181,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
+  mailAndSettle: OrchestrationV2ThreadShell.fields.mailAndSettle,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),
@@ -3872,6 +3921,7 @@ export const OrchestrationV2Command = Schema.Union([
         senderThreadId: Schema.optional(ThreadId),
         linkedSender: Schema.optional(OrchestrationV2LinkedSender),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+        mailAndSettle: Schema.optional(Schema.Boolean),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         place: Schema.optional(Schema.Literal("sandbox")),
         machineAccess: Schema.optional(ComputeChosenAccess),
@@ -4044,6 +4094,7 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** The only load-pause change a client can make: resume now. */
     loadPause: Schema.optional(Schema.Struct({ resume: Schema.Literal(true) })),
+    mailAndSettle: Schema.optional(Schema.NullOr(OrchestrationV2MailAndSettle)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
@@ -4173,6 +4224,7 @@ export const OrchestrationV2Command = Schema.Union([
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
+    mailAndSettle: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
     outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
     commandId: CommandId,
@@ -4944,6 +4996,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      mailAndSettle: Schema.optional(Schema.Boolean),
     }),
   ),
 });

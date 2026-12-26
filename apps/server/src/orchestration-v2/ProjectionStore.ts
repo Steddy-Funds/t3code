@@ -1053,6 +1053,10 @@ export interface ProjectionStoreV2Shape {
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
+  readonly getMailAndSettleThreadIds: () => Effect.Effect<
+    ReadonlyArray<ThreadId>,
+    ProjectionStoreV2Error
+  >;
   readonly getThreadsWithPullRequests: (
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
@@ -2663,6 +2667,7 @@ export function threadShellFromProjection(
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
     loadPause: projection.thread.loadPause ?? null,
+    mailAndSettle: projection.thread.mailAndSettle ?? null,
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -2955,6 +2960,7 @@ function shellFromState(input: {
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
     loadPause: input.state.thread.loadPause ?? null,
+    mailAndSettle: input.state.thread.mailAndSettle ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -12902,6 +12908,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         .pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
 
+    const getMailAndSettleThreadIds: ProjectionStoreV2Shape["getMailAndSettleThreadIds"] = () =>
+      sql<{ readonly thread_id: string }>`
+        SELECT thread_id
+        FROM orchestration_v2_projection_threads
+        WHERE deleted_at IS NULL
+          AND archived_at IS NULL
+          AND CASE WHEN json_valid(payload_json) THEN
+            json_extract(payload_json, '$.settledOverride') IS NOT 'settled'
+            AND json_extract(payload_json, '$.mailAndSettle.state') IN ('armed', 'pending_settle')
+            ELSE 0 END
+        ORDER BY updated_at ASC, thread_id ASC
+      `.pipe(
+        Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
+        Effect.withSpan("ProjectionStore.getMailAndSettleThreadIds"),
+        Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+      );
+
     const getOpenRemoteDelegatedTasks: ProjectionStoreV2Shape["getOpenRemoteDelegatedTasks"] = sql<{
       readonly thread_id: string;
       readonly subagent_id: string;
@@ -14223,6 +14246,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
+      getMailAndSettleThreadIds: readOnReader(getMailAndSettleThreadIds),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadUsageRecords: readOnReader(getThreadUsageRecords),
       getThreadTitles: readOnReader(getThreadTitles),

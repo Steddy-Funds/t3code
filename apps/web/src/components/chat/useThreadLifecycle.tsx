@@ -686,6 +686,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   ) : activeThreadSettled ? (
     <SettledThreadStatusLine
       settledAt={settledAt}
+      mailAndSettle={activeThreadShell?.mailAndSettle ?? null}
       isUnsettling={isUnsettling}
       actionDisabled={!canTriageThread || isUnsettling}
       onAction={() => void handleUnsettleActiveThreadStable()}

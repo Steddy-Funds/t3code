@@ -25,6 +25,7 @@ import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 
 export function MailDetailsButton({ mail }: { mail: MailDetail }) {
@@ -56,6 +57,9 @@ function MailDetails({ mail }: { mail: MailDetail }) {
   const machine = mailMachine(mail.origin);
   const threads = mailThreads(mail);
   const isExternal = claimed.origin === "external";
+  const senderThreadId = claimed.origin === "internal" ? (claimed.thread?.threadId ?? null) : null;
+  const senderEnvironmentId = claimed.origin === "internal" ? claimed.environmentId : null;
+  const hasUserReply = mail.messages.some((message) => message.by === "user");
   return (
     <>
       <ThreadDetailsSection headingId="mail-details" title={gt`Request details`}>
@@ -93,7 +97,19 @@ function MailDetails({ mail }: { mail: MailDetail }) {
         <ThreadDetailsSection headingId="mail-threads" title={gt`Threads`}>
           <div className="flex flex-col">
             {threads.map((thread) => (
-              <ThreadRow key={`${thread.environmentId}:${thread.threadId}`} thread={thread} />
+              <ThreadRow
+                key={`${thread.environmentId}:${thread.threadId}`}
+                thread={thread}
+                mailId={mail.id}
+                isSender={
+                  senderThreadId !== null &&
+                  senderEnvironmentId !== null &&
+                  thread.threadId === senderThreadId &&
+                  thread.environmentId === senderEnvironmentId
+                }
+                senderSelfSettled={mail.senderSelfSettled === true}
+                hasUserReply={hasUserReply}
+              />
             ))}
           </div>
         </ThreadDetailsSection>
@@ -138,12 +154,47 @@ function DetailRow({
   );
 }
 
-function ThreadRow({ thread }: { thread: MailThreadRef }) {
-  const { title, isInThisApp } = useMailThread(thread);
+function ThreadRow({
+  thread,
+  mailId,
+  isSender,
+  senderSelfSettled,
+  hasUserReply,
+}: {
+  readonly thread: MailThreadRef;
+  readonly mailId: MailDetail["id"];
+  readonly isSender: boolean;
+  readonly senderSelfSettled: boolean;
+  readonly hasUserReply: boolean;
+}) {
+  const gt = useGT();
+  const { title, isInThisApp, hasShell, settled, mailAndSettle } = useMailThread(thread);
+  const showSelfSettledBadge =
+    isSender &&
+    (hasShell
+      ? settled &&
+        (mailAndSettle?.state === "settled" ? mailAndSettle.mailId === mailId : senderSelfSettled)
+      : senderSelfSettled && !hasUserReply);
+  const selfSettledBadge = showSelfSettledBadge ? (
+    <SharedTooltipTrigger
+      render={
+        <Badge
+          variant="secondary"
+          size="sm"
+          data-mail-sender-self-settled="true"
+          className="shrink-0 whitespace-nowrap"
+        />
+      }
+      label={gt`Reopens automatically if you reply.`}
+    >
+      {gt`Self-settled`}
+    </SharedTooltipTrigger>
+  ) : null;
   const content = (
     <>
       <MessageSquareIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
+      {selfSettledBadge}
     </>
   );
   if (!isInThisApp) {

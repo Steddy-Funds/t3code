@@ -405,6 +405,8 @@ import type { DirectComposerSend } from "./composerSend.logic";
 import { isLongComposerPrompt } from "./composerDock.logic";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { toggleMailAndSettle, useMailAndSettleArmed } from "./mailAndSettleArms";
+import { MailAndSettleToggle } from "./MailAndSettleToggle";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -3216,7 +3218,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadRuns,
   );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
-  const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const routeThreadKey = scopedThreadKey(routeThreadRef);
+  const freshSessionArmed = useFreshSessionArmed(routeThreadKey);
+  const mailAndSettleArmed = useMailAndSettleArmed(routeThreadKey);
+  const handleToggleMailAndSettleStable = useStableCallback(() => {
+    toggleMailAndSettle(routeThreadKey);
+  });
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
     phase !== "running" &&
@@ -5367,7 +5374,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? <div className="me-1.5">{composerAttachButton}</div> : null}
+                {!speechInput.freezesEditor &&
+                !isComposerApprovalState &&
+                activePendingProgress === null &&
+                !isEditingQueuedMessage ? (
+                  <div className="me-2">
+                    <MailAndSettleToggle
+                      armed={mailAndSettleArmed}
+                      compact={isComposerPrimaryActionsCompact || isMobileViewport}
+                      disabled={!canOperateThread || isSendBusy}
+                      onToggle={handleToggleMailAndSettleStable}
+                    />
+                  </div>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"

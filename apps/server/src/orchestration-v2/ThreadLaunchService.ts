@@ -131,6 +131,7 @@ export interface ThreadLaunchInitialMessage {
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
+  readonly mailAndSettle?: boolean | undefined;
 }
 
 export interface ThreadLaunchInput {
@@ -1884,6 +1885,7 @@ const make = Effect.gen(function* () {
               ...(input.initialMessage.outputSchema === undefined
                 ? {}
                 : { outputSchema: input.initialMessage.outputSchema }),
+              ...(input.initialMessage.mailAndSettle === true ? { mailAndSettle: true } : {}),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
       const claimDispatch =
@@ -2252,6 +2254,7 @@ const make = Effect.gen(function* () {
                   : { scheduledTaskId: message.scheduledTaskId }),
                 ...(message.context ? { context: message.context } : {}),
                 ...(run.outputSchema === undefined ? {} : { outputSchema: run.outputSchema }),
+                ...(run.mailAndSettle === true ? { mailAndSettle: true } : {}),
               },
             }),
       },

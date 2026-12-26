@@ -22,6 +22,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import {
+  antigravityModelsShareQuota,
   antigravityWindowLimitsModel,
   exhaustedUsageWindow,
   planUsageWindows,
@@ -317,45 +318,35 @@ function updateLogin(account: Account, report: UsageReport) {
   if (isEndpoint(account.login.auth)) holdByModel(account);
 }
 
-const METERS_ITS_MODELS_APART = /^(?:gemini|claude|gpt|3p)-/u;
+const isGooglePlan = ({ driver, auth }: Pick<ServerProvider, "driver" | "auth">) =>
+  driver === "antigravity" && auth.type?.startsWith("oauth-") === true;
 
-function withMeteredModels(report: UsageReport): UsageReport {
-  const { driver, models, usageLimits } = report;
-  if (driver !== "antigravity" || !usageLimits) return report;
-  const slugs = models.map(({ slug }) => slug);
-  const windows = usageLimits.windows.map((window) =>
-    METERS_ITS_MODELS_APART.test(window.id)
-      ? {
-          ...window,
-          modelIds: slugs.filter((slug) => antigravityWindowLimitsModel(window, slug)),
-        }
-      : window,
-  );
-  return { ...report, usageLimits: { ...usageLimits, windows } };
+function quotaShared(provider: ServerProvider | undefined, model: string) {
+  if (!provider || !isGooglePlan(provider)) return undefined;
+  const slugs = provider.models.map(({ slug }) => slug);
+  return { id: model, modelIds: slugs.filter((slug) => antigravityModelsShareQuota(slug, model)) };
 }
 
-const metersModel = (
-  window: Pick<ServerProviderUsageWindow, "id" | "modelIds">,
-  model: string | null,
-) =>
-  window.modelIds === undefined
-    ? windowLimitsModel(window, model)
-    : model !== null && window.modelIds.includes(model);
-
-const windowMetering = (reports: readonly UsageReport[], model: string | undefined) =>
-  reports
-    .filter(({ driver }) => driver === "antigravity")
-    .flatMap(({ usageLimits }) => usageLimits?.windows ?? [])
-    .find(({ modelIds }) => model !== undefined && modelIds?.includes(model));
+function lastUsedUp(windows: readonly ServerProviderUsageWindow[]) {
+  const endOf = ({ resetsAt }: ServerProviderUsageWindow) => Date.parse(resetsAt ?? "") || 0;
+  return windows
+    .filter(({ usedPercent }) => usedPercent >= 100)
+    .toSorted((a, b) => endOf(b) - endOf(a))[0];
+}
 
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
-  return model === undefined
-    ? exhaustedUsageWindow(provider, now, null)
-    : provider.usageLimits?.windows.find((candidate) =>
-        typeof model === "string"
-          ? !windowLimitsModel(candidate, null) && windowLimitsModel(candidate, model)
-          : candidate.id === model.id,
-      );
+  if (model === undefined) return exhaustedUsageWindow(provider, now, null);
+  const windows = provider.usageLimits?.windows ?? [];
+  if (isGooglePlan(provider)) {
+    const refused = typeof model === "string" ? model : model.id;
+    const metering = windows.filter((window) => antigravityWindowLimitsModel(window, refused));
+    return lastUsedUp(metering) ?? metering[0];
+  }
+  return windows.find((candidate) =>
+    typeof model === "string"
+      ? !windowLimitsModel(candidate, null) && windowLimitsModel(candidate, model)
+      : candidate.id === model.id,
+  );
 }
 
 /** Claude sends the full window first and the refusal just after, so that report is the older one. */
@@ -368,7 +359,7 @@ function isReported(
     const windows =
       model === undefined
         ? planUsageWindows(report.driver, report.usageLimits?.windows ?? []).filter(
-            (window) => !window.providerIds && metersModel(window, null),
+            (window) => !window.modelIds && !window.providerIds && windowLimitsModel(window, null),
           )
         : [limitingWindow(report, model, now)];
     return windows.some(
@@ -422,7 +413,9 @@ function reconcileQuota(
       auth,
       reset,
       reported: true,
-      ...(model !== undefined && { model: typeof model === "string" ? model : window }),
+      ...(model !== undefined && {
+        model: typeof model === "object" && model.id === window.id ? window : model,
+      }),
     };
   }
   return next;
@@ -524,7 +517,11 @@ function limit(account: Account, now: number, until = now) {
 }
 
 function holdsModel(id: string, { model: window }: QuotaHold, model: string) {
-  return id === model || (typeof window === "object" && metersModel(window, model));
+  return (
+    id === model ||
+    (typeof window === "object" &&
+      (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)))
+  );
 }
 
 function modelBlocked({ modelResets }: Account, model: string | undefined) {
@@ -993,8 +990,7 @@ const make = Effect.gen(function* () {
       sources.set(snapshot.instanceId, { key, provider: provider ?? snapshot });
     }
     const latest = new Map<string, UsageReport[]>();
-    const all = [...sources.values()].flatMap(({ provider }) => usageReports(provider));
-    for (const report of all.map(withMeteredModels)) {
+    for (const report of sources.values().flatMap(({ provider }) => usageReports(provider))) {
       const { key } = sources.get(report.instanceId)!;
       const { usageLimits } = report;
       if (report.driver === "opencode" && usageLimits) {
@@ -1086,7 +1082,7 @@ const make = Effect.gen(function* () {
       for (const window of usageLimits.windows) {
         if (window.usedPercent < 100 || modelResets.has(window.id)) continue;
         const budget = provider.driver === "opencode" && (window.modelIds || window.providerIds);
-        if (!budget && metersModel(window, null)) continue;
+        if (!budget && windowLimitsModel(window, null)) continue;
         // Claude can publish a rejected window before the terminal identifies
         // the model. Match both the family and reset before using older evidence.
         if (Date.parse(usageLimits.checkedAt) <= since) {
@@ -1097,7 +1093,7 @@ const make = Effect.gen(function* () {
               (candidate) =>
                 typeof candidate.model === "string" &&
                 candidate.reset === Date.parse(window.resetsAt ?? "") &&
-                metersModel(window, candidate.model),
+                windowLimitsModel(window, candidate.model),
             );
           if (hold) modelResets.set(window.id, { ...hold, model: window, reported: true });
           continue;
@@ -1588,7 +1584,10 @@ const make = Effect.gen(function* () {
       return [[slug, limited] as const];
     });
     const first = limits[0]?.[1];
-    return first && limits.length === models.length ? [[undefined, first]] : limits;
+    const isWholeLogin =
+      limits.length === models.length &&
+      (isPool || limits.every(([, { resetsAt }]) => resetsAt === first?.resetsAt));
+    return first && isWholeLogin ? [[undefined, first]] : limits;
   };
 
   const outagesOf = Effect.fn("DelegateLaunches.outagesOf")(function* (
@@ -1930,8 +1929,12 @@ const make = Effect.gen(function* () {
     if (limited && providers && !isFresh(usageReadAt.get(instanceId), now)) {
       usageReadAt.set(instanceId, now);
       looks.push(yield* readUsage(providers, instanceId));
-      const holds = [account.quota, ...account.modelResets.values()];
-      if (!holds.some((hold) => hold?.reported)) looks.push(yield* startLook(account, key, ask));
+      const isReportedLimit =
+        account.quota?.reported === true ||
+        [...account.modelResets].some(
+          ([id, hold]) => hold.reported === true && holdsModel(id, hold, model),
+        );
+      if (!isReportedLimit) looks.push(yield* startLook(account, key, ask));
     }
     if (looks.length) yield* awaitLooks(looks, START_WAITS_FOR_LOOK_MS);
     return yield* knownOutage(account, ask);
@@ -2427,26 +2430,27 @@ const make = Effect.gen(function* () {
         reset: restoring ? 0 : reset,
         ...(!restoring && isReported({ reset }, current ?? [], now) && { reported: true }),
       };
-      const metering =
-        restoring || modelCooldown || reset <= now
+      const sharedQuota =
+        restoring || modelCooldown || account.models || reset <= now || !model
           ? undefined
-          : windowMetering(current ?? [], model);
-      const holdModel = (id: string, held: Required<Pick<QuotaHold, "model" | "reset">>) => {
+          : quotaShared(source.provider, model);
+      const held = modelCooldown?.resetAt
+        ? {
+            model: modelCooldown.windowId ? { id: modelCooldown.windowId } : modelCooldown.model,
+            reset: Date.parse(modelCooldown.resetAt),
+          }
+        : sharedQuota && { model: sharedQuota, reset };
+      if (held) {
+        const id = typeof held.model === "string" ? held.model : held.model.id;
         const previous = account.modelResets.get(id);
         const reported =
           (previous?.reported && previous.reset > now) || isReported(held, current ?? [], now);
         if (held.reset > Math.max(now, previous?.reset ?? 0))
           account.modelResets.set(id, { ...held, at, auth, ...(reported && { reported: true }) });
-      };
-      if (modelCooldown?.resetAt) {
-        const { model, resetAt, windowId } = modelCooldown;
-        const reset = Date.parse(resetAt);
-        if (windowId) holdModel(windowId, { model: { id: windowId }, reset });
-        else holdModel(model, { model, reset });
-      } else if (metering) holdModel(metering.id, { model: metering, reset });
+      }
       if (current) reconcileModels(account, current, now, at);
-      if (metering) limit(account, now, until);
-      if (metering || !checkQuota) return yield* signal;
+      if (sharedQuota) limit(account, now, until);
+      if (sharedQuota || !checkQuota) return yield* signal;
       const quota = current ? reconcileQuota(hold, current, now) : hold;
       if (quota) {
         const previous = account.quota;

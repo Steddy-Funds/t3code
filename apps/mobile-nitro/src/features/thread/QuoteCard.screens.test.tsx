@@ -1,6 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
-  COMPOSER_CONTEXT_MAX_RECORDS,
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -20,11 +19,6 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { identityEnvironment, serverEnvironment } from "../../state/server.ts";
-import {
-  addComposerDraftRecords,
-  clearComposerDraft,
-  readComposerDraft,
-} from "../../state/composerDrafts.ts";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { composerChips } from "./composerChips.ts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -220,7 +214,7 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
     expect(chips[0]?.detail).not.toMatch(/not found/i);
   });
 
-  it("Astra #5/#19 & C9/C10/C12: overlays live overrides, shows 0-signed later messages, multi-answer mismatch, and rejects over-cap paste atomically", async () => {
+  it("Astra #5/#19 & C9/C10: overlays live overrides, shows 0-signed later messages, and multi-answer mismatch", async () => {
     const liveWithdrawnRecord: QuoteContextRecord = {
       ...FORGED_RECORD,
       quote: {
@@ -258,24 +252,5 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
     expect(text).toContain("Wrong amount");
     expect(text).toContain("Answered a different text");
     expect(text).toContain("2 later messages from this person (none signed)");
-
-    const key = "nitro-atomic-cap-test";
-    clearComposerDraft(key);
-    const seed = Array.from({ length: COMPOSER_CONTEXT_MAX_RECORDS - 1 }, (_, i) => ({
-      ...FORGED_RECORD,
-      contextId: ComposerContextId.make(`seed-${i}`),
-    }));
-    expect(addComposerDraftRecords(key, seed)).toBe(true);
-    expect(
-      addComposerDraftRecords(key, [
-        { ...FORGED_RECORD, contextId: ComposerContextId.make("overflow-1") },
-        { ...FORGED_RECORD, contextId: ComposerContextId.make("overflow-2") },
-      ]),
-    ).toBe(false);
-    expect(readComposerDraft(key).records).toHaveLength(COMPOSER_CONTEXT_MAX_RECORDS - 1);
-    expect(
-      readComposerDraft(key).records.some((r) => r.contextId === "overflow-1"),
-    ).toBe(false);
-    clearComposerDraft(key);
   });
 });

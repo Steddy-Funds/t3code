@@ -5,7 +5,6 @@ import {
   inspectQuoteAnswers,
   quoteCardStanding,
   resolveQuoteProofDisplay,
-  rosterHasActiveKeys,
   signatureProblemMessage,
   uncheckedQuoteWords,
 } from "@t3tools/client-runtime/signed-message-ui";
@@ -430,7 +429,7 @@ export function FoldedQuoteChips({
 }) {
   const gt = useGT();
   if (records.length === 0) return null;
-  if (roster !== undefined && !rosterHasActiveKeys(roster)) return null;
+  if (roster !== undefined && (roster === null || roster.keys.length === 0)) return null;
   const label = gt`${plural(
     { count: records.length },
     {

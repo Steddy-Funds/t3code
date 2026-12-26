@@ -460,7 +460,7 @@ describe("SigningComposerBanner (A6)", () => {
         canSendUnsigned: false,
       });
     });
-    await expect.element(screen.getByText("Keychain locked.")).toBeVisible();
+    await expect.element(screen.getByText("Couldn't sign: Keychain locked.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Send unsigned" }).query()).toBeNull();
 
     await act(async () => {

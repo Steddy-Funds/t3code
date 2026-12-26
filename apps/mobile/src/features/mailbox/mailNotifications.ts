@@ -10,7 +10,11 @@ import { AppState, Platform } from "react-native";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { getAgentNotificationDeepLinkOnScreen } from "../agent-awareness/notificationNavigation";
-import { encodeMailDeepLink } from "../agent-awareness/notificationPayload";
+import {
+  encodeMailDeepLink,
+  isSameNotificationDeepLink,
+} from "../agent-awareness/notificationPayload";
+import { ensureAgentAlertsChannel } from "../agent-awareness/notificationPermissions";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 
 export interface MailArrivalNotice {
@@ -67,12 +71,18 @@ async function notifyNewMail(environmentId: EnvironmentId, mail: MailSummary): P
     environmentId: String(environmentId),
     mailId: String(mail.id),
   });
-  if (deepLink === null || deepLink === getAgentNotificationDeepLinkOnScreen()) return;
+  if (
+    deepLink === null ||
+    isSameNotificationDeepLink(deepLink, getAgentNotificationDeepLinkOnScreen())
+  ) {
+    return;
+  }
   const agent = mailAgentName(mail.origin);
   if (Platform.OS === "ios" || Platform.OS === "android") {
     try {
       const permission = await Notifications.getPermissionsAsync();
       if (permission.granted) {
+        if (Platform.OS === "android") await ensureAgentAlertsChannel();
         await Notifications.scheduleNotificationAsync({
           content: {
             title: mail.title,

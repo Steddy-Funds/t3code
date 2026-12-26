@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   chosenMailbox,
   createMailboxEnvironmentAtoms,
+  type MailboxAwayKind,
   type MailboxMachine,
+  mailboxReadyAway,
   type MailboxView,
   type StuckMail,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -64,7 +66,7 @@ export type MailboxState =
       readonly state: "ready";
       readonly environmentId: EnvironmentId;
       readonly name: string;
-      readonly away: "reconnecting" | "offline" | null;
+      readonly away: MailboxAwayKind | null;
       readonly view: MailboxView;
     };
 
@@ -98,14 +100,9 @@ const mailboxStateAtom = Atom.make((get): MailboxState => {
   const { phase } = connection;
   const live = get(mailboxEnvironment.mailbox(environmentId));
   const view = Option.getOrNull(AsyncResult.value(live));
-  if (view !== null) {
-    if (phase === "connected") return { state: "ready", environmentId, name, away: null, view };
-    if (phase === "connecting" || phase === "reconnecting") {
-      return { state: "ready", environmentId, name, away: "reconnecting", view };
-    }
-    if (phase === "offline") {
-      return { state: "ready", environmentId, name, away: "offline", view };
-    }
+  const ready = view !== null ? mailboxReadyAway(phase) : null;
+  if (view !== null && ready !== null) {
+    return { state: "ready", environmentId, name, away: ready.away, view };
   }
   if (phase === "connected" && AsyncResult.isFailure(live) && !live.waiting) {
     return { state: "failed", environmentId, name };

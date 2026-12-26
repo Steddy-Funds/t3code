@@ -32,6 +32,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import {
   mailboxEnvironment,
   type MailboxState,
@@ -39,6 +40,7 @@ import {
   useStuckMail,
 } from "./mailboxState";
 import { MailIcon } from "./MailIcon";
+import { isSelectedMailKey } from "./mailRouteParams";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -46,7 +48,6 @@ export function MailboxScreen(props: {
   readonly sidebar?: boolean;
   readonly selectedMailKey?: string | null;
 }) {
-  const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
@@ -120,22 +121,14 @@ export function MailboxScreen(props: {
           <MailboxAway mailbox={mailbox} />
         )}
       </ScrollComponent>
-      <MailUndoNotice bottom={Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 8} />
-      {mailbox.state === "ready" && mailbox.reconnecting ? (
-        <View
-          accessibilityLiveRegion="polite"
-          className="px-4 pb-2"
-          style={{
-            position: "absolute",
-            top: Platform.OS === "ios" ? contentTopInset + 4 : 4,
-            right: 0,
-          }}
-        >
-          <Text textRole="caption" className="text-foreground-muted">
-            {gt`Reconnecting…`}
-          </Text>
-        </View>
-      ) : null}
+      <View
+        pointerEvents="box-none"
+        className="absolute inset-x-4 z-50 gap-2"
+        style={{ bottom: Math.max(bottomSafeArea, workspace?.bottomClearance ?? 0) + 8 }}
+      >
+        <MailboxAwayNotice />
+        <MailUndoNotice />
+      </View>
     </View>
   );
 }
@@ -206,8 +199,7 @@ function MailQueueContent(props: {
         }
       >
         {mails.map((mail, index) => {
-          const mailKey = `${props.environmentId}:${mail.id}`;
-          const isOpen = props.selectedKey === mailKey;
+          const isOpen = isSelectedMailKey(props.selectedKey, String(props.environmentId), mail.id);
           const icon = mail.iconId === undefined ? null : props.view.icons[mail.iconId];
           return (
             <View

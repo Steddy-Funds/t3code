@@ -106,6 +106,8 @@ export const useWasSentHere = (id: string | null): boolean =>
     () => false,
   );
 
+export const isMailSending = (ref: MailRef): boolean => sender.isSending(ref);
+
 export const useIsMailSending = (ref: MailRef): boolean =>
   useSyncExternalStore(
     sender.subscribeSending,

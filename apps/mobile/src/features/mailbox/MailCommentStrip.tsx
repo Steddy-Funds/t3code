@@ -12,7 +12,7 @@ const SHOWN_AT_FIRST = 2;
 
 export function MailCommentStrip() {
   const gt = useGT();
-  const { comments, remove, putBack } = useMailPins();
+  const { comments, canComment, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
   const [cleared, setCleared] = useState<ReadonlyArray<MailComment> | null>(null);
   const count = comments.length;
@@ -38,20 +38,21 @@ export function MailCommentStrip() {
             },
           )}`}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Undo`}
-          onPress={() => {
-            putBack(cleared);
-            setCleared(null);
-          }}
-          hitSlop={8}
-          className="px-2 py-1 active:opacity-70"
-        >
-          <Text textRole="footnote" className="font-t3-semibold text-primary-text">
-            <T>Undo</T>
-          </Text>
-        </Pressable>
+        {canComment ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Undo`}
+            onPress={() => {
+              if (putBack(cleared)) setCleared(null);
+            }}
+            hitSlop={8}
+            className="px-2 py-1 active:opacity-70"
+          >
+            <Text textRole="footnote" className="font-t3-semibold text-primary-text">
+              <T>Undo</T>
+            </Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Dismiss message`}
@@ -70,8 +71,8 @@ export function MailCommentStrip() {
   const hidden = comments.slice(shown.length);
 
   const handleClear = () => {
-    setCleared(comments);
-    remove(comments.map(({ id }) => id));
+    if (!canComment) return;
+    if (remove(comments.map(({ id }) => id))) setCleared(comments);
   };
 
   return (
@@ -90,17 +91,19 @@ export function MailCommentStrip() {
             { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` },
           )}`}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt({ context: "verb, removes every waiting comment" })`Clear`}
-          onPress={handleClear}
-          hitSlop={8}
-          className="px-1.5 py-0.5 active:opacity-70"
-        >
-          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-            <T context="verb, removes every waiting comment">Clear</T>
-          </Text>
-        </Pressable>
+        {canComment ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt({ context: "verb, removes every waiting comment" })`Clear`}
+            onPress={handleClear}
+            hitSlop={8}
+            className="px-1.5 py-0.5 active:opacity-70"
+          >
+            <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+              <T context="verb, removes every waiting comment">Clear</T>
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={{ borderTopWidth: StyleSheet.hairlineWidth }} className="border-border">
@@ -145,7 +148,7 @@ function HiddenComments(props: { readonly hidden: ReadonlyArray<MailComment> }) 
 
 function WaitingComment(props: { readonly comment: MailComment; readonly divider: boolean }) {
   const gt = useGT();
-  const { open, remove } = useMailPins();
+  const { open, remove, canComment } = useMailPins();
   const { comment, divider } = props;
   const about = useMailCommentPlaceName(comment);
   const { id, seq, text, on } = comment;
@@ -192,15 +195,17 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
       ) : (
         <View className="min-h-[28px] min-w-0 flex-1 justify-center">{rowContent}</View>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Remove comment on ${{ picture: about }}`}
-        onPress={() => remove([id])}
-        hitSlop={8}
-        className="size-7 items-center justify-center rounded-full active:bg-subtle"
-      >
-        <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
-      </Pressable>
+      {canComment ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Remove comment on ${{ picture: about }}`}
+          onPress={() => remove([id])}
+          hitSlop={8}
+          className="size-7 items-center justify-center rounded-full active:bg-subtle"
+        >
+          <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

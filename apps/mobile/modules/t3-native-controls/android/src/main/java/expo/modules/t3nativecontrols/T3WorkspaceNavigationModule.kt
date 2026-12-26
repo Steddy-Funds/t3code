@@ -400,30 +400,42 @@ class T3WorkspaceNavigationView(
     val badge = tabBadges[tab]?.takeIf { it.isNotEmpty() }
     val desc = if (badge != null) "$title, $badge" else title
     val tint = Color(if (selected) selectedColor else unselectedColor)
+    val itemWidth = lerp(ITEM_HEIGHT, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction)
     Box(
       Modifier
         .padding(start = RAIL_INSET, bottom = 4.dp)
         .height(ITEM_HEIGHT)
-        .width(lerp(ITEM_HEIGHT, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction))
-        .clip(CircleShape)
-        .background(if (selected) Color(indicatorColor) else Color.Transparent)
-        .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-        .semantics { contentDescription = desc },
+        .width(itemWidth),
     ) {
+      Box(
+        Modifier
+          .matchParentSize()
+          .clip(CircleShape)
+          .background(if (selected) Color(indicatorColor) else Color.Transparent)
+          .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+          .semantics { contentDescription = desc },
+      )
       Row(
-        Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
+        Modifier
+          .fillMaxSize()
+          .padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2)
+          .clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
       ) {
         badgedTabIcon(tab, badge, tint = tint)
-        Text(
-          title,
-          Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
-          color = tint,
-          style = MaterialTheme.typography.labelLarge,
-          fontSize = (14 * textScale).sp,
-          maxLines = 1,
-          softWrap = false,
-        )
+        if (fraction > 0f) {
+          Box(Modifier.weight(1f).clipToBounds()) {
+            Text(
+              title,
+              Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)),
+              color = tint,
+              style = MaterialTheme.typography.labelLarge,
+              fontSize = (14 * textScale).sp,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+        }
       }
     }
   }
@@ -448,7 +460,7 @@ class T3WorkspaceNavigationView(
       BadgedBox(
         badge = {
           Badge(
-            containerColor = Color(selectedColor),
+            containerColor = Color(actionColor),
             contentColor = Color(actionContentColor),
           ) {
             Text(badge, maxLines = 1, softWrap = false)

@@ -27,11 +27,23 @@ import { useEffect, useState } from "react";
 
 import { useStableCallback } from "../../lib/useStableCallback";
 import { mailboxEnvironment } from "./mailboxState";
-import { changeMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
-import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
+import {
+  changeMailDraft,
+  resumeMailDraft,
+  useIsMailDraftRestored,
+  useMailDraft,
+} from "./mailDraft";
+import {
+  finishMail,
+  isMailSending,
+  type MailSendResult,
+  sendMailReply,
+  useIsMailSending,
+} from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import type { LocalMailUploadFile } from "./mailUpload";
 import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
+import { useMailboxAway } from "./useMailboxAway";
 
 export interface MailReplyNotice {
   readonly tone: "default" | "danger";
@@ -48,12 +60,16 @@ export function useMailReply(
   const gt = useGT();
   const m = useMessages();
   const draft = useMailDraft(ref, mail);
+  const draftRestored = useIsMailDraftRestored(ref);
   const resume = useStableCallback(() => resumeMailDraft(ref));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept on this device goes to the mailbox once its mail is read
-  useEffect(resume, [resume]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept on this device goes to the mailbox once its mail is read and disk storage finishes hydrating
+  useEffect(() => {
+    if (draftRestored) resume();
+  }, [draftRestored, resume]);
   const uploads = useMailUploads(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
+  const awayReason = useMailboxAway()?.says ?? null;
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
   const shownSeq = nextShownSeq(
@@ -71,7 +87,10 @@ export function useMailReply(
   const reply = openMailReply(draft, usersTurn ? questions : []);
   const isEmpty = isMailReplyEmpty(reply);
   const agent = mailAgentName(mail.origin);
-  const change = (update: (reply: MailReply) => MailReply) => changeMailDraft(ref, update);
+  const change = (update: (reply: MailReply) => MailReply) => {
+    if (!canReply || isMailSending(ref)) return;
+    changeMailDraft(ref, update);
+  };
 
   const showWaiting = () => {
     setNotice(null);
@@ -117,7 +136,15 @@ export function useMailReply(
 
   const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
     const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
-    if (!canReply || uploads.length > 0 || isMailReplyEmpty(typed)) return;
+    if (
+      !canReply ||
+      awayReason !== null ||
+      isMailSending(ref) ||
+      uploads.length > 0 ||
+      isMailReplyEmpty(typed)
+    ) {
+      return;
+    }
     const newest = newestAgentSeq(mail.messages);
     if (atSeen < newest) return tellMovedOn(newest);
     setNotice(null);
@@ -135,6 +162,7 @@ export function useMailReply(
     questions,
     usersTurn,
     canReply,
+    awayReason,
     sending,
     reply,
     isEmpty,
@@ -153,7 +181,7 @@ export function useMailReply(
         files: before.files.filter((file) => file.name !== name),
       })),
     addFiles: (files: ReadonlyArray<LocalMailUploadFile>) => {
-      if (!canReply || sending || files.length === 0) return;
+      if (!canReply || sending || isMailSending(ref) || files.length === 0) return;
       if (reply.files.length + uploads.length + files.length > MAIL_REPLY_MAX_FILES) {
         setNotice({
           tone: "danger",
@@ -174,6 +202,7 @@ export function useMailReply(
     stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),
     send,
     finish: async () => {
+      if (!canReply || awayReason !== null || isMailSending(ref)) return;
       setNotice(null);
       settle(await finishMail(ref, seen));
     },

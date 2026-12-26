@@ -7,14 +7,16 @@ import {
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { use, useCallback, useRef, useState, type ReactNode } from "react";
 import {
   AppState,
   Platform,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ScrollViewInstance,
+  type ViewInstance,
 } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
@@ -27,14 +29,17 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useEnvironmentConnection } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxErrorCard } from "./MailboxScreen";
 import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./mailboxState";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
@@ -45,15 +50,18 @@ import { changeMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailHeading } from "./MailHeading";
 import { MailIcon } from "./MailIcon";
+import { MailViewportProvider } from "./MailPictures";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import type { MailRouteParams } from "./mailRouteParams";
-import { MAIL_SURFACE } from "./mailSend";
+import { isShowingMail, type MailRouteParams } from "./mailRouteParams";
+import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
 const MAIL_CONTENT_MAX_WIDTH = 720;
+const MAIL_VIEWPORT_BUFFER_PX = 400;
+const MAIL_SCROLL_BAND_PX = 200;
 
 const isGone = (failure: unknown): boolean =>
   typeof failure === "object" &&
@@ -70,9 +78,12 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
   const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
-  const summaryTitle = queue.find(({ id }) => id === mailId)?.title;
+  const summaryTitle =
+    mailbox.state === "ready"
+      ? mailbox.view.mails.find(({ id }) => id === mailId)?.title
+      : undefined;
 
-  const { data, error, failure, refresh } = useEnvironmentQuery(
+  const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
     environmentId === null ? null : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
 
@@ -83,6 +94,8 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
         environmentId={environmentId}
         mail={data}
         queue={queue}
+        isRefreshing={isPending}
+        returnToList={returnToList}
         refresh={refresh}
       />
     );
@@ -154,27 +167,47 @@ function MailPage(props: {
   readonly environmentId: EnvironmentId;
   readonly mail: MailDetail;
   readonly queue: ReadonlyArray<MailSummary>;
+  readonly isRefreshing: boolean;
+  readonly returnToList: (() => void) | undefined;
   readonly refresh: () => void;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const returnToList = useAndroidWorkspaceBack();
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
   const selectDetail = useSelectWorkspaceDetail();
   const { layout, showInspector } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
+  const { height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
   const composerBottomInset = useComposerBottomInset();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
   const [composerHeight, setComposerHeight] = useState(110);
   const [composerFocused, setComposerFocused] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState(windowHeight);
+  const [scrollBand, setScrollBand] = useState(0);
+  const [layoutVersion, setLayoutVersion] = useState(0);
 
-  const { environmentId, mail, queue, refresh } = props;
+  const { environmentId, mail, queue, isRefreshing, returnToList, refresh } = props;
+  if (pullRefreshing && !isRefreshing) setPullRefreshing(false);
   const mailRef = { environmentId, mailId: mail.id };
   const machine = mailMachine(mail.origin);
 
+  const isStillShowing = () => {
+    if (tabActivity?.isActive() === false) return false;
+    const state = rootNavigationRef.isReady()
+      ? rootNavigationRef.getRootState()
+      : navigation.getState();
+    return isShowingMail(state, {
+      environmentId: String(environmentId),
+      mailId: String(mail.id),
+    });
+  };
+
   const goOn = () => {
+    if (!isStillShowing()) return;
     const next = layout.usesSplitView ? mailToOpenNext(queue, mail) : null;
     if (next !== null) {
       selectDetail({
@@ -190,6 +223,7 @@ function MailPage(props: {
   const control = useMailReply(mailRef, mail, {
     refresh,
     onSent: () => {
+      if (!isStillShowing()) return;
       if (control.usersTurn) {
         goOn();
       } else {
@@ -201,13 +235,18 @@ function MailPage(props: {
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
   const handleRefresh = () => {
-    setRefreshing(true);
+    setPullRefreshing(true);
     refresh();
-    setRefreshing(false);
   };
 
   const contentMaxWidth = layout.usesSplitView ? MAIL_CONTENT_MAX_WIDTH : undefined;
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
+  const viewport = {
+    top: Math.max(0, scrollBand - MAIL_VIEWPORT_BUFFER_PX),
+    bottom: scrollBand + viewportHeight + MAIL_VIEWPORT_BUFFER_PX,
+    contentRef,
+    layoutVersion,
+  };
 
   return (
     <View className="flex-1 bg-screen">
@@ -247,50 +286,72 @@ function MailPage(props: {
         messages={mail.messages}
         comments={control.reply.comments}
         canComment={control.canReply && !control.sending}
-        onChange={(update) => changeMailDraft(mailRef, update)}
+        onChange={(update) => {
+          if (!control.canReply || isMailSending(mailRef)) return false;
+          changeMailDraft(mailRef, update);
+          return true;
+        }}
       >
         <ScreenContent surface="screen">
-          <ScrollComponent
-            ref={scrollRef}
-            className="flex-1"
-            contentInsetAdjustmentBehavior="never"
-            contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={handleRefresh}
-                progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
-              />
-            }
-            contentContainerStyle={{
-              paddingHorizontal: 16,
-              paddingTop: 12,
-              paddingBottom: composerHeight + 28,
-            }}
-          >
-            <View
-              className="w-full self-center"
-              style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
-            >
-              {closed ? (
-                <View className="mb-4">
-                  <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
-                </View>
-              ) : null}
-              <View className={cn(closed !== null && "opacity-60")}>
-                <MailBody
-                  mail={mail}
-                  control={control}
-                  machine={machine}
-                  showOriginal={showOriginal}
-                  onShowSummary={() => setShowOriginal(false)}
+          <MailViewportProvider viewport={viewport}>
+            <ScrollComponent
+              ref={scrollRef}
+              className="flex-1"
+              contentInsetAdjustmentBehavior="never"
+              contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              scrollEventThrottle={120}
+              onLayout={(event) => {
+                const nextHeight = event.nativeEvent.layout.height;
+                if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
+                  setViewportHeight(nextHeight);
+                }
+              }}
+              onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+              onScroll={(event) => {
+                const nextBand =
+                  Math.floor(Math.max(0, event.nativeEvent.contentOffset.y) / MAIL_SCROLL_BAND_PX) *
+                  MAIL_SCROLL_BAND_PX;
+                if (nextBand !== scrollBand) setScrollBand(nextBand);
+              }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pullRefreshing && isRefreshing}
+                  onRefresh={handleRefresh}
+                  progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
                 />
+              }
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 12,
+                paddingBottom: composerHeight + 28,
+              }}
+            >
+              <View
+                ref={contentRef}
+                collapsable={false}
+                className="w-full self-center"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              >
+                {closed ? (
+                  <View className="mb-4">
+                    <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                  </View>
+                ) : null}
+                <View className={cn(closed !== null && "opacity-60")}>
+                  <MailBody
+                    mail={mail}
+                    control={control}
+                    machine={machine}
+                    showOriginal={showOriginal}
+                    onShowSummary={() => setShowOriginal(false)}
+                  />
+                </View>
+                <MailConversation control={control} machine={machine} />
               </View>
-              <MailConversation control={control} machine={machine} />
-            </View>
-          </ScrollComponent>
+            </ScrollComponent>
+          </MailViewportProvider>
 
           <KeyboardStickyView
             enabled={deviceType !== "duo-unfolded" || composerFocused}
@@ -301,17 +362,20 @@ function MailPage(props: {
             <View
               pointerEvents="box-none"
               style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+              onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
             >
-              {layout.usesSplitView ? null : (
-                <View className="px-4 pb-1">
-                  <MailUndoNotice />
-                </View>
-              )}
+              <View
+                pointerEvents="box-none"
+                className="w-full gap-1.5 self-center px-3 pb-1"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              >
+                <MailboxAwayNotice />
+                {layout.usesSplitView ? null : <MailUndoNotice />}
+              </View>
               <MailComposer
                 control={control}
                 bottomInset={composerBottomInset}
                 contentMaxWidth={contentMaxWidth}
-                onHeightChange={setComposerHeight}
                 onFocusChange={setComposerFocused}
               />
             </View>

@@ -80,6 +80,7 @@ interface TestEnvironmentInput {
   readonly primary?: boolean;
   readonly httpBaseUrl: string;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly mailboxScreening?: boolean;
   readonly mailboxEnvironmentId?: EnvironmentId | null;
   readonly screenerThreadId?: ThreadId | null;
   readonly managedOrganization?: string;
@@ -152,6 +153,7 @@ function makeServerConfig(spec: TestEnvironmentInput): ServerConfig {
       orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
       capabilities: {
         mailbox: true,
+        ...(spec.mailboxScreening !== false ? { mailboxScreening: true } : {}),
       },
     },
     auth: AUTH,
@@ -636,6 +638,51 @@ describe("MailboxSettings Screened by", () => {
       await expect
         .element(screen.getByRole("group", { name: "Screened by" }))
         .toHaveAttribute("aria-description", "The mailbox machine can't be reached.");
+    }
+  });
+
+  it("hides Screened by when the mailbox machine lacks mailboxScreening", async () => {
+    const single = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+      },
+    ]);
+    {
+      using _http = single.installHttp();
+      await using screen = await renderMailboxSettings(single);
+      expect(screen.getByRole("heading", { name: "Screened by" }).query()).toBeNull();
+      expect(screen.getByRole("heading", { name: "Mail" }).query()).toBeNull();
+    }
+
+    const multi = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: true,
+        mailboxEnvironmentId: STUDIO,
+      },
+      {
+        environmentId: STUDIO,
+        label: "Studio",
+        httpBaseUrl: "http://studio.invalid",
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+        mailboxEnvironmentId: STUDIO,
+      },
+    ]);
+    {
+      using _http = multi.installHttp();
+      await using screen = await renderMailboxSettings(multi);
+      await expect.element(screen.getByRole("heading", { name: "Mailbox machine" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Screened by" }).query()).toBeNull();
     }
   });
 

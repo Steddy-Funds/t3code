@@ -83,6 +83,11 @@ export function MailboxSettings() {
   const [savingScreener, setSavingScreener] = useState(false);
   if (chosen === null) return null;
 
+  const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
+  const canScreen = mailboxMachine?.canScreen === true;
+  const differing = machinesWithAnotherMailbox(connected, chosen);
+  if (!canChoose && !canScreen && differing.length === 0 && stuck.length === 0) return null;
+
   const canChange = connected.some(
     ({ environmentId }) => writable.has(environmentId) && operable.has(environmentId),
   );
@@ -91,14 +96,12 @@ export function MailboxSettings() {
     : gt`This connection lacks permission to change settings on ${{
         environments: connected.map(({ label }) => label).join(", "),
       }}.`;
-  const differing = machinesWithAnotherMailbox(connected, chosen);
   const items = machines.map(({ environmentId, label }) => ({ value: environmentId, label }));
   if (!items.some(({ value }) => value === chosen)) {
     const known = "name" in mailbox ? mailbox.name : null;
     items.unshift({ value: chosen, label: known ?? gt`A machine this app isn't connected to` });
   }
   const chosenLabel = items.find(({ value }) => value === chosen)?.label;
-  const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
   const screenerThreadId = mailboxMachine?.settings.screenerThreadId ?? null;
   const managedPolicy = chosenEnvironment?.serverConfig?.managedPolicy;
   const screenerManaged =
@@ -203,23 +206,25 @@ export function MailboxSettings() {
           }
         />
       ) : null}
-      <SettingsRow
-        {...screenerSetting}
-        description={<T>Checks new mail against your rules before it reaches you.</T>}
-        managed={screenerLocked}
-        control={
-          <ScreenerThreadPicker
-            key={chosen}
-            environmentId={chosen}
-            connected={mailboxMachine?.connected === true}
-            threadId={screenerThreadId}
-            disabled={savingMailbox || savingScreener || screenerLocked !== undefined}
-            onSelect={(next) => {
-              void pickScreener(next);
-            }}
-          />
-        }
-      />
+      {canScreen ? (
+        <SettingsRow
+          {...screenerSetting}
+          description={<T>Checks new mail against your rules before it reaches you.</T>}
+          managed={screenerLocked}
+          control={
+            <ScreenerThreadPicker
+              key={chosen}
+              environmentId={chosen}
+              connected={mailboxMachine?.connected === true}
+              threadId={screenerThreadId}
+              disabled={savingMailbox || savingScreener || screenerLocked !== undefined}
+              onSelect={(next) => {
+                void pickScreener(next);
+              }}
+            />
+          }
+        />
+      ) : null}
       {stuck.map((entry) => (
         <StuckMailRow
           key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}

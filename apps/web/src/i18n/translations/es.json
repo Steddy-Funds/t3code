@@ -23831,14 +23831,66 @@
   "8a87fc86137536a5": "Hojas",
   "397d7cee615a9376": ["Más de ", ["count"], " páginas"],
   "36e79f10e316305e": "La vista previa se limita a 1000 páginas.",
-  "7cc4f7bad77f0a3f": "Contenido",
-  "c6861240108ac6e2": "Cargando documento",
-  "0308991226fe08fa": "Contenido",
-  "4e6c567c255f6701": "Este documento no llegó.",
-  "3eaf38d94535fd6d": "Este documento aún está llegando.",
-  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
-  "956528642a762444": "Mostrando la primera parte de un documento largo.",
-  "405bccce26475b79": "Mostrar el resto",
+  "3cc486f46aa4c995": "Par anterior",
+  "87f7df408602b76f": "Par siguiente",
+  "76849f77dcd74b79": "Antes",
+  "8f34004b1bd34932": "Después",
+  "f71fd99b0e06812a": "Falta el archivo",
+  "c5e13446e748dc4f": "Antes",
+  "2e17b58cd5d1a3c0": "Después",
+  "87e747fea9651743": "Esta tarjeta no está en este correo",
+  "8e9e93a555140b85": "Volver al correo",
+  "c9f869e37d393b07": [
+    "Abierta desde ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Esta página aún está en camino.",
+  "39d374ee18932b01": "Esta página no llegó.",
+  "e4849d5de7664d78": ["Sigue en ", ["machine"], ": aquí no queda espacio."],
+  "dde724e8a7e3b4fd": "Comentar esta vista…",
+  "80de6f99898c13d5": "Comentar esta parte…",
+  "3b708be5e41a8172": "No se pudo cargar esta página.",
+  "b5239536b138880e": "Comentar esta vista",
+  "bc210a35d42bf760": [["count"], " correctas"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " advertencia"],
+        "other": [["count"], " advertencias"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " informativas"],
+  "dd6d779438f6debc": "Correctas",
+  "e7eb18d98f6569b0": "Fallidas",
+  "1ba53d1617fc977a": "Advertencia",
+  "93aa2e9e7d100505": "Información",
+  "d0ce484f794ecea0": ["Todas (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrar por grupo",
+  "30ff4bdce0b555f6": "Todos los grupos",
+  "6a85643bbf8085e6": "Comentar esta fila…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario pendiente de envío"],
+        "other": [["count"], " comentarios pendientes de envío"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "No hay filas que coincidan.",
+  "32ad6b9868508897": "Comentar",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28404,12 +28456,49 @@
     },
     " comentarios por respuesta."
   ],
+  "7cc4f7bad77f0a3f": "Contenido",
+  "c6861240108ac6e2": "Cargando documento",
+  "0308991226fe08fa": "Contenido",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "405bccce26475b79": "Mostrar el resto",
   "239e02315a53e240": "Mensaje",
   "22c3f74b661aa973": ["Por ", ["writer"]],
   "13b82c9c44fd37c4": "Ver mensaje resumido",
   "c5cef962664c63f1": "Mensaje original",
   "31e588b657f61760": "Mostrando el mensaje original",
   "9f8c8420d7fd325b": "Ver mensaje resumido",
+  "6b0c6d6f0bccbec9": "No hay imágenes en esta tarjeta.",
+  "f28a6dd2e5c4e2e7": "Elegir fecha de regreso",
+  "10525b9d5f72e872": "Editar opciones de tiempo",
+  "34892cdfe4c4c129": "Se perdió la conexión",
+  "d1d759e4c7a6cd4a": [
+    "Es posible que «",
+    ["mail"],
+    "» ya se haya pospuesto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
+  "6bae053f82e9c606": "Es posible que esto ya se haya deshecho. La lista se actualizará cuando vuelvas a estar en línea.",
+  "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
+  "a32eae7d0c61c82d": "Posponer hasta",
+  "7fa8f0b7ebc57296": "Posponer hasta",
+  "7a1b563637e91f13": "Posponer durante",
+  "0199b556ba125874": "Posponer",
+  "1656d4d1c5ec967b": "Posponer",
+  "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
+  "9af34eeec7d2d597": "No se pudo posponer el mensaje",
+  "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
+  "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
+  "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
+  "195b10b09743fc6c": [
+    "Es posible que «",
+    ["mail"],
+    "» ya haya vuelto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
+  "83f9e0d063c6d52d": "Traer ahora",
+  "189bc5dc87d208c7": "Correos pospuestos",
+  "c9ee04b0f7713b87": "Pospuestos",
   "dd02fa6f15d1ff8c": "Filtrado por",
   "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
   "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",

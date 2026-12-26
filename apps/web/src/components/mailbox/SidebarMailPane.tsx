@@ -8,11 +8,19 @@ import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useMailboxState } from "~/state/mailbox";
 
+import { useCustomSnoozeRequest } from "../customSnoozeDialogStore";
 import { useVisibleMailIds } from "./MailAnswered";
 import { MailQueue, useOpenMailId } from "./MailQueue";
 
+const OPEN_DIALOG_SELECTOR =
+  '[role="alertdialog"], [role="dialog"][aria-modal="true"], [data-slot="dialog-popup"]:is([data-open],[data-ending-style]), [data-slot="alert-dialog-popup"]:is([data-open],[data-ending-style])';
+
+const isDialogOpen = (): boolean =>
+  useCustomSnoozeRequest.getState().request !== null ||
+  document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
+
 const takesKeys = (event: KeyboardEvent): boolean =>
-  !event.repeat && !isCommandPaletteOpen() && !isModelPickerOpen();
+  !event.repeat && !isCommandPaletteOpen() && !isModelPickerOpen() && !isDialogOpen();
 
 export function SidebarMailPane() {
   const mailbox = useMailboxState();

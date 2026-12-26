@@ -23843,14 +23843,66 @@
   "8a87fc86137536a5": "Planilhas",
   "397d7cee615a9376": [["count"], "+ páginas"],
   "36e79f10e316305e": "Pré-visualização limitada a 1.000 páginas.",
-  "7cc4f7bad77f0a3f": "Sumário",
-  "c6861240108ac6e2": "Carregando documento",
-  "0308991226fe08fa": "Sumário",
-  "4e6c567c255f6701": "Este documento não chegou.",
-  "3eaf38d94535fd6d": "Este documento ainda está chegando.",
-  "0b22ae1a228f0ad3": "Não foi possível carregar este documento.",
-  "956528642a762444": "Mostrando a primeira parte de um documento longo.",
-  "405bccce26475b79": "Mostrar o restante",
+  "3cc486f46aa4c995": "Par anterior",
+  "87f7df408602b76f": "Próximo par",
+  "76849f77dcd74b79": "Antes",
+  "8f34004b1bd34932": "Depois",
+  "f71fd99b0e06812a": "Arquivo ausente",
+  "c5e13446e748dc4f": "Antes",
+  "2e17b58cd5d1a3c0": "Depois",
+  "87e747fea9651743": "Este cartão não está nesta mensagem",
+  "8e9e93a555140b85": "Voltar à mensagem",
+  "c9f869e37d393b07": [
+    "Aberto de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Esta página ainda está a caminho.",
+  "39d374ee18932b01": "Esta página não chegou.",
+  "e4849d5de7664d78": ["Ainda em ", ["machine"], ": sem espaço aqui."],
+  "dde724e8a7e3b4fd": "Comentar esta visualização…",
+  "80de6f99898c13d5": "Comentar esta parte…",
+  "3b708be5e41a8172": "Não foi possível carregar esta página.",
+  "b5239536b138880e": "Comentar esta visualização",
+  "bc210a35d42bf760": [["count"], " aprovados"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aviso"],
+        "other": [["count"], " avisos"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " informativos"],
+  "dd6d779438f6debc": "Aprovados",
+  "e7eb18d98f6569b0": "Falharam",
+  "1ba53d1617fc977a": "Aviso",
+  "93aa2e9e7d100505": "Informações",
+  "d0ce484f794ecea0": ["Todos (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrar por grupo",
+  "30ff4bdce0b555f6": "Todos os grupos",
+  "6a85643bbf8085e6": "Comentar esta linha…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário na resposta"],
+        "other": [["count"], " comentários na resposta"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Nenhuma linha correspondente.",
+  "32ad6b9868508897": "Comentar",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28384,12 +28436,49 @@
     },
     " comentários por resposta."
   ],
+  "7cc4f7bad77f0a3f": "Sumário",
+  "c6861240108ac6e2": "Carregando documento",
+  "0308991226fe08fa": "Sumário",
+  "4e6c567c255f6701": "Este documento não chegou.",
+  "3eaf38d94535fd6d": "Este documento ainda está chegando.",
+  "0b22ae1a228f0ad3": "Não foi possível carregar este documento.",
+  "956528642a762444": "Mostrando a primeira parte de um documento longo.",
+  "405bccce26475b79": "Mostrar o restante",
   "239e02315a53e240": "Mensagem",
   "22c3f74b661aa973": ["Por ", ["writer"]],
   "13b82c9c44fd37c4": "Ver mensagem resumida",
   "c5cef962664c63f1": "Mensagem original",
   "31e588b657f61760": "Exibindo mensagem original",
   "9f8c8420d7fd325b": "Ver mensagem resumida",
+  "6b0c6d6f0bccbec9": "Não há imagens neste cartão.",
+  "f28a6dd2e5c4e2e7": "Escolher data de retorno",
+  "10525b9d5f72e872": "Editar opções de tempo",
+  "34892cdfe4c4c129": "Conexão perdida",
+  "d1d759e4c7a6cd4a": [
+    "\"",
+    ["mail"],
+    "\" pode já ter sido adiada. A lista será atualizada quando você voltar a ficar online."
+  ],
+  "6bae053f82e9c606": "Isso pode já ter sido desfeito. A lista será atualizada quando você voltar a ficar online.",
+  "b49cc3f8407c84b9": "Esta máquina da caixa de mensagens precisa de uma versão mais recente do T3 Code para isso.",
+  "a32eae7d0c61c82d": "Adiar até",
+  "7fa8f0b7ebc57296": "Adiar até",
+  "7a1b563637e91f13": "Adiar por",
+  "0199b556ba125874": "Adiar",
+  "1656d4d1c5ec967b": "Adiar",
+  "841005f07ce84d4d": ["\"", ["mail"], "\": não adiada"],
+  "9af34eeec7d2d597": "Não foi possível adiar a mensagem",
+  "6899b043726cca2a": "Esse horário já passou. Escolha outro.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": não trazida de volta"],
+  "2f88b1fcd84a0c17": ["Adiada até ", ["when"]],
+  "195b10b09743fc6c": [
+    "\"",
+    ["mail"],
+    "\" pode já ter voltado. A lista será atualizada quando você voltar a ficar online."
+  ],
+  "83f9e0d063c6d52d": "Trazer agora",
+  "189bc5dc87d208c7": "Mensagens adiadas",
+  "c9ee04b0f7713b87": "Adiadas",
   "dd02fa6f15d1ff8c": "Triagem por",
   "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
   "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",

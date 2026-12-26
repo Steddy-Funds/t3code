@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentPresentations } from "./presentation";
+import { environmentPresentations, useEnvironmentPresentation } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 
 export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRuntime);
@@ -151,3 +151,13 @@ export const useCanScreenMailbox = () => useAtomValue(canScreenMailboxAtom);
 export const useMailboxEnvironmentId = () => useAtomValue(mailboxEnvironmentIdAtom);
 
 export const useStuckMail = () => useAtomValue(stuckMailAtom);
+
+export const useMailboxSupportsDelay = (environmentId: EnvironmentId | null): boolean =>
+  useEnvironmentPresentation(environmentId).presentation?.serverConfig?.environment.capabilities
+    .mailboxDelay === true;
+
+export const useCanDelayMail = (environmentId: EnvironmentId): boolean => {
+  const supportsDelay = useMailboxSupportsDelay(environmentId);
+  const hasPermission = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
+  return supportsDelay && hasPermission;
+};

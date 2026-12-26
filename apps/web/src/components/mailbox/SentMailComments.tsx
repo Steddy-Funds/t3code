@@ -5,6 +5,7 @@ import { useState } from "react";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 
 import { Button } from "../ui/button";
+import { useOpenMailComment } from "./cards/MailCardsContext";
 import { MailCommentPlaceName, useMailPins } from "./MailPins";
 import { useMailTextCommentLabel } from "./MailTextComments";
 
@@ -40,29 +41,30 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 }
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
-  const { open, messages } = useMailPins();
+  const { messages } = useMailPins();
   const textLabel = useMailTextCommentLabel(comment, messages);
-  const { id, seq, on, text } = comment;
+  const openTarget = useOpenMailComment(comment);
+  const { text } = comment;
+  const place =
+    textLabel !== null ? (
+      <span className="truncate" dir={textDirection(textLabel)}>
+        {textLabel}
+      </span>
+    ) : (
+      <MailCommentPlaceName comment={comment} />
+    );
   return (
     <li className="flex min-w-0 flex-col items-start">
-      {on.what === "picture" ? (
+      {openTarget !== null ? (
         <button
           type="button"
           className="flex max-w-full cursor-pointer rounded-sm text-2xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={() => open(seq, on.file, id)}
+          onClick={openTarget}
         >
-          <MailCommentPlaceName comment={comment} />
+          {place}
         </button>
       ) : (
-        <span className="flex max-w-full text-2xs text-muted-foreground">
-          {textLabel !== null ? (
-            <span className="truncate" dir={textDirection(textLabel)}>
-              {textLabel}
-            </span>
-          ) : (
-            <MailCommentPlaceName comment={comment} />
-          )}
-        </span>
+        <span className="flex max-w-full text-2xs text-muted-foreground">{place}</span>
       )}
       <p className="whitespace-pre-wrap wrap-anywhere" dir={markdownProseDirection(text)}>
         {text}

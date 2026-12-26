@@ -1,16 +1,45 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { type MailboxLogoInput, type MailDetail, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as LogoIcons from "../LogoIcons.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
 import * as MailPush from "../mailbox/MailPush.ts";
 import { handlerGroup } from "./handlerGroup.ts";
+
+const mailNamesLogoDomain = (detail: MailDetail, domain: string): boolean => {
+  const wanted = domain.toLowerCase();
+  const hasLogo = (question: {
+    readonly icon?: { readonly logo: string } | { readonly picture: string };
+  }) =>
+    question.icon !== undefined &&
+    "logo" in question.icon &&
+    question.icon.logo.toLowerCase() === wanted;
+  return (
+    detail.questions.some(hasLogo) ||
+    detail.messages.some(
+      (message) => message.by === "agent" && (message.questions?.some(hasLogo) ?? false),
+    )
+  );
+};
 
 type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId">;
 
 export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (session: Session) {
   const mailbox = yield* Mailbox.Mailbox;
   const push = yield* MailPush.MailPush;
+  const logoIcons = yield* LogoIcons.LogoIcons;
+
+  const logo = Effect.fn("mailbox.logo")(function* ({ mailId, domain }: MailboxLogoInput) {
+    const detail = yield* mailbox
+      .get({ mailId })
+      .pipe(Effect.catchTags({ MailNotFoundError: () => Effect.succeed(null) }));
+    if (detail === null || !mailNamesLogoDomain(detail, domain)) {
+      return { icon: null };
+    }
+    const icon = yield* logoIcons.logoFor(domain);
+    return { icon: icon ?? null };
+  });
 
   return handlerGroup<`mailbox.${string}`>()({
     [WS_METHODS.mailboxSubscribe]: () => mailbox.changes,
@@ -28,5 +57,6 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     [WS_METHODS.mailboxPushKey]: () => push.key,
     [WS_METHODS.mailboxPushSubscribe]: (input) => push.subscribe(session.sessionId, input),
     [WS_METHODS.mailboxPushUnsubscribe]: (input) => push.unsubscribe(input),
+    [WS_METHODS.mailboxLogo]: logo,
   });
 });

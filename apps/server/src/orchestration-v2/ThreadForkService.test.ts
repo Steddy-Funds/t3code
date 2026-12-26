@@ -323,3 +323,43 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
   }),
 );
+
+it.effect("clears mailAndSettle on forks and side chats", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const armedProjection = makeSourceProjection(sourceRun);
+    const armedSource = {
+      ...armedProjection,
+      thread: {
+        ...armedProjection.thread,
+        mailAndSettle: {
+          state: "armed" as const,
+          runId: sourceRun.id,
+          armedAt: "2026-12-25T10:00:00.000Z",
+        },
+      },
+    };
+    const forkedFromArmed = yield* planFork(sourceRun, armedSource);
+    assert.isNull(forkedFromArmed.targetThread.mailAndSettle);
+
+    const sideChatFromArmed = yield* planFork(sourceRun, armedSource, { sideChat: true });
+    assert.isNull(sideChatFromArmed.targetThread.mailAndSettle);
+
+    const settledSource = {
+      ...armedProjection,
+      thread: {
+        ...armedProjection.thread,
+        settledOverride: "settled" as const,
+        mailAndSettle: {
+          state: "settled" as const,
+          mailId: "00000000-0000-4000-8000-000000000077" as never,
+          mailboxEnvironmentId: EnvironmentId.make("environment-laptop"),
+          mailTitle: "Release summary",
+          settledAt: "2026-12-25T10:01:00.000Z",
+        },
+      },
+    };
+    const forkedFromSettled = yield* planFork(sourceRun, settledSource);
+    assert.isNull(forkedFromSettled.targetThread.mailAndSettle);
+  }),
+);

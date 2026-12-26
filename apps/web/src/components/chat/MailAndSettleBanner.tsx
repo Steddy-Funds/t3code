@@ -8,6 +8,10 @@ import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 type FailedMailAndSettle = Extract<OrchestrationV2MailAndSettle, { readonly state: "failed" }>;
+type ActiveMailAndSettle = Extract<
+  OrchestrationV2MailAndSettle,
+  { readonly state: "armed" | "pending_settle" }
+>;
 
 function failureTitle(state: FailedMailAndSettle, m: MessageResolver): string {
   switch (state.reason) {
@@ -28,6 +32,36 @@ function failureTitle(state: FailedMailAndSettle, m: MessageResolver): string {
     case "delivery_failed":
       return m(msg("Could not deliver mail"));
   }
+}
+
+export function mailAndSettleWaitingForInputBannerItem(
+  input: {
+    readonly state: ActiveMailAndSettle;
+  },
+  m: MessageResolver,
+): ComposerBannerStackItem {
+  const isPendingSettle = input.state.state === "pending_settle";
+
+  return {
+    id: `mail-and-settle-waiting:${input.state.state}:${isPendingSettle ? input.state.mailId : input.state.armedAt}`,
+    variant: "warning",
+    icon: <CircleAlertIcon />,
+    title: isPendingSettle
+      ? m(msg("Mailed, waiting for your input"))
+      : m(msg("Waiting for your input")),
+    description: isPendingSettle
+      ? m(msg("Answer the prompt below to settle this thread."))
+      : m(msg("Answer the prompt below to mail and settle.")),
+    actions: isPendingSettle ? (
+      <Button
+        size="xs"
+        variant="outline"
+        render={<Link to="/mailbox/$mailId" params={{ mailId: input.state.mailId }} />}
+      >
+        {m(msg("Open mail"))}
+      </Button>
+    ) : undefined,
+  };
 }
 
 export function mailAndSettleFailureBannerItem(

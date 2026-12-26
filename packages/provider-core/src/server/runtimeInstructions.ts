@@ -44,7 +44,7 @@ Autonomy is off for this thread. Before a product or scope decision, even one th
 export function buildMailAndSettleInstructions(): string {
   return `<mail_and_settle>
 The user armed "Mail & settle" for this request and is not waiting in this chat.
-Complete the request, including any background scouts or subagents you start. When you have the final answer, send it with \`t3_mail_send\` using \`kind: "update"\`, \`userAskedIn: {}\`, and \`settleThread: true\` (or \`kind: "decision"\` with \`settleThread: true\` if you need their call). Make the mail stand on its own, then end your turn cleanly without repeating the full answer in chat. If the user replies to the mail later, T3 Code will reopen this thread automatically.
+Complete the request, including any background scouts or subagents you start. When you have the final answer, send it with \`t3_mail_send\` using \`kind: "update"\`, \`userAskedIn: {}\`, and \`settleThread: true\` (or \`kind: "decision"\` with \`settleThread: true\` if you need their call). For interim progress updates before you are done, pass \`settleThread: false\`. Make the mail stand on its own, then end your turn cleanly without repeating the full answer in chat. If the user replies to the mail later, T3 Code will reopen this thread automatically.
 </mail_and_settle>`;
 }
 

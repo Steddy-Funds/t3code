@@ -24,7 +24,10 @@ import { planComposerTurn } from "../ChatView.logic";
 import { MailDetailsButton } from "../mailbox/MailDetailsCard";
 import { ChatHeader } from "./ChatHeader";
 import { ComposerBannerStack } from "./ComposerBannerStack";
-import { mailAndSettleFailureBannerItem } from "./MailAndSettleBanner";
+import {
+  mailAndSettleFailureBannerItem,
+  mailAndSettleWaitingForInputBannerItem,
+} from "./MailAndSettleBanner";
 import { MailAndSettleToggle } from "./MailAndSettleToggle";
 import {
   disarmMailAndSettle,
@@ -376,6 +379,72 @@ describe("Mail & settle UI", () => {
     await expect.element(screen.getByText("Mailed, waiting for your input")).toBeVisible();
     const openMailLink = screen.getByRole("link", { name: "Open mail" });
     await expect.element(openMailLink).toHaveAttribute("href", `/mailbox/${mailId}`);
+  });
+
+  it("derives non-terminal waiting-for-input banner while armed or pending_settle has a pending request", async () => {
+    function WaitingHarness({
+      state,
+      hasPendingRequest,
+    }: {
+      readonly state: Extract<
+        OrchestrationV2MailAndSettle,
+        { readonly state: "armed" | "pending_settle" }
+      >;
+      readonly hasPendingRequest: boolean;
+    }) {
+      const m = useMessages();
+      const items = hasPendingRequest ? [mailAndSettleWaitingForInputBannerItem({ state }, m)] : [];
+      return <ComposerBannerStack items={items} detached />;
+    }
+
+    await using screen = await render(
+      <WaitingHarness
+        state={{
+          state: "armed",
+          armedAt: "2026-12-25T10:00:00.000Z",
+        }}
+        hasPendingRequest
+      />,
+    );
+    await expect.element(screen.getByText("Waiting for your input")).toBeVisible();
+    await expect
+      .element(screen.getByText("Answer the prompt below to mail and settle."))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Dismiss mail and settle notice" }))
+      .not.toBeInTheDocument();
+
+    await screen.rerender(
+      <WaitingHarness
+        state={{
+          state: "pending_settle",
+          mailId,
+          mailboxEnvironmentId: environmentId,
+          mailTitle: "Release blockers for v2.4",
+          requestedAt: "2026-12-25T10:01:00.000Z",
+        }}
+        hasPendingRequest
+      />,
+    );
+    await expect.element(screen.getByText("Mailed, waiting for your input")).toBeVisible();
+    const openMail = screen.getByRole("link", { name: "Open mail" });
+    await expect.element(openMail).toHaveAttribute("href", `/mailbox/${mailId}`);
+
+    await screen.rerender(
+      <WaitingHarness
+        state={{
+          state: "pending_settle",
+          mailId,
+          mailboxEnvironmentId: environmentId,
+          mailTitle: "Release blockers for v2.4",
+          requestedAt: "2026-12-25T10:01:00.000Z",
+        }}
+        hasPendingRequest={false}
+      />,
+    );
+    await expect
+      .element(screen.getByText("Mailed, waiting for your input"))
+      .not.toBeInTheDocument();
   });
 
   it("shows Self-settled badge on the sender thread in MailDetailsCard and clears it once reopened", async () => {

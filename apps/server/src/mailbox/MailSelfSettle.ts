@@ -3,6 +3,7 @@ import {
   derivePendingBackgroundWork,
   turnItemUpdateCanEndBackgroundWork,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
@@ -18,26 +19,32 @@ import {
   OrchestratorMcpClientRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as Scope from "effect/Scope";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { MAX_OVERDUE_ARM_MS } from "../orchestration-v2/usageLimitRecovery.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as MailOutbox from "./MailOutbox.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
 const MAIL_BODY_MAX_CHARS = 200_000;
 const MAIL_TITLE_MAX_CHARS = 300;
 const FALLBACK_TITLE_MAX_CHARS = 120;
+const NATIVE_BACKGROUND_WAKE_GRACE = Duration.millis(250);
 
 const TERMINAL_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
   "completed",
@@ -158,12 +165,24 @@ function mailContextOf(state: OrchestrationV2MailAndSettle): {
 }
 
 export const make = Effect.gen(function* () {
+  const scope = yield* Scope.Scope;
   const orchestrator = yield* OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const outbox = yield* MailOutbox.MailOutbox;
   const outboxStore = yield* OutboxStore.OutboxStore;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const threadLocks = yield* KeyedLock.make<ThreadId>();
+
+  let commandNonce = 0;
+  let enqueueThread: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
+  const watchedContinuationEffects = new Set<string>();
+  const watchedContinuationThreads = new Set<ThreadId>();
+  const threadsWithNativeProviderBgWork = new Set<ThreadId>();
+  const nativeWakeEventSeq = new Map<ThreadId, number>();
+  const nativeWakeGraceChecked = new Map<ThreadId, string>();
+  const nativeWakeGracePending = new Map<ThreadId, string>();
 
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -175,7 +194,7 @@ export const make = Effect.gen(function* () {
     yield* orchestrator
       .dispatch({
         type: "thread.metadata.update",
-        commandId: CommandId.make(`server:mail-self-settle:${input.key}`),
+        commandId: CommandId.make(`server:mail-self-settle:${input.key}:${++commandNonce}`),
         threadId: input.threadId,
         mailAndSettle: input.mailAndSettle,
       })
@@ -218,7 +237,7 @@ export const make = Effect.gen(function* () {
       .dispatch({
         type: "thread.settle",
         commandId: CommandId.make(
-          `server:mail-self-settle:settle:${input.threadId}:${input.latestRunId}:${input.mailId}`,
+          `server:mail-self-settle:settle:${input.threadId}:${input.latestRunId}:${input.mailId}:${++commandNonce}`,
         ),
         threadId: input.threadId,
         expectedLatestRunId: input.latestRunId,
@@ -231,9 +250,105 @@ export const make = Effect.gen(function* () {
       );
   });
 
+  const watchContinuationEffect = (threadId: ThreadId, effectId: string) => {
+    if (watchedContinuationEffects.has(effectId)) return Effect.void;
+    const awaitEffect = orchestrator.awaitEffectSettled?.(effectId);
+    if (awaitEffect === undefined) return Effect.void;
+    watchedContinuationEffects.add(effectId);
+    return awaitEffect.pipe(
+      Effect.andThen(Effect.suspend(() => enqueueThread(threadId))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          watchedContinuationEffects.delete(effectId);
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning(
+              "Mail self-settle continuation watcher failed",
+              { threadId, effectId },
+              cause,
+            ),
+      ),
+      Effect.forkIn(scope, { startImmediately: true }),
+      Effect.asVoid,
+    );
+  };
+
+  const watchContinuationThread = (threadId: ThreadId) => {
+    if (watchedContinuationThreads.has(threadId)) return Effect.void;
+    const awaitDrained = continuationRequests.awaitDrainedForThread?.(threadId);
+    if (awaitDrained === undefined) return Effect.void;
+    watchedContinuationThreads.add(threadId);
+    return awaitDrained.pipe(
+      Effect.andThen(Effect.suspend(() => enqueueThread(threadId))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          watchedContinuationThreads.delete(threadId);
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning(
+              "Mail self-settle provider continuation watcher failed",
+              { threadId },
+              cause,
+            ),
+      ),
+      Effect.forkIn(scope, { startImmediately: true }),
+      Effect.asVoid,
+    );
+  };
+
+  const scheduleNativeWakeGrace = (threadId: ThreadId, signature: string) => {
+    if (nativeWakeGracePending.get(threadId) === signature) return Effect.void;
+    nativeWakeGracePending.set(threadId, signature);
+    return Effect.sleep(NATIVE_BACKGROUND_WAKE_GRACE).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          if (nativeWakeGracePending.get(threadId) === signature) {
+            nativeWakeGracePending.delete(threadId);
+          }
+          nativeWakeGraceChecked.set(threadId, signature);
+        }),
+      ),
+      Effect.andThen(Effect.suspend(() => enqueueThread(threadId))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (nativeWakeGracePending.get(threadId) === signature) {
+            nativeWakeGracePending.delete(threadId);
+          }
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Mail self-settle native wake grace failed", { threadId }, cause),
+      ),
+      Effect.forkIn(scope, { startImmediately: true }),
+      Effect.asVoid,
+    );
+  };
+
   const evaluateThreadUnlocked = Effect.fn("MailSelfSettle.evaluateThread")(function* (
     threadId: ThreadId,
   ) {
+    const summaryThread = yield* projections.findThread(threadId);
+    if (
+      summaryThread === null ||
+      summaryThread.deletedAt !== null ||
+      summaryThread.archivedAt !== null ||
+      summaryThread.settledOverride === "settled" ||
+      (summaryThread.mailAndSettle?.state !== "armed" &&
+        summaryThread.mailAndSettle?.state !== "pending_settle")
+    ) {
+      nativeWakeEventSeq.delete(threadId);
+      nativeWakeGraceChecked.delete(threadId);
+      return;
+    }
+
     const records = yield* projections
       .getThreadRecords(threadId, [
         "runs",
@@ -277,22 +392,22 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    const hasPendingRequest = runtimeRequests.some((request) => request.status === "pending");
+    const hasPendingRequest =
+      runtimeRequests.some((request) => request.status === "pending") ||
+      (latestRun !== undefined &&
+        turnItems.some(
+          (item) =>
+            item.runId === latestRun.id &&
+            item.type === "secret_request" &&
+            item.secretStatus === "pending",
+        ));
     if (hasPendingRequest) {
-      yield* markFailed({
-        threadId,
-        state,
-        runId: latestRun?.id ?? state.runId ?? undefined,
-        reason: "needs_input",
-        message:
-          state.state === "pending_settle"
-            ? "Mail was sent, but this thread is waiting for your input before it can settle."
-            : "Waiting for your input before this thread can mail and settle.",
-      });
       return;
     }
 
     if (runs.some((run) => ACTIVE_OR_QUEUED_RUN_STATUSES.has(run.status))) {
+      nativeWakeEventSeq.delete(threadId);
+      nativeWakeGraceChecked.delete(threadId);
       return;
     }
 
@@ -314,8 +429,72 @@ export const make = Effect.gen(function* () {
         subagent.completionDelivery?.state === "pending" ||
         subagent.completionDelivery?.state === "claimed",
     );
-    if (backgroundWorkHoldsCompletion(pendingBackgroundTasks) || hasUnfinishedSubagent) {
+    const hasRunningWakeCommand = turnItems.some(
+      (item) =>
+        item.runId === latestRun.id &&
+        item.type === "command_execution" &&
+        item.completionWake === "always" &&
+        isOrchestrationV2WorkActive(item.status),
+    );
+    if (
+      backgroundWorkHoldsCompletion(pendingBackgroundTasks) ||
+      hasUnfinishedSubagent ||
+      hasRunningWakeCommand
+    ) {
       return;
+    }
+
+    if (thread.loadPause != null) {
+      return;
+    }
+
+    const pendingEffectId =
+      orchestrator.pendingContinuationEffectId === undefined
+        ? null
+        : yield* orchestrator.pendingContinuationEffectId(latestRun);
+    if (pendingEffectId !== null) {
+      yield* watchContinuationEffect(threadId, pendingEffectId);
+      return;
+    }
+
+    if (yield* orchestrator.restartContinuationPending(latestRun)) {
+      return;
+    }
+
+    if (latestRun.status === "failed") {
+      const failure = latestRootProviderFailure(latestRun, turnItems);
+      if (failure?.class === "usage_limit") {
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const completedAtMs = DateTime.toEpochMillis(latestRun.completedAt ?? thread.updatedAt);
+        const recovery = thread.limitRecovery;
+        if (recovery?.runId === latestRun.id) {
+          const resetMs = Date.parse(recovery.resetAt);
+          if (
+            recovery.autoResume &&
+            Number.isFinite(resetMs) &&
+            resetMs > completedAtMs &&
+            nowMs - resetMs <= MAX_OVERDUE_ARM_MS
+          ) {
+            return;
+          }
+        } else {
+          const autoResumeEnabled = Option.isSome(settings)
+            ? yield* settings.value.getSettings.pipe(
+                Effect.map((current) => current.autoResumeLimitedThreads),
+                Effect.orElseSucceed(() => false),
+              )
+            : false;
+          const resetMs = failure.resetAt == null ? Number.NaN : Date.parse(failure.resetAt);
+          if (
+            autoResumeEnabled &&
+            Number.isFinite(resetMs) &&
+            resetMs > completedAtMs &&
+            nowMs - resetMs <= MAX_OVERDUE_ARM_MS
+          ) {
+            return;
+          }
+        }
+      }
     }
 
     if (latestRun.status === "failed" || latestRun.status === "rolled_back") {
@@ -350,6 +529,51 @@ export const make = Effect.gen(function* () {
       return;
     }
 
+    const hasPendingContinuation =
+      continuationRequests.hasPendingForThread === undefined
+        ? false
+        : yield* continuationRequests.hasPendingForThread(threadId);
+    if (hasPendingContinuation) {
+      yield* watchContinuationThread(threadId);
+      return;
+    }
+
+    const endedNativeCommandIds = turnItems
+      .filter(
+        (item) =>
+          item.runId === latestRun.id &&
+          item.type === "command_execution" &&
+          item.completionWake === "always" &&
+          item.status !== "running",
+      )
+      .map((item) => `${item.id}:${item.status}`)
+      .toSorted();
+    const endedNativeSubagentIds = subagents
+      .filter(
+        (subagent) =>
+          subagent.completionDelivery === undefined &&
+          !isOrchestrationV2WorkActive(subagent.status) &&
+          (subagent.runId === latestRun.id ||
+            (subagent.completedAt !== null &&
+              latestRun.completedAt !== null &&
+              DateTime.toEpochMillis(subagent.completedAt) >=
+                DateTime.toEpochMillis(latestRun.completedAt))),
+      )
+      .map((subagent) => `${subagent.id}:${subagent.status}`)
+      .toSorted();
+    const nativeWakeSeq = nativeWakeEventSeq.get(threadId) ?? 0;
+    if (
+      endedNativeCommandIds.length > 0 ||
+      endedNativeSubagentIds.length > 0 ||
+      nativeWakeSeq > 0
+    ) {
+      const signature = `${latestRun.id}:${nativeWakeSeq}:${endedNativeCommandIds.join(",")}:${endedNativeSubagentIds.join(",")}`;
+      if (nativeWakeGraceChecked.get(threadId) !== signature) {
+        yield* scheduleNativeWakeGrace(threadId, signature);
+        return;
+      }
+    }
+
     if (state.state === "pending_settle") {
       yield* settleNow({
         threadId,
@@ -363,7 +587,10 @@ export const make = Effect.gen(function* () {
       .mailsOf({ origin: "internal", threadId })
       .pipe(outboxStore.read("mailSelfSettle.mailsOf"));
     const alreadySent = existingMails.find(
-      (mail) => mail.closing?.outcome !== "withdrawn" && mail.envelope.sentAt >= state.armedAt,
+      (mail) =>
+        mail.closing?.outcome !== "withdrawn" &&
+        mail.envelope.draft.settleThread === true &&
+        mail.envelope.sentAt >= state.armedAt,
     );
     if (alreadySent !== undefined) {
       const requestedAt = yield* nowIso;
@@ -490,6 +717,11 @@ export const make = Effect.gen(function* () {
       );
 
   const worker = yield* makeDrainableWorker((threadId: ThreadId) => evaluateThread(threadId));
+  enqueueThread = worker.enqueue;
+
+  const bumpNativeWakeEventSeq = (threadId: ThreadId) => {
+    nativeWakeEventSeq.set(threadId, (nativeWakeEventSeq.get(threadId) ?? 0) + 1);
+  };
 
   const processEvent = (event: OrchestrationV2DomainEvent) => {
     switch (event.type) {
@@ -499,25 +731,46 @@ export const make = Effect.gen(function* () {
           ? worker.enqueue(event.threadId)
           : Effect.void;
       case "run.updated":
+        if (ACTIVE_OR_QUEUED_RUN_STATUSES.has(event.payload.status)) {
+          nativeWakeEventSeq.delete(event.threadId);
+          nativeWakeGraceChecked.delete(event.threadId);
+          return Effect.void;
+        }
         return TERMINAL_RUN_STATUSES.has(event.payload.status)
           ? worker.enqueue(event.threadId)
           : Effect.void;
       case "runtime-request.updated":
         return worker.enqueue(event.threadId);
       case "subagent.updated":
-        return !isOrchestrationV2WorkActive(event.payload.status) &&
+        if (
+          !isOrchestrationV2WorkActive(event.payload.status) &&
           event.payload.completionDelivery?.state !== "pending" &&
           event.payload.completionDelivery?.state !== "claimed"
-          ? worker.enqueue(event.threadId)
-          : Effect.void;
+        ) {
+          if (event.payload.completionDelivery === undefined) {
+            bumpNativeWakeEventSeq(event.threadId);
+          }
+          return worker.enqueue(event.threadId);
+        }
+        return Effect.void;
       case "provider-thread.updated":
-        return backgroundWorkHoldsCompletion(event.payload.pendingBackgroundTasks ?? [])
-          ? Effect.void
-          : worker.enqueue(event.threadId);
+        if (backgroundWorkHoldsCompletion(event.payload.pendingBackgroundTasks ?? [])) {
+          threadsWithNativeProviderBgWork.add(event.threadId);
+          return Effect.void;
+        }
+        if (threadsWithNativeProviderBgWork.delete(event.threadId)) {
+          bumpNativeWakeEventSeq(event.threadId);
+        }
+        return worker.enqueue(event.threadId);
       case "turn-item.updated":
-        return turnItemUpdateCanEndBackgroundWork(event.payload)
-          ? worker.enqueue(event.threadId)
-          : Effect.void;
+        if (turnItemUpdateCanEndBackgroundWork(event.payload)) {
+          bumpNativeWakeEventSeq(event.threadId);
+          return worker.enqueue(event.threadId);
+        }
+        if (event.payload.type === "secret_request" && event.payload.secretStatus !== "pending") {
+          return worker.enqueue(event.threadId);
+        }
+        return Effect.void;
       case "run.background-work-cancelled":
       case "provider-session.detached":
         return worker.enqueue(event.threadId);
@@ -547,6 +800,30 @@ export const make = Effect.gen(function* () {
         ),
       ),
     );
+    if (Option.isSome(settings)) {
+      yield* forkParked(
+        settings.value.subscribeChanges.pipe(
+          Effect.flatMap((changes) =>
+            Stream.runForEach(changes, (current) =>
+              current.autoResumeLimitedThreads
+                ? Effect.void
+                : projections
+                    .getMailAndSettleThreadIds()
+                    .pipe(
+                      Effect.flatMap((threadIds) =>
+                        Effect.forEach(threadIds, worker.enqueue, { discard: true }),
+                      ),
+                    ),
+            ),
+          ),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Mail self-settle settings stream failed", cause),
+          ),
+        ),
+      );
+    }
   });
 
   return {

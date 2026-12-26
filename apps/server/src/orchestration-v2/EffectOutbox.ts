@@ -344,6 +344,10 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId?: MessageId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
+  readonly unsettledLoadPauseContinuationEffectId?: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<string | null, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -691,6 +695,33 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
             Effect.mapError(
               (cause) => new EffectOutboxError({ operation: "list-unsettled-steers", cause }),
+            ),
+          ),
+      ),
+      unsettledLoadPauseContinuationEffectId: Effect.fn(
+        "EffectOutbox.unsettledLoadPauseContinuationEffectId",
+      )(
+        (threadId, runId) =>
+          sql<{ readonly effect_id: string }>`
+            SELECT effect_id
+            FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${threadId}
+              AND status IN ('pending', 'running')
+              AND effect_type = 'load-pause.cleanup'
+              AND json_extract(payload_json, '$.continuation.runId') = ${runId}
+            ORDER BY created_at ASC, effect_id ASC
+            LIMIT 1
+          `,
+        (effect) =>
+          effect.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.map((rows) => rows[0]?.effect_id ?? null),
+            Effect.mapError(
+              (cause) =>
+                new EffectOutboxError({
+                  operation: "unsettled-load-pause-continuation",
+                  cause,
+                }),
             ),
           ),
       ),

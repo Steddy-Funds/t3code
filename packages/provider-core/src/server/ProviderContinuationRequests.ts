@@ -8,7 +8,9 @@ import {
 } from "@t3tools/contracts";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -47,8 +49,15 @@ export class ProviderContinuationRequests extends Context.Reference<{
   readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
   readonly take: Effect.Effect<ProviderContinuationRequest>;
   readonly takeTracked?: Effect.Effect<TrackedProviderContinuationRequest>;
+  readonly hasPendingForThread?: (threadId: ThreadId) => Effect.Effect<boolean>;
+  readonly awaitDrainedForThread?: (threadId: ThreadId) => Effect.Effect<void>;
 }>("@t3tools/provider-core/server/ProviderContinuationRequests", {
-  defaultValue: () => ({ offer: () => Effect.void, take: Effect.never }),
+  defaultValue: () => ({
+    offer: () => Effect.void,
+    take: Effect.never,
+    hasPendingForThread: () => Effect.succeed(false),
+    awaitDrainedForThread: () => Effect.void,
+  }),
 }) {}
 
 export const layer = Layer.effect(
@@ -56,13 +65,40 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const quiescence = yield* Quiescence;
     const queue = yield* Queue.unbounded<TrackedProviderContinuationRequest>();
+    const pendingCounts = new Map<ThreadId, number>();
+    const drainWaiters = new Map<ThreadId, Set<Deferred.Deferred<void>>>();
+
+    const notifyDrained = (threadId: ThreadId) => {
+      if ((pendingCounts.get(threadId) ?? 0) > 0) return;
+      const waiters = drainWaiters.get(threadId);
+      if (waiters === undefined) return;
+      drainWaiters.delete(threadId);
+      for (const waiter of waiters) {
+        Deferred.doneUnsafe(waiter, Exit.succeed(undefined));
+      }
+    };
+
     const takeTracked = Queue.take(queue);
     return {
       offer: Effect.fn("ProviderContinuationRequests.offer")(function (
         request: ProviderContinuationRequest,
       ) {
         return Effect.suspend(() => {
-          const release = quiescence.enqueue();
+          const releaseQuiescence = quiescence.enqueue();
+          pendingCounts.set(request.threadId, (pendingCounts.get(request.threadId) ?? 0) + 1);
+          let released = false;
+          const release = () => {
+            if (released) return;
+            released = true;
+            const next = (pendingCounts.get(request.threadId) ?? 1) - 1;
+            if (next <= 0) {
+              pendingCounts.delete(request.threadId);
+              notifyDrained(request.threadId);
+            } else {
+              pendingCounts.set(request.threadId, next);
+            }
+            releaseQuiescence();
+          };
           return Queue.offer(queue, { request, release }).pipe(
             Effect.onInterrupt(() => Effect.sync(release)),
             Effect.asVoid,
@@ -74,6 +110,38 @@ export const layer = Layer.effect(
         return request;
       }),
       takeTracked,
+      hasPendingForThread: Effect.fn("ProviderContinuationRequests.hasPendingForThread")(function (
+        threadId: ThreadId,
+      ) {
+        return Effect.sync(() => (pendingCounts.get(threadId) ?? 0) > 0);
+      }),
+      awaitDrainedForThread: Effect.fn("ProviderContinuationRequests.awaitDrainedForThread")(
+        function* (threadId: ThreadId) {
+          if ((pendingCounts.get(threadId) ?? 0) === 0) return;
+          const waiter = yield* Deferred.make<void>();
+          let waiters = drainWaiters.get(threadId);
+          if (waiters === undefined) {
+            waiters = new Set();
+            drainWaiters.set(threadId, waiters);
+          }
+          waiters.add(waiter);
+          if ((pendingCounts.get(threadId) ?? 0) === 0) {
+            waiters.delete(waiter);
+            if (waiters.size === 0) drainWaiters.delete(threadId);
+            return;
+          }
+          yield* Deferred.await(waiter).pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                const current = drainWaiters.get(threadId);
+                if (current === undefined) return;
+                current.delete(waiter);
+                if (current.size === 0) drainWaiters.delete(threadId);
+              }),
+            ),
+          );
+        },
+      ),
     };
   }),
 );

@@ -616,6 +616,8 @@ export interface OrchestratorV2Shape {
   readonly restartContinuationPending: (run: OrchestrationV2Run) => Effect.Effect<boolean>;
   /** Declined continuations emit no thread event; this still wakes waiters. */
   readonly awaitRestartContinuation: (run: OrchestrationV2Run) => Effect.Effect<void>;
+  readonly pendingContinuationEffectId?: (run: OrchestrationV2Run) => Effect.Effect<string | null>;
+  readonly awaitEffectSettled?: (effectId: string) => Effect.Effect<void>;
   readonly dispatch: (
     command: DispatchCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
@@ -4070,6 +4072,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedMessage.delegatedCompletion !== undefined ||
         queuedRun.restartContinuationOfRunId !== undefined ||
         queuedRun.usageLimitContinuationOfRunId !== undefined ||
+        queuedRun.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX) ||
         queuedMessage.idleCompaction !== undefined;
       const queuedMailAndSettle =
         queuedRun.mailAndSettle === true
@@ -4078,9 +4081,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: queuedRun.id,
               armedAt: DateTime.formatIso(now),
             } as const)
-          : !queuedIsContinuation && projection.thread.mailAndSettle != null
-            ? null
-            : undefined;
+          : !queuedIsContinuation && projection.thread.mailAndSettle?.state === "armed"
+            ? ({
+                ...projection.thread.mailAndSettle,
+                runId: queuedRun.id,
+              } as const)
+            : !queuedIsContinuation && projection.thread.mailAndSettle != null
+              ? null
+              : undefined;
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -22420,6 +22428,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ),
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
+    }),
+    pendingContinuationEffectId: Effect.fn("OrchestratorV2.pendingContinuationEffectId")(
+      function* (run) {
+        const restart = yield* getRestartContinuation(run).pipe(
+          Effect.orElseSucceed(() => Option.none()),
+        );
+        if (Option.isSome(restart) && isPendingRestartContinuation(restart.value)) {
+          return restart.value.id;
+        }
+        if (effectOutbox.unsettledLoadPauseContinuationEffectId === undefined) {
+          return null;
+        }
+        return yield* effectOutbox
+          .unsettledLoadPauseContinuationEffectId(run.threadId, run.id)
+          .pipe(Effect.orElseSucceed(() => null));
+      },
+    ),
+    awaitEffectSettled: Effect.fn("OrchestratorV2.awaitEffectSettled")(function (effectId) {
+      return effectOutbox.awaitSettled(effectId).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
     autoArmLimitRecovery,

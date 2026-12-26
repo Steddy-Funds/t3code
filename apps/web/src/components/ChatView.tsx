@@ -82,7 +82,10 @@ import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { armMailAndSettle } from "./chat/mailAndSettleArms";
-import { mailAndSettleFailureBannerItem } from "./chat/MailAndSettleBanner";
+import {
+  mailAndSettleFailureBannerItem,
+  mailAndSettleWaitingForInputBannerItem,
+} from "./chat/MailAndSettleBanner";
 import {
   cancelHeldComposerSend,
   countPreparingComposerImages,
@@ -3416,6 +3419,24 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
+    const mailAndSettleActive =
+      activeThreadShell?.mailAndSettle?.state === "armed" ||
+      activeThreadShell?.mailAndSettle?.state === "pending_settle"
+        ? activeThreadShell.mailAndSettle
+        : null;
+    const hasPendingInputForMailAndSettle =
+      activePendingApproval !== null ||
+      activePendingUserInput !== null ||
+      activeThreadShell?.hasPendingApprovals === true ||
+      activeThreadShell?.hasPendingUserInput === true ||
+      (serverProjection?.turnItems.some(
+        (item) => item.type === "secret_request" && item.secretStatus === "pending",
+      ) ??
+        false);
+    const mailAndSettleWaitingItems =
+      mailAndSettleActive !== null && hasPendingInputForMailAndSettle && isServerThread
+        ? [mailAndSettleWaitingForInputBannerItem({ state: mailAndSettleActive }, messages)]
+        : [];
     const mailAndSettleFailed =
       activeThreadShell?.mailAndSettle?.state === "failed" ? activeThreadShell.mailAndSettle : null;
     const mailAndSettleFailureItems =
@@ -3459,6 +3480,7 @@ export default function ChatView(props: ChatViewProps) {
         ...extensionStatusItems,
         ...usageLimitsItems,
         ...projectCloneItems,
+        ...mailAndSettleWaitingItems,
         ...mailAndSettleFailureItems,
         ...freshSessionItems,
         ...heldSendItems,
@@ -3474,6 +3496,7 @@ export default function ChatView(props: ChatViewProps) {
       ...extensionStatusItems,
       ...usageLimitsItems,
       ...projectCloneItems,
+      ...mailAndSettleWaitingItems,
       ...mailAndSettleFailureItems,
       ...freshSessionItems,
       ...heldSendItems,

@@ -228,6 +228,7 @@ export function createWorkspaceFocusController(doc: Document) {
             (element) =>
               element.dataset.workspaceArea === "pull-requests" ||
               element.dataset.workspaceArea === "machines" ||
+              element.dataset.workspaceArea === "mailbox" ||
               element.matches("main"),
           ) ??
           areas.find((element) => element.dataset.workspaceArea === "conversation") ??
@@ -446,12 +447,12 @@ const controllerOf = (doc: Document | undefined = globalThis.document) => contro
 let focusRequestVersion = 0;
 export const getWorkspaceFocusRequestVersion = () => focusRequestVersion;
 
-const isMachinesPath = (pathname: string | undefined) =>
-  pathname === "/machines" || pathname?.startsWith("/machines/") === true;
+const isUnder = (page: "/machines" | "/mailbox", pathname: string | undefined) =>
+  pathname === page || pathname?.startsWith(`${page}/`) === true;
 
 /**
  * Starts workspace focus for the app: F6 area moves, focus requests, focus-loss recovery,
- * focus into a panel the user opens, and focus into the Pull Requests and Machines pages on entry.
+ * focus into a panel the user opens, and focus into the Pull Requests, Machines and Mail pages on entry.
  */
 export function startWorkspaceFocus(router: AnyRouter): () => void {
   const stopController = startWorkspaceFocusIn(document);
@@ -472,8 +473,13 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
   const stopRoute = router.subscribe("onResolved", ({ fromLocation, toLocation }) => {
     if (toLocation.pathname === "/pull-requests" && fromLocation?.pathname !== "/pull-requests")
       requestWorkspaceFocus({ area: "pull-requests" });
-    if (isMachinesPath(toLocation.pathname) && !isMachinesPath(fromLocation?.pathname))
-      requestWorkspaceFocus({ area: "machines" });
+    for (const [page, area] of [
+      ["/machines", "machines"],
+      ["/mailbox", "mailbox"],
+    ] as const) {
+      if (isUnder(page, toLocation.pathname) && !isUnder(page, fromLocation?.pathname))
+        requestWorkspaceFocus({ area });
+    }
   });
   return () => {
     stopPanels();

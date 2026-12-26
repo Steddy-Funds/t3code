@@ -5,6 +5,7 @@ import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as AppKeys from "../appKeys/AppKeys.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -84,6 +85,7 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -403,7 +405,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
 );
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
@@ -424,7 +426,7 @@ const layerTest = Layer.mergeAll(
 );
 
 const layerLegacyImportTest = Layer.merge(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   layerProjectionReplayTest,
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
@@ -507,7 +509,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
 );
 
 const layerBaseRuntime = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
@@ -516,7 +518,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
-  Layer.provide(layerUnbound),
+  Layer.provide([layerUnbound, AppKeys.layerNone]),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -2539,15 +2541,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           },
         });
 
-        const error = yield* orchestrator
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("async-question-moving-answer"),
-            threadId,
-            requestId,
-            answers: { color: "Blue", sizes: [], note: "" },
-          })
-          .pipe(Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }));
+        const answer = orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("async-question-moving-answer"),
+          threadId,
+          requestId,
+          answers: { color: "Blue", sizes: [], note: "" },
+        });
+        const error = yield* answer.pipe(
+          Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }),
+        );
         const { runs, runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(runs, 0);
         assert.include(error, { _tag: "OrchestratorThreadMovedError", state, label: "Box" });
@@ -2555,6 +2558,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           runtimeRequests.find((request) => request.id === requestId)?.status,
           "pending",
         );
+
+        yield* orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("async-question-moving-stays"),
+          threadId,
+          expected: state,
+          handoff: null,
+        });
+        yield* answer;
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
@@ -4126,6 +4139,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
+      const messageIdOf = (key: string) =>
+        MessageId.make(isMailReply(key) ? key : `${threadId}:message:${key}`);
       const send = (
         key: string,
         createdBy: "user" | "agent",
@@ -4139,7 +4154,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
-          messageId: MessageId.make(`${threadId}:message:${key}`),
+          messageId: messageIdOf(key),
           text: key,
           attachments: [],
           modelSelection,
@@ -4147,9 +4162,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       const runFor = (key: string) =>
         Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
-          const run = runs.find(
-            (candidate) => candidate.userMessageId === MessageId.make(`${threadId}:message:${key}`),
-          );
+          const run = runs.find((candidate) => candidate.userMessageId === messageIdOf(key));
           assert.isDefined(run);
           return run;
         });
@@ -4518,6 +4531,41 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         messageIds.map((id) => [id, "completed"]),
       );
       assert.deepInclude(resent.merged, { status: "cancelled", mergedIntoRunId: first.id });
+    }),
+  );
+
+  it.effect("a restart holds what the user typed in a thread, never their answer to a mail", () =>
+    Effect.gen(function* () {
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const woken = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-woken"));
+      yield* woken.send("mail-reply:woken", "user", true);
+      const typed = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-typed"));
+      yield* typed.send("typed", "user", true);
+      const busy = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-busy"));
+      yield* busy.send("active", "agent", true);
+      yield* busy.send("typed", "user", false);
+      yield* busy.send("mail-reply:behind", "user", false);
+
+      yield* recovery.reconcile("startup");
+      const answer = yield* woken.runFor("mail-reply:woken");
+      assert.equal(answer.status, "starting");
+      const starts = yield* outbox.listByCommandId(
+        CommandId.make(`command:restart-resend:${answer.id}`),
+      );
+      assert.deepEqual(
+        starts.map(({ request }) => request),
+        [{ type: "provider-turn.start", runId: answer.id }],
+      );
+      assert.deepInclude(yield* typed.runFor("typed"), { status: "queued", queueHeld: true });
+
+      yield* busy.send("tick", "agent", true);
+      yield* busy.end("tick", "completed");
+      assert.equal(
+        yield* Queue.take(busy.startedRunIds),
+        (yield* busy.runFor("mail-reply:behind")).id,
+      );
+      assert.deepInclude(yield* busy.runFor("typed"), { status: "queued", queueHeld: true });
     }),
   );
 
@@ -6175,7 +6223,7 @@ const queueResumeDisabledInstanceProjectId = ProjectId.make(
 );
 
 const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
-  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  RuntimeLayer.layer.pipe(Layer.provide([layerUnbound, AppKeys.layerNone])),
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,

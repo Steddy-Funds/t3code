@@ -43,6 +43,7 @@ import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { withClaudeKey, withoutOwnClaudeKey } from "../gatewayBudget/GatewayKeys.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -237,6 +238,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     investigate,
     attachments,
     isAvailabilityCheck,
+    gatewayKey,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -310,7 +312,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
             launchArgSettings,
           )
-        : launchArgSettings),
+        : gatewayKey
+          ? withoutOwnClaudeKey(launchArgSettings)
+          : launchArgSettings),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -333,6 +337,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )
       : settingsJson;
 
+    const environment = withClaudeKey(claudeEnvironment, { key: gatewayKey });
     // The prompt holds other people's text, and no file it names may be opened for that alone.
     const composed = honorsClaudeComposedMark(yield* installedVersion);
     const promptText = composed ? prompt : breakFileReferences(prompt);
@@ -390,12 +395,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--permission-mode",
           "dontAsk",
         ],
-        { env: claudeEnvironment },
+        { env: environment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: isAvailabilityCheck
-          ? { ...claudeEnvironment, CLAUDE_CODE_MAX_RETRIES: "0" }
-          : claudeEnvironment,
+        env: isAvailabilityCheck ? { ...environment, CLAUDE_CODE_MAX_RETRIES: "0" } : environment,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {

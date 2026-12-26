@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
@@ -68,6 +69,8 @@ function withFakeClaudeEnv<A, E, R>(
     imageAttemptLog?: string;
     configDirMustBe?: string;
     retriesMustBe?: string;
+    signInMustBe?: string;
+    signIn?: NodeJS.ProcessEnv;
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
@@ -96,6 +99,7 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
       T3_FAKE_CLAUDE_RETRIES_MUST_BE: input.retriesMustBe,
+      T3_FAKE_CLAUDE_SIGN_IN_MUST_BE: input.signInMustBe,
     };
     const environment: NodeJS.ProcessEnv = {
       ...Object.fromEntries(
@@ -105,6 +109,7 @@ function withFakeClaudeEnv<A, E, R>(
         Object.entries(fakeClaudeEnv).filter(([, value]) => value !== undefined),
       ),
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
+      ...input.signIn,
     };
 
     const config = decodeClaudeSettings(input.claudeConfig ?? {});
@@ -346,6 +351,43 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
           },
           isAvailabilityCheck: row.isAvailabilityCheck,
+        }),
+    ),
+  );
+
+  it.effect.each([
+    {
+      name: "a check on another gateway key signs in with nothing but that key",
+      gatewayKey: Redacted.make("thread-key"),
+      signInMustBe: "thread-key unset",
+      argsMustContain: '"env":{"REGION":"eu","ANTHROPIC_API_KEY":""},"apiKeyHelper":""',
+      argsMustNotContain: "thread-key",
+    },
+    {
+      name: "a check on Claude's own key leaves its sign-in alone",
+      gatewayKey: undefined,
+      signInMustBe: "own-token own-api-key",
+      argsMustContain: '"env":{"REGION":"eu"}',
+      argsMustNotContain: "apiKeyHelper",
+    },
+  ])("$name", ({ name: _, gatewayKey, ...row }) =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { title: "Hello" } }),
+        signIn: { ANTHROPIC_AUTH_TOKEN: "own-token", ANTHROPIC_API_KEY: "own-api-key" },
+        claudeConfig: { launchArgs: `--settings '{"env":{"REGION":"eu"}}'` },
+        ...row,
+      },
+      (textGeneration) =>
+        textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Hello",
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+          },
+          isAvailabilityCheck: true,
+          gatewayKey,
         }),
     ),
   );

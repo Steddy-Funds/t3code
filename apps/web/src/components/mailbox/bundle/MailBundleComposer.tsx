@@ -70,11 +70,15 @@ export function MailBundleComposer({
     sending,
     awayReason,
     composerText,
+    composerLimitError,
     yesAllPlan,
     files,
     uploads,
   } = control;
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  if (allLoaded && !hasLoadedOnce) setHasLoadedOnce(true);
   const locked = sending || !canReply;
+  const editorLocked = locked || !allLoaded;
 
   const speech = useTextFieldSpeech({
     environmentId,
@@ -82,7 +86,7 @@ export function MailBundleComposer({
     text: composerText,
     textareaRef,
     onTextChange: control.setComposerText,
-    disabled: locked,
+    disabled: locked || !hasLoadedOnce,
   });
 
   const yesAllAction: ComposerAction | null =
@@ -123,7 +127,13 @@ export function MailBundleComposer({
 
   const actionsDisabledReason = canReply
     ? (awayReason ??
-      (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
+      (!allLoaded
+        ? gt`Loading`
+        : sending
+          ? gt`Sending`
+          : uploads.length > 0
+            ? gt`Files are still uploading`
+            : null))
     : gt`This connection can read mail, not answer it`;
 
   const submitDisabled =
@@ -215,12 +225,17 @@ export function MailBundleComposer({
                       : gt`This connection can read mail, not answer it`
                   }
                   value={composerText}
-                  disabled={locked}
+                  disabled={editorLocked}
                   readOnly={speech.freezesEditor}
                   onChange={(event) => control.setComposerText(event.target.value)}
                   onKeyDown={sendOnEnter}
                 />
               </TextFieldDictationCover>
+              {composerLimitError !== null ? (
+                <p role="alert" className="px-3.5 pb-1 text-2xs text-destructive-foreground">
+                  {composerLimitError}
+                </p>
+              ) : null}
               <input
                 ref={pickerRef}
                 type="file"
@@ -236,7 +251,7 @@ export function MailBundleComposer({
               />
               <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
                 <span className="mr-auto">
-                  {locked ? null : (
+                  {editorLocked ? null : (
                     <Menu>
                       <MenuTrigger
                         render={
@@ -277,7 +292,7 @@ export function MailBundleComposer({
                     </Menu>
                   )}
                 </span>
-                <TextFieldSpeechControls speech={speech} disabled={locked} />
+                <TextFieldSpeechControls speech={speech} disabled={editorLocked} />
                 <button
                   type="submit"
                   className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"

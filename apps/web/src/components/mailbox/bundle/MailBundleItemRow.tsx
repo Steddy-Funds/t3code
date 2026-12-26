@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   MAIL_COMMENT_MAX_CHARS,
+  MAIL_REPLY_MAX_CHARS,
   type MailAnswer,
   type MailId,
   mailOpenAsks,
@@ -44,7 +45,7 @@ import {
   MailTextCommentViewport,
   useMailTextComments,
 } from "../MailTextComments";
-import { findRowComment, isSingleInlineRowQuestion, rowCommentTarget } from "./mailBundle.logic";
+import { isSingleInlineRowQuestion } from "./mailBundle.logic";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 export function MailBundleItemRow({
@@ -80,18 +81,12 @@ export function MailBundleItemRow({
     row.openQuestions.length === 0 && row.usersTurn ? mailOpenAsks(row.shownMessages).actions : [];
 
   const title = inlineQuestion ? inlineQuestion.question : (row.detail?.title ?? row.summary.title);
-  const focusedQuestionId = control.commentQuestionByMail[mailId];
-  const commentTarget = rowCommentTarget(
-    row.detail ?? row.summary,
-    row.shownMessages,
-    row.openQuestions,
-    focusedQuestionId,
-  );
-  const currentRowComment = findRowComment(row.draft.comments, commentTarget.on);
-  const hasRowComments = row.draft.comments.length > 0;
+  const showNote = row.note !== "" || isCommenting;
+  const noteDisabled = disabled || !control.allLoaded;
+  const hasRowNoteOrComments = row.note !== "" || row.draft.comments.length > 0;
   const hasRowFiles = row.draft.files.length > 0 || row.uploads.length > 0;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the row comment field when opened
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the row note field when opened
   useEffect(() => {
     if (!isCommenting) return;
     const input = commentInputRef.current;
@@ -194,18 +189,29 @@ export function MailBundleItemRow({
           {row.isLoading ? (
             <Skeleton className="h-7 w-20" />
           ) : row.hasError ? (
-            <Button size="xs" variant="outline" onClick={() => control.refreshMail(mailId)}>
-              <T>Retry</T>
-            </Button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                <T>Couldn't load</T>
+              </span>
+              <Button size="xs" variant="outline" onClick={() => control.refreshMail(mailId)}>
+                <T>Retry</T>
+              </Button>
+            </div>
           ) : (
             <>
               <Button
                 size="icon-xs"
-                variant={hasRowComments || isCommenting ? "primary-outline" : "ghost-muted"}
-                disabled={disabled}
-                aria-pressed={isCommenting}
+                variant={hasRowNoteOrComments || isCommenting ? "primary-outline" : "ghost-muted"}
+                disabled={noteDisabled}
+                aria-pressed={showNote}
                 aria-label={gt`Comment for ${{ agent: row.agent }}`}
-                onClick={() => control.setCommenting(mailId, !isCommenting)}
+                onClick={() => {
+                  if (row.note !== "") {
+                    commentInputRef.current?.focus({ preventScroll: true });
+                    return;
+                  }
+                  control.setCommenting(mailId, !isCommenting);
+                }}
               >
                 <MessageSquareIcon />
               </Button>
@@ -248,49 +254,58 @@ export function MailBundleItemRow({
         </div>
       </div>
 
-      {isCommenting ? (
-        <div className="flex items-start gap-2 px-4 pb-3">
-          <Textarea
-            ref={commentInputRef}
-            rows={1}
-            maxLength={MAIL_COMMENT_MAX_CHARS}
-            disabled={disabled}
-            aria-label={gt`Note for ${{ agent: row.agent }}`}
-            placeholder={gt`Note for ${{ agent: row.agent }} only…`}
-            value={currentRowComment?.text ?? ""}
-            onChange={(event) =>
-              control.setRowComment(mailId, commentTarget, event.currentTarget.value)
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                control.setCommenting(mailId, false);
-                return;
-              }
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.altKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                control.setCommenting(mailId, false);
-              }
-            }}
-          />
-          {currentRowComment ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              disabled={disabled}
-              aria-label={gt`Remove note for ${{ agent: row.agent }}`}
-              onClick={() => {
-                control.setRowComment(mailId, commentTarget, "");
-                control.setCommenting(mailId, false);
+      {showNote ? (
+        <div className="flex flex-col gap-1 px-4 pb-3">
+          <div className="flex items-start gap-2">
+            <Textarea
+              ref={commentInputRef}
+              rows={1}
+              maxLength={MAIL_REPLY_MAX_CHARS}
+              disabled={noteDisabled}
+              aria-label={gt`Note for ${{ agent: row.agent }}`}
+              placeholder={gt`Note for ${{ agent: row.agent }} only…`}
+              value={row.note}
+              onFocus={() => control.beginRowNoteEdit(mailId)}
+              onBlur={() => control.endRowNoteEdit(mailId)}
+              onChange={(event) => control.setRowNote(mailId, event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  control.setCommenting(mailId, false);
+                  if (row.note !== "") event.currentTarget.blur();
+                  return;
+                }
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  control.setCommenting(mailId, false);
+                  if (row.note !== "") event.currentTarget.blur();
+                }
               }}
-            >
-              <XIcon />
-            </Button>
+            />
+            {row.note !== "" ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                disabled={noteDisabled}
+                aria-label={gt`Remove note for ${{ agent: row.agent }}`}
+                onClick={() => {
+                  control.setRowNote(mailId, "");
+                  control.setCommenting(mailId, false);
+                }}
+              >
+                <XIcon />
+              </Button>
+            ) : null}
+          </div>
+          {row.noteLimitError !== null ? (
+            <p role="alert" className="text-2xs text-destructive-foreground">
+              {row.noteLimitError}
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -305,8 +320,6 @@ export function MailBundleItemRow({
               place={complexQuestions.length > 1 ? `${index + 1}/${complexQuestions.length}` : null}
               answer={row.draft.answers[question.id]}
               disabled={disabled}
-              showCommentButton={complexQuestions.length > 1}
-              onComment={() => control.setCommenting(mailId, true, question.id)}
               setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
             />
           ))}
@@ -467,8 +480,6 @@ function BundleComplexQuestion({
   place,
   answer,
   disabled,
-  showCommentButton,
-  onComment,
   setAnswer,
 }: {
   readonly environmentId: MailBundleControl["environmentId"];
@@ -476,8 +487,6 @@ function BundleComplexQuestion({
   readonly place: string | null;
   readonly answer: MailAnswer | undefined;
   readonly disabled: boolean;
-  readonly showCommentButton: boolean;
-  readonly onComment: () => void;
   readonly setAnswer: (answer: MailAnswer | null) => void;
 }) {
   const gt = useGT();
@@ -520,20 +529,7 @@ function BundleComplexQuestion({
         <span className="min-w-0 truncate">
           {howMany === null ? header : `${header} · ${howMany}`}
         </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {place === null ? null : <span className="tabular-nums">{place}</span>}
-          {showCommentButton ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              disabled={disabled}
-              aria-label={gt`Comment on "${{ question: question.question }}"`}
-              onClick={onComment}
-            >
-              <MessageSquareIcon />
-            </Button>
-          ) : null}
-        </span>
+        {place === null ? null : <span className="shrink-0 tabular-nums">{place}</span>}
       </div>
       <p
         className="mt-1.5 text-sm font-medium whitespace-pre-wrap wrap-anywhere"

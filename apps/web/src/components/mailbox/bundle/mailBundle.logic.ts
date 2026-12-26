@@ -6,15 +6,10 @@ import {
 import {
   isMailReplyEmpty,
   type MailMessages,
-  newestAgentSeq,
   openMailReply,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
-  MAIL_COMMENT_MAX_CHARS,
-  MAIL_REPLY_MAX_COMMENTS,
   type MailAnswer,
-  type MailComment,
-  type MailCommentTarget,
   type MailDetail,
   type MailId,
   mailIsMoney,
@@ -186,10 +181,69 @@ export interface BundleYesAllPlan {
   readonly answersByMailId: ReadonlyMap<MailId, MailReply["answers"]>;
 }
 
-export function bundleYesAllPlan(
-  rows: ReadonlyArray<BundleRowReplySource>,
-  composerText: string,
-): BundleYesAllPlan | null {
+export function composeBundleRowText(composerText: string, rowNote: string): string {
+  if (composerText === "") return rowNote;
+  if (rowNote === "") return composerText;
+  return `${rowNote}\n\n${composerText}`;
+}
+
+function splitParagraphsFromRight(text: string): ReadonlyArray<string> {
+  const parts: Array<string> = [];
+  let end = text.length;
+  while (end >= 2) {
+    const index = text.lastIndexOf("\n\n", end - 2);
+    if (index < 0) break;
+    parts.push(text.slice(index + 2, end));
+    end = index;
+  }
+  parts.push(text.slice(0, end));
+  parts.reverse();
+  return parts;
+}
+
+export function splitBundleDraftTexts(
+  texts: ReadonlyArray<string>,
+  pinnedShared?: string,
+): {
+  readonly shared: string;
+  readonly notes: ReadonlyArray<string>;
+} {
+  if (texts.length === 0) return { shared: "", notes: [] };
+  if (pinnedShared !== undefined) {
+    if (pinnedShared === "") return { shared: "", notes: [...texts] };
+    const suffix = `\n\n${pinnedShared}`;
+    if (texts.every((text) => text === pinnedShared || text.endsWith(suffix))) {
+      return {
+        shared: pinnedShared,
+        notes: texts.map((text) => (text === pinnedShared ? "" : text.slice(0, -suffix.length))),
+      };
+    }
+  }
+  const first = texts[0]!;
+  if (texts.every((text) => text === first)) {
+    return { shared: first, notes: texts.map(() => "") };
+  }
+  const split = texts.map(splitParagraphsFromRight);
+  const minParts = Math.min(...split.map((parts) => parts.length));
+  let common = 0;
+  while (common < minParts) {
+    const candidate = split[0]![split[0]!.length - 1 - common]!;
+    if (split.every((parts) => parts[parts.length - 1 - common] === candidate)) {
+      common += 1;
+    } else {
+      break;
+    }
+  }
+  if (common === 0) return { shared: "", notes: [...texts] };
+  const shared = split[0]!.slice(split[0]!.length - common).join("\n\n");
+  if (shared === "") return { shared: "", notes: [...texts] };
+  return {
+    shared,
+    notes: split.map((parts) => parts.slice(0, parts.length - common).join("\n\n")),
+  };
+}
+
+export function bundleYesAllPlan(rows: ReadonlyArray<BundleRowReplySource>): BundleYesAllPlan | null {
   if (rows.length < 2) return null;
   let totalQuestions = 0;
   let unansweredCount = 0;
@@ -215,7 +269,7 @@ export function bundleYesAllPlan(
         if (!isYes) hasNonYesAnswer = true;
       }
     }
-    if (!rowHasQuestion && isMailReplyEmpty({ ...cleaned, text: composerText })) {
+    if (!rowHasQuestion && isMailReplyEmpty(cleaned)) {
       return null;
     }
     if (Object.keys(additions).length > 0) {
@@ -249,12 +303,24 @@ export type BundleReplyBuildResult =
 
 export function buildBundleReplyEntries(
   rows: ReadonlyArray<BundleRowReplySource>,
-  composerText: string,
   extraAnswersByMailId?: ReadonlyMap<MailId, MailReply["answers"]>,
 ): BundleReplyBuildResult {
   const entries: Array<BuiltBundleReplyEntry> = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
+    if (
+      row.mail.status.state !== "open" ||
+      mailIsMoney(row.mail) ||
+      row.mail.origin.claimed.origin === "t3"
+    ) {
+      return {
+        ok: false,
+        reason: "invalid_row",
+        mailId: row.mail.id,
+        rowIndex: index,
+        problem: "this mail can only be answered on its own",
+      };
+    }
     const cleaned = openMailReply(row.draft, row.openQuestions);
     const extra = extraAnswersByMailId?.get(row.mail.id);
     const { actions } = mailOpenAsks(row.shownMessages);
@@ -267,7 +333,7 @@ export function buildBundleReplyEntries(
       .map((comment) => ({ ...comment, text: comment.text.trim() }))
       .filter((comment) => comment.text !== "");
     const reply: MailReply = {
-      text: composerText,
+      text: cleaned.text,
       ...(action === undefined ? {} : { action }),
       answers: extra === undefined ? cleaned.answers : { ...cleaned.answers, ...extra },
       comments,
@@ -298,108 +364,5 @@ export function buildBundleReplyEntries(
 }
 
 export function initialBundleComposerText(drafts: ReadonlyArray<MailReply>): string {
-  const unique: Array<string> = [];
-  for (const { text } of drafts) {
-    if (text.trim() === "" || unique.includes(text)) continue;
-    unique.push(text);
-  }
-  return unique.join("\n\n");
-}
-
-function questionSeqInMessages(messages: MailMessages, questionId: string): number {
-  const asked = messages.findLast(
-    (message) =>
-      message.by === "agent" && message.questions?.some(({ id }) => id === questionId) === true,
-  );
-  return asked?.seq ?? newestAgentSeq(messages);
-}
-
-export function rowCommentTarget(
-  mail: Pick<MailDetail, "title">,
-  messages: MailMessages,
-  openQuestions: ReadonlyArray<OpenMailQuestion>,
-  questionId?: string,
-): { readonly seq: number; readonly on: MailCommentTarget } {
-  const question =
-    questionId === undefined ? openQuestions[0] : openQuestions.find(({ id }) => id === questionId);
-  if (question !== undefined) {
-    return {
-      seq: questionSeqInMessages(messages, question.id),
-      on: { what: "question", question: question.id },
-    };
-  }
-  return {
-    seq: newestAgentSeq(messages),
-    on: {
-      what: "text",
-      file: null,
-      quote: mail.title,
-      start: 0,
-      end: 0,
-      prefix: "",
-      suffix: "",
-    },
-  };
-}
-
-const isSameCommentTarget = (left: MailCommentTarget, right: MailCommentTarget): boolean => {
-  if (left.what !== right.what) return false;
-  switch (left.what) {
-    case "question":
-      return right.what === "question" && left.question === right.question;
-    case "text":
-      return (
-        right.what === "text" &&
-        left.file === right.file &&
-        left.quote === right.quote &&
-        left.start === right.start &&
-        left.end === right.end
-      );
-    case "picture":
-      return right.what === "picture" && left.file === right.file && left.pin === right.pin;
-    case "result":
-      return right.what === "result" && left.card === right.card && left.row === right.row;
-    case "html":
-      return right.what === "html" && left.card === right.card && left.part === right.part;
-  }
-};
-
-export function findRowComment(
-  comments: ReadonlyArray<MailComment>,
-  target: MailCommentTarget,
-): MailComment | undefined {
-  return comments.find(({ on }) => isSameCommentTarget(on, target));
-}
-
-export function withRowComment(
-  reply: MailReply,
-  target: { readonly seq: number; readonly on: MailCommentTarget },
-  text: string,
-  newCommentId: string,
-): MailReply {
-  const existing = findRowComment(reply.comments, target.on);
-  const clamped = text.slice(0, MAIL_COMMENT_MAX_CHARS);
-  if (clamped.trim() === "") {
-    if (existing === undefined) return reply;
-    return {
-      ...reply,
-      comments: reply.comments.filter(({ id }) => id !== existing.id),
-    };
-  }
-  if (existing !== undefined) {
-    return {
-      ...reply,
-      comments: reply.comments.map((comment) =>
-        comment.id === existing.id ? { ...comment, seq: target.seq, text: clamped } : comment,
-      ),
-    };
-  }
-  if (reply.comments.length >= MAIL_REPLY_MAX_COMMENTS) return reply;
-  return {
-    ...reply,
-    comments: [
-      ...reply.comments,
-      { id: newCommentId, seq: target.seq, text: clamped, on: target.on },
-    ],
-  };
+  return splitBundleDraftTexts(drafts.map(({ text }) => text)).shared;
 }

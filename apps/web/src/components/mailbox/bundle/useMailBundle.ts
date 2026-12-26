@@ -13,9 +13,9 @@ import {
 } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
+  MAIL_REPLY_MAX_CHARS,
   type MailAnswer,
   type MailComment,
-  type MailCommentTarget,
   type MailDetail,
   type MailFile,
   type MailId,
@@ -27,7 +27,6 @@ import { useGT, useMessages } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { randomUUID } from "~/lib/utils";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -38,7 +37,6 @@ import {
   MAIL_SURFACE,
   type MailSendResult,
   sendMailBatch,
-  useBundleUndoRevision,
   useIsAnyMailSending,
 } from "../mailSend";
 import { mailKey } from "../mailStorage";
@@ -50,9 +48,9 @@ import {
   type BundleRowReplySource,
   bundleYesAllPlan,
   type BundleYesAllPlan,
-  initialBundleComposerText,
+  composeBundleRowText,
   type OpenMailBundleSummary,
-  withRowComment,
+  splitBundleDraftTexts,
 } from "./mailBundle.logic";
 
 export interface BundleRowState {
@@ -67,6 +65,8 @@ export interface BundleRowState {
   readonly seen: number;
   readonly openQuestions: ReadonlyArray<OpenMailQuestion>;
   readonly draft: MailReply;
+  readonly note: string;
+  readonly noteLimitError: string | null;
   readonly uploads: ReadonlyArray<MailUpload>;
   readonly usersTurn: boolean;
 }
@@ -155,24 +155,27 @@ export function useMailBundle(
   const localDrafts = useLocalMailDrafts();
   const uploadsByMail = useMailUploadsByMail();
   const sending = useIsAnyMailSending(environmentId, mailIds);
-  const undoRevision = useBundleUndoRevision(environmentId, bundle.id);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(environmentId));
   const awayReason = useMailboxAway()?.says ?? null;
 
   const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
-  const [composerText, setComposerTextState] = useState("");
-  const [hydratedForRevision, setHydratedForRevision] = useState<number | null>(null);
   const [blocker, setBlocker] = useState<BundleBlocker | null>(null);
   const [expandedMailIds, setExpandedMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [commentingMailIds, setCommentingMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
-  const [commentQuestionByMail, setCommentQuestionByMail] = useState<
-    Readonly<Record<string, string | undefined>>
-  >({});
+  const [editingRowNote, setEditingRowNote] = useState<{
+    readonly mailId: MailId;
+    readonly shared: string;
+  } | null>(null);
+  const [composerLimitError, setComposerLimitError] = useState<string | null>(null);
+  const [rowNoteLimitErrors, setRowNoteLimitErrors] = useState<Readonly<Record<string, string>>>(
+    {},
+  );
   const [pendingRowComment, setPendingRowComment] = useState<{
     readonly mailId: MailId;
     readonly comment: MailComment;
   } | null>(null);
   const [hasPendingRowComment, setHasPendingRowComment] = useState(false);
+  const composerLimitRejectedRef = useRef(false);
   const rowBridgesRef = useRef<Map<MailId, BundleRowBridge>>(new Map());
 
   const resumeAll = useStableCallback(() => {
@@ -189,18 +192,6 @@ export function useMailBundle(
   });
 
   const allLoaded = details.every((detail) => detail !== null);
-
-  if (allLoaded && hydratedForRevision !== undoRevision) {
-    const initial = initialBundleComposerText(
-      details.map((detail) =>
-        mailDraftReply(localDrafts[mailKey({ environmentId, mailId: detail!.id })], detail!),
-      ),
-    );
-    setHydratedForRevision(undoRevision);
-    if (hydratedForRevision === null ? composerText === "" && initial !== "" : true) {
-      setComposerTextState(initial);
-    }
-  }
 
   const builtRows = bundle.mails.map((summary, index) => {
     const result = detailResults[index];
@@ -226,6 +217,8 @@ export function useMailBundle(
           seen: 0,
           openQuestions: [],
           draft,
+          note: "",
+          noteLimitError: null,
           uploads,
           usersTurn: true,
         } satisfies BundleRowState,
@@ -237,7 +230,7 @@ export function useMailBundle(
       detail,
       draft,
       knownSeq ?? newestAgentSeq(detail.messages),
-      composerText.trim() === "" && isMailReplyEmpty(draft) && uploads.length === 0,
+      isMailReplyEmpty(draft) && uploads.length === 0,
     );
 
     return {
@@ -254,12 +247,28 @@ export function useMailBundle(
         seen: turn.seen,
         openQuestions: turn.usersTurn ? turn.questions : [],
         draft: turn.reply,
+        note: "",
+        noteLimitError: rowNoteLimitErrors[summary.id] ?? null,
         uploads,
         usersTurn: turn.usersTurn,
       } satisfies BundleRowState,
     };
   });
-  const rows: ReadonlyArray<BundleRowState> = builtRows.map(({ row }) => row);
+  const pinnedShared =
+    editingRowNote !== null && mailIds.includes(editingRowNote.mailId)
+      ? editingRowNote.shared
+      : undefined;
+  const splitDrafts = allLoaded
+    ? splitBundleDraftTexts(
+        builtRows.map(({ row }) => row.draft.text),
+        pinnedShared,
+      )
+    : { shared: "", notes: builtRows.map(() => "") };
+  const composerText = splitDrafts.shared;
+  const rows: ReadonlyArray<BundleRowState> = builtRows.map(({ row }, index) => ({
+    ...row,
+    note: splitDrafts.notes[index] ?? "",
+  }));
   if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
     const nextSeqs: Record<string, number> = { ...shownSeqByMail };
     for (const { row, seqUpdate } of builtRows) {
@@ -279,9 +288,7 @@ export function useMailBundle(
     : [];
 
   const yesAllPlan: BundleYesAllPlan | null =
-    allLoaded && canReply && rows.every((row) => row.usersTurn)
-      ? bundleYesAllPlan(sources, composerText)
-      : null;
+    allLoaded && canReply && rows.every((row) => row.usersTurn) ? bundleYesAllPlan(sources) : null;
 
   const comments: ReadonlyArray<BundleCommentEntry> = rows.flatMap((row) =>
     row.draft.comments
@@ -320,10 +327,7 @@ export function useMailBundle(
       sum + row.openQuestions.filter((q) => row.draft.answers[q.id] !== undefined).length,
     0,
   );
-  const isAllEmpty =
-    composerText.trim() === "" &&
-    rows.every((row) => isMailReplyEmpty({ ...row.draft, text: "" })) &&
-    uploads.length === 0;
+  const isAllEmpty = rows.every((row) => isMailReplyEmpty(row.draft)) && uploads.length === 0;
   const takesDone =
     allLoaded &&
     isAllEmpty &&
@@ -339,10 +343,30 @@ export function useMailBundle(
   };
 
   const setComposerText = (text: string) => {
-    setComposerTextState(text);
+    if (!allLoaded || !canReply || isAnyMailSending(environmentId, mailIds)) return;
+    const freshTexts = rows.map(
+      (row) => readMailDraft({ environmentId, mailId: row.summary.id }, row.detail).text,
+    );
+    const { notes } = splitBundleDraftTexts(freshTexts);
+    const nextTexts = notes.map((note) => composeBundleRowText(text, note));
+    const tooLongIndex = nextTexts.findIndex((value) => value.length > MAIL_REPLY_MAX_CHARS);
+    if (tooLongIndex >= 0) {
+      composerLimitRejectedRef.current = true;
+      setComposerLimitError(
+        gt`Too long for one message. Shorten the shared reply or row ${{ row: tooLongIndex + 1 }}'s note.`,
+      );
+      return;
+    }
+    composerLimitRejectedRef.current = false;
+    setComposerLimitError(null);
+    setRowNoteLimitErrors({});
     if (blocker?.kind === "empty_row") setBlocker(null);
-    for (const mailId of mailIds) {
-      changeMailDraft({ environmentId, mailId }, (before) => ({ ...before, text }));
+    for (let index = 0; index < rows.length; index += 1) {
+      const mailId = rows[index]!.summary.id;
+      const nextRowText = nextTexts[index]!;
+      changeMailDraft({ environmentId, mailId }, (before) =>
+        before.text === nextRowText ? before : { ...before, text: nextRowText },
+      );
     }
   };
 
@@ -365,12 +389,40 @@ export function useMailBundle(
     );
   };
 
-  const setRowComment = (
-    mailId: MailId,
-    target: { readonly seq: number; readonly on: MailCommentTarget },
-    text: string,
-  ) => {
-    changeRowDraft(mailId, (before) => withRowComment(before, target, text, randomUUID()));
+  const beginRowNoteEdit = (mailId: MailId) => {
+    setEditingRowNote({ mailId, shared: composerText });
+  };
+
+  const endRowNoteEdit = (mailId: MailId) => {
+    setEditingRowNote((before) => (before?.mailId === mailId ? null : before));
+  };
+
+  const setRowNote = (mailId: MailId, note: string) => {
+    if (!allLoaded || !canReply || isAnyMailSending(environmentId, mailIds)) return;
+    const freshTexts = rows.map(
+      (row) => readMailDraft({ environmentId, mailId: row.summary.id }, row.detail).text,
+    );
+    const activeShared =
+      editingRowNote?.mailId === mailId ? editingRowNote.shared : undefined;
+    const { shared } = splitBundleDraftTexts(freshTexts, activeShared);
+    const nextText = composeBundleRowText(shared, note);
+    if (nextText.length > MAIL_REPLY_MAX_CHARS) {
+      setRowNoteLimitErrors((before) => ({
+        ...before,
+        [mailId]: gt`Too long for one message. Shorten this note or the shared reply.`,
+      }));
+      return;
+    }
+    composerLimitRejectedRef.current = false;
+    setComposerLimitError(null);
+    setRowNoteLimitErrors((before) => {
+      if (!(mailId in before)) return before;
+      const { [mailId]: _, ...rest } = before;
+      return rest;
+    });
+    changeRowDraft(mailId, (before) =>
+      before.text === nextText ? before : { ...before, text: nextText },
+    );
   };
 
   const removeRowComments = (
@@ -436,10 +488,7 @@ export function useMailBundle(
 
   const toggleExpanded = (mailId: MailId) => setExpanded(mailId, !expandedMailIds.has(mailId));
 
-  const setCommenting = (mailId: MailId, open: boolean, questionId?: string) => {
-    if (open && questionId !== undefined) {
-      setCommentQuestionByMail((before) => ({ ...before, [mailId]: questionId }));
-    }
+  const setCommenting = (mailId: MailId, open: boolean) => {
     setCommentingMailIds((before) => {
       if (before.has(mailId) === open) return before;
       const next = new Set(before);
@@ -472,14 +521,6 @@ export function useMailBundle(
     document
       .querySelector(`[data-mail-bundle-item="${CSS.escape(mailId)}"]`)
       ?.scrollIntoView({ block: "center", inline: "nearest" });
-    if (comment.on.what === "question") {
-      setCommenting(mailId, true, comment.on.question);
-      return;
-    }
-    if (comment.on.what === "text" && comment.on.start === 0 && comment.on.end === 0) {
-      setCommenting(mailId, true);
-      return;
-    }
     const bridge = rowBridgesRef.current.get(mailId);
     if (bridge !== undefined) {
       if (comment.on.what === "picture") {
@@ -572,7 +613,15 @@ export function useMailBundle(
   };
 
   const send = useStableCallback(async (text: string, mode: "normal" | "yes_all" = "normal") => {
-    if (!canReply || awayReason !== null || uploads.length > 0 || !allLoaded) return;
+    if (
+      !canReply ||
+      awayReason !== null ||
+      uploads.length > 0 ||
+      !allLoaded ||
+      composerLimitRejectedRef.current
+    ) {
+      return;
+    }
     if (!settleRowComments()) return;
     const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
       const mail = row.detail!;
@@ -587,7 +636,7 @@ export function useMailBundle(
         openQuestions: row.openQuestions,
       };
     });
-    const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources, text) : null;
+    const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
     if (mode === "yes_all" && plan === null) return;
 
     const stale = rows.find(
@@ -598,7 +647,7 @@ export function useMailBundle(
       return;
     }
 
-    const built = buildBundleReplyEntries(latestSources, text, plan?.answersByMailId);
+    const built = buildBundleReplyEntries(latestSources, plan?.answersByMailId);
     if (!built.ok) {
       const row = rows[built.rowIndex];
       const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
@@ -663,6 +712,7 @@ export function useMailBundle(
     sending,
     awayReason,
     composerText,
+    composerLimitError,
     setComposerText,
     yesAllPlan,
     takesDone,
@@ -678,8 +728,10 @@ export function useMailBundle(
     toggleExpanded,
     setExpanded,
     commentingMailIds,
-    commentQuestionByMail,
     setCommenting,
+    beginRowNoteEdit,
+    endRowNoteEdit,
+    setRowNote,
     hasPendingRowComment,
     pendingRowComment,
     registerRowBridge,
@@ -690,7 +742,6 @@ export function useMailBundle(
     changeRowDraft,
     setRowAnswer,
     setRowAction,
-    setRowComment,
     removeRowComments,
     putBackRowComments,
     addRowFiles,

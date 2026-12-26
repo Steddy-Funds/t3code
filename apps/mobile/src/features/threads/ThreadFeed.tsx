@@ -3332,7 +3332,7 @@ function renderFeedEntry(
                       environmentId={props.environmentId}
                       threadId={sourceThreadId}
                       messageId={message.id}
-                      createdBy={foldRowId !== null ? "agent" : (message.createdBy ?? "user")}
+                      createdBy={foldRowId !== null || message.createdBy === "agent" ? "agent" : "user"}
                       editedByAgent={message.context?.editedByAgent === true}
                       createdAt={message.createdAt}
                       signature={message.signature}

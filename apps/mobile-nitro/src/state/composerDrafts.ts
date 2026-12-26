@@ -254,7 +254,7 @@ export function addComposerDraftRecords(
   if (incoming.length === 0) return true;
   const { records } = readComposerDraft(key);
   const existingIds = new Set(records.map((existing) => existing.contextId));
-  const additions = new Map<string, ComposerContextRecord>();
+  const additions = new Map<ComposerContextRecord["contextId"], ComposerContextRecord>();
   for (const record of incoming) {
     additions.set(record.contextId, record);
   }

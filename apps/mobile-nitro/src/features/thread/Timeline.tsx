@@ -849,7 +849,7 @@ const UserMessage = memo(function UserMessage(props: {
   };
   const firstAnswerId = message.signature?.statement.answers?.[0]?.id;
   const answersPreview = firstAnswerId
-    ? findMessageText?.(firstAnswerId)?.trim().split(/\r?\n/, 1)[0]?.trim()
+    ? findMessageText?.(MessageId.make(firstAnswerId))?.trim().split(/\r?\n/, 1)[0]?.trim()
     : undefined;
   const messageOverride = overrides
     ? findOverrideForMessage(overrides.overrides, messageRef)
@@ -1051,7 +1051,11 @@ const UserMessage = memo(function UserMessage(props: {
           ) : null}
           <MessageStandingMark
             environmentId={threadRef.environmentId}
-            createdBy={presentation.attribution === "agent" ? "agent" : (message.createdBy ?? "user")}
+            createdBy={
+              presentation.attribution === "agent" || message.createdBy === "agent"
+                ? "agent"
+                : "user"
+            }
             editedByAgent={message.context?.editedByAgent === true}
             createdAt={message.createdAt}
             signature={message.signature}

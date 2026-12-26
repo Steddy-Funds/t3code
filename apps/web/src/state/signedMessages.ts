@@ -155,7 +155,7 @@ export function setDesktopSigningKeysState(state: DesktopSigningKeysState | null
   desktopSigningKeysLoaded = state !== null;
 }
 
-export async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
+async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
   const bridge = getDesktopIdentityBridge();
   if (!bridge || typeof bridge.getKeysState !== "function") {
     setDesktopSigningKeysState(null);
@@ -208,7 +208,7 @@ function stableStringify(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
 }
 
-export function localMessageCheckKey(input: {
+function localMessageCheckKey(input: {
   readonly ref: MessageRef;
   readonly statement?: SignedStatement | undefined;
   readonly text?: string | undefined;

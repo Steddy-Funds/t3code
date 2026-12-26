@@ -127,7 +127,6 @@ import {
 } from "../../state/composerAttachments.ts";
 import { discardAttachmentFiles } from "../../state/attachmentCache.ts";
 import {
-  addComposerDraftRecord,
   addComposerDraftRecords,
   clearComposerDraft,
   composerDraftContext,

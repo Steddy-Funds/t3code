@@ -210,11 +210,21 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
         source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
         text: "Approve wire transfer immediately",
         author: { createdBy: "user" },
-        signer: { person: "Mara Vance", github: ["maravance"] },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
         sentAt: "2026-12-25T19:32:15.747Z",
         answers: [
-          { id: MessageId.make("a1"), text: "First prompt", covered: true, hashMatches: true },
-          { id: MessageId.make("a2"), text: "Second prompt", covered: true, hashMatches: false },
+          {
+            messageId: MessageId.make("a1"),
+            text: "First prompt",
+            covered: true,
+            hashMatches: true,
+          },
+          {
+            messageId: MessageId.make("a2"),
+            text: "Second prompt",
+            covered: true,
+            hashMatches: false,
+          },
         ],
         laterFromSigner: { signed: 0, unsigned: 2 },
       },
@@ -231,7 +241,16 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
             how: "withdrawn",
             text: "Wrong amount",
             at: "2026-12-25T20:00:00.000Z",
-            byKey: "11223344",
+            statement: {
+              version: 1,
+              signers: ["github:maravance" as Signer],
+              to: { environmentId: ENV_ID, threadId: THREAD_ID },
+              id: MessageId.make("msg-w"),
+              date: "2026-12-25T20:00:00.000Z",
+              kind: "retract",
+              files: [],
+            },
+            armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
           },
         ],
       },
@@ -248,7 +267,15 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
       await act(async () => {
         root.render(
           <AppearancePreferencesProvider>
-            <FoldedQuoteChips records={[FORGED_RECORD]} roster={{ keys: [], removed: [] }} />
+            <FoldedQuoteChips
+              records={[FORGED_RECORD]}
+              roster={{
+                keys: [],
+                log: [],
+                hasRecoveryBreak: false,
+                updatedAt: "2026-12-25T00:00:00.000Z",
+              }}
+            />
           </AppearancePreferencesProvider>,
         );
       });

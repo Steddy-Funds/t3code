@@ -766,7 +766,13 @@ it.effect(
         }).pipe(
           Effect.provide(
             PeerForwarding.layer.pipe(
-              Layer.provide(Identity.layerWithQuotes.pipe(Layer.provide(FetchHttpClient.layer))),
+              Layer.provide(
+                Identity.QuoteResolver.layer.pipe(
+                  Layer.provide(Identity.Overrides.layer),
+                  Layer.provide(Identity.layerBase),
+                  Layer.provide(FetchHttpClient.layer),
+                ),
+              ),
               Layer.provide(
                 layerOrchestrationCore("peer-forwarding-policy").pipe(
                   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

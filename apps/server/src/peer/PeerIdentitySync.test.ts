@@ -6,6 +6,7 @@ import {
   type OverrideRecord,
   type IdentityOverridesSnapshot,
 } from "@t3tools/contracts";
+import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -347,5 +348,61 @@ it.effect("retries the same refused entry after its signer is linked to a local 
     yield* right.roster.append(yield* entry(a, b, 11));
     expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({ peerRejectedHashes: [] });
     expect((yield* right.roster.current).keys).toHaveLength(3);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("syncs a 1 ms self-replacement to a linked server with only the old key pinned", () =>
+  Effect.gen(function* () {
+    yield* clock(10);
+    const { links, sync, peer, left, right } = yield* pair;
+    yield* linkTo(links, peer);
+    const oldKey = yield* key("ash");
+    const newKey = yield* key("ash");
+    yield* left.roster.pinFirst(oldKey);
+    yield* right.roster.pinFirst(oldKey);
+    yield* clock(12);
+    const addAt = "2026-01-05T12:00:00.000Z";
+    const removeAt = "2026-01-05T12:00:00.001Z";
+    const addNew = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-add",
+          person: newKey.person,
+          github: newKey.github,
+          role: "person",
+          publicKey: newKey.publicKey,
+          createdAt: addAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        addAt,
+      ),
+    );
+    const removeOld = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-remove",
+          person: oldKey.person,
+          github: oldKey.github,
+          role: "person",
+          publicKey: oldKey.publicKey,
+          createdAt: removeAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        removeAt,
+      ),
+    );
+    expect(yield* left.roster.sync([removeOld, addNew])).toMatchObject({ added: 2, rejected: 0 });
+    expect(yield* sync.syncPeer(box.environmentId)).toMatchObject({
+      status: "synced",
+      peerRejectedHashes: [],
+    });
+    const remote = yield* right.roster.current;
+    expect(remote.log).toHaveLength(3);
+    expect(
+      remote.keys.find((k) => k.fingerprint === newKey.fingerprint)?.removedAt,
+    ).toBeUndefined();
+    expect(remote.keys.find((k) => k.fingerprint === oldKey.fingerprint)?.removedAt).toBe(removeAt);
   }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

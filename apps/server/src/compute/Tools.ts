@@ -920,6 +920,7 @@ const ownThread = new Set([
   "t3_thread_organize",
   "t3_mail_send",
   "t3_mail",
+  "t3_quick_actions",
 ]);
 /** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */
 export const isBoundTool = (name: string, own: boolean) =>

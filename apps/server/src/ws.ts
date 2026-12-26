@@ -233,6 +233,7 @@ import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodi
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
+import { sendQuickAction } from "./orchestration-v2/SendQuickAction.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -327,6 +328,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as ThreadArtifactReader from "./threadRecords/ThreadArtifactReader.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
@@ -1277,7 +1279,10 @@ const ORCHESTRATION_READ_WS_RPC_TAGS = [
 ] as const;
 export const OrchestrationReadWsRpcGroup = pickServerWsRpcGroup(ORCHESTRATION_READ_WS_RPC_TAGS);
 
-const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [ORCHESTRATION_V2_WS_METHODS.dispatchCommand] as const;
+const ORCHESTRATION_DISPATCH_WS_RPC_TAGS = [
+  ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+  ORCHESTRATION_V2_WS_METHODS.sendQuickAction,
+] as const;
 export const OrchestrationDispatchWsRpcGroup = pickServerWsRpcGroup(
   ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
 );
@@ -3184,6 +3189,20 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   }),
 );
 
+const dispatchCommandError = (
+  command: Pick<OrchestrationV2Command, "commandId" | "type">,
+  cause: unknown,
+) => {
+  const detail = userFacingDispatchErrorMessage(cause);
+  return new OrchestrationV2DispatchCommandError({
+    commandId: command.commandId,
+    commandType: command.type,
+    message: detail ?? "Failed to dispatch orchestration V2 command",
+    ...(detail === undefined ? {} : { detail }),
+    cause,
+  });
+};
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
@@ -3271,18 +3290,43 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
                   Effect.map((result) => ({ sequence: result.sequence })),
-                  Effect.mapError((cause) => {
-                    if (cause._tag === "EnvironmentAuthorizationError") return cause;
-                    const detail = userFacingDispatchErrorMessage(cause);
-                    return new OrchestrationV2DispatchCommandError({
-                      commandId: command.commandId,
-                      commandType: command.type,
-                      message: detail ?? "Failed to dispatch orchestration V2 command",
-                      ...(detail === undefined ? {} : { detail }),
-                      cause,
-                    });
-                  }),
+                  Effect.mapError((cause) =>
+                    cause._tag === "EnvironmentAuthorizationError"
+                      ? cause
+                      : dispatchCommandError(command, cause),
+                  ),
                 ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.sendQuickAction]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.command_id": input.commandId,
+            "orchestration_v2.thread_id": input.threadId,
+          }).pipe(
+            Effect.andThen(
+              startup.enqueueCommand(
+                sendQuickAction(input, {
+                  managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                }).pipe(Effect.provide(intakeContext)),
+              ),
+            ),
+            Effect.tap((outcome) =>
+              outcome.type === "stale" || outcome.result.replayed
+                ? Effect.void
+                : recordClientCommandAnalytics(outcome.command),
+            ),
+            Effect.map((outcome) =>
+              outcome.type === "stale"
+                ? outcome
+                : { type: "sent" as const, sequence: outcome.result.sequence },
+            ),
+            Effect.mapError((cause) =>
+              cause._tag === "EnvironmentAuthorizationError"
+                ? cause
+                : dispatchCommandError(
+                    { commandId: input.commandId, type: "message.dispatch" },
+                    cause,
+                  ),
             ),
           ),
       });
@@ -3500,6 +3544,7 @@ const layerWsRpc = (
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
         const threadRecords = yield* ThreadRecordWorker.ThreadRecordWorker;
+        const threadArtifacts = yield* ThreadArtifactReader.ThreadArtifactReader;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const browserRun = yield* BrowserRun.BrowserRun;
         const gatewayBudget = yield* GatewayBudgetKeyFile.GatewayBudgetKeyFile;
@@ -4462,6 +4507,10 @@ const layerWsRpc = (
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverRemoveThreadRecord]: ({ threadId }) => threadRecords.remove(threadId),
+          [WS_METHODS.serverGetThreadArtifacts]: ({ threadId }) =>
+            threadArtifacts.overview(threadId),
+          [WS_METHODS.serverReadThreadArtifact]: threadArtifacts.read,
+          [WS_METHODS.serverGetThreadArtifactHistory]: threadArtifacts.history,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverCheckBrowserRun]: (_input) => browserRun.check,
           [WS_METHODS.serverCheckGatewayBudget]: (_input) => gatewayBudget.check,

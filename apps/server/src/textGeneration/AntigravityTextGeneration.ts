@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -59,8 +60,10 @@ type AntigravityTextRuntime = Pick<
 export interface AntigravityTextGenerationOptions {
   readonly profileDirectory: string;
   readonly defaultModel?: Effect.Effect<string | undefined>;
+  readonly gateway?: boolean;
   readonly makeRuntime: (
     cwd: string,
+    gatewayKey: Redacted.Redacted<string> | undefined,
   ) => Effect.Effect<AntigravityTextRuntime, AcpError | ProviderSetupError, Scope.Scope>;
   readonly withProcess: <A, E, R>(
     stop: Effect.Effect<void>,
@@ -134,7 +137,7 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
         );
 
         const rawResult = yield* Effect.gen(function* () {
-          const runtime = yield* options.makeRuntime(cwd);
+          const runtime = yield* options.makeRuntime(cwd, input.gatewayKey);
           yield* runtime.getEvents().pipe(
             Stream.runForEach((event) =>
               event._tag === "EventStreamBarrier"
@@ -221,6 +224,7 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
               runtime,
               model: input.modelSelection.model,
               defaultModel: yield* options.defaultModel ?? Effect.undefined,
+              gateway: options.gateway,
               mapError: (cause) =>
                 new TextGenerationError({
                   operation,

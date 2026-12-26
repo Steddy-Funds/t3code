@@ -1,18 +1,18 @@
 import type { MailComment } from "@t3tools/contracts";
 import { plural, part, T, useGT } from "gt-react";
 import { MapPinIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 2;
 
-export function MailCommentStrip() {
+export function MailCommentStrip({ children }: { readonly children?: ReactNode }) {
   const gt = useGT();
   const { canComment, comments, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
@@ -50,13 +50,14 @@ export function MailCommentStrip() {
               {gt`${plural({ count }, { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` })}`}
             </span>
           </ComposerBanner.Content>
-          {canComment ? (
-            <ComposerBanner.Actions>
+          <ComposerBanner.Actions>
+            {children}
+            {canComment ? (
               <Button size="xs" variant="ghost-muted" onClick={clear}>
                 <T context="verb, removes every waiting comment">Clear</T>
               </Button>
-            </ComposerBanner.Actions>
-          ) : null}
+            ) : null}
+          </ComposerBanner.Actions>
         </ComposerBanner.Row>
         <ComposerBanner.Scroll>
           <ComposerBanner.Children>
@@ -66,16 +67,22 @@ export function MailCommentStrip() {
           </ComposerBanner.Children>
         </ComposerBanner.Scroll>
         {folds ? (
-          <div className="ps-6 sm:ps-5">
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <T>Show fewer</T> : <HiddenComments hidden={hidden} />}
-            </Button>
-          </div>
+          <ComposerBanner.Row
+            render={
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              />
+            }
+          >
+            <ComposerBanner.Icon />
+            <ComposerBanner.Content>
+              <span className="truncate text-muted-foreground">
+                {expanded ? <T>Show fewer</T> : <HiddenComments hidden={hidden} />}
+              </span>
+            </ComposerBanner.Content>
+          </ComposerBanner.Row>
         ) : null}
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
@@ -102,7 +109,9 @@ function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const { id, seq, text, on } = comment;
   const words = (
     <>
-      <span className="max-w-1/2 shrink-0 truncate font-medium">{about}</span>
+      <span className="flex max-w-3/5 shrink-0 font-medium">
+        <MailCommentPlaceName comment={comment} />
+      </span>
       <span className="truncate text-muted-foreground" dir={textDirection(text)}>
         {text}
       </span>

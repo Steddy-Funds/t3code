@@ -1524,6 +1524,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Ofereceu ações rápidas",
+  "bc2470c18eff3d91": "Tentou oferecer ações rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3132,6 +3134,7 @@
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
+  "8926458a96d123cb": "Essa ação rápida não está mais disponível. Nada foi enviado.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
   "6e7f53f8debf9323": "URL",
@@ -3625,6 +3628,14 @@
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
   "706d2488c425d873": "Logins e chaves para comandos nos sandboxes deste projeto. Um agente indica o nome do valor de que um comando precisa, e o comando o recebe como variável de ambiente.",
   "2839fda8f264bc95": "Use letras, dígitos e sublinhados, e não comece com um dígito.",
+  "6ab220a47fc9da98": "Shells e outros programas usam este nome. Escolha outro.",
+  "7ca8872969111be0": "O T3 Code ou um agente usa este nome. Escolha outro.",
+  "abbcb5a546445722": "Digite um caminho que comece com / e tenha apenas letras, dígitos e . _ ~ / -",
+  "d9cd1defd2829680": "A chave da própria thread",
+  "05f2a29daf51d07e": "O endereço do gateway",
+  "d8ba83559e598953": "Um valor vazio",
+  "2ba71d4b421cd138": "O T3 Code não define este valor. Use a chave, o endereço ou nada.",
+  "ce0698ebfef7e6fb": ["O endereço do gateway, seguido de ", ["path"]],
   "a25bd35d23a77e9a": "Um comando já usa este nome. Escolha outro.",
   "9be7fe1b4a4908ea": ["Digite de ", ["min"], " a ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "Em repouso",
@@ -6130,6 +6141,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread não está mais disponível",
   "fa3ff3772d3cb1ba": "Thread em outra máquina",
+  "2e1faaa18f472048": "Chamadas de apps",
+  "a4fe0feb7507cc1c": ["Chamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Outras chamadas de apps",
   "2a69e5a7c987613a": "Uso do computador",
   "cade4b3919fbf44c": "Executar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -6789,6 +6803,7 @@
   ],
   "84a51776fda6da9b": "O agente está controlando estes navegadores. Fechá-los pode interromper as ações atuais nos navegadores.",
   "88d8ce135f11e28b": "Instale o Antigravity nas configurações de provedores antes de enviar.",
+  "53cb2ae3cf7e895e": "Conecte o Antigravity ao gateway nas configurações de provedores antes de enviar.",
   "53bacacd1fa6358a": "Entre no Antigravity nas configurações de provedores antes de enviar.",
   "47fd65cf7c3ce204": "Escolha um modelo do Antigravity antes de enviar.",
   "ceedf38fa845ab44": "Atualize os modelos do Antigravity nas configurações de provedores antes de enviar.",
@@ -13218,6 +13233,8 @@
   "c9cae7bac5f42342": "Carregar mais",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues atribuídas a mim",
+  "eaa940998a964b59": "Mensagens respondidas",
+  "8b47a9633cdfc90e": "Respondidas",
   "bd9f449016e9688c": ["Retirada por ", ["agent"]],
   "5cd690ed3dbf0105": "Respondida no seu celular",
   "1cf3a866e3da00f6": "Respondida no app para desktop",
@@ -13230,6 +13247,7 @@
   "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
   "472d997acb54860e": "Esta conexão pode ler as mensagens, mas não responder",
   "e3ab2e2511c53475": "Enviando",
+  "fa0a5b9eecf63d72": "Arquivos ainda estão sendo enviados",
   "f31917b6fa995267": "Enviar",
   "cd510d9826cff631": "Pergunta",
   "cd3b0a50129211f8": ["Vai para ", ["machine"], " quando ela voltar"],
@@ -13267,6 +13285,16 @@
   "61a3d1ef248832b0": ["Baixar ", ["name"]],
   "edc466b402d35029": "Não chegou",
   "8ff27aa69c646f8b": "Não foi possível carregar",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pergunta"],
+        "other": [["answered"], "/", ["count"], " perguntas"]
+      }
+    ]
+  ],
   "d81bca7296f8b278": "Nenhuma destas",
   "b5f87080ee35357e": ["Selecione pelo menos ", ["count"]],
   "65ad422d24f5314e": "Selecione todas as que se aplicam",
@@ -13286,6 +13314,7 @@
       }
     ]
   ],
+  "f4ce0502b73e35f7": "Correção",
   "94df02aeba320b1d": [["count"], " perguntas"],
   "3e6762f90d586d60": "Carregando mensagens",
   "4d469b3fe2d61e01": {
@@ -13302,6 +13331,8 @@
   "d3cefa3c951eb2b9": "Escrevendo…",
   "2d975d1454c5c380": "Enviada",
   "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
+  "d81f4ac87ffbe784": "A caixa de mensagens está offline",
+  "c899b61965f39f69": "A caixa de mensagens está reconectando",
   "93e59a2de869c814": "Nenhuma das suas máquinas roda um T3 Code com caixa de mensagens. Atualize uma para receber mensagens.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -13335,6 +13366,8 @@
   ],
   "81353cccfb7acd83": "Mensagens",
   "87f6533b148f5a72": "Mensagens",
+  "ac4af68920aaa994": "Ainda não há mensagens respondidas.",
+  "7733b97bac87289a": "Não foi possível carregar as mensagens respondidas.",
   "46dd1c4eaaa202a0": "Abrir configurações",
   "95c13ce1ac77056b": [["machine"], " está inacessível. Ela recebe sua resposta quando voltar."],
   "3436a02646a56762": "Esta mensagem não está mais na caixa",
@@ -13343,18 +13376,19 @@
   "260967cda133a309": "Sendo resumida. Até lá, esta é a mensagem do próprio agente.",
   "a4c443c472b57f99": "Mensagens ou threads",
   "fb026022fd9b1dc6": ["Mensagens, ", ["count"], " aguardando"],
-  "871fb342962363b1": [["mailbox"], " não responde. Elas saem quando ela voltar."],
+  "0285cd4060a6c1c4": ["Segue quando ", ["mailbox"], " voltar."],
   "ebe3477ac28e88c4": [["machine"], " não tem vínculo com ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " não aceita mais o vínculo de ", ["machine"], "."],
   "dbaab74eea17a386": ["O vínculo de ", ["machine"], " para ", ["mailbox"], " só permite leitura."],
   "81c67441d144d672": [["mailbox"], " precisa de uma versão mais recente do T3 Code."],
-  "264279d1a57e78f0": [
+  "a324005e22f130ed": ["Não está mais em ", ["mailbox"], ". Só o agente pode reenviar."],
+  "234aac66bfaad7f8": [
     [
       "count",
       "plural",
       {
-        "=1": ["1 mensagem não consegue chegar a ", ["mailbox"]],
-        "other": [["count"], " mensagens não conseguem chegar a ", ["mailbox"]]
+        "=1": ["1 mensagem de ", ["machine"], " não consegue chegar a ", ["mailbox"]],
+        "other": [["count"], " mensagens de ", ["machine"], " não conseguem chegar a ", ["mailbox"]]
       }
     ]
   ],
@@ -18566,6 +18600,9 @@
   "cd2acbace965052d": "Uma ou duas letras ou números.",
   "fc10b8da35c8560e": "Ou cole qualquer emoji",
   "4051af9bdf152942": "Salvar ícone",
+  "1adf67467381f999": "Variáveis para apps",
+  "7ac188b474401a46": "Não foi possível salvar as variáveis",
+  "a8436e3ceab80365": ["Alterar ", ["name"]],
   "b752d257b98e76e8": "Repositório Git",
   "bf3283f05a785a2d": "Pasta",
   "e9e59cea46148bff": "Ausente",
@@ -18595,6 +18632,25 @@
   "745ae24b44c20aea": ["Substituir o valor de ", ["name"]],
   "81ab183754e08ba1": ["Permitir que agentes usem ", ["name"]],
   "9ae3279ec45de26c": ["Este projeto já tem ", ["name"], "."],
+  "fd7771222f22f843": "Alterar",
+  "a59881f41996f82a": "Remover",
+  "18b571e9c92a129a": [
+    "As variáveis de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " estão desativadas neste projeto."
+  ],
+  "87ffe02f81c711d3": "Adicionar uma variável",
+  "1a7279d9b40bef27": [
+    "Alterar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "As threads a recebem na próxima vez que o agente delas iniciar.",
   "c978eb836bac1834": "Cole o login ou a chave",
   "9a8be057d0a6aea3": "Adicionar valor",
   "b7088cd1c566d9c9": "Substituir",
@@ -18611,6 +18667,8 @@
   "e178160e3f691fbf": "Estas configurações nunca mais o mostrarão. Os agentes podem usá-lo assim que for salvo, para tudo o que a chave permite. Se um comando o gravar em um arquivo, quem puder abrir os arquivos da thread o verá ali.",
   "d42a5963d29c7bdf": "Revogue também a chave antiga onde ela foi criada, pois um sandbox ainda pode ter uma cópia.",
   "5e30f0a44711f04a": "Nome",
+  "8927bbb505465027": "Valor",
+  "5a26ff6ca8c32058": "Caminho depois do endereço (opcional)",
   "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "Não foi possível salvar a regra de agrupamento",
   "15acc9e2fc4d0919": ["Regra de agrupamento de ", ["path"], " em ", ["environment"]],
@@ -18707,6 +18765,7 @@
   "1930483bf4818623": "Verificando sua conta…",
   "134a7d9754fc2217": "Conclua o login no terminal abaixo.",
   "effd613ec02d2f4c": "Informe suas credenciais abaixo.",
+  "05dd000b5edd3fe8": "Conectado.",
   "0739a81c1e02a6b3": "Conectado.",
   "87db335d17f1a59a": "Descobrindo métodos de login…",
   "706a381ab54273c1": "Nenhum login no app foi anunciado. Siga a documentação do provedor para concluir a configuração.",
@@ -18723,6 +18782,13 @@
   "dee7577532a78229": "Trocar de conta",
   "8be9d7f3874364ef": "Tentar entrar novamente",
   "54696ff0d5fe1b8e": "Conectar",
+  "3e36097875d3e732": [
+    "Desconectar ",
+    ["provider"],
+    " em ",
+    ["environment"],
+    "? Isso interrompe as threads em execução que usam esta conexão. O histórico das threads é mantido."
+  ],
   "71aecae4e088c882": [
     "Sair de ",
     ["provider"],
@@ -18884,6 +18950,7 @@
   "1133859d617c8eea": "Caminho do CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactar automaticamente após",
   "7fd508716da071e1": "Compactar threads ociosas",
+  "1b7ee6b3a7ea72bf": "Endereço do gateway",
   "5c23fb5b38762b09": "Projeto do GCP",
   "fddda8ab066bb6b8": "Local do GCP",
   "ec1c7c1a84bb3b28": "Origem do ACP",
@@ -18905,7 +18972,7 @@
   "a3b693fb7ca3174e": "Argumentos de CLI adicionais passados no início da sessão.",
   "551d98dc74df638a": "Compactar após 100.000 a 1.000.000 tokens. Deixe vazio para usar o padrão do Claude.",
   "82b13c46005c2eab": "Quando compactar uma thread ociosa com mais de 200.000 tokens: depois que você voltar, pouco antes de o cache do prompt expirar ou nunca. Substitui o padrão em Provedores > Avançado.",
-  "64565bcf0b25ff9e": "Conta Google e Gemini Enterprise usam seu plano atual. Chave de API do Gemini e Agent Platform cobram por uso na sua chave ou projeto do Google Cloud.",
+  "9905de3068d82e1e": "Conta Google e Gemini Enterprise usam seu plano atual. Chave de API do Gemini e Agent Platform cobram por uso na sua chave ou projeto do Google Cloud. Gateway envia as chamadas de modelo a um servidor CLIProxyAPI, sem login do Google.",
   "d7577da004121503": "Chave express do Gemini ou do Vertex AI. Armazenada separadamente no host.",
   "2dffea5b1668724a": "Obrigatório para o Gemini Enterprise. O Agent Platform usa quando nenhuma chave de API está definida.",
   "ffa97dd5c4bd21b8": "Região do Gemini Enterprise ou do Agent Platform.",
@@ -18919,6 +18986,7 @@
   "55c5e772a15a272b": "Caminho do binário do OpenCode.",
   "a52641d13d0ce376": "Deixe em branco para o T3 Code iniciar o servidor quando necessário.",
   "85ed7d87f9d82e97": "Armazenado separadamente no host.",
+  "186aa73dae26dc4c": "HTTPS, ou HTTP para um gateway neste host.",
   "05100e67460b0231": "Caminho do binário do agente de código Pi.",
   "0cd1d572e8d4d0de": "Argumentos de CLI adicionais passados ao pi --mode rpc no início da sessão.",
   "5de5b5e2925cbf52": "Restrito a um repositório, projeto ou workspace. Crie-o nas configurações do Bitbucket desse item.",
@@ -18934,6 +19002,7 @@
   "961b28144c57c466": "Nunca",
   "03061f8b23d9e122": "Conta Google",
   "acb057fb20f6832a": "Chave de API do Gemini",
+  "6dfb39e18de14829": "Gateway",
   "100e50358fc96dc1": "Comando local",
   "f22bc7b2110bce2c": "Executável",
   "b3cc9547be2143e3": "Nome ou caminho do executável neste ambiente.",
@@ -22047,6 +22116,7 @@
   "2188f8c4a49df39f": "pull request pr revisão guiada guia preferências gosto prompt personalizado",
   "461a015c5a76d153": "comandos scripts setup executar servidor dev checkout worktree t3.json importar",
   "fa837fdbe5649031": "pastas rastreadas multi repo workspace code-workspace reescanear adicionar pasta",
+  "d80a2a9cd65693f8": "modelo gateway chave endereço variável de ambiente eval script custo thread t3.json modelEnv",
   "d842bbb512f50220": "sandbox segredo login chave token senha variável de ambiente npm registro privado",
   "56530cce23d87a06": "Ícone do ambiente",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio notebook desktop servidor nuvem vm",
@@ -23565,6 +23635,54 @@
   "819c3ca502415a0b": "O ambiente local está desativado.",
   "79183ccad52902e4": "Entrada do terminal",
   "44d5235a44eca3e1": "Histórico de rolagem do terminal",
+  "c89c26ff31f00733": "Este artefato não existe mais.",
+  "22c8ab940f3bbd28": "O histórico está sendo preparado. Tente de novo em um minuto.",
+  "dc6375c242e5805c": "O histórico será preparado quando os registros de threads estiverem ativados de novo. Ative-os em Configurações → Threads.",
+  "340d70534f2e771a": "Não foi possível ler o artefato.",
+  "db608cf0ac3c435f": "O registro desta thread começa na sua segunda mensagem, ou na primeira se ela for longa. Os projetos e as listas que os agentes salvam também aparecem aqui.",
+  "9184dcf746f94016": "Ative “Manter um registro de cada thread” em Configurações → Threads.",
+  "b6f8eea2f225061e": [["open"], " de ", ["asks"], " não concluídos"],
+  "5d70d8f4b4a9f151": "Notas",
+  "046734272c9708c5": "Arquivos do sandbox",
+  "318bf9ff411ecb99": "Todas as alterações",
+  "9a7eeafc5fb4e289": "Todos os artefatos",
+  "e1007f75a5a78492": "Versões anteriores",
+  "7e175559b6351bd1": ["Versão de ", ["time"]],
+  "1a41cdbff593ada9": "Mostrar versões mais antigas",
+  "ee5afc78fc432abf": "Ainda não há artefatos",
+  "c3b589c9735095c4": [
+    "Alterado ",
+    {
+      "t": "RelativeTime",
+      "i": 1
+    }
+  ],
+  "506406b2afa11f5f": "atualização a caminho",
+  "7c2a49f3e90bab97": "não salvo no Cloudflare, o T3 Code tentará de novo",
+  "ddf74c645bf6fa59": "Mostrar a mais recente",
+  "ca6685e0a8f76859": "Artefatos · registro",
+  "8800bba6b1475f42": [
+    "Artefatos · ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " nota"],
+        "other": [["notes"], " notas"]
+      }
+    ]
+  ],
+  "31cededabc64cbbe": [
+    "Artefatos · registro, ",
+    [
+      "notes",
+      "plural",
+      {
+        "one": [["notes"], " nota"],
+        "other": [["notes"], " notas"]
+      }
+    ]
+  ],
   "b10c32722fb81062": ["Slide ", ["number"]],
   "d27c0abf15356201": "Este navegador não consegue desenhar slides.",
   "687612b219717474": "Pré-visualização limitada a apresentações de 1 a 500 slides.",
@@ -24606,6 +24724,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Criou ", ["count"], " chave de app"],
+        "other": ["Criou ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou criar ", ["count"], " chave de app"],
+        "other": ["Tentou criar ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24690,6 +24828,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para um app que chama modelos por conta própria, como uma eval ou um script. O shell de um agente recebe estas variáveis com uma chave do gateway da própria thread, então as chamadas do app contam nessa thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [
@@ -24717,6 +24856,7 @@
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
   "9c5edc75a1300198": "Show thread images",
+  "74f57609aefacf19": "Mostrar os artefatos da thread",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
   "04405d50526ad56a": "Open machines",
   "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
@@ -24748,6 +24888,7 @@
   "0da587dae13d5d6d": "Side by side needs a wider panel.",
   "7b0aa21dde485b57": "Open",
   "4188ef53a7b02ef1": "Images",
+  "bbb056dfb2f5537f": "Artefatos",
   "4a60f0faf05b4ef1": "Machine",
   "ec91c417d601a68f": "more in Settings → Keybindings",
   "321d4fab60ce93ac": "Failed to background thread",
@@ -24966,6 +25107,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["As chamadas de apps a ", ["model"], " não têm preço"],
   "0701b4cb498eba8a": "Threads mais caras",
   "6c9aa89730dc32f3": "Por modelo",
   "354ea2435a38c9a8": "unpriced",
@@ -25028,10 +25170,10 @@
   ],
   "f6d5cce36ab2aadf": "This thread can't take a message right now.",
   "e63c2b239b7421ed": "Another message is still being sent.",
-  "70558a07ffa7768d": "Answer the agent's question first.",
-  "7fea305c127e112d": "Answer the pending approval first.",
-  "dd363128300f4cb9": "The selected model can't take a message right now.",
-  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "70558a07ffa7768d": "Responda primeiro à pergunta do agente.",
+  "7fea305c127e112d": "Responda primeiro à aprovação pendente.",
+  "dd363128300f4cb9": "O modelo selecionado não pode receber mensagens agora.",
+  "916e8f2b3e934b62": "Termine primeiro de editar a mensagem na fila.",
   "3623831b7cc4ab8e": "There is nothing to send.",
   "eca1abb3c6e98cc3": "This thread's project is no longer available.",
   "849b79ba676db9d6": "Select a base branch first.",

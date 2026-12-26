@@ -2,7 +2,7 @@ import type { CommentedImage } from "@t3tools/contracts";
 import type { ImageCommentThread } from "@t3tools/shared/reviewNote";
 import { T, useGT } from "gt-react";
 import { Trash2 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { Button } from "~/components/ui/button";
@@ -75,6 +75,8 @@ const pinCardPointerProps = {
   onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
 };
 
+const OPAQUE_GLASS = { "--glass-opacity": "100%" } as CSSProperties;
+
 /**
  * A card beside a pin, in a popover: the image's scroll box would clip a card placed inside it,
  * and the popover flips and shifts to stay on screen.
@@ -84,6 +86,7 @@ export function PinCardBeside(props: {
   readonly y: number;
   readonly onClose: (reason: string) => void;
   readonly finalFocus?: false;
+  readonly opaque?: boolean;
   readonly children: ReactNode;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -104,6 +107,7 @@ export function PinCardBeside(props: {
         <PopoverPopup
           anchor={anchorRef}
           finalFocus={props.finalFocus}
+          style={props.opaque ? OPAQUE_GLASS : undefined}
           side="right"
           align="start"
           sideOffset={10}

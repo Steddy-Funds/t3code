@@ -9,8 +9,17 @@ import { environmentCatalog } from "~/connection/catalog";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
+import { AnsweredEmptyAction, useShowingAnsweredMail } from "./MailAnswered";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
@@ -21,6 +30,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
+  const showingAnswered = useShowingAnsweredMail();
   const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
@@ -41,17 +51,20 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   }
   return (
     <MailboxShell>
-      {newest === undefined ? <NoMail /> : <MailQueue />}
-      {isSidebarVisible ? null : (
-        <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) pb-3 empty:hidden">
-          <MailUndoNotice />
-        </div>
+      {newest === undefined && (isSidebarVisible || !showingAnswered) ? (
+        <NoMail showAnswered={!isSidebarVisible} />
+      ) : (
+        <MailQueue />
       )}
+      <div className="mx-auto flex w-full max-w-160 shrink-0 flex-col gap-2 px-(--workspace-gutter-start) pb-3 empty:hidden">
+        <MailboxAwayNotice />
+        {isSidebarVisible ? null : <MailUndoNotice />}
+      </div>
     </MailboxShell>
   );
 }
 
-function NoMail() {
+function NoMail({ showAnswered }: { showAnswered: boolean }) {
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -62,6 +75,11 @@ function NoMail() {
           <T>Mailbox empty</T>
         </EmptyTitle>
       </EmptyHeader>
+      {showAnswered ? (
+        <EmptyContent>
+          <AnsweredEmptyAction />
+        </EmptyContent>
+      ) : null}
     </Empty>
   );
 }

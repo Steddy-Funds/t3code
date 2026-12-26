@@ -19,6 +19,7 @@ const WHY: Record<
   link_read_only: ({ machine, mailbox }) =>
     msg`The link from ${{ machine }} to ${{ mailbox }} can only read.`,
   mailbox_too_old: ({ mailbox }) => msg`${{ mailbox }} needs a newer T3 Code.`,
+  mail_not_found: ({ mailbox }) => msg`Gone from ${{ mailbox }}. Only the agent can send it again.`,
 };
 
 export function StuckMailNotice({ stuck }: { readonly stuck: StuckMail }) {

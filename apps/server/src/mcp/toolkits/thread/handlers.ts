@@ -1,3 +1,4 @@
+import { markOfStart } from "../../../gatewayBudget/spareStart.ts";
 import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
@@ -288,6 +289,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence, targetThreadId };
           }
+          const scope = yield* McpInvocationContext.McpInvocationContext;
           const targetThreadId = ThreadId.make(`${commandId}:fork`);
           const title = firstLineTitle(input.title);
           const { thread } = projection;
@@ -317,6 +319,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               ...(input.sideChat === true ? { sideChat: true } : {}),
               runtimeMode: within.runtimeMode,
               ...(within.runtimeModeReason && { modelSelection: within.modelSelection }),
+              ...(yield* markOfStart({
+                callerId: scope.thread?.threadId,
+                spendsSpareTokensThere: scope.client?.spendsSpareTokens,
+              })),
               createdBy: "agent",
               creationSource: "mcp",
             })

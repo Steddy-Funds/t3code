@@ -3,7 +3,7 @@ import {
   mailAgentName,
   mailCrowd,
   mailQueue,
-  mailQueueTime,
+  mailRowTime,
   mailTag,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -256,7 +256,7 @@ function MailQueueRow(props: {
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
   const agent = mailAgentName(mail.origin);
   const tagLabel = useMailTagLabel(mail);
-  const ageLabel = beingWritten ? gt`Writing…` : relativeTime(mailQueueTime(mail), undefined, m);
+  const ageLabel = beingWritten ? gt`Writing…` : relativeTime(mailRowTime(mail), undefined, m);
   const accessibilityLabel = [mail.title, agent, tagLabel, ageLabel].filter(Boolean).join(", ");
 
   return (
@@ -295,7 +295,7 @@ function MailQueueRow(props: {
             numberOfLines={1}
             className="shrink-0 tabular-nums text-foreground-muted"
           >
-            {beingWritten ? <T>Writing…</T> : <RelativeTime timestamp={mailQueueTime(mail)} />}
+            {beingWritten ? <T>Writing…</T> : <RelativeTime timestamp={mailRowTime(mail)} />}
           </Text>
         </View>
         <View className="flex-row items-center gap-2">
@@ -330,6 +330,9 @@ export function useMailTagLabel(mail: MailSummary): string | null {
   if (tag.kind === "amount") return tag.amount;
   if (tag.kind === "external") {
     return gt({ context: "mail from an agent outside this app" })`External`;
+  }
+  if (tag.kind === "fix") {
+    return gt({ context: "mail about something that went wrong" })`Fix`;
   }
   if (tag.kind === "pictures") {
     return gt`${plural(

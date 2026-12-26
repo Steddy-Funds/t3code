@@ -25,6 +25,7 @@ import {
   ResolvedKeybindingsConfig,
 } from "./keybindings.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
+import { GatewayKeyName } from "./gatewayKey.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ModelCapabilityProfiles, ProviderOptionDescriptor } from "./model.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
@@ -309,6 +310,7 @@ export const ProviderOutage = Schema.Struct({
   fixUrl: ForwardCompatibleOptional(ProviderOutageFixUrl),
   vendors: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   startsWait: Schema.optionalKey(Schema.Boolean),
+  gatewayKeys: ForwardCompatibleOptional(Schema.Array(GatewayKeyName)),
 });
 export type ProviderOutage = typeof ProviderOutage.Type;
 

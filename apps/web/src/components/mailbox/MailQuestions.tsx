@@ -37,6 +37,7 @@ import { CheckboxMark } from "../ui/checkbox";
 import { Kbd } from "../ui/kbd";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { mailQuestionAnchor } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
@@ -143,7 +144,7 @@ function QuestionRow({
   const questionId = useId();
   const picked = question.options.map(mailOptionValue).filter((value) => isPicked(answer, value));
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
+    <div {...mailQuestionAnchor(question.id)} className="flex items-center gap-4 px-4 py-3">
       <span
         id={questionId}
         className="min-w-0 flex-1 text-sm font-medium wrap-anywhere"
@@ -187,7 +188,7 @@ function QuestionSection({
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
   return (
-    <section className="group/mail-question px-4 pt-3 pb-3.5">
+    <section {...mailQuestionAnchor(question.id)} className="group/mail-question px-4 pt-3 pb-3.5">
       <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
         <span className="min-w-0 truncate">
           {howMany === null ? header : `${header} · ${howMany}`}

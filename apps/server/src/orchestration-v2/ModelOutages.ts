@@ -1,4 +1,5 @@
 import type {
+  GatewayKeyName,
   ModelSelection,
   OrchestrationV2ProviderFailure,
   ProviderInstanceId,
@@ -23,6 +24,7 @@ export interface Ask {
   readonly instanceId: ProviderInstanceId;
   readonly model: string;
   readonly options: ModelSelection["options"];
+  readonly gatewayKey: GatewayKeyName;
 }
 
 export interface Out {
@@ -133,6 +135,7 @@ export function toProviderOutage(
   model: string | undefined,
   now: number,
   waitMs: number,
+  gatewayKeys?: ReadonlyArray<GatewayKeyName>,
 ): ProviderOutage {
   const { kind, message, since, resetsAt } = out;
   const named = message === undefined ? [] : outageVendors(message);
@@ -149,6 +152,7 @@ export function toProviderOutage(
     ...(fixUrl !== undefined && fixUrl.length <= 2_048 && { fixUrl }),
     ...(vendors.length > 0 && { vendors }),
     ...(isLimit(kind) && ends !== undefined && ends - now <= waitMs && { startsWait: true }),
+    ...(gatewayKeys && { gatewayKeys }),
   };
 }
 
@@ -163,7 +167,10 @@ export function withoutNews(
 ): ReadonlyArray<ProviderOutage> {
   const outages = current.map((outage) => {
     const known = previous.find(
-      ({ kind, model }) => kind === outage.kind && model === outage.model,
+      ({ kind, model, gatewayKeys }) =>
+        kind === outage.kind &&
+        model === outage.model &&
+        gatewayKeys?.join() === outage.gatewayKeys?.join(),
     );
     if (!known) return outage;
     return known.vendors?.join() === outage.vendors?.join() &&

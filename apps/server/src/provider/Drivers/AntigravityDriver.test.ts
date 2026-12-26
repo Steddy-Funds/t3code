@@ -14,6 +14,8 @@ import {
   RunId,
   ThreadId,
   type AntigravitySettings,
+  type ModelSelection,
+  type OrchestrationV2ProviderThread,
   type ProviderInstallState,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -30,6 +32,8 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
@@ -146,6 +150,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly usageVersion?: string;
     /** stdout for `agy usage --json`; omitted, the stub rejects the subcommand. */
     readonly usageStdout?: string;
+    /** How the gateway answers a model listing. */
+    readonly gatewayStatus?: number;
   } = {},
 ) {
   const { usageStdout } = options;
@@ -332,6 +338,16 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       }),
     );
   }
+  const gatewayRequests: Array<{ url: string; authorization: string | undefined }> = [];
+  const gateway = HttpClient.make((request) =>
+    Effect.sync(() => {
+      gatewayRequests.push({ url: request.url, authorization: request.headers.authorization });
+      return HttpClientResponse.fromWeb(
+        request,
+        Response.json({ models: [] }, { status: options.gatewayStatus ?? 200 }),
+      );
+    }),
+  );
   const instance = yield* AntigravityDriver.create({
     instanceId,
     displayName: "Google test account",
@@ -353,6 +369,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   }).pipe(
     Effect.provideService(AntigravityInstallation.AntigravityInstallation, installation),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, observedSpawner),
+    Effect.provideService(HttpClient.HttpClient, gateway),
     Effect.provideService(
       ModelCatalog.ModelCatalog,
       options.defaultChatModel === undefined
@@ -398,9 +415,73 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     acquisitions,
     releases,
     launches,
+    gatewayRequests,
     readRequests,
     assertClosed,
   };
+});
+
+const runTurn = Effect.fn("AntigravityDriverTest.runTurn")(function* ({
+  session,
+  threadId,
+  providerThread,
+  modelSelection,
+  runtimePolicy,
+  ordinal = 1,
+}: {
+  readonly session: ProviderAdapter.ProviderAdapterSessionRuntime;
+  readonly threadId: ThreadId;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly modelSelection: ModelSelection;
+  readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
+  readonly ordinal?: number;
+}) {
+  const now = yield* DateTime.now;
+  yield* session.startTurn({
+    appThread: {
+      createdBy: "user",
+      creationSource: "web",
+      id: threadId,
+      projectId: ProjectId.make("project-antigravity"),
+      title: "Antigravity",
+      providerInstanceId: modelSelection.instanceId,
+      modelSelection,
+      runtimeMode: runtimePolicy.runtimeMode,
+      interactionMode: runtimePolicy.interactionMode,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: providerThread.id,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+    threadId,
+    runId: RunId.make(`${threadId}-run-${ordinal}`),
+    runOrdinal: ordinal,
+    providerTurnOrdinal: ordinal,
+    attemptId: RunAttemptId.make(`${threadId}-attempt-${ordinal}`),
+    rootNodeId: NodeId.make(`${threadId}-node-${ordinal}`),
+    providerThread,
+    message: {
+      createdBy: "user",
+      creationSource: "web",
+      messageId: MessageId.make(`${threadId}-message-${ordinal}`),
+      text: "Say ok.",
+      attachments: [],
+    },
+    modelSelection,
+    runtimePolicy,
+  });
+  yield* session.events.pipe(
+    Stream.takeUntil((event) => event.type === "turn.terminal"),
+    Stream.runDrain,
+  );
 });
 
 const layerDeps = ServerConfig.layerTest(process.cwd(), {
@@ -419,6 +500,12 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
     ),
   ),
   Layer.provideMerge(ModelManifest.layerTest),
+  Layer.provideMerge(
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("unexpected request")),
+    ),
+  ),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -1359,56 +1446,13 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               modelSelection: xhighSelection,
               runtimePolicy,
             });
-            const now = yield* DateTime.now;
-            yield* session.startTurn({
-              appThread: {
-                createdBy: "user",
-                creationSource: "web",
-                id: threadId,
-                projectId: ProjectId.make("project-antigravity-thought-level"),
-                title: "Antigravity thought level",
-                providerInstanceId: h.instance.instanceId,
-                modelSelection: xhighSelection,
-                runtimeMode: "approval-required",
-                interactionMode: "default",
-                branch: null,
-                worktreePath: null,
-                activeProviderThreadId: providerThread.id,
-                lineage: {
-                  parentThreadId: null,
-                  relationshipToParent: null,
-                  rootThreadId: threadId,
-                },
-                forkedFrom: null,
-                createdAt: now,
-                updatedAt: now,
-                archivedAt: null,
-                settledOverride: null,
-                settledAt: null,
-                lastVisitedAt: null,
-                deletedAt: null,
-              },
+            yield* runTurn({
+              session,
               threadId,
-              runId: RunId.make("run-antigravity-thought-level"),
-              runOrdinal: 1,
-              providerTurnOrdinal: 1,
-              attemptId: RunAttemptId.make("attempt-antigravity-thought-level"),
-              rootNodeId: NodeId.make("node-antigravity-thought-level"),
               providerThread,
-              message: {
-                createdBy: "user",
-                creationSource: "web",
-                messageId: MessageId.make("message-antigravity-thought-level"),
-                text: "Say ok.",
-                attachments: [],
-              },
               modelSelection: xhighSelection,
               runtimePolicy,
             });
-            yield* session.events.pipe(
-              Stream.takeUntil((event) => event.type === "turn.terminal"),
-              Stream.runDrain,
-            );
             const nativeId = providerThread.nativeThreadRef?.nativeId;
             if (!nativeId) {
               return yield* Effect.die("Expected Antigravity session to have a native thread id");
@@ -1462,6 +1506,150 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         );
         expect(levelOf(yield* h.instance.snapshot.getSnapshot, "gemini-test-low")).toBe("high");
         yield* h.assertClosed;
+      }),
+  );
+
+  const gatewayConfig = {
+    authMethod: "gateway",
+    gatewayUrl: "http://127.0.0.1:8317",
+    gatewayKey: "instance-key",
+  } as const;
+
+  it.effect.skipIf(windowsHost)("runs on a gateway without a Google sign-in", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: gatewayConfig });
+      yield* h.refresh();
+
+      const snapshot = yield* h.instance.snapshot.getSnapshot;
+      expect(snapshot.status).toBe("ready");
+      expect(snapshot.auth).toEqual({
+        status: "authenticated",
+        type: "gateway",
+        label: "Gateway",
+        endpoint: "http://127.0.0.1:8317",
+      });
+      expect(h.gatewayRequests).toEqual([
+        {
+          url: "http://127.0.0.1:8317/v1beta/models?pageSize=1",
+          authorization: "Bearer instance-key",
+        },
+      ]);
+      const [launch] = h.launches.filter((candidate) => candidate.agent);
+      expect(launch?.environment).toMatchObject({
+        AGY_LLM_GATEWAY_URL: "http://127.0.0.1:8317",
+        AGY_LLM_GATEWAY_API_KEY: "instance-key",
+      });
+      expect(launch?.args.join(" ")).not.toContain("instance-key");
+      const profileSettings = yield* h.fs.readFileString(
+        h.path.join(h.profileDirectory, "antigravity-acp", "settings.json"),
+      );
+      expect(JSON.parse(profileSettings).auth).toEqual({ type: "gateway" });
+      expect(profileSettings).not.toContain("instance-key");
+      expect((yield* h.readRequests).map((request) => request.method)).not.toContain(
+        "authenticate",
+      );
+      yield* h.assertClosed;
+    }),
+  );
+
+  it.effect.skipIf(windowsHost)("asks a model on the gateway key it is told, or on its own", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: gatewayConfig });
+      for (const gatewayKey of [undefined, Redacted.make("user-key")])
+        yield* h.instance.textGeneration
+          .generateThreadTitle({
+            cwd: h.profileDirectory,
+            message: "Hello",
+            modelSelection: { instanceId: h.instance.instanceId, model: "gemini-test-low" },
+            isAvailabilityCheck: true,
+            gatewayKey,
+          })
+          .pipe(Effect.ignore);
+      const agents = h.launches.filter((launch) => launch.agent);
+      expect(agents.map(({ environment }) => environment.AGY_LLM_GATEWAY_API_KEY)).toEqual([
+        "instance-key",
+        "user-key",
+      ]);
+      expect(agents.map(({ args }) => args.join(" ")).join(" ")).not.toContain("user-key");
+      const own = yield* h.instance.gatewayAccess ?? Effect.undefined;
+      expect(own?.url).toBe(gatewayConfig.gatewayUrl);
+      expect(own && Redacted.value(own.key)).toBe("instance-key");
+    }),
+  );
+
+  it.effect.skipIf(windowsHost)("names a gateway that refuses the key and starts no agent", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: gatewayConfig, gatewayStatus: 401 });
+      const error = yield* h.refresh().pipe(Effect.flip);
+      expect(error.detail).toBe("The gateway at http://127.0.0.1:8317 refused the key (HTTP 401).");
+      expect(h.launches.filter((launch) => launch.agent)).toEqual([]);
+    }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "gives each thread its own gateway key and reopens a thread whose key changes",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ config: gatewayConfig });
+        const modelSelection = { instanceId: h.instance.instanceId, model: "gemini-test-low" };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const cwd = yield* h.fs.makeTempDirectoryScoped({ prefix: "t3-ag-gateway-" });
+            const policyWith = (gatewayKey?: string) =>
+              ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+                runtimeMode: "approval-required",
+                interactionMode: "default",
+                cwd,
+                ...(gatewayKey === undefined ? {} : { gatewayKey: Redacted.make(gatewayKey) }),
+              });
+            const open = Effect.fnUntraced(function* (name: string, gatewayKey?: string) {
+              const threadId = ThreadId.make(name);
+              const runtimePolicy = policyWith(gatewayKey);
+              const session = yield* h.instance.orchestrationAdapter.openSession({
+                threadId,
+                providerSessionId: ProviderSessionId.make(`provider-session-${name}`),
+                modelSelection,
+                runtimePolicy,
+              });
+              const providerThread = yield* session.ensureThread({
+                threadId,
+                modelSelection,
+                runtimePolicy,
+              });
+              return { session, threadId, providerThread, modelSelection };
+            });
+            const agents = () =>
+              h.launches
+                .filter((launch) => launch.agent)
+                .map((launch) => launch.environment.AGY_LLM_GATEWAY_API_KEY);
+
+            const agentThread = yield* open("agent-thread");
+            const userThread = yield* open("user-thread", "user-key");
+            expect(agents()).toEqual(["instance-key", "user-key"]);
+
+            yield* runTurn({ ...agentThread, runtimePolicy: policyWith(), ordinal: 1 });
+            yield* runTurn({ ...agentThread, runtimePolicy: policyWith(), ordinal: 2 });
+            expect(agents()).toHaveLength(2);
+
+            yield* runTurn({ ...agentThread, runtimePolicy: policyWith("user-key"), ordinal: 3 });
+            expect(agents()).toEqual(["instance-key", "user-key", "user-key"]);
+            const [agentProcess, userProcess] = h.launches.filter((launch) => launch.agent);
+            expect(yield* agentProcess!.handle.isRunning).toBe(false);
+            expect(yield* userProcess!.handle.isRunning).toBe(true);
+            expect(
+              (yield* h.readRequests)
+                .filter(({ method }) => method === "session/load" || method === "session/resume")
+                .map(({ params }) => params?.sessionId),
+            ).toEqual([agentThread.providerThread.nativeThreadRef?.nativeId]);
+
+            yield* userThread.session.resumeThread({
+              providerThread: userThread.providerThread,
+              modelSelection,
+              runtimePolicy: policyWith("spare-key"),
+            });
+            expect(agents()).toEqual(["instance-key", "user-key", "user-key", "spare-key"]);
+          }),
+        );
       }),
   );
 

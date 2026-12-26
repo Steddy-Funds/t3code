@@ -14,7 +14,7 @@ const showMailQuestion = (questionId: string) =>
     ?.scrollIntoView({ block: "center" });
 
 export function MailQuestionCount({
-  control: { questions, reply },
+  control: { answerableQuestions: questions, reply },
 }: {
   control: MailReplyControl;
 }) {

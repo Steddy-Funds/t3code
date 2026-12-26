@@ -1,10 +1,27 @@
-import type { MailAnswer, MailReply, OpenMailQuestion } from "@t3tools/contracts";
+import type { MailAnswer, MailDetail, MailReply, OpenMailQuestion } from "@t3tools/contracts";
 
-import type { AgentMailMessage, MailMessages } from "./mailReply.ts";
+import { type AgentMailMessage, isUsersTurn, type MailMessages } from "./mailReply.ts";
 
 export const isPolicyAgentQuestion = (
   question: Pick<OpenMailQuestion, "askedBy"> | undefined,
 ): boolean => question?.askedBy === "policy_agent";
+
+export function canAnswerMailQuestion(
+  mail: Pick<MailDetail, "status">,
+  question: Pick<OpenMailQuestion, "id" | "askedBy">,
+): boolean {
+  if (isUsersTurn(mail)) return true;
+  if (!isPolicyAgentQuestion(question)) return false;
+  return (
+    (mail.status.state === "held" || mail.status.state === "closed") &&
+    mail.status.outcome === "answered"
+  );
+}
+
+export const answerableMailQuestions = <Question extends Pick<OpenMailQuestion, "id" | "askedBy">>(
+  mail: Pick<MailDetail, "status">,
+  questions: ReadonlyArray<Question>,
+): ReadonlyArray<Question> => questions.filter((question) => canAnswerMailQuestion(mail, question));
 
 type MailOption = OpenMailQuestion["options"][number];
 

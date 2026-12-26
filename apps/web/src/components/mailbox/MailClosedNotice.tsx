@@ -1,5 +1,10 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { askedMailQuestion, saidAnswer } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+  saidAnswer,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isUsersTurn,
   newestAgentSeq,
@@ -40,11 +45,17 @@ const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
 export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null {
   const [wasWaiting, setWasWaiting] = useState(() => isUsersTurn(mail));
   if (!wasWaiting && isUsersTurn(mail)) setWasWaiting(true);
-  const newest = mail.messages.at(-1);
-  const answer = newest?.by === "user" ? newest : null;
+  const latestAgentSeq = newestAgentSeq(mail.messages);
+  const answer =
+    mail.messages.findLast(
+      (message): message is UserMailMessage =>
+        message.by === "user" &&
+        message.seq > latestAgentSeq &&
+        !isPolicyOnlyReply(mail.messages, message.reply),
+    ) ?? null;
   const isAnsweredHere = useWasSentHere(answer?.id ?? null);
   const isDoneHere = useWasSentHere(
-    mail.closing?.outcome === "done" ? doneId(mail.id, newestAgentSeq(mail.messages)) : null,
+    mail.closing?.outcome === "done" ? doneId(mail.id, latestAgentSeq) : null,
   );
   if (isUsersTurn(mail)) return null;
   const closed = closedBy(mail.closing);
@@ -132,7 +143,9 @@ export function MailClosedNotice({
 
 function shortAnswer(mail: MailDetail, { reply }: UserMailMessage): string | null {
   if (reply.action !== undefined) return reply.action.label;
-  const [first, ...others] = Object.entries(reply.answers);
+  const [first, ...others] = Object.entries(reply.answers).filter(
+    ([questionId]) => !isPolicyAgentQuestion(askedMailQuestion(mail.messages, questionId)),
+  );
   if (first === undefined || others.length > 0) return null;
   const said = saidAnswer(askedMailQuestion(mail.messages, first[0]), first[1]);
   return said.said === "picked" && said.labels.length > 0 ? said.labels.join(", ") : null;

@@ -69,53 +69,57 @@ export type UndoableMail =
 
 const DELAY_UNDO_MS = 10_000;
 
-const useHeldMails = create<{ readonly held: ReadonlyArray<HeldMail> }>(() => ({ held: [] }));
+type HeldRecord = {
+  readonly entry: HeldMail;
+  readonly notice: boolean;
+};
+
+const useHeldMails = create<{ readonly held: ReadonlyArray<HeldRecord> }>(() => ({ held: [] }));
 const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
 const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
 const delayWatchers = new Map<EnvironmentId, () => void>();
 
 const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
 
+const isHiddenOnOpenMail = (entry: HeldMail, openMailId: string | null) =>
+  entry.mailId === openMailId &&
+  ((entry.kind === "delay" && entry.previousUntil === null) ||
+    (entry.kind === "reply" && entry.staysOpen === true));
+
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
     ({ held }) =>
-      held.findLast(
-        (entry) =>
-          !(
-            entry.mailId === openMailId &&
-            ((entry.kind === "delay" && entry.previousUntil === null) ||
-              (entry.kind === "reply" && entry.staysOpen === true))
-          ),
-      ) ?? null,
+      held.findLast(({ entry, notice }) => notice && !isHiddenOnOpenMail(entry, openMailId))
+        ?.entry ?? null,
   );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useHeldMails((state) => state.held);
-  return new Set(held.filter(leavesQueue).map(({ mailId }) => mailId));
+  return new Set(held.filter(({ entry }) => leavesQueue(entry)).map(({ entry }) => entry.mailId));
 };
 
 export const getHeldMailIds = (): ReadonlySet<string> =>
   new Set(
     useHeldMails
       .getState()
-      .held.filter(leavesQueue)
-      .map(({ mailId }) => mailId),
+      .held.filter(({ entry }) => leavesQueue(entry))
+      .map(({ entry }) => entry.mailId),
   );
 
 function dropHeld(predicate: (entry: HeldMail) => boolean) {
   let droppedDelay = false;
   useHeldMails.setState(({ held }) => {
-    const kept: Array<HeldMail> = [];
-    for (const entry of held) {
-      if (predicate(entry)) {
-        if (entry.kind === "delay") droppedDelay = true;
-        const timer = holdTimers.get(entry);
+    const kept: Array<HeldRecord> = [];
+    for (const record of held) {
+      if (predicate(record.entry)) {
+        if (record.entry.kind === "delay") droppedDelay = true;
+        const timer = holdTimers.get(record.entry);
         if (timer !== undefined) {
           clearTimeout(timer);
-          holdTimers.delete(entry);
+          holdTimers.delete(record.entry);
         }
       } else {
-        kept.push(entry);
+        kept.push(record);
       }
     }
     return kept.length === held.length ? { held } : { held: kept };
@@ -124,6 +128,14 @@ function dropHeld(predicate: (entry: HeldMail) => boolean) {
 }
 
 export const clearHeldMails = () => dropHeld(() => true);
+
+function dismissHeldNotices() {
+  useHeldMails.setState(({ held }) =>
+    held.some(({ notice }) => notice)
+      ? { held: held.map((record) => (record.notice ? { ...record, notice: false } : record)) }
+      : { held },
+  );
+}
 
 function reconcileHeldDelays(environmentId: EnvironmentId, view: MailboxView | null) {
   if (view === null) return;
@@ -149,7 +161,7 @@ function reconcileHeldDelays(environmentId: EnvironmentId, view: MailboxView | n
 
 function syncDelayWatchers() {
   const active = new Set<EnvironmentId>();
-  for (const entry of useHeldMails.getState().held) {
+  for (const { entry } of useHeldMails.getState().held) {
     if (entry.kind === "delay") active.add(entry.environmentId);
   }
   for (const [environmentId, unsubscribe] of delayWatchers) {
@@ -181,7 +193,9 @@ const clearHeldDelay = ({ environmentId, mailId }: MailRef) =>
 
 function keepHeld(held: HeldMail, durationMs: number) {
   if (durationMs <= 0) return;
-  useHeldMails.setState(({ held: before }) => ({ held: [...before, held] }));
+  useHeldMails.setState(({ held: before }) => ({
+    held: [...before, { entry: held, notice: true }],
+  }));
   holdTimers.set(
     held,
     setTimeout(() => dropHeld((entry) => entry === held), durationMs),
@@ -196,6 +210,7 @@ function hold(
   { now, undoUntil }: MailHeldResult,
 ) {
   clearHeldDelay(mail);
+  dismissHeldNotices();
   const left = Date.parse(undoUntil) - Date.parse(now);
   keepHeld({ ...mail, undoUntil: Date.now() + left }, left);
 }

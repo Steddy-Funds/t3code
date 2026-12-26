@@ -35,6 +35,7 @@ import {
   mailDraftFileName,
   MailFile,
   MailFileName,
+  MailFileReference,
 } from "./mailFile.ts";
 import {
   type MailAnswer,
@@ -91,7 +92,7 @@ export type MailQuestionLogoDomain = typeof MailQuestionLogoDomain.Type;
 
 const MailQuestionIcon = Schema.Union([
   Schema.Struct({ logo: MailQuestionLogoDomain }),
-  Schema.Struct({ picture: MailFileName }),
+  Schema.Struct({ picture: MailFileReference }),
 ]);
 
 const mailQuestionFields = {
@@ -345,9 +346,11 @@ const draftPartsProblem = (draft: {
   if (sameDocumentFile !== undefined) {
     return `The file "${sameDocumentFile}" is listed more than once in \`documents\`.`;
   }
-  const missing = namedFiles(draft).find(({ file }) => !names.includes(file));
-  if (missing !== undefined) {
-    return `${missing.by} names the file "${missing.file}", which this message doesn't have.`;
+  const missing = namedFiles(draft).filter(({ file }) => !names.includes(file));
+  const [firstMissing] = missing;
+  if (firstMissing !== undefined) {
+    const toAdd = [...new Set(missing.map(({ file }) => `"${file}"`))].join(", ");
+    return `${firstMissing.by} names the file "${firstMissing.file}", which this message doesn't have. Add these to \`files\`, each with its \`path\`: ${toAdd}.`;
   }
   for (const document of documents) {
     if (!isMarkdownDocumentName(document.file)) {

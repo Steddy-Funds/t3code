@@ -10,7 +10,13 @@ import type {
   MailMessages,
   UserMailMessage,
 } from "@t3tools/client-runtime/state/mailReply";
-import type { MailDelivery, MailFile, MailWait, OpenMailQuestion } from "@t3tools/contracts";
+import type {
+  MailDelivery,
+  MailFile,
+  MailMessageId,
+  MailWait,
+  OpenMailQuestion,
+} from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
@@ -60,8 +66,11 @@ export function MailConversation({
           {message.by === "agent" ? (
             <AgentMessage control={control} message={message} />
           ) : (
-            <UserMessage
-              control={control}
+            <MailUserMessage
+              mailRef={control.mailRef}
+              messages={control.messages}
+              agent={control.agent}
+              canReply={control.canReply}
               message={message}
               machine={machine}
               canUndo={message === newestOfUser}
@@ -93,20 +102,25 @@ function AgentMessage({
   );
 }
 
-function UserMessage({
-  control,
+export function MailUserMessage({
+  mailRef,
+  messages,
+  agent,
+  canReply,
   message,
   machine,
   canUndo,
 }: {
-  control: MailReplyControl;
-  message: UserMailMessage;
-  machine: string;
-  canUndo: boolean;
+  readonly mailRef: MailRef;
+  readonly messages: MailMessages;
+  readonly agent: string;
+  readonly canReply: boolean;
+  readonly message: UserMailMessage;
+  readonly machine: string;
+  readonly canUndo: boolean;
 }) {
   const gt = useGT();
   const { undoing, undo } = useUndoMail();
-  const { mailRef, messages } = control;
   const { action, answers, comments, text } = message.reply;
   const files = filesWithoutMarkedCopies(message.reply);
   const answered = Object.entries(answers).map(([id, answer]) => ({
@@ -171,7 +185,7 @@ function UserMessage({
           </ul>
         ) : null}
       </div>
-      {message.undoUntil !== undefined && canUndo && control.canReply ? (
+      {message.undoUntil !== undefined && canUndo && canReply ? (
         <Button
           size="xs"
           variant="ghost"
@@ -191,12 +205,7 @@ function UserMessage({
           {gt`Undo`}
         </Button>
       ) : (
-        <WhereItWent
-          message={message}
-          messages={messages}
-          machine={machine}
-          agent={control.agent}
-        />
+        <WhereItWent message={message} messages={messages} machine={machine} agent={agent} />
       )}
     </div>
   );
@@ -235,6 +244,51 @@ function SentFile({
 
 const ON_ITS_WAY_MS = 60_000;
 
+const policyDeliveryOf = (message: UserMailMessage): MailDelivery =>
+  message.policyAnswer === undefined
+    ? message.delivery
+    : message.policyAnswer.reached === "not_yet" &&
+        message.policyAnswer.waits === undefined &&
+        message.delivery.reached === "not_yet" &&
+        message.delivery.waits !== undefined
+      ? message.delivery
+      : message.policyAnswer;
+
+export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
+  readonly id: MailMessageId;
+  readonly wait: MailWait;
+  readonly forPolicyAgent: boolean;
+}> {
+  const waits: Array<{
+    readonly id: MailMessageId;
+    readonly wait: MailWait;
+    readonly forPolicyAgent: boolean;
+  }> = [];
+  for (const message of messages) {
+    if (message.by !== "user") continue;
+    if (isPolicyOnlyReply(messages, message.reply)) {
+      const policyDelivery = policyDeliveryOf(message);
+      if (policyDelivery.reached === "not_yet" && policyDelivery.waits?.reason === "link_access") {
+        waits.push({ id: message.id, wait: policyDelivery.waits, forPolicyAgent: true });
+      }
+      continue;
+    }
+    if (
+      message.delivery.reached === "not_yet" &&
+      message.delivery.waits?.reason === "link_access"
+    ) {
+      waits.push({ id: message.id, wait: message.delivery.waits, forPolicyAgent: false });
+    }
+    if (
+      message.policyAnswer?.reached === "not_yet" &&
+      message.policyAnswer.waits?.reason === "link_access"
+    ) {
+      waits.push({ id: message.id, wait: message.policyAnswer.waits, forPolicyAgent: true });
+    }
+  }
+  return waits;
+}
+
 function WhereItWent({
   message,
   messages,
@@ -247,16 +301,7 @@ function WhereItWent({
   agent: string;
 }) {
   if (isPolicyOnlyReply(messages, message.reply)) {
-    const policyDelivery =
-      message.policyAnswer === undefined
-        ? message.delivery
-        : message.policyAnswer.reached === "not_yet" &&
-            message.policyAnswer.waits === undefined &&
-            message.delivery.reached === "not_yet" &&
-            message.delivery.waits !== undefined
-          ? message.delivery
-          : message.policyAnswer;
-    return <PolicyDeliveryLine at={message.at} delivery={policyDelivery} />;
+    return <PolicyDeliveryLine at={message.at} delivery={policyDeliveryOf(message)} />;
   }
   return (
     <>
@@ -273,12 +318,14 @@ function WhereItWent({
   );
 }
 
-function LinkAccessWaitLine({
+export function LinkAccessWaitLine({
   wait,
   forPolicyAgent = false,
+  align = "end",
 }: {
-  wait: MailWait;
-  forPolicyAgent?: boolean;
+  readonly wait: MailWait;
+  readonly forPolicyAgent?: boolean;
+  readonly align?: "start" | "end";
 }) {
   const gt = useGT();
   const targetMachine = useEnvironment(wait.thread.environmentId)?.label ?? null;
@@ -291,7 +338,7 @@ function LinkAccessWaitLine({
       ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
       : gt`Waiting: another machine's link refused this answer`;
   return (
-    <DeliveryLine>
+    <DeliveryLine align={align}>
       {message}
       {isInThisApp ? (
         <>
@@ -404,6 +451,20 @@ function PolicyDeliveryLine({
   }
 }
 
-const DeliveryLine = ({ children }: { children: ReactNode }) => (
-  <p className="px-1 text-end text-2xs text-muted-foreground">{children}</p>
+const DeliveryLine = ({
+  children,
+  align = "end",
+}: {
+  readonly children: ReactNode;
+  readonly align?: "start" | "end";
+}) => (
+  <p
+    className={
+      align === "start"
+        ? "text-start text-2xs text-muted-foreground"
+        : "px-1 text-end text-2xs text-muted-foreground"
+    }
+  >
+    {children}
+  </p>
 );

@@ -93,117 +93,123 @@ it.effect("refuses a public domain name that resolves to a private address", () 
   }).pipe(Effect.scoped),
 );
 
-it.effect("allows one https redirect between a domain and www., still checking public addresses", () =>
-  Effect.gen(function* () {
-    assert.isTrue(
-      LogoIcons.logoRedirectAllowed(
-        new URL("https://example.com/favicon.ico"),
-        new URL("https://www.example.com/favicon.ico"),
-      ),
-    );
-    assert.isTrue(
-      LogoIcons.logoRedirectAllowed(
-        new URL("https://www.example.com/favicon.ico"),
-        new URL("https://example.com/favicon.ico"),
-      ),
-    );
-    assert.isFalse(
-      LogoIcons.logoRedirectAllowed(
-        new URL("https://example.com/favicon.ico"),
-        new URL("http://www.example.com/favicon.ico"),
-      ),
-    );
-    assert.isFalse(
-      LogoIcons.logoRedirectAllowed(
-        new URL("https://example.com/favicon.ico"),
-        new URL("https://www.example.com:8443/favicon.ico"),
-      ),
-    );
-    assert.isFalse(
-      LogoIcons.logoRedirectAllowed(
-        new URL("https://example.com/favicon.ico"),
-        new URL("https://other-example.com/favicon.ico"),
-      ),
-    );
+it.effect(
+  "allows one https redirect between a domain and www., still checking public addresses",
+  () =>
+    Effect.gen(function* () {
+      assert.isTrue(
+        LogoIcons.logoRedirectAllowed(
+          new URL("https://example.com/favicon.ico"),
+          new URL("https://www.example.com/favicon.ico"),
+        ),
+      );
+      assert.isTrue(
+        LogoIcons.logoRedirectAllowed(
+          new URL("https://www.example.com/favicon.ico"),
+          new URL("https://example.com/favicon.ico"),
+        ),
+      );
+      assert.isFalse(
+        LogoIcons.logoRedirectAllowed(
+          new URL("https://example.com/favicon.ico"),
+          new URL("http://www.example.com/favicon.ico"),
+        ),
+      );
+      assert.isFalse(
+        LogoIcons.logoRedirectAllowed(
+          new URL("https://example.com/favicon.ico"),
+          new URL("https://www.example.com:8443/favicon.ico"),
+        ),
+      );
+      assert.isFalse(
+        LogoIcons.logoRedirectAllowed(
+          new URL("https://example.com/favicon.ico"),
+          new URL("https://other-example.com/favicon.ico"),
+        ),
+      );
 
-    const requested: Array<string> = [];
-    const checked: Array<string> = [];
-    const client = HttpClient.make((request) => {
-      requested.push(request.url);
-      if (request.url === "https://www-ok-example.com/favicon.ico") {
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(null, {
-              status: 302,
-              headers: { location: "https://www.www-ok-example.com/favicon.ico" },
-            }),
-          ),
-        );
-      }
-      if (request.url === "https://www.www-ok-example.com/favicon.ico") {
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response("png-bytes", { status: 200, headers: { "content-type": "image/png" } }),
-          ),
-        );
-      }
-      if (request.url === "https://pingpong-example.com/favicon.ico") {
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(null, {
-              status: 302,
-              headers: { location: "https://www.pingpong-example.com/favicon.ico" },
-            }),
-          ),
-        );
-      }
-      if (request.url === "https://www.pingpong-example.com/favicon.ico") {
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(null, {
-              status: 302,
-              headers: { location: "https://pingpong-example.com/real.png" },
-            }),
-          ),
-        );
-      }
-      if (request.url === "https://private-www-example.com/favicon.ico") {
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(null, {
-              status: 302,
-              headers: { location: "https://www.private-www-example.com/favicon.ico" },
-            }),
-          ),
-        );
-      }
-      return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 })));
-    });
-
-    const logos = yield* LogoIcons.make({
-      checkUrl: (url) => {
-        checked.push(url.href);
-        if (url.hostname === "www.private-www-example.com") {
-          return Effect.fail(new McpWebhookTransport.WebhookAddressRejected({ message: "Private" }));
+      const requested: Array<string> = [];
+      const checked: Array<string> = [];
+      const client = HttpClient.make((request) => {
+        requested.push(request.url);
+        if (request.url === "https://www-ok-example.com/favicon.ico") {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: 302,
+                headers: { location: "https://www.www-ok-example.com/favicon.ico" },
+              }),
+            ),
+          );
         }
-        return Effect.void;
-      },
-    }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+        if (request.url === "https://www.www-ok-example.com/favicon.ico") {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response("png-bytes", { status: 200, headers: { "content-type": "image/png" } }),
+            ),
+          );
+        }
+        if (request.url === "https://pingpong-example.com/favicon.ico") {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: 302,
+                headers: { location: "https://www.pingpong-example.com/favicon.ico" },
+              }),
+            ),
+          );
+        }
+        if (request.url === "https://www.pingpong-example.com/favicon.ico") {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: 302,
+                headers: { location: "https://pingpong-example.com/real.png" },
+              }),
+            ),
+          );
+        }
+        if (request.url === "https://private-www-example.com/favicon.ico") {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(null, {
+                status: 302,
+                headers: { location: "https://www.private-www-example.com/favicon.ico" },
+              }),
+            ),
+          );
+        }
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(request, new Response(null, { status: 404 })),
+        );
+      });
 
-    const expected = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`;
-    assert.strictEqual(yield* logos.logoFor("www-ok-example.com"), expected);
-    assert.isUndefined(yield* logos.logoFor("pingpong-example.com"));
-    assert.isUndefined(yield* logos.logoFor("private-www-example.com"));
-    assert.include(checked, "https://www.www-ok-example.com/favicon.ico");
-    assert.include(checked, "https://www.private-www-example.com/favicon.ico");
-    assert.notInclude(requested, "https://www.private-www-example.com/favicon.ico");
-    assert.notInclude(requested, "https://pingpong-example.com/real.png");
-  }),
+      const logos = yield* LogoIcons.make({
+        checkUrl: (url) => {
+          checked.push(url.href);
+          if (url.hostname === "www.private-www-example.com") {
+            return Effect.fail(
+              new McpWebhookTransport.WebhookAddressRejected({ message: "Private" }),
+            );
+          }
+          return Effect.void;
+        },
+      }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+
+      const expected = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`;
+      assert.strictEqual(yield* logos.logoFor("www-ok-example.com"), expected);
+      assert.isUndefined(yield* logos.logoFor("pingpong-example.com"));
+      assert.isUndefined(yield* logos.logoFor("private-www-example.com"));
+      assert.include(checked, "https://www.www-ok-example.com/favicon.ico");
+      assert.include(checked, "https://www.private-www-example.com/favicon.ico");
+      assert.notInclude(requested, "https://www.private-www-example.com/favicon.ico");
+      assert.notInclude(requested, "https://pingpong-example.com/real.png");
+    }),
 );
 
 it.effect("deduplicates concurrent lookups for the same registrable domain", () =>

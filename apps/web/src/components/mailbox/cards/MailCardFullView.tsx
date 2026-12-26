@@ -406,12 +406,7 @@ function MailCardPresetBody({
       }
       return (
         <div className="flex min-h-96 flex-col overflow-hidden rounded-lg border border-border">
-          <MailPinStage
-            pins={pins}
-            seq={message.seq}
-            pictures={pictures}
-            actionsRef={actionsRef}
-          />
+          <MailPinStage pins={pins} seq={message.seq} pictures={pictures} actionsRef={actionsRef} />
         </div>
       );
     }

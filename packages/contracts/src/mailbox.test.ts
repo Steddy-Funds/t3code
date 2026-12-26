@@ -181,7 +181,9 @@ describe("a mail draft", () => {
       {
         body: "See [Diff](card:diff)",
         files: [{ path: "/a/one.png" }],
-        cards: { diff: card({ preset: "before_after", pairs: [{ before: "one.png", after: "one.png" }] }) },
+        cards: {
+          diff: card({ preset: "before_after", pairs: [{ before: "one.png", after: "one.png" }] }),
+        },
       },
       'The card "diff" compares "one.png" with itself',
     ],

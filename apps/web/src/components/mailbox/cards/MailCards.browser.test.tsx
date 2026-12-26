@@ -273,7 +273,8 @@ function stubAssets() {
     .spyOn(assetEnvironment, "createUrl")
     .mockImplementation(({ input: { resource } }) => {
       if (resource._tag === "mail-file" && resource.sha256 === hashes.specDoc) return docAtom;
-      if (resource._tag === "mail-file" && resource.sha256 === hashes.rolloutDoc) return rolloutAtom;
+      if (resource._tag === "mail-file" && resource.sha256 === hashes.rolloutDoc)
+        return rolloutAtom;
       if (resource._tag === "mail-file" && resource.sha256 === hashes.screenB) return imgB;
       return imgA;
     });
@@ -731,7 +732,10 @@ it("closes an HTML card on Escape after clicking into the page and adds t3-fulls
   await expect.element(dialog).toBeVisible();
   setAssetUrl(`data:text/html,${encodeURIComponent(html)}`);
   await expect.element(dialog.getByTitle("Cart")).toBeVisible();
-  await page.frameLocator(dialog.getByTitle("Cart")).getByRole("button", { name: "Inspect checkout" }).click();
+  await page
+    .frameLocator(dialog.getByTitle("Cart"))
+    .getByRole("button", { name: "Inspect checkout" })
+    .click();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 });
@@ -792,7 +796,12 @@ it("saves typed HTML, Results, PicturePair, and modal Gallery comments on close 
 
   const onReply = vi.fn<(reply: MailReply) => void>();
   function CustomSubject() {
-    const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+    const [reply, setReply] = useState<MailReply>({
+      text: "",
+      answers: {},
+      comments: [],
+      files: [],
+    });
     onReply(reply);
     const first = customMail.messages[0];
     if (first.by !== "agent") return null;
@@ -846,9 +855,9 @@ it("saves typed HTML, Results, PicturePair, and modal Gallery comments on close 
   await resultsDialog.getByRole("button", { name: "Comment", exact: true }).click();
   await resultsDialog.getByRole("textbox").fill("Keep on row switch");
   await resultsDialog.getByRole("button", { name: /Concurrent webhook burst/ }).click();
-  await expect.poll(() => onReply.mock.lastCall?.[0].comments.map((c) => c.text)).toEqual([
-    "Keep on row switch",
-  ]);
+  await expect
+    .poll(() => onReply.mock.lastCall?.[0].comments.map((c) => c.text))
+    .toEqual(["Keep on row switch"]);
   await resultsDialog.getByRole("button", { name: "Comment", exact: true }).click();
   await resultsDialog.getByRole("textbox").fill("Drop on escape");
   await userEvent.keyboard("{Escape}");
@@ -961,7 +970,9 @@ it("sizes before/after pictures to fit their columns at 390px and 2560px", async
 
   await page.viewport(2560, 1200);
   await vi.waitFor(() => {
-    const beforeImg = dialog.getByRole("img", { name: "Before cart" }).element() as HTMLImageElement;
+    const beforeImg = dialog
+      .getByRole("img", { name: "Before cart" })
+      .element() as HTMLImageElement;
     const afterImg = dialog.getByRole("img", { name: "After cart" }).element() as HTMLImageElement;
     const beforeSlot = beforeImg.closest("figure")!.parentElement!;
     const afterSlot = afterImg.closest("figure")!.parentElement!;
@@ -981,6 +992,7 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
   const hashDocB = hash("2");
   const hashDocC = hash("3");
   const hashDocD = hash("4");
+  const hashSpecLink = hash("5");
   const multiMail = decodeMailDetail({
     ...mail,
     written: null,
@@ -1029,7 +1041,7 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
             title: "Spec with card link",
             opens: "modal",
             preview: { show: "bullets", bullets: ["Links to checks"] },
-            full: { preset: "document", file: "spec.md" },
+            full: { preset: "document", file: "spec-link.md" },
           },
         },
         files: [
@@ -1038,6 +1050,13 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
           { sha256: hashDocB, name: "a2.md", mimeType: "text/markdown", bytes: 20, state: "here" },
           { sha256: hashDocC, name: "b1.md", mimeType: "text/markdown", bytes: 20, state: "here" },
           { sha256: hashDocD, name: "b2.md", mimeType: "text/markdown", bytes: 20, state: "here" },
+          {
+            sha256: hashSpecLink,
+            name: "spec-link.md",
+            mimeType: "text/markdown",
+            bytes: 40,
+            state: "here",
+          },
         ],
       },
       {
@@ -1078,7 +1097,7 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
   using _assets = vi
     .spyOn(assetEnvironment, "createUrl")
     .mockImplementation(({ input: { resource } }) => {
-      if (resource._tag === "mail-file" && resource.sha256 === hashes.specDoc) return specAtom;
+      if (resource._tag === "mail-file" && resource.sha256 === hashSpecLink) return specAtom;
       if (resource._tag === "mail-file" && resource.sha256 === hashDocD) return b2Atom;
       return otherAtom;
     });
@@ -1088,7 +1107,15 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
       id: "comment-pair-2",
       seq: 1,
       text: "Check pair two",
-      on: { what: "text", file: "b2.md", start: 0, end: 6, quote: "Second", prefix: "", suffix: "" },
+      on: {
+        what: "text",
+        file: "b2.md",
+        start: 0,
+        end: 6,
+        quote: "Second",
+        prefix: "",
+        suffix: "",
+      },
     },
     {
       id: "comment-body",
@@ -1329,7 +1356,7 @@ it("keeps a modal and full-screen document card open across hover, selection, an
   ] as const) {
     await screen.getByRole("button", { name: linkName }).click();
     const dialog = page.getByRole("dialog", { name: dialogName });
-    const paragraph = dialog.getByText("Prepend UTF-8 BOM for Excel.");
+    const paragraph = dialog.getByRole("paragraph");
     await expect.element(paragraph).toBeVisible();
 
     // Hover section trigger sits above the dialog and opens the editor without closing it.
@@ -1358,7 +1385,7 @@ it("keeps a modal and full-screen document card open across hover, selection, an
     await expect.element(dialog).toBeVisible();
 
     // Selection toolbar sits above the dialog and opens the editor without closing it.
-    const textNode = findTextNode(dialog.element(), "UTF-8 BOM");
+    const textNode = findTextNode(paragraphEl, "UTF-8 BOM");
     await act(() => {
       selectTextIn(textNode, "UTF-8 BOM");
     });
@@ -1419,7 +1446,12 @@ it("collects text, document, and card comments in one reply and strip, and resto
   const onReply = vi.fn<(reply: MailReply) => void>();
 
   function UnifiedSubject() {
-    const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+    const [reply, setReply] = useState<MailReply>({
+      text: "",
+      answers: {},
+      comments: [],
+      files: [],
+    });
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     onReply(reply);
     const first = unifiedMail.messages[0]!;
@@ -1459,7 +1491,9 @@ it("collects text, document, and card comments in one reply and strip, and resto
                 <MailTextCommentViewport viewport={viewport}>
                   <MailText environmentId={environmentId} message={first} />
                 </MailTextCommentViewport>
-                <MailCommentStrip />
+                <div data-testid="comment-strip">
+                  <MailCommentStrip />
+                </div>
               </div>
             </MailCardsProvider>
           </MailTextCommentsProvider>
@@ -1506,8 +1540,9 @@ it("collects text, document, and card comments in one reply and strip, and resto
   await screen.getByRole("button", { name: "14 contract checks" }).click();
   const checksDialog = page.getByRole("dialog", { name: "14 contract checks" });
   await checksDialog
-    .getByRole("button", { name: "Comment on Out-of-order retry after partial write" })
+    .getByRole("button", { name: /Out-of-order retry after partial write/ })
     .click();
+  await checksDialog.getByRole("button", { name: "Comment", exact: true }).click();
   await expect.element(editor).toBeVisible();
   await editor.fill("Card row comment");
   await page.getByRole("button", { name: "Save comment", exact: true }).click();
@@ -1528,20 +1563,21 @@ it("collects text, document, and card comments in one reply and strip, and resto
     { text: "Document comment", kind: "text", place: "rollout.md" },
     { text: "Card row comment", kind: "result", place: "checks" },
   ]);
-  await expect.element(screen.getByText("3 comments ready")).toBeVisible();
-  await expect.element(screen.getByText("Body comment")).toBeVisible();
-  await expect.element(screen.getByText("Document comment")).toBeVisible();
-  await expect.element(screen.getByText("Card row comment")).toBeVisible();
+  const strip = screen.getByTestId("comment-strip");
+  await expect.element(strip.getByText("3 comments ready")).toBeVisible();
+  await expect.element(strip.getByText("Body comment")).toBeVisible();
+  await expect.element(strip.getByText("Document comment")).toBeVisible();
+  await expect.element(strip.getByText("Card row comment")).toBeVisible();
 
   // Sent-reply undo helper keeps all three kinds intact.
   expect(withoutMarkedCopies(unifiedMail.messages, combined).comments).toHaveLength(3);
 
   // Clear -> Undo restores every kind back to the reply and strip.
-  await screen.getByRole("button", { name: "Clear", exact: true }).click();
+  await strip.getByRole("button", { name: "Clear", exact: true }).click();
   await expect.poll(() => onReply.mock.lastCall?.[0].comments).toEqual([]);
-  await expect.element(screen.getByText("3 comments ready")).not.toBeInTheDocument();
+  await expect.element(strip.getByText("3 comments ready")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect.element(screen.getByText("3 comments ready")).toBeVisible();
+  await expect.element(strip.getByText("3 comments ready")).toBeVisible();
   expect(onReply.mock.lastCall![0].comments.map(({ text }) => text)).toEqual([
     "Body comment",
     "Document comment",

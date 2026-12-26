@@ -92,10 +92,7 @@ const resolveAll = (host: string, dnsLookup: DnsLookupAll) =>
  * as it connects, to the address it checks, so DNS rebinding cannot reach a private address;
  * TLS still sees the host name. Undici's dispatcher never follows redirects.
  */
-export const make = (
-  hosts: ReadonlyArray<string>,
-  dnsLookup: DnsLookupAll = defaultDnsLookup,
-) => {
+export const make = (hosts: ReadonlyArray<string>, dnsLookup: DnsLookupAll = defaultDnsLookup) => {
   const allowed = new Set(hosts.map((host) => host.trim().toLowerCase()));
   const check = Effect.fn("McpWebhookTransport.check")(function* (url: URL) {
     const host = hostOf(url);

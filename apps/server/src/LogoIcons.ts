@@ -234,9 +234,7 @@ export const make = Effect.fn("LogoIcons.make")(function* (options: LogoIconsOpt
         Effect.sync(() => {
           if (inFlight.get(domain) === deferred) inFlight.delete(domain);
         }).pipe(
-          Effect.andThen(
-            Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : undefined),
-          ),
+          Effect.andThen(Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : undefined)),
         ),
       ),
     );

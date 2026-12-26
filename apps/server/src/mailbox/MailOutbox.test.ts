@@ -533,93 +533,100 @@ describe("what an agent sends", () => {
     ),
   );
 
-  it.effect("prepares HTML files attached by path when a card names them and drops raw copies", () =>
-    onTwoMachines(
-      Effect.gen(function* () {
-        const preparedInputs: Array<string> = [];
-        const here = yield* senderMachine({
-          prepareHtml: (html, localImages) => {
-            assert.isFalse(localImages);
-            preparedInputs.push(html);
-            if (html.includes("100vh")) {
-              return Effect.fail(new HtmlRenderViewportHeightError({ found: "100vh" }));
-            }
-            return Effect.succeed(`<!-- prepared -->\n${html}`);
-          },
-        });
-        const { outbox, store } = yield* here.start;
-        const page = yield* here.file("flow.html", "<!doctype html><html><body>Flow</body></html>");
-        const drawing = yield* here.file(
-          "thumb.html",
-          "<!doctype html><html><body>Thumb</body></html>",
-        );
-        const plainDownload = yield* here.file(
-          "raw.html",
-          "<!doctype html><html><body>Plain download</body></html>",
-        );
-        const bad = yield* here.file(
-          "bad.html",
-          "<!doctype html><html><body style='height:100vh'>Bad</body></html>",
-        );
+  it.effect(
+    "prepares HTML files attached by path when a card names them and drops raw copies",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const preparedInputs: Array<string> = [];
+          const here = yield* senderMachine({
+            prepareHtml: (html, localImages) => {
+              assert.isFalse(localImages);
+              preparedInputs.push(html);
+              if (html.includes("100vh")) {
+                return Effect.fail(new HtmlRenderViewportHeightError({ found: "100vh" }));
+              }
+              return Effect.succeed(`<!-- prepared -->\n${html}`);
+            },
+          });
+          const { outbox, store } = yield* here.start;
+          const page = yield* here.file(
+            "flow.html",
+            "<!doctype html><html><body>Flow</body></html>",
+          );
+          const drawing = yield* here.file(
+            "thumb.html",
+            "<!doctype html><html><body>Thumb</body></html>",
+          );
+          const plainDownload = yield* here.file(
+            "raw.html",
+            "<!doctype html><html><body>Plain download</body></html>",
+          );
+          const bad = yield* here.file(
+            "bad.html",
+            "<!doctype html><html><body style='height:100vh'>Bad</body></html>",
+          );
 
-        const refused = yield* outbox
-          .send({
+          const refused = yield* outbox
+            .send({
+              caller: agent,
+              draft: {
+                ...picksAColour,
+                body: "See [Bad](card:bad).",
+                cards: {
+                  bad: {
+                    title: "Bad",
+                    preview: { show: "bullets", bullets: ["One"] },
+                    full: { preset: "html", file: "bad.html" },
+                  },
+                },
+                files: [{ path: bad }],
+              },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "MailDraftRefusedError");
+          assert.include(refused.message, "100vh");
+          preparedInputs.length = 0;
+
+          const { id } = yield* outbox.send({
             caller: agent,
             draft: {
               ...picksAColour,
-              body: "See [Bad](card:bad).",
+              body: "See [Flow](card:flow).",
               cards: {
-                bad: {
-                  title: "Bad",
-                  preview: { show: "bullets", bullets: ["One"] },
-                  full: { preset: "html", file: "bad.html" },
+                flow: {
+                  title: "Flow",
+                  preview: { show: "drawing", html: "thumb.html" },
+                  full: { preset: "html", file: "flow.html" },
                 },
               },
-              files: [{ path: bad }],
+              files: [{ path: page }, { path: drawing }, { path: plainDownload }],
             },
-          })
-          .pipe(Effect.flip);
-        assert.strictEqual(refused._tag, "MailDraftRefusedError");
-        assert.include(refused.message, "100vh");
-        preparedInputs.length = 0;
-
-        const { id } = yield* outbox.send({
-          caller: agent,
-          draft: {
-            ...picksAColour,
-            body: "See [Flow](card:flow).",
-            cards: {
-              flow: {
-                title: "Flow",
-                preview: { show: "drawing", html: "thumb.html" },
-                full: { preset: "html", file: "flow.html" },
-              },
-            },
-            files: [{ path: page }, { path: drawing }, { path: plainDownload }],
-          },
-        });
-        assert.deepStrictEqual(preparedInputs, [
-          "<!doctype html><html><body>Flow</body></html>",
-          "<!doctype html><html><body>Thumb</body></html>",
-        ]);
-        const sent = yield* store.mail(id);
-        const storedFiles = sent?.envelope.files ?? [];
-        const flowFile = storedFiles.find(({ name }) => name === "flow.html")!;
-        const rawFlow = yield* fileOf("<!doctype html><html><body>Flow</body></html>");
-        const rawThumb = yield* fileOf("<!doctype html><html><body>Thumb</body></html>");
-        const storedDir = `${here.stateDir}/mailbox/outbox-files/${id}`;
-        const onDisk = yield* here.fileSystem.readDirectory(storedDir);
-        const storedHashes = onDisk.filter((entry) => /^[a-f0-9]{64}$/.test(entry));
-        assert.deepStrictEqual(
-          storedHashes.toSorted(),
-          storedFiles.map((file) => file.sha256).toSorted(),
-        );
-        assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawFlow.sha256}`));
-        assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawThumb.sha256}`));
-        const flowContent = yield* here.fileSystem.readFileString(`${storedDir}/${flowFile.sha256}`);
-        assert.isTrue(flowContent.startsWith("<!-- prepared -->"));
-      }),
-    ),
+          });
+          assert.deepStrictEqual(preparedInputs, [
+            "<!doctype html><html><body>Flow</body></html>",
+            "<!doctype html><html><body>Thumb</body></html>",
+          ]);
+          const sent = yield* store.mail(id);
+          const storedFiles = sent?.envelope.files ?? [];
+          const flowFile = storedFiles.find(({ name }) => name === "flow.html")!;
+          const rawFlow = yield* fileOf("<!doctype html><html><body>Flow</body></html>");
+          const rawThumb = yield* fileOf("<!doctype html><html><body>Thumb</body></html>");
+          const storedDir = `${here.stateDir}/mailbox/outbox-files/${id}`;
+          const onDisk = yield* here.fileSystem.readDirectory(storedDir);
+          const storedHashes = onDisk.filter((entry) => /^[a-f0-9]{64}$/.test(entry));
+          assert.deepStrictEqual(
+            storedHashes.toSorted(),
+            storedFiles.map((file) => file.sha256).toSorted(),
+          );
+          assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawFlow.sha256}`));
+          assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawThumb.sha256}`));
+          const flowContent = yield* here.fileSystem.readFileString(
+            `${storedDir}/${flowFile.sha256}`,
+          );
+          assert.isTrue(flowContent.startsWith("<!-- prepared -->"));
+        }),
+      ),
   );
 
   it.effect("refuses cards and question icons whose files cannot render in that slot", () =>
@@ -729,7 +736,10 @@ describe("what an agent sends", () => {
                 mix: {
                   title: "Mix",
                   preview: { show: "bullets", bullets: ["One"] },
-                  full: { preset: "before_after", pairs: [{ before: "pic.png", after: "spec.md" }] },
+                  full: {
+                    preset: "before_after",
+                    pairs: [{ before: "pic.png", after: "spec.md" }],
+                  },
                 },
               },
               files: [{ path: pngPath }, { path: mdPath }],
@@ -764,7 +774,9 @@ describe("what an agent sends", () => {
         ];
 
         for (const testCase of cases) {
-          const error = yield* outbox.send({ caller: agent, draft: testCase.draft }).pipe(Effect.flip);
+          const error = yield* outbox
+            .send({ caller: agent, draft: testCase.draft })
+            .pipe(Effect.flip);
           assert.strictEqual(error._tag, "MailDraftRefusedError", testCase.name);
           for (const fragment of testCase.mentions) {
             assert.include(error.message, fragment, testCase.name);

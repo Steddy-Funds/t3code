@@ -361,8 +361,7 @@ const draftPartsProblem = (draft: {
   const sameAction = repeated(actions.map(({ id }) => id));
   if (sameAction !== undefined) return `Two actions share the id "${sameAction}".`;
   for (const [id, { preview, full }] of Object.entries(cards)) {
-    const samePreviewPicture =
-      preview.show === "pictures" ? repeated(preview.pictures) : undefined;
+    const samePreviewPicture = preview.show === "pictures" ? repeated(preview.pictures) : undefined;
     if (samePreviewPicture !== undefined) {
       return `The card "${id}" lists the picture "${samePreviewPicture}" twice in its preview.`;
     }

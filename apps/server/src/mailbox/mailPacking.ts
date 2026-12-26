@@ -364,7 +364,9 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
     yield* Effect.forEach(
       superseded,
       (sha256) =>
-        fileSystem.remove(outboxFiles.pathOf(messageId, sha256), { force: true }).pipe(Effect.ignore),
+        fileSystem
+          .remove(outboxFiles.pathOf(messageId, sha256), { force: true })
+          .pipe(Effect.ignore),
       { discard: true },
     );
   }

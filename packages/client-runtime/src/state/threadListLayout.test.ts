@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadBudgetId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
@@ -11,6 +12,7 @@ import {
   changeThreadSwipe,
   DEFAULT_THREAD_SWIPES,
   partitionThreadList,
+  resolveProjectFolderDot,
   resolveThreadSwipeButtons,
   threadGroupHeadingsEqual,
   threadTitleActions,
@@ -65,6 +67,34 @@ it("keeps flat project-folder rows in send order when threads share a hidden gro
     isWorking: () => false,
   });
   expect(activeThreads.map((row) => row.id)).toEqual(["latest", "middle-grouped", "older-grouped"]);
+});
+
+it("marks a folder that hides a working thread with an unseen budget alert", () => {
+  const time = DateTime.makeUnsafe;
+  const over = (seenAt: string) => ({
+    ...working!,
+    source: {
+      ...working!.source,
+      settledOverride: null,
+      lastVisitedAt: time(seenAt),
+      budget: {
+        id: ThreadBudgetId.make("budget"),
+        startedAt: time("2026-06-01T00:00:00.000Z"),
+        changedAt: time("2026-06-01T00:00:00.000Z"),
+        offsetUsd: 0,
+        usd: 10,
+        dueAt: null,
+        hard: false,
+        wentOnTo: {},
+        usedUsd: 11,
+        warnedPercent: { usd: 100, due: 0 },
+        linked: [],
+        alerts: { over: { key: "budget:over", at: time("2026-06-01T02:00:00.000Z") } },
+      },
+    },
+  });
+  expect(resolveProjectFolderDot([over("2026-06-01T01:00:00.000Z")])).toBe("attention");
+  expect(resolveProjectFolderDot([over("2026-06-01T02:00:00.000Z")])).not.toBe("attention");
 });
 
 it("swaps Snooze into full swipe without promoting the second button when snooze is gated", () => {

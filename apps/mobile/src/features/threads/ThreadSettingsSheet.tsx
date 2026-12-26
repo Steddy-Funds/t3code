@@ -90,6 +90,8 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
+import { ThreadBudgetLines, type ThreadBudgetFold } from "./ThreadBudgetLines";
+import { useBudgetedThread } from "../../state/threadBudgets";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -855,6 +857,7 @@ function buildThreadSettingsCatalogItems(
 function ThreadSettingsOptionsItem(props: {
   readonly animationsReady: boolean;
   readonly showModel: boolean;
+  readonly budgetLines: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -970,6 +973,7 @@ function ThreadSettingsOptionsItem(props: {
           />
         </Animated.View>
       </Animated.View>
+      {props.budgetLines}
       <ThreadUsageLine environmentId={session.environmentId} threadId={session.threadId} />
     </View>
   );
@@ -1104,6 +1108,9 @@ const PickerFade = withUniwind(
   { color: { fromClassName: "colorClassName", styleProperty: "accentColor" } },
 );
 
+const BUDGET_LINES_HEIGHT = 150;
+const STOPPED_ABOVE_LINE_HEIGHT = 28;
+
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
   readonly topInset: number;
@@ -1161,8 +1168,14 @@ function ThreadSettingsMainContent(props: {
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
   const [height, setHeight] = useState(0);
   const searching = session.searchQuery.trim().length > 0;
-  const pinsOptions =
-    !searching && height >= Math.max(400, 200 + session.displayedDescriptors.length * 50);
+  const [budgetFold, setBudgetFold] = useState<ThreadBudgetFold>("folded");
+  const budgeted = useBudgetedThread(session.environmentId, session.threadId);
+  const optionsHeight =
+    200 +
+    session.displayedDescriptors.length * 50 +
+    (budgeted === null ? 0 : BUDGET_LINES_HEIGHT) +
+    (budgeted?.isStoppedAbove ? STOPPED_ABOVE_LINE_HEIGHT : 0);
+  const pinsOptions = !searching && height >= Math.max(400, optionsHeight);
   const showModel = !catalogItems.some(
     (item) => item.kind === "model" && session.isApplied(item.option),
   );
@@ -1171,7 +1184,24 @@ function ThreadSettingsMainContent(props: {
       ? catalogItems
       : [...catalogItems, { kind: "options", key: "options" } as const];
   const options = (
-    <ThreadSettingsOptionsItem animationsReady={animationsReady} showModel={showModel} />
+    <ThreadSettingsOptionsItem
+      animationsReady={animationsReady}
+      showModel={showModel}
+      budgetLines={
+        budgeted === null ? null : (
+          <ThreadBudgetLines
+            key={scopedThreadKey(budgeted.thread.environmentId, budgeted.thread.threadId)}
+            thread={budgeted.thread}
+            budget={budgeted.budget}
+            isSettled={budgeted.isSettled}
+            isStoppedAbove={budgeted.isStoppedAbove}
+            fold={budgetFold}
+            onFold={setBudgetFold}
+            agentsMaxHeight={Math.min(280, Math.max(132, height - optionsHeight))}
+          />
+        )
+      }
+    />
   );
   // Rows recycle without an entering fade: keyed fades remounted every row scrolled into view and
   // showed it half transparent. The list's item layout animation still moves rows on filter changes.
@@ -1255,7 +1285,7 @@ function ThreadSettingsMainContent(props: {
       <ModelRail />
       <View className="my-2 w-px bg-foreground/[0.08]" />
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-        <View className="flex-1">
+        <View className={cn("flex-1", pinsOptions && "min-h-[80px]")}>
           {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
             <AnimatedLegendList
@@ -1291,7 +1321,16 @@ function ThreadSettingsMainContent(props: {
           {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
-        {pinsOptions ? options : null}
+        {pinsOptions ? (
+          <ScrollView
+            alwaysBounceVertical={false}
+            className="shrink grow-0"
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+          >
+            {options}
+          </ScrollView>
+        ) : null}
       </View>
     </View>
   );

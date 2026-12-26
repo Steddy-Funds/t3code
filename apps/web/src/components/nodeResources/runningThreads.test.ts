@@ -1,6 +1,6 @@
 import {
   EnvironmentId,
-  type OrchestrationV2LoadPause,
+  type OrchestrationV2ThreadPause,
   type OrchestrationV2ThreadShell,
   RunId,
   ThreadId,
@@ -8,7 +8,7 @@ import {
 import { type Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-type Shell = Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "tags" | "loadPause">;
+type Shell = Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "tags" | "pause">;
 
 vi.mock(import("~/state/threads"), async () => {
   const { Atom } = await import("effect/reactivity");
@@ -47,12 +47,17 @@ const row = (
   ...extra,
 });
 
-const loadPause: OrchestrationV2LoadPause = {
-  runId: RunId.make("run:paused"),
-  episodeId: "episode:1",
-  pausedAt: "2026-11-08T10:00:00.000Z",
-  reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
-  containersPaused: [],
+const pause: OrchestrationV2ThreadPause = {
+  cutRunId: RunId.make("run:paused"),
+  causes: [
+    {
+      type: "load",
+      id: "episode:1",
+      at: "2026-11-08T10:00:00.000Z",
+      reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+      containersPaused: [],
+    },
+  ],
 };
 
 const STATUSES: ReadonlyArray<Shell["status"]> = [
@@ -134,7 +139,7 @@ describe("runningThreadsAtom", () => {
     const before = threads.length;
     set(machineA, [{ ...running, status: "queued", tags: ["backgrounded"] }]);
     expect(threads.at(-1)).toEqual([row("a", "queued", undefined, { priority: "low" })]);
-    set(machineA, [{ ...running, status: "queued", tags: ["backgrounded"], loadPause }]);
+    set(machineA, [{ ...running, status: "queued", tags: ["backgrounded"], pause }]);
     expect(threads.at(-1)).toEqual([
       row("a", "queued", undefined, { priority: "low", loadPaused: true }),
     ]);
@@ -149,9 +154,9 @@ describe("runningThreadsAtom", () => {
       { ...shell("bg-normal", "running"), tags: ["backgrounded", "priority:normal"] },
       { ...shell("low", "queued"), tags: ["priority:low"] },
       // The pause interrupted its run, so the shell reads interrupted.
-      { ...shell("paused", "interrupted"), tags: ["backgrounded"], loadPause },
-      { ...shell("paused-idle", "idle"), loadPause },
-      { ...shell("done", "interrupted"), loadPause: null },
+      { ...shell("paused", "interrupted"), tags: ["backgrounded"], pause },
+      { ...shell("paused-idle", "idle"), pause },
+      { ...shell("done", "interrupted"), pause: null },
     ]);
 
     expect(registry.get(runningThreadsAtom(machineA))).toEqual([

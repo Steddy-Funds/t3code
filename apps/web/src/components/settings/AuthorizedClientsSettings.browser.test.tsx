@@ -141,6 +141,7 @@ describe("PairingClientsList", () => {
       createdPairingCredentials={new Map([[pairingLink.id, "PAIRCODE"]])}
       sharedPairingLinkId={options.shareOpen ? pairingLink.id : null}
       clientSessions={[]}
+      serverNowMs={0}
       revokingPairingLinkId={null}
       revokingClientSessionId={null}
       onRevokePairingLink={() => {}}

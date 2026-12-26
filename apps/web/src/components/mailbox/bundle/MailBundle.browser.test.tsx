@@ -332,7 +332,9 @@ function createBundleController() {
                 messages: [
                   ...stored.detail.messages,
                   {
-                    id: MailMessageId.make(`00000000-0000-4000-8000-${String(nextSeq).padStart(12, "0")}`),
+                    id: MailMessageId.make(
+                      `00000000-0000-4000-8000-${String(nextSeq).padStart(12, "0")}`,
+                    ),
                     seq: nextSeq,
                     at: "2026-12-26T10:05:00.000Z",
                     by: "agent",
@@ -634,10 +636,7 @@ function createBundleController() {
 
   return {
     layer,
-    start(
-      initial: ReadonlyArray<StoredMail>,
-      options?: { readonly undoWindowMs?: number },
-    ) {
+    start(initial: ReadonlyArray<StoredMail>, options?: { readonly undoWindowMs?: number }) {
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
@@ -761,6 +760,12 @@ async function openBundleScreen(initialPath: string, withQueue = false) {
   };
 }
 
+const rowOf = (screen: { readonly container: HTMLElement }, mailId: MailId) => {
+  const el = screen.container.querySelector(`[data-mail-bundle-item="${mailId}"]`);
+  if (el === null) throw new Error(`Missing bundle row ${mailId}`);
+  return page.elementLocator(el);
+};
+
 const M1 = MailId.make("11111111-1111-4111-8111-111111111111");
 const M2 = MailId.make("22222222-2222-4222-8222-222222222222");
 const M3 = MailId.make("33333333-3333-4333-8333-333333333333");
@@ -855,9 +860,9 @@ describe("mailbox bundles", () => {
     const composer = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
     await expect.element(composer).toBeEnabled();
 
-    const row1 = page.locator(`[data-mail-bundle-item="${M1}"]`);
-    const row2 = page.locator(`[data-mail-bundle-item="${M2}"]`);
-    const row3 = page.locator(`[data-mail-bundle-item="${M3}"]`);
+    const row1 = rowOf(opened.screen, M1);
+    const row2 = rowOf(opened.screen, M2);
+    const row3 = rowOf(opened.screen, M3);
 
     await row1.getByRole("button", { name: "Yes", exact: true }).click();
     await row2.getByRole("button", { name: "No", exact: true }).click();
@@ -865,15 +870,13 @@ describe("mailbox bundles", () => {
     await row2.getByRole("button", { name: "Comment for CI watcher" }).click();
     await row2.getByRole("textbox", { name: "Note for CI watcher" }).fill("Wait for staging smoke");
 
-    const fileInput = row2.locator('input[type="file"]');
+    const fileInput = row2.element().querySelector('input[type="file"]')!;
     const logFile = new File(["ok"], "logs.txt", { type: "text/plain" });
     await userEvent.upload(fileInput, logFile);
     await expect.element(opened.screen.getByText("logs.txt")).toBeVisible();
 
     await row3.getByRole("button", { name: /Schema check/u }).click();
-    await expect
-      .element(row3.getByText("Apply index migration to orders table."))
-      .toBeVisible();
+    await expect.element(row3.getByText("Apply index migration to orders table.")).toBeVisible();
 
     await row3.getByRole("button", { name: "Comment for Schema bot" }).click();
     await row3.getByRole("textbox", { name: "Note for Schema bot" }).fill("Run concurrently");
@@ -942,8 +945,8 @@ describe("mailbox bundles", () => {
     const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
     await expect.element(composer).toBeEnabled();
 
-    const row1 = page.locator(`[data-mail-bundle-item="${M1}"]`);
-    const row2 = page.locator(`[data-mail-bundle-item="${M2}"]`);
+    const row1 = rowOf(opened.screen, M1);
+    const row2 = rowOf(opened.screen, M2);
     await row1.getByRole("button", { name: "Yes", exact: true }).click();
     await row2.getByRole("button", { name: "No", exact: true }).click();
     await row1.getByRole("button", { name: "Comment for Deploy bot" }).click();
@@ -1011,7 +1014,7 @@ describe("mailbox bundles", () => {
     await expect.element(composer).toBeEnabled();
     await expect.element(opened.screen.getByRole("button", { name: "Yes to all 3" })).toBeVisible();
 
-    const row2 = page.locator(`[data-mail-bundle-item="${M2}"]`);
+    const row2 = rowOf(opened.screen, M2);
     await row2.getByRole("button", { name: "No", exact: true }).click();
 
     const yesRemaining = opened.screen.getByRole("button", { name: "Yes to remaining 2" });
@@ -1066,7 +1069,7 @@ describe("mailbox bundles", () => {
     const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
     await expect.element(composer).toBeEnabled();
 
-    const row1 = page.locator(`[data-mail-bundle-item="${M1}"]`);
+    const row1 = rowOf(opened.screen, M1);
     await row1.getByRole("button", { name: "Yes", exact: true }).click();
     await composer.fill("Hold off on prod");
 
@@ -1082,7 +1085,9 @@ describe("mailbox bundles", () => {
       }),
     );
 
-    await expect.element(opened.screen.getByRole("heading", { name: "Three checks" })).toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("heading", { name: "Three checks" }))
+      .toBeVisible();
     await expect
       .element(opened.screen.getByRole("textbox", { name: "Reply to all 3" }))
       .toHaveValue("Hold off on prod");

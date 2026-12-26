@@ -37,10 +37,7 @@ const makeOrigin = (agent: string, external = false): MailSummary["origin"] => (
   },
 });
 
-const makeSummary = (
-  id: string,
-  overrides?: Partial<MailSummary>,
-): MailSummary => ({
+const makeSummary = (id: string, overrides?: Partial<MailSummary>): MailSummary => ({
   id: MailId.make(id),
   revision: 1,
   kind: "decision",
@@ -277,11 +274,7 @@ describe("mailBundle.logic", () => {
     const built = buildBundleReplyEntries([r1, r2, r3], "Shared note");
     expect(built.ok).toBe(true);
     if (!built.ok) throw new Error("expected ok");
-    expect(built.entries.map(({ mail }) => mail.id)).toEqual([
-      r1.mail.id,
-      r2.mail.id,
-      r3.mail.id,
-    ]);
+    expect(built.entries.map(({ mail }) => mail.id)).toEqual([r1.mail.id, r2.mail.id, r3.mail.id]);
     expect(built.entries[0]!.reply).toEqual({
       text: "Shared note",
       answers: { "same-id": { picked: ["yes"] } },
@@ -332,9 +325,7 @@ describe("mailBundle.logic", () => {
     const added = withRowComment(r1.draft, target, "Only for row 1", "c1");
     expect(added.comments).toHaveLength(1);
     const updated = withRowComment(added, target, "Updated note", "c2");
-    expect(updated.comments).toEqual([
-      { id: "c1", seq: 1, text: "Updated note", on: target.on },
-    ]);
+    expect(updated.comments).toEqual([{ id: "c1", seq: 1, text: "Updated note", on: target.on }]);
     const cleared = withRowComment(updated, target, "   ", "c3");
     expect(cleared.comments).toEqual([]);
 

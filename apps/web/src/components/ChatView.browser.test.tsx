@@ -10,6 +10,7 @@ import {
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
+import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -1275,4 +1276,65 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   );
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
+});
+
+it("a composer panel only fills the thread draft and leaves quick actions alone", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await import("~/index.css");
+  const history = threadWithHistory("schedule-panel", 1);
+  const runId = history.runs[0]!.id;
+  const thread = {
+    ...history,
+    composerPanel: {
+      runId,
+      panel: { title: "Schedule", height: 160, page: { attachmentId: "schedule" } },
+    },
+    quickActions: { runId, actions: [{ id: "skip", label: "Skip this run" }] },
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+    <button onclick="window.t3Fill('Run tonight')">Tonight</button>
+    <button onclick="window.t3Fill('Run Monday')">Monday</button>
+    <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
+  </body></html>`);
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: url, expiresAt: 4102444800000 }),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const frame = page.getByTitle("Schedule", { exact: true });
+  const picker = page.frameLocator(frame);
+  await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
+  await expect.element(frame).toBeVisible();
+  expect(editor.element().textContent).toBe("");
+  await editor.click();
+  await insertText("Keep it under $100.");
+  await picker.getByRole("button", { name: "Tonight" }).click();
+  const draft = () => readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nRun tonight"));
+  await picker.getByRole("button", { name: "Monday" }).click();
+  await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nRun Monday"));
+  await vi.waitFor(() => expect(editor.element().textContent).toContain("Run Monday"));
+  expect(
+    dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+  ).toHaveLength(0);
+  await page.viewport(800, 420);
+  await vi.waitFor(() =>
+    expect(frame.element().getBoundingClientRect().height).toBeLessThanOrEqual(147),
+  );
+  await expect.element(editor).toBeVisible();
 });

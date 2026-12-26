@@ -1035,6 +1035,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {
+      yield* PromptIdentity.bindOverrides;
       yield* AcceptedReplacement.bindRechecks;
       yield* Identity.watchRoster;
     }),
@@ -1066,9 +1067,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
 ).pipe(
   Layer.provideMerge(
-    layerOrchestrationApplication.pipe(
-      Layer.provideMerge(PromptIdentity.layer),
-      Layer.provideMerge(Identity.layer),
+    Identity.layerOrchestration.pipe(
+      Layer.provideMerge(
+        layerOrchestrationApplication.pipe(
+          Layer.provideMerge(PromptIdentity.layer),
+          Layer.provideMerge(Identity.layerBase),
+        ),
+      ),
     ),
   ),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.

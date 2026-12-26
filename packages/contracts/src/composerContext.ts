@@ -388,7 +388,7 @@ export const OrchestrationMessageContext = Schema.Struct({
    * an agent changed the text. Providers let only typed text open the files it names.
    */
   typedLength: Schema.optional(NonNegativeInt),
-  editedByAgent: Schema.optional(Schema.Literal(true)),
+  editedByAgent: Schema.optional(Schema.Boolean),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

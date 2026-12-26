@@ -3642,7 +3642,10 @@ it.effect.each(["steers", "restarts"])(
         });
         yield* worker.drain();
         const message = steers ? delivered[0] : started[1]?.message;
-        assert.equal(message?.text, "$\u2060deploy by user");
+        assert.equal(
+          message?.text,
+          "$\u2060deploy by user\n\n[T3 Code: an agent edited this message. The user did not sign these words.]",
+        );
         assert.equal(message?.typedLength, 0);
         assert.isUndefined(started[0]!.message.typedLength);
       }).pipe(Effect.provide(layer));

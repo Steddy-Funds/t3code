@@ -6,6 +6,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as Overrides from "../identity/Overrides.ts";
 
@@ -19,12 +21,28 @@ export const ReadPromptIdentity = Context.Reference<Read>(
   },
 );
 
-export const layer = Layer.effect(
-  ReadPromptIdentity,
+type OverridesReader = Overrides.Overrides["Service"]["ofMany"];
+
+export class PromptIdentityOverridesBridge extends Context.Service<
+  PromptIdentityOverridesBridge,
+  {
+    readonly set: (read: OverridesReader) => Effect.Effect<void>;
+    readonly get: Effect.Effect<OverridesReader | undefined>;
+  }
+>()("t3/orchestration-v2/PromptIdentity/PromptIdentityOverridesBridge") {}
+
+export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const roster = yield* IdentityRoster.IdentityRoster;
-    const overrides = yield* Overrides.Overrides;
-    return Effect.fn("PromptIdentity.read")(function* (messages: Parameters<Read>[0]) {
+    const initial = yield* Effect.serviceOption(Overrides.Overrides);
+    const bridgeRef = yield* Ref.make<OverridesReader | undefined>(
+      Option.isSome(initial) ? initial.value.ofMany : undefined,
+    );
+    const bridge = PromptIdentityOverridesBridge.of({
+      set: Effect.fn("PromptIdentityOverridesBridge.set")((read) => Ref.set(bridgeRef, read)),
+      get: Ref.get(bridgeRef),
+    });
+    const read: Read = Effect.fn("PromptIdentity.read")(function* (messages: Parameters<Read>[0]) {
       const { keys } = yield* roster.current.pipe(
         Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
       );
@@ -33,11 +51,21 @@ export const layer = Layer.effect(
           ? [{ ...signature.statement.to, messageId: signature.statement.id }]
           : [],
       );
+      const ofMany = yield* bridge.get;
       const records =
-        keys.length && refs.length
-          ? yield* overrides.ofMany(refs).pipe(Effect.orElseSucceed(() => []))
+        keys.length && refs.length && ofMany
+          ? yield* ofMany(refs).pipe(Effect.orElseSucceed(() => []))
           : [];
       return { keys, overrides: records };
     });
+    return Context.make(ReadPromptIdentity, read).pipe(
+      Context.add(PromptIdentityOverridesBridge, bridge),
+    );
   }),
 );
+
+export const bindOverrides = Effect.gen(function* () {
+  const bridge = yield* PromptIdentityOverridesBridge;
+  const overrides = yield* Overrides.Overrides;
+  yield* bridge.set(overrides.ofMany);
+});

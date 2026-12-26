@@ -418,17 +418,27 @@ describe("Identity settings", () => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(screen.getByText("9C41 7E02 B6D3 58AF")).toBeVisible();
 
-    const finishButton = screen.getByRole("button", { name: "Finish replacing" });
-    await finishButton.click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Finish replacing" }).click();
-    await expect.element(screen.getByText("27B8 D05C 91EA 4F36")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Copy and open GitHub" }))
-      .toBeVisible();
-    expect(replaceKey).toHaveBeenCalledTimes(3);
-    expect(replaceKey).toHaveBeenLastCalledWith(fingerprint);
-    expect(signRosterEntry).not.toHaveBeenCalled();
-    expect(syncLocalRoster).not.toHaveBeenCalled();
+    const rosterChangedEvents: Array<Event> = [];
+    const onRosterChanged = (event: Event) => {
+      rosterChangedEvents.push(event);
+    };
+    window.addEventListener("t3:local-roster-changed", onRosterChanged);
+    try {
+      const finishButton = screen.getByRole("button", { name: "Finish replacing" });
+      await finishButton.click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Finish replacing" }).click();
+      await expect.element(screen.getByText("27B8 D05C 91EA 4F36")).toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Copy and open GitHub" }))
+        .toBeVisible();
+      expect(replaceKey).toHaveBeenCalledTimes(3);
+      expect(replaceKey).toHaveBeenLastCalledWith(fingerprint);
+      expect(signRosterEntry).not.toHaveBeenCalled();
+      expect(syncLocalRoster).not.toHaveBeenCalled();
+      expect(rosterChangedEvents).toHaveLength(1);
+    } finally {
+      window.removeEventListener("t3:local-roster-changed", onRosterChanged);
+    }
   });
 
   it("moves pinning from the header to unpinned rows once any machine is pinned", async () => {

@@ -954,6 +954,7 @@ export function IdentitySettingsView({
     setKeysState(replaced.value);
     setDesktopSigningKeysState(replaced.value);
     await refreshLocalRoster(bridge);
+    window.dispatchEvent(new Event("t3:local-roster-changed"));
   };
 
   const handleSetDefaultKey = async (fingerprint: string) => {
@@ -980,7 +981,10 @@ export function IdentitySettingsView({
     const bridge = readDesktopIdentityBridge();
     if (!bridge) return false;
     const synced = await safeBridgeCall(() => bridge.syncLocalRoster([pin]));
-    if (synced.ok) setLocalRoster(synced.value);
+    if (synced.ok) {
+      setLocalRoster(synced.value);
+      window.dispatchEvent(new Event("t3:local-roster-pinned"));
+    }
     return (
       synced.ok && activeRosterKeys(synced.value).some((key) => key.publicKey === pin.publicKey)
     );

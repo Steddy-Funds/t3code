@@ -16,6 +16,7 @@ import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   AuthStandardClientScopes,
+  type ComposerAction,
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
   MAIL_REPLY_MAX_CHARS,
@@ -94,6 +95,7 @@ import { MailboxPage } from "../MailboxPage";
 import { MailQueue } from "../MailQueue";
 import { clearHeldMails, getHeldMailIds } from "../mailSend";
 import { mailKey } from "../mailStorage";
+import { clearAllBundleRowActions } from "./bundleRowActions";
 
 function stubMicrophone() {
   let receive: ((event: { data: Float32Array<ArrayBuffer> | "stopped" }) => void) | undefined;
@@ -258,6 +260,7 @@ const makeStoredMail = ({
   bundle,
   questions = [],
   combined = [],
+  actions = [],
   draft = null,
   written = null,
   cards,
@@ -272,6 +275,7 @@ const makeStoredMail = ({
   readonly bundle?: MailBundle;
   readonly questions?: ReadonlyArray<OpenMailQuestion>;
   readonly combined?: ReadonlyArray<MailCombinedAnswer>;
+  readonly actions?: ReadonlyArray<ComposerAction>;
   readonly draft?: MailReplyDraft | null;
   readonly written?: MailDetail["written"];
   readonly cards?: AgentMailMessage["cards"];
@@ -294,6 +298,7 @@ const makeStoredMail = ({
     body,
     ...(questions.length > 0 ? { questions: [...questions] } : {}),
     ...(combined.length > 0 ? { combined: [...combined] } : {}),
+    ...(actions.length > 0 ? { actions: [...actions] } : {}),
     ...(cards === undefined ? {} : { cards }),
     files: [],
   };
@@ -314,7 +319,7 @@ const makeStoredMail = ({
     written,
     questions: [...questions],
     combined: [...combined],
-    actions: [],
+    actions: [...actions],
     panel: null,
     predictions: {},
     draft,
@@ -910,6 +915,7 @@ function createBundleController() {
     layer,
     start(initial: ReadonlyArray<StoredMail>, options?: { readonly undoWindowMs?: number }) {
       clearHeldMails();
+      clearAllBundleRowActions();
       showMailQueue();
       chooseAudioDestination(null);
       voiceTranscript = null;
@@ -997,6 +1003,39 @@ function createBundleController() {
         failNextUndoTooLate: (mailId: MailId) => {
           undoTooLateOnce = mailId;
         },
+        appendAgentMessage: (
+          mailId: MailId,
+          msg: {
+            readonly body: string;
+            readonly actions?: ReadonlyArray<ComposerAction>;
+          },
+        ) => {
+          const stored = mails.get(mailId);
+          if (stored === undefined) return;
+          const nextSeq =
+            stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+          stored.revision += 1;
+          stored.detail = {
+            ...stored.detail,
+            revision: stored.revision,
+            ...(msg.actions === undefined ? {} : { actions: [...msg.actions] }),
+            messages: [
+              ...stored.detail.messages,
+              {
+                id: MailMessageId.make(
+                  `20000000-0000-4000-8000-${String(stored.revision).padStart(12, "0")}`,
+                ),
+                seq: nextSeq,
+                at: "2026-12-26T10:06:00.000Z",
+                by: "agent",
+                body: msg.body,
+                ...(msg.actions === undefined ? {} : { actions: [...msg.actions] }),
+                files: [],
+              },
+            ],
+          };
+          publish();
+        },
         replyCalls: () => replyCalls,
         doneCalls: () => doneCalls,
         delayCalls: () => delayCalls,
@@ -1006,6 +1045,7 @@ function createBundleController() {
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
           clearHeldMails();
+          clearAllBundleRowActions();
           showMailQueue();
           chooseAudioDestination(null);
           voiceTranscript = null;
@@ -2485,6 +2525,608 @@ describe("mailbox bundles", () => {
     await expect
       .element(opened.screen.getByRole("heading", { name: "Deploy checks" }))
       .toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Undo", exact: true }))
+      .toBeVisible();
+  });
+
+  it("keeps Reply to all working after closing an empty row note with Escape, Enter, or clearing a saved-draft note", async () => {
+    const { m1, m2, m3, m4, bundle } = makeCaseIds(21);
+    const firstBundle = bundle("Note escape bundle", undefined);
+    const secondBundle: MailBundle = { id: "saved-note-clear-21", title: "Saved note clear" };
+
+    {
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: firstBundle,
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: firstBundle,
+        }),
+      ]);
+
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(composer).toBeEnabled();
+
+      await rowOf(opened.screen, m1)
+        .getByRole("button", { name: "Comment for Deploy bot" })
+        .click();
+      await expect
+        .element(opened.screen.getByRole("textbox", { name: "Note for Deploy bot" }))
+        .toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect
+        .element(opened.screen.getByRole("textbox", { name: "Note for Deploy bot" }))
+        .not.toBeInTheDocument();
+
+      await composer.click();
+      await userEvent.type(composer, "Ship it");
+      await expect.element(composer).toHaveValue("Ship it");
+      await vi.waitFor(() => {
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Ship it");
+        expect(env.mail(m2).detail.draft?.reply.text).toBe("Ship it");
+      });
+
+      await composer.fill("");
+      await expect.element(composer).toHaveValue("");
+      await rowOf(opened.screen, m2)
+        .getByRole("button", { name: "Comment for CI watcher" })
+        .click();
+      await expect
+        .element(opened.screen.getByRole("textbox", { name: "Note for CI watcher" }))
+        .toBeVisible();
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(opened.screen.getByRole("textbox", { name: "Note for CI watcher" }))
+        .not.toBeInTheDocument();
+
+      await composer.click();
+      await userEvent.type(composer, "Second try");
+      await expect.element(composer).toHaveValue("Second try");
+    }
+
+    {
+      using env = controller.start([
+        makeStoredMail({
+          id: m3,
+          title: "Check web",
+          agent: "Web bot",
+          body: "Web ready.",
+          queuedAt: "2026-12-26T10:03:00.000Z",
+          bundle: secondBundle,
+          draft: {
+            savedAt: "2026-12-26T10:03:10.000Z",
+            reply: { text: "Saved note", answers: {}, comments: [], files: [] },
+          },
+        }),
+        makeStoredMail({
+          id: m4,
+          title: "Check worker",
+          agent: "Worker bot",
+          body: "Worker ready.",
+          queuedAt: "2026-12-26T10:04:00.000Z",
+          bundle: secondBundle,
+        }),
+      ]);
+
+      await using opened = await openBundleScreen(`/mailbox/${m3}`);
+      const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(composer).toBeEnabled();
+      const savedNote = opened.screen.getByRole("textbox", { name: "Note for Web bot" });
+      await expect.element(savedNote).toHaveValue("Saved note");
+
+      await savedNote.click();
+      await savedNote.fill("");
+      await expect.element(savedNote).not.toBeInTheDocument();
+
+      await composer.click();
+      await userEvent.type(composer, "After clear");
+      await expect.element(composer).toHaveValue("After clear");
+      await vi.waitFor(() => {
+        expect(env.mail(m3).detail.draft?.reply.text).toBe("After clear");
+        expect(env.mail(m4).detail.draft?.reply.text).toBe("After clear");
+      });
+    }
+  });
+
+  it("does not leak a bundle-picked row action into the single-mail view or reply", async () => {
+    const { m1, m2, bundle } = makeCaseIds(22);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        actions: [{ id: "approve", label: "Approve" }],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+      .toBeEnabled();
+
+    const approve = rowOf(opened.screen, m1).getByRole("button", { name: "Approve", exact: true });
+    await approve.click();
+    await expect.element(approve).toHaveAttribute("aria-pressed", "true");
+    expect(env.saveDraftCalls()).toHaveLength(0);
+
+    env.closeMail(m2);
+    const singleComposer = opened.screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+    await expect.element(singleComposer).toBeVisible();
+    await singleComposer.fill("Not yet, wait");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Not yet, wait");
+    expect(env.replyCalls()[0]!.mails[0]!.reply.action).toBeUndefined();
+  });
+
+  it("restores picked row actions after Undo and flags a blocker if the action is no longer offered", async () => {
+    const { m1, m2, m3, m4, bundle } = makeCaseIds(23);
+    const firstBundle = bundle("Undo action keep", undefined);
+    const secondBundle: MailBundle = { id: "undo-action-lost-23", title: "Undo action lost" };
+
+    {
+      using env = controller.start(
+        [
+          makeStoredMail({
+            id: m1,
+            title: "Deploy API",
+            agent: "Deploy bot",
+            body: "API ready.",
+            queuedAt: "2026-12-26T10:01:00.000Z",
+            bundle: firstBundle,
+            actions: [{ id: "approve", label: "Approve" }],
+          }),
+          makeStoredMail({
+            id: m2,
+            title: "Run CI",
+            agent: "CI watcher",
+            body: "CI ready.",
+            queuedAt: "2026-12-26T10:02:00.000Z",
+            bundle: firstBundle,
+          }),
+        ],
+        { undoWindowMs: 10_000 },
+      );
+
+      await using opened = await openBundleScreen(`/mailbox/${m1}`, true);
+      const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(composer).toBeEnabled();
+
+      await rowOf(opened.screen, m1).getByRole("button", { name: "Approve", exact: true }).click();
+      await composer.fill("Go ahead");
+      await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.action).toEqual({
+        id: "approve",
+        label: "Approve",
+      });
+
+      const undo = opened.screen.getByRole("button", { name: "Undo", exact: true });
+      await expect.element(undo).toBeVisible();
+      await undo.click();
+
+      await expect
+        .element(rowOf(opened.screen, m1).getByRole("button", { name: "Approve", exact: true }))
+        .toHaveAttribute("aria-pressed", "true");
+      await expect
+        .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+        .toHaveValue("Go ahead");
+
+      await opened.screen.getByRole("textbox", { name: "Reply to all 2" }).fill("Go ahead now");
+      await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));
+      expect(env.replyCalls()[1]!.mails[0]!.reply.action).toEqual({
+        id: "approve",
+        label: "Approve",
+      });
+      expect(env.replyCalls()[1]!.mails[0]!.reply.text).toBe("Go ahead now");
+    }
+
+    {
+      using env = controller.start(
+        [
+          makeStoredMail({
+            id: m3,
+            title: "Check web",
+            agent: "Web bot",
+            body: "Web ready.",
+            queuedAt: "2026-12-26T10:03:00.000Z",
+            bundle: secondBundle,
+            actions: [{ id: "approve", label: "Approve" }],
+          }),
+          makeStoredMail({
+            id: m4,
+            title: "Check worker",
+            agent: "Worker bot",
+            body: "Worker ready.",
+            queuedAt: "2026-12-26T10:04:00.000Z",
+            bundle: secondBundle,
+          }),
+        ],
+        { undoWindowMs: 10_000 },
+      );
+
+      await using opened = await openBundleScreen(`/mailbox/${m3}`, true);
+      const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(composer).toBeEnabled();
+
+      await rowOf(opened.screen, m3).getByRole("button", { name: "Approve", exact: true }).click();
+      await composer.fill("First try");
+      await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+
+      env.appendAgentMessage(m3, {
+        body: "Options changed.",
+        actions: [{ id: "escalate", label: "Escalate" }],
+      });
+
+      const undo = opened.screen.getByRole("button", { name: "Undo", exact: true });
+      await expect.element(undo).toBeVisible();
+      await undo.click();
+
+      await expect
+        .element(opened.screen.getByText(/Couldn't restore "Approve" on "Check web"/u))
+        .toBeVisible();
+      await expect.element(opened.screen.getByRole("button", { name: "View row 1" })).toBeVisible();
+      await expect
+        .element(rowOf(opened.screen, m3).getByRole("button", { name: "Escalate", exact: true }))
+        .toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
+  it("holds dictated words when a joining row fails to load and writes them once Retry succeeds", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(24);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Deploy API?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Run CI?")],
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    let resolveTranscript!: (text: string) => void;
+    env.setVoiceTranscript(
+      new Promise<string>((resolve) => {
+        resolveTranscript = resolve;
+      }),
+    );
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+
+    await opened.screen.getByRole("button", { name: "Start voice input" }).click();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Stop voice input" }))
+      .toBeVisible();
+
+    await opened.screen.getByRole("button", { name: "Yes to all 2" }).click();
+
+    env.failGet(m3);
+    env.addMail(
+      makeStoredMail({
+        id: m3,
+        title: "Purge cache",
+        agent: "Cache bot",
+        body: "Cache ready.",
+        queuedAt: "2026-12-26T10:04:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Purge cache?")],
+        draft: {
+          savedAt: "2026-12-26T10:04:10.000Z",
+          reply: { text: "Keep C draft", answers: {}, comments: [], files: [] },
+        },
+      }),
+    );
+    await expect.element(opened.screen.getByText("Purge cache")).toBeVisible();
+    const retry = rowOf(opened.screen, m3).getByRole("button", { name: "Retry", exact: true });
+    await expect.element(retry).toBeVisible();
+
+    resolveTranscript("Go ahead");
+
+    await expect.element(opened.screen.getByText(/Purge cache.*joined/u)).toBeVisible();
+    expect(env.replyCalls()).toHaveLength(0);
+    const composerThree = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
+    await expect.element(composerThree).toHaveValue("Go ahead");
+
+    env.allowGet(m3);
+    await retry.click();
+    await expect.element(composerThree).toHaveValue("Go ahead");
+    await expect
+      .element(rowOf(opened.screen, m3).getByRole("textbox", { name: "Note for Cache bot" }))
+      .toHaveValue("Keep C draft");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Go ahead");
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Go ahead");
+      expect(env.mail(m3).detail.draft?.reply.text).toBe("Keep C draft\n\nGo ahead");
+    });
+  });
+
+  it("keeps dictation alive when a two-mail bundle becomes a single mail and puts the transcript in its draft", async () => {
+    const { m1, m2, bundle } = makeCaseIds(25);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    let resolveTranscript!: (text: string) => void;
+    env.setVoiceTranscript(
+      new Promise<string>((resolve) => {
+        resolveTranscript = resolve;
+      }),
+    );
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+      .toBeEnabled();
+
+    await opened.screen.getByRole("button", { name: "Start voice input" }).click();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Stop voice input" }))
+      .toBeVisible();
+
+    env.closeMail(m2);
+    const singleComposer = opened.screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+    await expect.element(singleComposer).toBeVisible();
+    const stop = opened.screen.getByRole("button", { name: "Stop voice input" });
+    await expect.element(stop).toBeVisible();
+    await stop.click();
+
+    resolveTranscript("Still listening");
+    await expect.element(singleComposer).toHaveValue("Still listening");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Still listening");
+    });
+  });
+
+  it("keeps composer focus when a new mail joins while the user is typing", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(26);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+    await composer.click();
+    await userEvent.type(composer, "Hello ");
+    await expect.element(composer).toHaveValue("Hello ");
+
+    env.failGet(m3);
+    env.addMail(
+      makeStoredMail({
+        id: m3,
+        title: "Purge cache",
+        agent: "Cache bot",
+        body: "Cache ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+      }),
+    );
+    await expect.element(opened.screen.getByText("Purge cache")).toBeVisible();
+    const retry = rowOf(opened.screen, m3).getByRole("button", { name: "Retry", exact: true });
+    await expect.element(retry).toBeVisible();
+
+    const composerThree = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
+    await expect.element(composerThree).toBeEnabled();
+    expect(document.activeElement).toBe(composerThree.element());
+
+    await userEvent.keyboard("world");
+    await expect.element(composerThree).toHaveValue("Hello world");
+
+    env.allowGet(m3);
+    await retry.click();
+    await expect.element(composerThree).toHaveValue("Hello world");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Hello world");
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Hello world");
+      expect(env.mail(m3).detail.draft?.reply.text).toBe("Hello world");
+    });
+  });
+
+  it("updates blocker row numbers dynamically when an earlier row leaves the bundle", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(27);
+    const deployBundle = bundle();
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m3,
+        title: "Flush CDN",
+        agent: "Edge bot",
+        body: "CDN ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m3}`);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 3" });
+    await expect.element(composer).toBeEnabled();
+    await composer.fill("Go ahead");
+
+    env.failNextReplyMovedOn(m2, "Found a flaky check.");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expect
+      .element(opened.screen.getByText(/Read the new message on row 2, then send again\./u))
+      .toBeVisible();
+    await expect.element(opened.screen.getByRole("button", { name: "View row 2" })).toBeVisible();
+
+    env.closeMail(m1);
+    await expect
+      .element(opened.screen.getByText(/Read the new message on row 1, then send again\./u))
+      .toBeVisible();
+    await expect.element(opened.screen.getByRole("button", { name: "View row 1" })).toBeVisible();
+  });
+
+  it("sends a row's agent answer and policy answer together on that mail only", async () => {
+    const { m1, m2, bundle } = makeCaseIds(28);
+    const deployBundle = bundle();
+    const policyQuestion: OpenMailQuestion = {
+      id: "policy-deploy",
+      header: "Policy agent",
+      question: "Always approve staging deploys?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "No", value: "no" },
+      ],
+      askedBy: "policy_agent",
+    };
+    using env = controller.start(
+      [
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Deploy API?"), policyQuestion],
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Run CI?")],
+        }),
+      ],
+      { undoWindowMs: 10_000 },
+    );
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`, true);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+
+    await rowOf(opened.screen, m1)
+      .getByRole("group", { name: "Deploy API?" })
+      .getByRole("button", { name: "Yes", exact: true })
+      .click();
+    await rowOf(opened.screen, m1)
+      .getByRole("group", { name: "Always approve staging deploys?" })
+      .getByRole("button", { name: "Yes", exact: true })
+      .click();
+    await rowOf(opened.screen, m2)
+      .getByRole("group", { name: "Run CI?" })
+      .getByRole("button", { name: "No", exact: true })
+      .click();
+    await composer.fill("Ship API only");
+
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+
+    const sent = env.replyCalls()[0]!.mails;
+    expect(sent).toHaveLength(2);
+    const sentM1 = sent.find(({ mailId }) => mailId === m1)!;
+    const sentM2 = sent.find(({ mailId }) => mailId === m2)!;
+    expect(sentM1.reply).toEqual({
+      text: "Ship API only",
+      answers: {
+        proceed: { picked: ["yes"] },
+        "policy-deploy": { picked: ["yes"] },
+      },
+      comments: [],
+      files: [],
+    });
+    expect(sentM2.reply).toEqual({
+      text: "Ship API only",
+      answers: {
+        proceed: { picked: ["no"] },
+      },
+      comments: [],
+      files: [],
+    });
     await expect
       .element(opened.screen.getByRole("button", { name: "Undo", exact: true }))
       .toBeVisible();

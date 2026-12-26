@@ -376,6 +376,22 @@ describe("mailBundle.logic", () => {
       shared: "Shared",
       notes: ["A", "A"],
     });
+    expect(splitBundleDraftTexts(["Note 1\n\n\nShared", "\nShared"])).toEqual({
+      shared: "\nShared",
+      notes: ["Note 1", ""],
+    });
+    expect(splitBundleDraftTexts(["Note 1\n\n\n\nShared", "\n\nShared"])).toEqual({
+      shared: "\n\nShared",
+      notes: ["Note 1", ""],
+    });
+    expect(splitBundleDraftTexts(["Note 1\n\n\n\n", "\n\n"])).toEqual({
+      shared: "\n\n",
+      notes: ["Note 1", ""],
+    });
+    expect(splitBundleDraftTexts(["Note 1\n\n\n\nShared", "Note 2\n\n\n\nShared"])).toEqual({
+      shared: "\n\nShared",
+      notes: ["Note 1", "Note 2"],
+    });
 
     expect(
       initialBundleComposerText([
@@ -460,6 +476,24 @@ describe("mailBundle.logic", () => {
       ...yesNoQuestion("policy-rule", "Always allow?"),
       askedBy: "policy_agent",
     };
+    const hiddenYesValue: OpenMailQuestion = {
+      id: "delete",
+      header: "Delete",
+      question: "Delete the branch?",
+      options: [
+        { label: "Delete it", value: "yes" },
+        { label: "Keep", value: "no" },
+      ],
+    };
+    const visibleYesCustomValue: OpenMailQuestion = {
+      id: "proceed",
+      header: "Deploy",
+      question: "Deploy now?",
+      options: [
+        { label: "Yes", value: "approve" },
+        { label: "No", value: "reject" },
+      ],
+    };
 
     expect(findYesOptionValue(threeChoice)).toBeNull();
     expect(findYesOptionValue(customYesNo)).toBeNull();
@@ -467,6 +501,8 @@ describe("mailBundle.logic", () => {
     expect(findYesOptionValue(duplicateYes)).toBeNull();
     expect(findYesOptionValue(multiYesNo)).toBeNull();
     expect(findYesOptionValue(policyYesNo)).toBeNull();
+    expect(findYesOptionValue(hiddenYesValue)).toBeNull();
+    expect(findYesOptionValue(visibleYesCustomValue)).toBe("approve");
     expect(isSingleInlineRowQuestion([policyYesNo])).toBe(false);
 
     const r1 = makeSource("11111111-1111-4111-8111-111111111111");

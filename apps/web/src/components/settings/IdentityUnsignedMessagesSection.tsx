@@ -2,6 +2,7 @@ import {
   type DesktopSigningKeyInfo,
   type EnvironmentId,
   type MessageId,
+  type ProjectId,
   type ThreadId,
   type UnsignedMessageSummary,
 } from "@t3tools/contracts";
@@ -11,6 +12,7 @@ import { ArrowLeftIcon, ExternalLinkIcon, LaptopIcon, LoaderCircleIcon } from "l
 import { useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
+import { useQuietThreadShell } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayHeading, formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
@@ -43,6 +45,45 @@ function sourceSurfaceLabel(item: UnsignedMessageSummary, gt: ReturnType<typeof 
   }
 }
 
+function UnsignedMessageSignControl({
+  item,
+  resolveKey,
+  showKeyLabel,
+  disabled,
+  isSigning,
+  onSign,
+}: {
+  readonly item: UnsignedMessageSummary;
+  readonly resolveKey: (
+    environmentId: EnvironmentId,
+    projectId: ProjectId | undefined,
+  ) => DesktopSigningKeyInfo | null;
+  readonly showKeyLabel: boolean;
+  readonly disabled: boolean;
+  readonly isSigning: boolean;
+  readonly onSign: (item: UnsignedMessageSummary, key: DesktopSigningKeyInfo) => void;
+}) {
+  const gt = useGT();
+  const projectId = useQuietThreadShell(item)?.projectId;
+  const key = resolveKey(item.environmentId, projectId);
+  if (key === null) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {showKeyLabel ? <span className="text-xs text-muted-foreground">{key.github}</span> : null}
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={disabled}
+        aria-label={gt`Sign with ${{ github: key.github }}`}
+        onClick={() => onSign(item, key)}
+      >
+        {isSigning ? <LoaderCircleIcon className="animate-spin" /> : null}
+        <T>Sign this</T>
+      </Button>
+    </div>
+  );
+}
+
 export function IdentityUnsignedMessagesView({
   items,
   isLoading,
@@ -50,7 +91,8 @@ export function IdentityUnsignedMessagesView({
   onLoadMore,
   writable,
   canSignOnThisDevice,
-  defaultKey,
+  resolveKey,
+  showKeyLabel = false,
   onBack,
   onSignMessage,
 }: {
@@ -60,9 +102,16 @@ export function IdentityUnsignedMessagesView({
   readonly onLoadMore: (() => void) | undefined;
   readonly writable: ReadonlySet<EnvironmentId>;
   readonly canSignOnThisDevice: boolean;
-  readonly defaultKey: DesktopSigningKeyInfo | null;
+  readonly resolveKey: (
+    environmentId: EnvironmentId,
+    projectId: ProjectId | undefined,
+  ) => DesktopSigningKeyInfo | null;
+  readonly showKeyLabel?: boolean;
   readonly onBack: () => void;
-  readonly onSignMessage: (item: UnsignedMessageSummary) => Promise<void>;
+  readonly onSignMessage: (
+    item: UnsignedMessageSummary,
+    key: DesktopSigningKeyInfo,
+  ) => Promise<void>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -81,10 +130,10 @@ export function IdentityUnsignedMessagesView({
     });
   };
 
-  const handleSign = async (item: UnsignedMessageSummary) => {
+  const handleSign = async (item: UnsignedMessageSummary, selectedKey: DesktopSigningKeyInfo) => {
     const key = `${item.environmentId}:${item.threadId}:${item.messageId}`;
     setSigningKey(key);
-    await onSignMessage(item);
+    await onSignMessage(item, selectedKey);
     setSigningKey((current) => (current === key ? null : current));
   };
 
@@ -150,20 +199,15 @@ export function IdentityUnsignedMessagesView({
                       <span>{formatShortTimestamp(item.sentAt, timestampFormat)}</span>
                     </div>
                   </div>
-                  {canSignOnThisDevice &&
-                  defaultKey !== null &&
-                  writable.has(item.environmentId) ? (
-                    <div className="flex shrink-0 items-center">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={signingKey !== null}
-                        onClick={() => void handleSign(item)}
-                      >
-                        {isSigning ? <LoaderCircleIcon className="animate-spin" /> : null}
-                        <T>Sign this</T>
-                      </Button>
-                    </div>
+                  {canSignOnThisDevice && writable.has(item.environmentId) ? (
+                    <UnsignedMessageSignControl
+                      item={item}
+                      resolveKey={resolveKey}
+                      showKeyLabel={showKeyLabel}
+                      disabled={signingKey !== null}
+                      isSigning={isSigning}
+                      onSign={(target, selectedKey) => void handleSign(target, selectedKey)}
+                    />
                   ) : null}
                 </div>
               );

@@ -488,7 +488,7 @@ function SignedOnlyRow({
     roster._tag === "Success" && !roster.value.keys.some((key) => key.removedAt === undefined);
   const reason =
     roster._tag === "Failure"
-      ? m(msg("Roster unavailable"))
+      ? m(msg("Keys unavailable"))
       : roster._tag === "Initial"
         ? m(msg("Loading"))
         : empty

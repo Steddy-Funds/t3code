@@ -4,7 +4,7 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
-import { PinKeysDialog } from "./IdentityDialogs";
+import { AddPersonDialog, PinKeysDialog } from "./IdentityDialogs";
 import {
   IdentitySettingsView,
   RemovalStatus,
@@ -113,11 +113,18 @@ describe("Identity settings", () => {
       />
     );
     await using screen = await render(toggle(true, true));
-    const control = screen.getByRole("switch", { name: "Signed only on Studio" });
-    await expect.element(control).toHaveAttribute("aria-checked", "false");
-    await expect.element(control).toBeDisabled();
-    await expect.element(screen.getByText("Pin a key here first")).toBeVisible();
+    const inertSwitch = screen.container.querySelector('[role="switch"]');
+    expect(inertSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(
+      inertSwitch?.hasAttribute("disabled") ||
+        inertSwitch?.getAttribute("aria-disabled") === "true",
+    ).toBe(true);
+    const reason = screen.getByRole("group");
+    await expect.element(reason).toHaveAttribute("aria-description", "Pin a key here first");
+    await reason.hover();
+    await expect.element(page.getByText("Pin a key here first")).toBeVisible();
     await screen.rerender(toggle(false, false));
+    const control = screen.getByRole("switch", { name: "Signed only on Studio" });
     await expect.element(control).toBeDisabled();
     await expect.element(control).toHaveAttribute("aria-checked", "true");
     await screen.rerender(toggle(false, true));
@@ -157,16 +164,7 @@ describe("Identity settings", () => {
     const retry = vi.fn();
     const status = (removed: boolean) => (
       <RemovalStatus
-        entry={{
-          kind: "key-remove",
-          person: "Maya Chen",
-          github: [],
-          role: "person",
-          publicKey: "public",
-          signedBy: fingerprint,
-          armored: "signed",
-          createdAt: "2026-12-01T00:00:00.000Z",
-        }}
+        fingerprint={fingerprint}
         removed={removed}
         unknown={false}
         error="Refused"
@@ -270,5 +268,60 @@ describe("Identity settings", () => {
     expect(deleteKey).not.toHaveBeenCalled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(remove).toBeVisible();
+  });
+
+  it("requires an explicit fingerprint choice when a GitHub account has multiple signing keys", async () => {
+    const addPerson = vi.fn(async () => ({ ok: true as const, followUp: null }));
+    const fp1 = "4A1C90F72E85D3B60C9F71B4E6031A9D7C24B85F";
+    const fp2 = "61AD08F3B2C7954E7A103FD627B8D05C91EA4F36";
+    await using screen = await render(
+      <AddPersonDialog
+        open
+        onOpenChange={() => {}}
+        localKeys={[]}
+        defaultSigningFingerprint={null}
+        onFindKeys={async () => ({
+          ok: true,
+          keys: [
+            {
+              fingerprint: fp1,
+              keyId: fp1.slice(-16),
+              publicKey: "pub-1",
+              canSign: true,
+              emails: [],
+              createdAt: "2026-12-01T00:00:00.000Z",
+              expiresAt: null,
+            },
+            {
+              fingerprint: fp2,
+              keyId: fp2.slice(-16),
+              publicKey: "pub-2",
+              canSign: true,
+              emails: [],
+              createdAt: "2026-12-02T00:00:00.000Z",
+              expiresAt: null,
+            },
+          ],
+        })}
+        onAddPerson={addPerson}
+        onApplyToOtherMachines={async () => true}
+      />,
+    );
+    const dialog = page.getByRole("dialog");
+    await dialog.getByPlaceholder("GitHub username").fill("sam-rivera-dev");
+    await dialog.getByRole("button", { name: "Find" }).click();
+    await expect.element(dialog.getByText("71B4 E603 1A9D 7C24 B85F")).toBeVisible();
+    await expect.element(dialog.getByText("3FD6 27B8 D05C 91EA 4F36")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Add person" })).toBeDisabled();
+    await dialog.getByText("3FD6 27B8 D05C 91EA 4F36").click();
+    await expect.element(dialog.getByRole("button", { name: "Add person" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Add person" }).click();
+    expect(addPerson).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        username: "sam-rivera-dev",
+        key: expect.objectContaining({ fingerprint: fp2 }),
+      }),
+    );
+    await screen.unmount();
   });
 });

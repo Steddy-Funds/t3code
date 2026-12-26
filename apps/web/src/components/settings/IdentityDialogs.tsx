@@ -2,7 +2,6 @@ import {
   type DesktopSigningKeyInfo,
   type EnvironmentId,
   type GitHubGpgKey,
-  type SignedRosterEntry,
 } from "@t3tools/contracts";
 import { T, useGT, Var, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
@@ -42,6 +41,7 @@ import {
   normalizeGitHubUsername,
   type AggregatedRosterPerson,
   type MachinePinState,
+  type RosterPerson,
 } from "./IdentitySettings.logic";
 
 export interface PinMachineCandidate {
@@ -127,7 +127,7 @@ export function PinKeysDialog({
   const machineReason = (state: MachinePinState): string | null => {
     switch (state.kind) {
       case "unavailable":
-        return gt`Roster unavailable`;
+        return gt`Keys unavailable`;
       case "offline":
         return gt`Offline`;
       case "too_old":
@@ -303,7 +303,12 @@ export function AddKeyDialog({
   const fieldError = duplicate ? gt`A key for this GitHub account already exists` : error;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
@@ -508,7 +513,12 @@ export function RemovePersonDialog({
   readonly onConfirm: (person: AggregatedRosterPerson) => void;
 }) {
   return (
-    <AlertDialog open={person !== null} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open={person !== null}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -566,7 +576,7 @@ export function RemovePersonDialog({
 
 export interface AddPersonFollowUp {
   readonly person: string;
-  readonly entry: SignedRosterEntry;
+  readonly entry: RosterPerson;
   readonly otherMachines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -602,7 +612,7 @@ export function AddPersonDialog({
     | { readonly ok: false; readonly message: string }
   >;
   readonly onApplyToOtherMachines: (
-    entry: SignedRosterEntry,
+    entry: RosterPerson,
     environmentIds: ReadonlyArray<EnvironmentId>,
   ) => Promise<boolean>;
 }) {
@@ -635,6 +645,7 @@ export function AddPersonDialog({
   };
 
   const handleOpenChange = (next: boolean) => {
+    if (submitting) return;
     if (!next) resetState();
     onOpenChange(next);
   };
@@ -665,7 +676,9 @@ export function AddPersonDialog({
       return;
     }
     setFoundKeys(usable);
-    setSelectedFingerprint(usable[0] ? normalizeFingerprint(usable[0].fingerprint) : null);
+    setSelectedFingerprint(
+      usable.length === 1 && usable[0] ? normalizeFingerprint(usable[0].fingerprint) : null,
+    );
     setPersonName((current) => (current.trim().length > 0 ? current : clean));
   };
 
@@ -711,9 +724,9 @@ export function AddPersonDialog({
       return;
     }
     setSubmitting(true);
-    await onApplyToOtherMachines(followUp.entry, chosen);
+    const ok = await onApplyToOtherMachines(followUp.entry, chosen);
     setSubmitting(false);
-    handleOpenChange(false);
+    if (ok) handleOpenChange(false);
   };
 
   return (

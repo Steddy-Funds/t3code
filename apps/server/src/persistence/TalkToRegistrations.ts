@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { OrchestrationMessageContext, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -63,7 +63,7 @@ export const TalkToMessage = Schema.Struct({
 export type TalkToMessage = typeof TalkToMessage.Type;
 
 /** One turn or steer, written down before it is dispatched so that a crash repeats it exactly. */
-const Delivery = Schema.Struct({
+const DeliveryRow = Schema.Struct({
   id: Schema.String,
   threadId: ThreadId,
   text: Schema.String,
@@ -71,8 +71,18 @@ const Delivery = Schema.Struct({
   senders: Schema.fromJsonString(Schema.Array(Schema.String)),
   count: Schema.Int,
   urgent: Schema.BooleanFromBit,
+  contextJson: Schema.NullOr(Schema.fromJsonString(OrchestrationMessageContext)),
 });
-export type Delivery = typeof Delivery.Type;
+export interface Delivery {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly text: string;
+  readonly detail: string;
+  readonly senders: ReadonlyArray<string>;
+  readonly count: number;
+  readonly urgent: boolean;
+  readonly context?: OrchestrationMessageContext | undefined;
+}
 
 const Waiting = Schema.Struct({
   threadId: ThreadId,
@@ -180,7 +190,8 @@ const toSqlOrDecodeError = (operation: string) => (cause: unknown) =>
     : new PersistenceSqlError({ operation, cause });
 
 const encodeMessage = Schema.encodeEffect(Waiting.fields.message);
-const encodeSenders = Schema.encodeEffect(Delivery.fields.senders);
+const encodeSenders = Schema.encodeEffect(DeliveryRow.fields.senders);
+const encodeContext = Schema.encodeEffect(Schema.fromJsonString(OrchestrationMessageContext));
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -239,9 +250,16 @@ const make = Effect.gen(function* () {
       detail TEXT NOT NULL,
       senders TEXT NOT NULL,
       count INTEGER NOT NULL,
-      urgent INTEGER NOT NULL
+      urgent INTEGER NOT NULL,
+      context_json TEXT
     )
   `;
+  const deliveryCols = yield* sql<{ readonly name: string }>`
+    PRAGMA table_info(talkto_deliveries)
+  `;
+  if (!deliveryCols.some((column) => column.name === "context_json")) {
+    yield* sql`ALTER TABLE talkto_deliveries ADD COLUMN context_json TEXT`;
+  }
   yield* sql`
     CREATE TABLE IF NOT EXISTS talkto_sends (
       thread_id TEXT NOT NULL,
@@ -297,10 +315,11 @@ const make = Effect.gen(function* () {
   });
   const deliveryRows = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: Delivery,
+    Result: DeliveryRow,
     execute: () => sql`
       SELECT d.id AS "id", d.thread_id AS "threadId", d.text AS "text", d.detail AS "detail",
-        d.senders AS "senders", d.count AS "count", d.urgent AS "urgent"
+        d.senders AS "senders", d.count AS "count", d.urgent AS "urgent",
+        d.context_json AS "contextJson"
       FROM talkto_deliveries d
       JOIN talkto_registrations r ON r.thread_id = d.thread_id AND r.active = 1
       ORDER BY d.seq
@@ -436,6 +455,12 @@ const make = Effect.gen(function* () {
       Effect.mapError(toSqlOrDecodeError("TalkToRegistrations.waiting")),
     ),
     deliveries: deliveryRows(undefined).pipe(
+      Effect.map((rows) =>
+        rows.map(({ contextJson, ...rest }): Delivery => ({
+          ...rest,
+          ...(contextJson === null ? {} : { context: contextJson }),
+        })),
+      ),
       Effect.mapError(toSqlOrDecodeError("TalkToRegistrations.deliveries")),
     ),
     claim: Effect.fn("TalkToRegistrations.claim")(
@@ -447,11 +472,15 @@ const make = Effect.gen(function* () {
         `;
         const held = new Set(rows.map(({ id }) => id));
         if (!messageIds.every((id) => held.has(id))) return false;
+        const contextJson =
+          delivery.context === undefined ? null : yield* encodeContext(delivery.context);
         yield* sql`
-          INSERT INTO talkto_deliveries (id, thread_id, text, detail, senders, count, urgent)
+          INSERT INTO talkto_deliveries
+            (id, thread_id, text, detail, senders, count, urgent, context_json)
           VALUES (
             ${delivery.id}, ${delivery.threadId}, ${delivery.text}, ${delivery.detail},
-            ${yield* encodeSenders(delivery.senders)}, ${delivery.count}, ${delivery.urgent ? 1 : 0}
+            ${yield* encodeSenders(delivery.senders)}, ${delivery.count}, ${delivery.urgent ? 1 : 0},
+            ${contextJson}
           )
         `;
         // The row stays without its text: a message this thread had must not come again.

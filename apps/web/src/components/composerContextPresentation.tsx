@@ -13,8 +13,10 @@ import type {
   EnvironmentContextRecord,
   EnvironmentId,
   PreviewAnnotationPayload,
+  QuoteContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts";
+import { uncheckedQuoteWords } from "@t3tools/client-runtime/signed-message-ui";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -98,7 +100,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "quote"; record: QuoteContextRecord };
 
 export {
   ComposerContextActionsContext,
@@ -124,6 +127,7 @@ export function composerContextRecordsFromDraft(input: {
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  quoteContexts?: ReadonlyArray<QuoteContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
@@ -197,6 +201,9 @@ export function composerContextRecordsFromDraft(input: {
   }
   for (const record of input.environmentContexts ?? []) {
     records.set(record.contextId, { kind: "environment", record });
+  }
+  for (const record of input.quoteContexts ?? []) {
+    records.set(record.contextId, { kind: "quote", record });
   }
   return records;
 }
@@ -574,6 +581,56 @@ function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   );
 }
 
+function ComposerQuoteContextChip(props: {
+  record: QuoteContextRecord;
+  detailsMode: ContextPresentationCapability["details"];
+}) {
+  const gt = useGT();
+  const quote = props.record.quote;
+  const isTimeout = quote?.found === "not_found" && quote.reason === "timeout";
+  const isNotFound = quote?.found === "not_found" && quote.reason !== "timeout";
+  const verifiedQuote = quote && quote.found !== "not_found" ? quote : null;
+  const words = verifiedQuote
+    ? verifiedQuote.text
+    : quote?.found === "not_found" && quote.text.length > 0
+      ? quote.text
+      : uncheckedQuoteWords(props.record);
+  const signer = verifiedQuote?.signer?.person;
+  const label = isTimeout
+    ? gt`${{ label: props.record.label }} · Other machine timed out`
+    : isNotFound
+      ? gt`${{ label: props.record.label }} · Not found`
+      : signer
+        ? `${signer}: ${props.record.label}`
+        : props.record.label;
+  return (
+    <ContextChip
+      icon={<QuoteIcon />}
+      label={label}
+      kindLabel={msg("Quoted message")}
+      details={
+        <div className="space-y-1.5 rounded-lg border border-border/70 bg-background/70 p-3">
+          {isTimeout ? (
+            <div className="text-xs font-medium text-warning-foreground">
+              <T>Could not reach the other machine in time to check this quote.</T>
+            </div>
+          ) : isNotFound ? (
+            <div className="text-xs font-medium text-warning-foreground">
+              <T>Quote cannot be found.</T>
+            </div>
+          ) : null}
+          {signer ? <div className="text-xs font-medium text-foreground">{signer}</div> : null}
+          <div className="max-h-48 overflow-y-auto whitespace-pre-wrap wrap-break-word text-sm text-foreground">
+            {words}
+          </div>
+        </div>
+      }
+      detailsMode={props.detailsMode}
+      kind="quote"
+    />
+  );
+}
+
 function UnresolvedContextChip(props: { label: string }) {
   const gt = useGT();
   return (
@@ -602,6 +659,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "preview-annotation",
     "thread",
     "environment",
+    "quote",
   ],
   handlers: [
     {
@@ -698,6 +756,19 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "environment" ? (
           <EnvironmentContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "quote",
+      canRender: (entry) => entry.kind === "quote",
+      render: (entry, context, definition) =>
+        entry.kind === "quote" ? (
+          <ComposerQuoteContextChip
+            record={entry.record}
+            detailsMode={definition.capabilities.details}
+          />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

@@ -1,4 +1,4 @@
-import { ProjectId, TextGenerationError, ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, TextGenerationError, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -17,7 +17,9 @@ import * as Stream from "effect/Stream";
 
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
+import * as Identity from "../identity/index.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
@@ -123,6 +125,7 @@ const threadsTitled = (
         archivedAt: null,
         pendingRuntimeRequest: named.hasQuestion ? { kind: "user_input" } : null,
       }),
+    hasReceipt: () => Effect.succeed(false),
     dispatch: (command: Command) =>
       Effect.suspend(() => {
         received.push(command);
@@ -134,7 +137,10 @@ type ReadsTurns = Pick<Threads, "getThreadRecords" | "streamDomainEvents" | "wai
 
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
-  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch" | "getMessagesById"> &
+  readonly threads?: Pick<
+    Threads,
+    "getThreadShell" | "dispatch" | "getMessagesById" | "hasReceipt"
+  > &
     Partial<ReadsTurns>;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
@@ -203,6 +209,11 @@ export const senderMachine = ({
           ? CommandReceiptStore.layer
           : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),
         peers === undefined ? Layer.empty : Layer.succeed(PeerMcpClient.PeerMcpClient, peers),
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-laptop")),
+        }),
+        Identity.layerBase.pipe(Layer.provide(FetchHttpClient.layer)),
+        Identity.Overrides.layerStub,
       ).pipe(
         Layer.provideMerge(
           layerLinkingEnvironment(
@@ -244,6 +255,7 @@ export const senderMachine = ({
       }, Effect.scoped);
       return {
         outbox,
+        arrivals: Context.get(services, MailArrivals.MailArrivals),
         fromT3: Context.get(services, MailOutbox.MailFromT3),
         store,
         mailbox: Context.get(services, Mailbox.Mailbox),
@@ -261,6 +273,7 @@ export const senderMachine = ({
       sql: Context.get(machine, SqlClient.SqlClient),
       links,
       settings,
+      roster: Context.get(machine, Identity.IdentityRoster.IdentityRoster),
       start,
       stateDir,
       attachmentsDir,

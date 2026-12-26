@@ -4,6 +4,7 @@ import {
   type MailDelivery,
   MailId,
   MailMessageId,
+  MailWait,
   OpenMailQuestion,
   ThreadId,
 } from "@t3tools/contracts";
@@ -37,6 +38,7 @@ export interface PolicyQuestionRows {
     now: IsoDateTime,
   ) => Rows<AnswerForPolicyAgent | null>;
   readonly policyAgentRefused: (messageId: MailMessageId) => Rows<void>;
+  readonly policyAgentWaits: (messageId: MailMessageId, wait: MailWait) => Rows<void>;
   readonly policyAgentHasIt: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
 }
 
@@ -46,6 +48,9 @@ const encodeQuestion = Schema.encodeEffect(Question);
 const Arrival = Schema.fromJsonString(MailArrival);
 const decodeArrival = Schema.decodeUnknownEffect(Arrival);
 const encodeArrival = Schema.encodeEffect(Arrival);
+const Wait = Schema.fromJsonString(MailWait);
+const decodeWait = Schema.decodeUnknownEffect(Wait);
+const encodeWait = Schema.encodeEffect(Wait);
 
 export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(function* (
   sql: SqlClient.SqlClient,
@@ -64,6 +69,12 @@ export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(funct
       deliver_after TEXT NOT NULL,
       refusals INTEGER NOT NULL DEFAULT 0,
       arrival_json TEXT
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_policy_reply_wait (
+      message_id TEXT PRIMARY KEY,
+      wait_json TEXT NOT NULL
     )
   `;
   yield* sql`
@@ -99,15 +110,25 @@ export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(funct
       },
     ),
     policyAnswersOf: Effect.fn("MailStore.policyAnswersOf")(function* (mailId) {
-      const rows = yield* sql<{ readonly messageId: string; readonly arrival: string | null }>`
-        SELECT message_id AS "messageId", arrival_json AS "arrival"
-        FROM mailbox_policy_reply WHERE mail_id = ${mailId}
+      const rows = yield* sql<{
+        readonly messageId: string;
+        readonly arrival: string | null;
+        readonly wait: string | null;
+      }>`
+        SELECT answer.message_id AS "messageId", answer.arrival_json AS "arrival",
+          held.wait_json AS "wait"
+        FROM mailbox_policy_reply answer
+        LEFT JOIN mailbox_policy_reply_wait held ON held.message_id = answer.message_id
+        WHERE answer.mail_id = ${mailId}
       `;
       const answers = yield* Effect.forEach(
         rows,
-        Effect.fnUntraced(function* ({ messageId, arrival }) {
-          const delivery: MailDelivery =
-            arrival === null ? { reached: "not_yet" } : yield* decodeArrival(arrival);
+        Effect.fnUntraced(function* ({ messageId, arrival, wait }) {
+          const waiting: MailDelivery = {
+            reached: "not_yet",
+            ...(wait === null ? {} : { waits: yield* decodeWait(wait) }),
+          };
+          const delivery = arrival === null ? waiting : yield* decodeArrival(arrival);
           return [MailMessageId.make(messageId), delivery] as const;
         }),
       );
@@ -115,6 +136,7 @@ export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(funct
     }),
     dropForPolicyAgent: Effect.fn("MailStore.dropForPolicyAgent")(function* (messageId) {
       yield* sql`DELETE FROM mailbox_policy_reply WHERE message_id = ${messageId}`;
+      yield* sql`DELETE FROM mailbox_policy_reply_wait WHERE message_id = ${messageId}`;
     }),
     waitingForPolicyAgent: Effect.fn("MailStore.waitingForPolicyAgent")(function* (now) {
       const ready = yield* sql<{ readonly mailId: string }>`
@@ -146,11 +168,19 @@ export const makePolicyQuestionRows = Effect.fn("policyQuestionRows.make")(funct
         UPDATE mailbox_policy_reply SET refusals = refusals + 1 WHERE message_id = ${messageId}
       `;
     }),
+    policyAgentWaits: Effect.fn("MailStore.policyAgentWaits")(function* (messageId, wait) {
+      yield* sql`
+        INSERT INTO mailbox_policy_reply_wait (message_id, wait_json)
+        VALUES (${messageId}, ${yield* encodeWait(wait)})
+        ON CONFLICT (message_id) DO UPDATE SET wait_json = excluded.wait_json
+      `;
+    }),
     policyAgentHasIt: Effect.fn("MailStore.policyAgentHasIt")(function* (messageId, arrival) {
       yield* sql`
         UPDATE mailbox_policy_reply SET arrival_json = ${yield* encodeArrival(arrival)}
         WHERE message_id = ${messageId}
       `;
+      yield* sql`DELETE FROM mailbox_policy_reply_wait WHERE message_id = ${messageId}`;
     }),
   };
   return rows;

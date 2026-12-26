@@ -1,4 +1,5 @@
 import {
+  breakSenderImitations,
   ProviderApprovalDecision,
   ProviderSessionId,
   ProviderUserInputAnswers,
@@ -115,11 +116,28 @@ export const layer: Layer.Layer<
               requestId: input.requestId,
             });
           }
+          const safeAnswers =
+            input.answers === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(input.answers).map(([key, value]) => [
+                    key,
+                    typeof value === "string"
+                      ? breakSenderImitations(value)
+                      : Array.isArray(value)
+                        ? value.map((entry) =>
+                            typeof entry === "string" ? breakSenderImitations(entry) : entry,
+                          )
+                        : value,
+                  ]),
+                );
           yield* session.value.respondToRuntimeRequest({
             requestId: input.requestId,
             ...(input.decision === undefined ? {} : { decision: input.decision }),
-            ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
-            ...(input.answers === undefined ? {} : { answers: input.answers }),
+            ...(input.feedback === undefined
+              ? {}
+              : { feedback: breakSenderImitations(input.feedback) }),
+            ...(safeAnswers === undefined ? {} : { answers: safeAnswers }),
           });
         },
         (effect, input) =>

@@ -139,6 +139,12 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
       { threadId: "thread-3", title: "review pr 413", environmentId: "environment-2" },
     ],
   },
+  quote: {
+    ...base,
+    kind: "quote",
+    label: "Quoted message",
+    request: { messageId: "message-1", threadId: "thread-1", environmentId: "environment-1" },
+  },
 };
 
 describe("ComposerContextRecord", () => {

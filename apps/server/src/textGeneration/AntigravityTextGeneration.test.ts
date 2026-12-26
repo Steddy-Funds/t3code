@@ -1,3 +1,5 @@
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { ANTIGRAVITY_DEFAULT_MODEL, ProviderInstanceId } from "@t3tools/contracts";
@@ -15,6 +17,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import { expect } from "vite-plus/test";
 
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { type LookAnswer, lookAnswer } from "../orchestration-v2/ModelOutages.ts";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
 
 import {
@@ -35,6 +38,16 @@ const encodeMetadata = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Struct({ cwd: Schema.String })),
 );
 
+const ERROR_STEP = 17;
+const sessionLog = (file: string, use: (log: NodeSqlite.DatabaseSync) => unknown) => {
+  const log = new NodeSqlite.DatabaseSync(file);
+  try {
+    use(log);
+  } finally {
+    log.close();
+  }
+};
+
 interface PromptContext {
   readonly emit: (
     update: AcpSchema.SessionNotification["update"],
@@ -54,6 +67,9 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
     readonly startupSkills?: boolean;
     readonly initialModel?: string;
     readonly rejectThinkingUpdate?: boolean;
+    readonly gateway?: boolean;
+    readonly refusal?: string;
+    readonly keepsRetrying?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -114,7 +130,14 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
               }
             }
             yield* fs.makeDirectory(brainDirectory, { recursive: true });
-            yield* fs.writeFileString(`${sessionBase}.db`, "helper session");
+            if (options.refusal === undefined)
+              yield* fs.writeFileString(`${sessionBase}.db`, "helper session");
+            else
+              sessionLog(`${sessionBase}.db`, (log) =>
+                log.exec(
+                  "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+                ),
+              );
             yield* fs.writeFileString(`${sessionBase}.db-wal`, "helper journal");
             const metadata = yield* encodeMetadata({ cwd });
             yield* fs.writeFileString(`${sessionBase}.meta`, metadata);
@@ -193,6 +216,20 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
                 cwd,
               });
             }
+            const { refusal } = options;
+            if (refusal !== undefined) {
+              sessionLog(`${sessionBase}.db`, (log) =>
+                log
+                  .prepare("INSERT INTO steps VALUES (0, ?, ?)")
+                  .run(ERROR_STEP, Buffer.from(refusal)),
+              );
+              if (options.keepsRetrying) return yield* Effect.never;
+              yield* emit({
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "You have exhausted your quota on this model." },
+              });
+              return { stopReason: "end_turn" };
+            }
             const output = outputs.shift() ?? '{"title":"Repair login"}';
             yield* emit({
               sessionUpdate: "agent_thought_chunk",
@@ -249,6 +286,7 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
     profileDirectory,
     makeRuntime,
     withProcess,
+    ...(options.gateway && { gateway: true }),
   });
   const titleInput = { cwd: projectDirectory, message: "Repair Google login", modelSelection };
   const assertCleaned = Effect.gen(function* () {
@@ -282,6 +320,134 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
 });
 
 it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
+  const cooldown = `request failed (code 429): {"error":{"code":"model_cooldown","message":"All credentials for model gemini-4-neon are cooling down via provider antigravity","model":"gemini-4-neon","reset_seconds":7380,"reset_time":"2h3m"}}`;
+  const saidByGateway = (code: number, message: string) =>
+    `request failed (code ${code}): ${JSON.stringify({ error: { message } })}`;
+  const inTwoHours = "1970-01-01T02:03:00.000Z";
+  it.effect.each<
+    [
+      string,
+      { gateway: boolean; refusal: string },
+      Partial<Extract<LookAnswer, { type: "refused" }>>,
+    ]
+  >([
+    [
+      "logins that cool down",
+      { gateway: true, refusal: cooldown },
+      { kind: "usage_limit", resetsAt: Date.parse(inTwoHours), isNamed: false, namesItsEnd: true },
+    ],
+    [
+      "a quota that Google has closed",
+      {
+        gateway: true,
+        refusal:
+          "RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 2h3m.",
+      },
+      { kind: "usage_limit", resetsAt: Date.parse(inTwoHours), isNamed: false, namesItsEnd: true },
+    ],
+    [
+      "the quota of a Google login of its own",
+      {
+        gateway: false,
+        refusal:
+          "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m.",
+      },
+      { kind: "usage_limit", resetsAt: Date.parse(inTwoHours), isNamed: false, namesItsEnd: true },
+    ],
+    [
+      "a closed budget",
+      {
+        gateway: true,
+        refusal: saidByGateway(
+          429,
+          "Gateway budget: key one has used its pace. Opens 00:30Z. (reset after 30m0s)",
+        ),
+      },
+      { kind: "key_budget", resetsAt: 30 * 60_000, isNamed: true },
+    ],
+    [
+      "logins that the gateway calls used up",
+      {
+        gateway: true,
+        refusal: saidByGateway(
+          503,
+          "auth_unavailable: Gateway: every antigravity login has used up its limit: no auth available (providers=antigravity, model=gemini-4-neon). Opens 1970-01-01 02:03Z. (reset after 2h3m0s)",
+        ),
+      },
+      { kind: "usage_limit", resetsAt: Date.parse(inTwoHours), isNamed: true },
+    ],
+    [
+      "logins that need a sign-in",
+      {
+        gateway: true,
+        refusal: saidByGateway(
+          503,
+          "auth_unavailable: Gateway: every antigravity login needs a new sign-in: no auth available (providers=antigravity, model=gemini-4-neon)",
+        ),
+      },
+      { kind: "sign_in", resetsAt: undefined, isNamed: true },
+    ],
+    [
+      "no usable login",
+      {
+        gateway: true,
+        refusal: saidByGateway(
+          503,
+          "auth_unavailable: no auth available (providers=antigravity, model=gemini-4-neon)",
+        ),
+      },
+      { kind: "no_usable_login", resetsAt: undefined, isNamed: true },
+    ],
+  ])("T3's look hears of %s, though Antigravity words it as a reply", ([, options, expected]) =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture(options);
+      const error = yield* fixture.textGeneration
+        .generateThreadTitle({ ...fixture.titleInput, isAvailabilityCheck: true })
+        .pipe(Effect.flip);
+      expect(lookAnswer(error, 0)).toMatchObject({ type: "refused", ...expected });
+      yield* fixture.assertCleaned;
+    }),
+  );
+
+  it.effect.each([
+    ["a gateway that fails", "request failed (code 503): no healthy upstream"],
+    [
+      "a refused key",
+      'request failed (code 401): {"error":{"message":"Incorrect API key provided"}}',
+    ],
+  ] as const)("T3's look takes %s for no outage and for no answer", ([, refusal]) =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({ gateway: true, refusal });
+      const error = yield* fixture.textGeneration
+        .generateThreadTitle(fixture.titleInput)
+        .pipe(Effect.flip);
+      expect(lookAnswer(error, 0)).toEqual({ type: "silent" });
+    }),
+  );
+
+  it.effect("T3's look takes the first refusal, and a title waits while Antigravity retries", () =>
+    Effect.gen(function* () {
+      const refusal = saidByGateway(503, "auth_unavailable: no auth available");
+      const generate = Effect.fnUntraced(function* (isAvailabilityCheck: boolean) {
+        const fixture = yield* makeFixture({ gateway: true, refusal, keepsRetrying: true });
+        const failure = yield* fixture.textGeneration
+          .generateThreadTitle({ ...fixture.titleInput, isAvailabilityCheck })
+          .pipe(Effect.flip, Effect.forkScoped);
+        yield* Deferred.await(fixture.enteredPrompt);
+        return { ...fixture, failure };
+      });
+      const title = yield* generate(false);
+      const look = yield* generate(true);
+      expect(lookAnswer(yield* Fiber.join(look.failure), 0)).toMatchObject({
+        type: "refused",
+        kind: "no_usable_login",
+      });
+      expect(look.state.cancellations).toBe(1);
+      yield* look.assertCleaned;
+      expect(title.failure.pollUnsafe()).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("generates all helper types and cleans up", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture({

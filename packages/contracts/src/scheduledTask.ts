@@ -19,6 +19,7 @@ import {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./orchestrationV2.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+import { MessageSignature, SignedMessageSubmission } from "./signedMessage.ts";
 
 const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
@@ -344,6 +345,7 @@ export const ScheduledTask = Schema.Struct({
   blockedByPolicy: Schema.optionalKey(Schema.String),
   /** A task T3 keeps in step with a setting; clients show it read-only. */
   builtIn: Schema.optionalKey(Schema.Literals(["machine-buckets"])),
+  signature: Schema.optional(MessageSignature),
 });
 export type ScheduledTask = typeof ScheduledTask.Type;
 
@@ -398,6 +400,7 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
+  signature: Schema.optional(SignedMessageSubmission),
 });
 export type ScheduledTaskUpsertInput = typeof ScheduledTaskUpsertInput.Type;
 

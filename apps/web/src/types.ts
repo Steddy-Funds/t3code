@@ -3,7 +3,9 @@ import type {
   ChatFileAttachment as ContractChatFileAttachment,
   ChatImageAttachment as ContractChatImageAttachment,
   ChatUnknownAttachment as ContractChatUnknownAttachment,
+  ClientSurface,
   MessageId,
+  MessageSignature,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2PlanArtifact,
@@ -87,6 +89,8 @@ export interface ChatMessage {
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
   readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+  readonly signature?: MessageSignature | undefined;
+  readonly clientSurface?: ClientSurface | undefined;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;

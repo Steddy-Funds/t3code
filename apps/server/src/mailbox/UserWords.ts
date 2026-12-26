@@ -10,9 +10,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { isUnsent, isUserMessage } from "../threadRecords/userWords.ts";
-import { userWroteWordsIn, wholeMessage } from "./userWordsIn.ts";
+import { isUnsent } from "../threadRecords/userWords.ts";
+import { isTheUsersOwn, userWroteWordsIn, wholeMessage } from "./userWordsIn.ts";
 
 export class UserWords extends Context.Service<
   UserWords,
@@ -25,6 +26,7 @@ export class UserWords extends Context.Service<
 
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const identities = yield* IdentityRoster.IdentityRoster;
 
   const find: UserWords["Service"]["find"] = Effect.fn("UserWords.find")(
     function* ({ threadId, messageId, words }) {
@@ -35,7 +37,8 @@ const make = Effect.gen(function* () {
       if (message === undefined) return noMessage;
       const { runId } = message;
       const isImported = runId === null;
-      if (!isUserMessage(message) || isImported) return { found: "not_the_users" } as const;
+      if (isImported || !isTheUsersOwn(message, yield* identities.current))
+        return { found: "not_the_users" } as const;
       const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       if (runs.some((run) => run.id === runId && isUnsent(run))) return noMessage;
       if (!userWroteWordsIn(message, words)) return { found: "other_words" } as const;

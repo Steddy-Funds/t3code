@@ -10,6 +10,7 @@ import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import {
   decodeComposerContextClipboardHtml,
   decodeComposerContextFragment,
@@ -104,13 +105,23 @@ export async function importComposerContextClipboard(
   linkedEnvironments: ReadonlyMap<EnvironmentId, string> = new Map(),
   /** Server attachments the destination already sends, such as a queued edit's own files. */
   sentAttachmentIds: ReadonlySet<string> = new Set(),
+  allowQuotes = true,
 ) {
   const m = await getMessages();
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
+  const pastedSigned = allowQuotes
+    ? extractPastedSignedQuotes({
+        text: input.text,
+        fragment: copied,
+        plainTextOnly: false,
+        makeContextId: uuidv4,
+      })
+    : { text: input.text, records: [], matched: false };
+  const textAfterQuotes = pastedSigned.matched ? pastedSigned.text : input.text;
   // A thread link becomes a chip only where this agent can read its machine; others stay links.
   const threads = threadLinkContextReferences(
-    input.text,
+    textAfterQuotes,
     copied?.records ?? [],
     (ref) => appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref))?.title,
     (record) =>
@@ -120,9 +131,13 @@ export async function importComposerContextClipboard(
         ? record.contextId
         : undefined,
   );
+  const textWithQuotes = threads.text;
   const source =
     copied?.source ??
-    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
+    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null) ??
+    (pastedSigned.matched && destinationEnvironmentId !== undefined
+      ? { environmentId: destinationEnvironmentId }
+      : null);
   if (!source) return null;
   const fragment = {
     source,
@@ -131,13 +146,14 @@ export async function importComposerContextClipboard(
         threads.records.every((thread) => thread.contextId !== record.contextId),
       ),
       ...threads.records,
+      ...pastedSigned.records,
     ],
   };
-  const selected = referencedComposerContext(threads.text, {
+  const selected = referencedComposerContext(textWithQuotes, {
     version: 1,
     records: fragment.records,
   });
-  const imported = reidentifyComposerContext(threads.text, selected?.records ?? [], uuidv4);
+  const imported = reidentifyComposerContext(textWithQuotes, selected?.records ?? [], uuidv4);
   const skippedThreads =
     destinationEnvironmentId === undefined
       ? []

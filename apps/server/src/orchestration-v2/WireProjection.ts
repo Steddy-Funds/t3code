@@ -3,6 +3,7 @@ import type {
   CheckpointId,
   MessageId,
   NodeId,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointFileTotals,
   OrchestrationV2DomainEvent,
@@ -790,21 +791,27 @@ function remember<K, V>(memory: Map<K, V>, key: K, value: V): void {
 export function makeLiveBodyDeduper(): (
   item: OrchestrationV2ThreadStreamItem,
 ) => OrchestrationV2ThreadStreamItem {
-  const messageText = new Map<MessageId, string>();
+  const messages = new Map<
+    MessageId,
+    Pick<OrchestrationV2ConversationMessage, "text" | "signature" | "context">
+  >();
   const checkpointFiles = new Map<CheckpointId, OrchestrationV2Checkpoint["files"]>();
-  const subagents = new Map<NodeId, Pick<OrchestrationV2Subagent, "prompt" | "result">>();
+  const subagents = new Map<
+    NodeId,
+    Pick<OrchestrationV2Subagent, "prompt" | "result" | "context">
+  >();
   const source = {
-    messageText: (id: MessageId) => messageText.get(id),
+    message: (id: MessageId) => messages.get(id),
     checkpointFiles: (id: CheckpointId) => checkpointFiles.get(id),
     subagent: (id: NodeId) => subagents.get(id),
   };
-  const rememberSubagent = ({ id, prompt, result }: OrchestrationV2Subagent) =>
-    remember(subagents, id, { prompt, result });
+  const rememberSubagent = ({ id, prompt, result, context }: OrchestrationV2Subagent) =>
+    remember(subagents, id, { prompt, result, context });
   return (item) => {
     if (item.kind === "snapshot") {
       // The client now holds exactly these records; their bodies are never blanked.
-      const { messages, checkpoints, subagents: records } = item.projection;
-      for (const message of messages) remember(messageText, message.id, message.text);
+      const { messages: snapshotMessages, checkpoints, subagents: records } = item.projection;
+      for (const message of snapshotMessages) remember(messages, message.id, message);
       for (const checkpoint of checkpoints)
         remember(checkpointFiles, checkpoint.id, checkpoint.files);
       for (const subagent of records) rememberSubagent(subagent);
@@ -812,11 +819,11 @@ export function makeLiveBodyDeduper(): (
     }
     if (item.kind === "text-delta") {
       if (item.target === "message") {
-        const previous = messageText.get(item.id);
-        if (previous !== undefined && previous.length === item.offset) {
-          remember(messageText, item.id, `${previous}${item.chunk}`);
+        const previous = messages.get(item.id);
+        if (previous !== undefined && previous.text.length === item.offset) {
+          remember(messages, item.id, { ...previous, text: `${previous.text}${item.chunk}` });
         } else {
-          messageText.delete(item.id);
+          messages.delete(item.id);
         }
       }
       return item;
@@ -825,8 +832,18 @@ export function makeLiveBodyDeduper(): (
     const { event } = item;
     switch (event.type) {
       case "message.updated":
-        remember(messageText, event.payload.id, event.payload.text);
+        remember(messages, event.payload.id, event.payload);
         return item;
+      case "message.signature-attached": {
+        const previous = messages.get(event.payload.messageId);
+        if (previous !== undefined) {
+          remember(messages, event.payload.messageId, {
+            ...previous,
+            signature: event.payload.signature,
+          });
+        }
+        return item;
+      }
       case "checkpoint.captured":
         remember(checkpointFiles, event.payload.id, event.payload.files);
         return item;

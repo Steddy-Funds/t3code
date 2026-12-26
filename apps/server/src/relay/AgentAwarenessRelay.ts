@@ -134,6 +134,7 @@ function shouldPublishAgentAwarenessEvent(
         (!foreground && turnItemUpdateCanEndBackgroundWork(event.payload))
       );
     case "message.updated":
+    case "message.signature-attached":
     case "plan.updated":
     case "checkpoint-scope.created":
     case "checkpoint.captured":

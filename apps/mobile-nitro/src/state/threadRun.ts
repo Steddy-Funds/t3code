@@ -1,4 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
 import {
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
@@ -31,6 +36,7 @@ import {
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import { trimMessageText } from "@t3tools/shared/model";
+import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
@@ -431,7 +437,12 @@ export async function saveQueuedRunEdit(
     if (finish(true)) discardEditDraft(ref, edit.runId);
     return null;
   }
-  return finish(false)
-    ? mNow(msg("It may have already started. Your edit is still in the composer."))
-    : null;
+  if (!finish(false)) return null;
+  const error = Cause.squash(result.cause);
+  const rejection = extractSignedOnlyRejection(error);
+  if (rejection) return mNow(signedOnlyRejectionMessage(rejection, { isMobile: true }));
+  return (
+    errorDisplayMessage(error, mNow) ??
+    mNow(msg("It may have already started. Your edit is still in the composer."))
+  );
 }

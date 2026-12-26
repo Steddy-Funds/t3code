@@ -4,7 +4,11 @@ import {
   Connectivity,
   Wakeups,
 } from "@t3tools/client-runtime/connection";
-import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import {
+  ClientCapabilities,
+  MessageSigner,
+  PlatformConnectionSource,
+} from "@t3tools/client-runtime/platform";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -216,6 +220,7 @@ export const layer = Layer.mergeAll(
   layerConnectivity,
   layerWakeups,
   layerCapabilities,
+  MessageSigner.unavailableLayer,
   layerPlatformConnectionSource,
   EnvironmentCache.layer,
   EnvironmentCache.queryStoreLayer,

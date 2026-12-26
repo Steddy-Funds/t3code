@@ -1,4 +1,5 @@
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
+import { approvalRequestIdFromMessageId } from "@t3tools/shared/questionAnswers";
 import {
   applyOrchestrationV2ThreadVisit,
   isQueuedProviderThreadPlaceholder,
@@ -90,7 +91,7 @@ function reasoningPreviewMatches(preview: string, text: string): boolean {
 // A deduped item repeats a record the stream just sent, so search newest first.
 function latestBodies(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
   return {
-    messageText: (id) => projection.messages.findLast((message) => message.id === id)?.text,
+    message: (id) => projection.messages.findLast((message) => message.id === id),
     checkpointFiles: (id) =>
       projection.checkpoints.findLast((checkpoint) => checkpoint.id === id)?.files,
     subagent: (id) => projection.subagents.findLast((subagent) => subagent.id === id),
@@ -479,6 +480,43 @@ export function applyOrchestrationV2ProjectionEvent(
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };
+    case "message.signature-attached": {
+      const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
+      return {
+        ...projection,
+        messages: projection.messages.map((message) =>
+          message.id === event.payload.messageId
+            ? { ...message, signature: event.payload.signature }
+            : message,
+        ),
+        ...(approvalRequestId === undefined
+          ? {}
+          : {
+              runtimeRequests: projection.runtimeRequests.map((request) =>
+                request.id === approvalRequestId
+                  ? { ...request, signature: event.payload.signature }
+                  : request,
+              ),
+            }),
+        turnItems: projection.turnItems.map((item) =>
+          (item.type === "user_message" && item.messageId === event.payload.messageId) ||
+          (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
+            ? { ...item, signature: event.payload.signature }
+            : item,
+        ),
+        visibleTurnItems: projection.visibleTurnItems.map((projected) =>
+          (projected.item.type === "user_message" &&
+            projected.item.messageId === event.payload.messageId) ||
+          (projected.item.type === "notification" &&
+            projected.item.resumeMessageId === event.payload.messageId)
+            ? {
+                ...projected,
+                item: { ...projected.item, signature: event.payload.signature },
+              }
+            : projected,
+        ),
+      };
+    }
     case "plan.updated":
       return { ...base, plans: upsertEntity(base.plans, event.payload) };
     case "turn-item.updated": {

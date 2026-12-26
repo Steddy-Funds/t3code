@@ -79,6 +79,7 @@ import {
   idleCompactionOf,
   isProviderNativeSubagentThread,
   isQueuedProviderThreadPlaceholder,
+  MessageSignature as MessageSignatureSchema,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
   OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
   OrchestrationV2CheckpointScopeJson as OrchestrationV2CheckpointScopeJsonSchema,
@@ -126,6 +127,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { approvalRequestIdFromMessageId } from "@t3tools/shared/questionAnswers";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -603,6 +605,7 @@ export interface ProjectionRecordFilter {
   readonly attemptIds?: ReadonlyArray<RunAttemptId>;
   readonly checkpointIds?: ReadonlyArray<CheckpointId>;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
+  readonly messageCreatedAtFrom?: DateTime.Utc;
   readonly recentMessageLimit?: number;
   readonly monitorNotificationsOnly?: boolean;
   /** User messages that are monitor notifications or delegated-completion wakes, through their partial index. */
@@ -637,6 +640,7 @@ export interface ProjectionRecordFilter {
   readonly latestProviderTurnOnly?: true;
   /** Only the provider turn whose token usage was updated last. */
   readonly latestProviderTurnUsageOnly?: true;
+  readonly runtimeRequestIds?: ReadonlyArray<RuntimeRequestId>;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
@@ -1722,6 +1726,43 @@ export function applyToProjection(
         ...base,
         messages: upsertById(base.messages, event.payload),
       };
+    case "message.signature-attached": {
+      const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
+      return {
+        ...projection,
+        messages: projection.messages.map((message) =>
+          message.id === event.payload.messageId
+            ? { ...message, signature: event.payload.signature }
+            : message,
+        ),
+        ...(approvalRequestId === undefined
+          ? {}
+          : {
+              runtimeRequests: projection.runtimeRequests.map((request) =>
+                request.id === approvalRequestId
+                  ? { ...request, signature: event.payload.signature }
+                  : request,
+              ),
+            }),
+        turnItems: projection.turnItems.map((item) =>
+          (item.type === "user_message" && item.messageId === event.payload.messageId) ||
+          (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
+            ? { ...item, signature: event.payload.signature }
+            : item,
+        ),
+        visibleTurnItems: projection.visibleTurnItems.map((projected) =>
+          (projected.item.type === "user_message" &&
+            projected.item.messageId === event.payload.messageId) ||
+          (projected.item.type === "notification" &&
+            projected.item.resumeMessageId === event.payload.messageId)
+            ? {
+                ...projected,
+                item: { ...projected.item, signature: event.payload.signature },
+              }
+            : projected,
+        ),
+      };
+    }
     case "turn-item.updated":
       return withLocalVisibleTurnItems({
         ...base,
@@ -1938,6 +1979,7 @@ const encodeRuntimeRequestPayload = Schema.encodeEffect(
 const encodeMessagePayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
 );
+const encodeMessageSignature = Schema.encodeEffect(Schema.fromJsonString(MessageSignatureSchema));
 const encodePlanPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
 );
@@ -4045,6 +4087,34 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               }
               break;
             }
+            case "message.signature-attached": {
+              const signatureJson = yield* encodeMessageSignature(event.payload.signature);
+              const approvalRequestId = approvalRequestIdFromMessageId(event.payload.messageId);
+              writes.push(
+                sql`
+                UPDATE orchestration_v2_projection_messages
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE message_id = ${event.payload.messageId}
+                  AND thread_id = ${event.threadId}
+              `,
+                sql`
+                UPDATE orchestration_v2_projection_turn_items
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE thread_id = ${event.threadId}
+                  AND ((type = 'user_message' AND json_extract(payload_json, '$.messageId') = ${event.payload.messageId})
+                    OR (type = 'notification' AND json_extract(payload_json, '$.resumeMessageId') = ${event.payload.messageId}))
+              `,
+              );
+              if (approvalRequestId !== undefined) {
+                writes.push(sql`
+                UPDATE orchestration_v2_projection_runtime_requests
+                SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
+                WHERE runtime_request_id = ${approvalRequestId}
+                  AND thread_id = ${event.threadId}
+              `);
+              }
+              break;
+            }
             case "plan.updated": {
               const payloadJson = encoded ?? (yield* encodePlanPayload(event.payload));
               writes.push(sql`
@@ -4355,7 +4425,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.guest-share-updated" &&
             event.type !== "provider-session.attached" &&
             event.type !== "provider-session.updated" &&
-            event.type !== "provider-session.detached"
+            event.type !== "provider-session.detached" &&
+            event.type !== "message.signature-attached"
           ) {
             const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
             if (batch !== undefined) batch.threadTouches.set(event.threadId, updatedAt);
@@ -6281,13 +6352,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ORDER BY provider_thread_id ASC, ordinal ASC
           `,
           (fields !== undefined && !fields.includes("runtimeRequests")) ||
-          (window === undefined && matchesNothing(filter?.runtimeRequestStatuses))
+          (window === undefined &&
+            matchesNothing(filter?.runtimeRequestIds, filter?.runtimeRequestStatuses))
             ? Effect.succeed([])
             : window === undefined
               ? sql<PayloadRow>`
             SELECT payload_json
             FROM orchestration_v2_projection_runtime_requests
             WHERE thread_id = ${threadId}
+              ${filter?.runtimeRequestIds === undefined ? sql`` : sql`AND runtime_request_id IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestIds)}))`}
               ${filter?.runtimeRequestStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestStatuses)}))`}
             ORDER BY created_at ASC, runtime_request_id ASC
           `
@@ -6312,6 +6385,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ${inRecentRuns("run_id")}
                   ${filter?.messageIds === undefined ? sql`` : sql`AND message_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageIds)}))`}
                   ${filter?.messageRoles === undefined ? sql`` : sql`AND role IN (SELECT value FROM json_each(${encodeIdList(filter.messageRoles)}))`}
+                  ${filter?.messageCreatedAtFrom === undefined ? sql`` : sql`AND created_at >= ${DateTime.formatIso(filter.messageCreatedAtFrom)}`}
                   ${filter?.monitorNotificationsOnly === true ? sql`AND json_extract(payload_json, '$.notification.source.kind') = 'monitor'` : sql``}
                   ${filter?.delegatedTaskMessagesOnly === true ? sql`AND ${sql.literal(DELEGATED_TASK_MESSAGE_CONDITION)}` : sql``}
                   ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}

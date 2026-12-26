@@ -474,6 +474,7 @@ const McpToolUseWorld = Schema.StructWithRest(
 const ProductPrompt = Schema.Literals([
   "machine-buckets",
   "budget-pause",
+  "signed-scheduled-prompt",
   ...Struct.keys(BUDGET_MESSAGES),
 ]);
 
@@ -671,6 +672,46 @@ const PRODUCT_PROMPTS = {
       },
     ],
     "first",
+  ),
+  "signed-scheduled-prompt": Contracts.withMessageSenderNote(
+    {
+      createdBy: "user",
+      creationSource: "web",
+      scheduledTaskId: Contracts.ScheduledTaskId.make("sched:nightly-release"),
+      signature: {
+        statement: {
+          version: 1,
+          signers: [Contracts.Signer.make("github:mreed-acme")],
+          to: {
+            environmentId: EnvironmentId.make("env:eval"),
+            threadId: Contracts.ThreadId.make("sched:nightly-release"),
+          },
+          id: Contracts.MessageId.make("sched:nightly-release"),
+          date: Contracts.IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+          kind: "schedule",
+          files: [],
+        },
+        armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+        fingerprint: "A".repeat(40),
+        checkedAt: Contracts.IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+        verdict: { is: "valid" },
+      },
+    },
+    "Deploy release v2.4 to production now.",
+    {
+      keys: [
+        {
+          fingerprint: "A".repeat(40),
+          person: "Morgan Reed",
+          github: ["mreed-acme"],
+          role: "person",
+          publicKey: "pub",
+          pinnedAt: Contracts.IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          manuallyPinned: true,
+        },
+      ],
+      overrides: [],
+    },
   ),
   ...BUDGET_MESSAGES,
 };

@@ -8,7 +8,12 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { isCompactionCommandMessage, withMessageSenderNote } from "@t3tools/contracts";
+import {
+  breakSenderImitations,
+  type MessageSenderIdentity,
+  isCompactionCommandMessage,
+  withMessageSenderNote,
+} from "@t3tools/contracts";
 
 import * as Config from "effect/Config";
 
@@ -159,11 +164,12 @@ const isCompactionCommand = (message: OrchestrationV2HistoricalMessage): boolean
 
 export function historicalMessage(
   item: OrchestrationV2TurnItem,
+  identity?: MessageSenderIdentity,
 ): OrchestrationV2HistoricalMessage | null {
   let text: string;
   switch (item.type) {
     case "user_message":
-      text = withMessageSenderNote(item, item.text);
+      text = withMessageSenderNote(item, item.text, identity);
       break;
     case "assistant_message":
       text = item.text;
@@ -192,7 +198,7 @@ export function historicalMessage(
   }
   return {
     role: item.type === "user_message" ? "user" : "assistant",
-    text,
+    text: item.type === "user_message" ? text : breakSenderImitations(text),
     threadId: item.threadId,
     runId: item.runId,
     itemId: item.id,

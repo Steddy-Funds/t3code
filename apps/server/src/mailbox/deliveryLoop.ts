@@ -5,15 +5,25 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+
+import { SignedOnlyRejectionError } from "../orchestration-v2/ThreadMessageIntake.ts";
 
 const HELD_CHECK = Duration.seconds(5);
 const LONGEST_PAUSE_MS = 5 * 60_000;
+const isSignedOnlyRejection = Schema.is(SignedOnlyRejectionError);
 
 export const growingPause = (failures: number) =>
   Duration.millis(Math.min(LONGEST_PAUSE_MS, 1_000 * 2 ** failures));
 
 export type Outcome = "all_arrived" | "held";
+
+interface Pause {
+  readonly failures: number;
+  readonly notBefore: number;
+  readonly signedOnlyWarned: boolean;
+}
 
 interface Deliveries<Id, E1, E2> {
   readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
@@ -34,27 +44,42 @@ export const keepDelivering = Effect.fn("mailbox.keepDelivering")(function* <Id,
   const scope = yield* Effect.scope;
   const looks = yield* Queue.sliding<void>(1);
   const busy = new Set<Id>();
-  const pauses = new Map<Id, { readonly failures: number; readonly notBefore: number }>();
+  const pauses = new Map<Id, Pause>();
 
   const carry = Effect.fn("mailbox.carry")(function* (id: Id) {
-    const failures = pauses.get(id)?.failures ?? 0;
-    const pauseFor = (pause: Duration.Duration, failed: number) =>
+    const { failures, signedOnlyWarned } = pauses.get(id) ?? {
+      failures: 0,
+      signedOnlyWarned: false,
+    };
+    const pauseFor = (pause: Duration.Duration, failed: number, warned: boolean) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
-        pauses.set(id, { failures: failed, notBefore: now + Duration.toMillis(pause) });
+        pauses.set(id, {
+          failures: failed,
+          notBefore: now + Duration.toMillis(pause),
+          signedOnlyWarned: warned,
+        });
       });
     yield* deliverAll(id).pipe(
       Effect.flatMap((outcome) =>
         outcome === "held"
-          ? pauseFor(HELD_CHECK, 0)
+          ? pauseFor(HELD_CHECK, 0, false)
           : Effect.sync(() => {
               pauses.delete(id);
             }),
       ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+        const failure = Cause.squash(cause);
+        if (isSignedOnlyRejection(failure)) {
+          const log = signedOnlyWarned ? Effect.logDebug : Effect.logWarning;
+          return log("mail reply refused while Signed only is on; waiting to retry", {
+            mailId: id,
+            reason: failure.signedOnly.reason,
+          }).pipe(Effect.andThen(pauseFor(growingPause(failures), failures + 1, true)));
+        }
         const log = failures === 0 ? Effect.logWarning : Effect.logDebug;
         return log(undelivered, { mailId: id }, cause).pipe(
-          Effect.andThen(pauseFor(growingPause(failures), failures + 1)),
+          Effect.andThen(pauseFor(growingPause(failures), failures + 1, signedOnlyWarned)),
         );
       }),
       Effect.ensuring(

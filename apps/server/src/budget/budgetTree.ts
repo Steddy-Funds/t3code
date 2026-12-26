@@ -27,6 +27,7 @@ export interface BudgetThread {
   readonly isDeleted: boolean;
   readonly isSettled: boolean;
   readonly hasTurn: boolean;
+  readonly awaitsWork: boolean;
   readonly isAtWork: boolean;
   readonly budget: ThreadBudget | null;
   readonly budgetsAbove: ReadonlyArray<ThreadBudgetAbove>;
@@ -69,6 +70,9 @@ export const areAtRest = (
 ) =>
   threads.every(({ isSettled, isArchived, isDeleted }) => isSettled || isArchived || isDeleted) &&
   ![...threads, ...under].some(({ isAtWork }) => isAtWork);
+
+export const isUnfinished = ({ isDeleted, isSettled, hasTurn, awaitsWork }: BudgetThread) =>
+  !isDeleted && !isSettled && (hasTurn || awaitsWork);
 
 export const isTopThread = (tree: BudgetTree, thread: BudgetThread) =>
   thread.remoteManager === null &&

@@ -7,6 +7,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
   MAIL_DOCUMENT_MAX_BYTES,
+  type MailDelivery,
   type MailFile,
   MailFileHash,
   MailFileName,
@@ -24,6 +25,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
@@ -429,6 +431,91 @@ describe("why the user's answer waits", () => {
           Stream.runHead,
         );
         assert.isTrue(Option.isSome(delivery));
+      }),
+    ),
+  );
+});
+
+describe("an answer that waits on another machine for a signature", () => {
+  type Machines = Effect.Success<typeof linkedMachines>;
+  type Running = Effect.Success<Machines["laptop"]["start"]>;
+  const goOn = { id: "go-on:125", label: "Let it go on, to $125" };
+
+  const sendsPlain = ({ outbox }: Running) =>
+    Effect.map(outbox.send({ caller: agent, draft: picksAColour }), ({ id }) => [id]);
+  const sendsTwo = (running: Running) =>
+    Effect.map(Effect.all([sendsPlain(running), sendsPlain(running)]), (ids) => ids.flat());
+  const sendsFromT3 = ({ fromT3 }: Running) => {
+    const draft = { ...picksAColour, questions: [], actions: [goOn] };
+    return Effect.map(
+      fromT3.send({ threadId: agent.threadId, key: "budget-1:stop:1", draft }),
+      ({ id }) => [id],
+    );
+  };
+
+  it.effect.each<
+    [string, typeof sendsPlain | typeof sendsTwo | typeof sendsFromT3, ReturnType<typeof words>]
+  >([
+    ["a plain mail", sendsPlain, blue],
+    ["each mail of a bundle", sendsTwo, blue],
+    ["a click in T3's own mail", sendsFromT3, words("", { action: goOn })],
+  ])("says so in the mailbox and goes in once, over a restart: %s", ([, sends, said]) =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const first = yield* laptop.start;
+        const ids = yield* sends(first);
+        for (const id of ids) yield* untilMailIs(desk.mailbox, "open", id);
+        if (ids.length > 1) {
+          yield* Context.get(desk.machine, SqlClient.SqlClient)`
+            UPDATE mailbox_mail SET summary_json =
+              json_set(summary_json, '$.bundle', json('{"id":"doors","title":"Doors"}'))
+          `;
+        }
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const [mail, ...more] = ids.map((id) => says(`answer ${id}`, said, 1, id).mails[0]);
+        yield* desk.mailbox.reply({ surface: "web", mails: [mail!, ...more] });
+        yield* TestClock.adjust("10 seconds");
+        const deliveryOf = (id: (typeof ids)[number], isIt: (delivery: MailDelivery) => boolean) =>
+          desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+            Stream.map(({ messages }) => messages.at(-1)),
+            Stream.filter((message) => message?.by === "user" && isIt(message.delivery)),
+            Stream.runHead,
+            Effect.map((found) => {
+              const message = Option.getOrThrow(found);
+              return message?.by === "user" ? message.delivery : null;
+            }),
+          );
+        for (const id of ids) {
+          assert.deepStrictEqual(yield* deliveryOf(id, (delivery) => "waits" in delivery), {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: {
+                environmentId: EnvironmentId.make("environment-laptop"),
+                threadId: agent.threadId,
+              },
+            },
+          });
+        }
+        yield* first.stop;
+        assert.deepStrictEqual(laptop.received, []);
+
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* laptop.start;
+        for (const id of ids) yield* deliveryOf(id, ({ reached }) => reached === "thread");
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual(
+          laptop.received.filter(({ type }) => type === "message.dispatch").length,
+          ids.length,
+        );
+        assert.deepStrictEqual(
+          yield* Context.get(desk.machine, SqlClient.SqlClient)`
+            SELECT message_id FROM mailbox_message_wait
+          `,
+          [],
+        );
       }),
     ),
   );

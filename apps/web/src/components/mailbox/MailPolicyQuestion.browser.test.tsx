@@ -1,6 +1,7 @@
 import { useAtomInitialValues } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
   EnvironmentRegistry,
   EnvironmentSupervisor,
   PrimaryConnectionTarget,
@@ -76,6 +77,7 @@ import { MailboxPage } from "./MailboxPage";
 import { clearHeldMails, getHeldMailIds } from "./mailSend";
 
 const ENV_ID = EnvironmentId.make("mailbox-policy-question-test-env");
+const STUDIO_ENV_ID = EnvironmentId.make("mailbox-policy-question-studio-env");
 const OTHER_ENV_ID = EnvironmentId.make("mailbox-policy-question-other-env");
 const BASE_TIME = "2026-12-25T20:00:00.000Z";
 const UNDO_TIME = "2026-12-25T20:00:10.000Z";
@@ -153,6 +155,44 @@ const PREPARED: PreparedConnection = {
 
 const CATALOG_ENTRY: ConnectionCatalogEntry = {
   target: TARGET,
+  profile: Option.none(),
+  enabled: true,
+};
+
+const STUDIO_SERVER_CONFIG: ServerConfig = {
+  ...SERVER_CONFIG,
+  environment: Schema.decodeSync(ExecutionEnvironmentDescriptor)({
+    ...DESCRIPTOR_INPUT,
+    environmentId: STUDIO_ENV_ID,
+    label: "Studio",
+  }),
+  settings: {
+    ...SERVER_CONFIG.settings,
+    mailbox: {
+      environmentId: ENV_ID,
+      screenerThreadId: null,
+      spendGuidelinesPath: null,
+    },
+  },
+};
+
+const STUDIO_TARGET = new BearerConnectionTarget({
+  environmentId: STUDIO_ENV_ID,
+  label: "Studio",
+  connectionId: "studio-conn",
+});
+
+const STUDIO_PREPARED: PreparedConnection = {
+  environmentId: STUDIO_ENV_ID,
+  label: "Studio",
+  httpBaseUrl: window.location.origin,
+  socketUrl: window.location.origin.replace(/^http/, "ws"),
+  httpAuthorization: null,
+  target: STUDIO_TARGET,
+};
+
+const STUDIO_CATALOG_ENTRY: ConnectionCatalogEntry = {
+  target: STUDIO_TARGET,
   profile: Option.none(),
   enabled: true,
 };
@@ -375,6 +415,38 @@ function createController() {
     closed: Effect.never,
   };
 
+  const subscribeStudioConfig = () =>
+    Stream.concat(
+      Stream.make({ version: 1 as const, type: "snapshot" as const, config: STUDIO_SERVER_CONFIG }),
+      Stream.never,
+    );
+
+  const studioClient = new Proxy(
+    { [WS_METHODS.subscribeServerConfig]: subscribeStudioConfig } as Record<
+      string,
+      (input: never) => unknown
+    >,
+    {
+      get: (target, method: string) =>
+        target[method] ??
+        (() => {
+          const rpc = WsRpcGroup.requests.get(method);
+          return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
+        }),
+    },
+  ) as unknown as WsRpcProtocolClient;
+
+  const studioSession: RpcSession = {
+    client: studioClient,
+    initialConfig: Effect.succeed(STUDIO_SERVER_CONFIG),
+    subscribeServerConfig: subscribeStudioConfig,
+    ready: Effect.void,
+    probe: Effect.void,
+    inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
+    closed: Effect.never,
+  };
+
   const registryLayer = Layer.effect(
     EnvironmentRegistry.EnvironmentRegistry,
     Effect.gen(function* () {
@@ -388,9 +460,16 @@ function createController() {
       });
       const sessionRef = yield* SubscriptionRef.make(Option.some(session));
       const preparedRef = yield* SubscriptionRef.make(Option.some(PREPARED));
+      const studioSessionRef = yield* SubscriptionRef.make(Option.some(studioSession));
+      const studioPreparedRef = yield* SubscriptionRef.make(Option.some(STUDIO_PREPARED));
       const entriesRef = yield* SubscriptionRef.make<
         ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
-      >(new Map([[ENV_ID, CATALOG_ENTRY]]));
+      >(
+        new Map([
+          [ENV_ID, CATALOG_ENTRY],
+          [STUDIO_ENV_ID, STUDIO_CATALOG_ENTRY],
+        ]),
+      );
       const networkRef = yield* SubscriptionRef.make<"online" | "offline">("online");
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
         target: TARGET,
@@ -401,13 +480,31 @@ function createController() {
         disconnect: Effect.void,
         retryNow: Effect.void,
       });
-      const provideStream = <A, E, R>(_id: unknown, stream: Stream.Stream<A, E, R>) =>
-        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+      const studioSupervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: STUDIO_TARGET,
+        state: stateRef,
+        session: studioSessionRef,
+        prepared: studioPreparedRef,
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+      });
+      const supervisorFor = (id: unknown) => (id === STUDIO_ENV_ID ? studioSupervisor : supervisor);
+      const provideStream = <A, E, R>(id: unknown, stream: Stream.Stream<A, E, R>) =>
+        Stream.provideService(
+          stream,
+          EnvironmentSupervisor.EnvironmentSupervisor,
+          supervisorFor(id),
+        );
       return EnvironmentRegistry.EnvironmentRegistry.of({
         entries: entriesRef,
         networkStatus: networkRef,
-        run: <A, E, R>(_id: unknown, effect: Effect.Effect<A, E, R>) =>
-          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        run: <A, E, R>(id: unknown, effect: Effect.Effect<A, E, R>) =>
+          Effect.provideService(
+            effect,
+            EnvironmentSupervisor.EnvironmentSupervisor,
+            supervisorFor(id),
+          ),
         runStream: provideStream,
         followStream: provideStream,
         stateChanges: () => SubscriptionRef.changes(stateRef),
@@ -556,11 +653,17 @@ function makeMailboxRouter(initialPath: string) {
     path: "/settings/connections",
     component: () => <div>Connections</div>,
   });
+  const identityRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/identity",
+    component: () => <div>Identity</div>,
+  });
   return createRouter({
     routeTree: rootRoute.addChildren([
       chatRoute.addChildren([mailboxIndexRoute, mailRoute]),
       threadRoute,
       connectionsRoute,
+      identityRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
@@ -1098,6 +1201,327 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     const plainPending = items.nth(3);
     await expect.element(plainPending.getByText("Plain pending reply")).toBeVisible();
     expect(plainPending.getByText(/Goes to Office when it's back/u).query()).toBeNull();
+  });
+
+  it("shows signed-only waits across plain, policy, T3, and closed mails, links when openable, and clears on delivery", async () => {
+    const plainMailId = MailId.make("00000000-0000-4000-8000-000000000680");
+    const closedMailId = MailId.make("00000000-0000-4000-8000-000000000681");
+    const t3MailId = MailId.make("00000000-0000-4000-8000-000000000682");
+    const agentQ = {
+      id: "deploy-go",
+      header: "Deploy",
+      question: "Ship to staging?",
+      options: [{ label: "Ship" }, { label: "Hold" }],
+    };
+    const policyQ = {
+      id: "rule-signed-only",
+      header: "Rule",
+      question: "Allow next time?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      askedBy: "policy_agent" as const,
+    };
+    const plainDetail = makeMail(plainMailId, {
+      status: { state: "open" },
+      questions: [agentQ, policyQ],
+      questionCount: 2,
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000683"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Waiting on signed-only settings.",
+          questions: [agentQ, policyQ],
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000684"),
+          seq: 2,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Known machine reply" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000685"),
+          seq: 3,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Unknown machine reply" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: OTHER_ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000686"),
+          seq: 4,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: { [policyQ.id]: { picked: ["Yes"] } },
+          },
+          delivery: { reached: "thread", at: BASE_TIME },
+          policyAnswer: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: STUDIO_ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000687"),
+          seq: 5,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: {
+              [agentQ.id]: { picked: ["Ship"] },
+              [policyQ.id]: { picked: ["No"] },
+            },
+          },
+          delivery: { reached: "thread", at: BASE_TIME },
+          policyAnswer: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: OTHER_ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+      ],
+    });
+    const closedDetail = makeMail(closedMailId, {
+      status: { state: "closed", outcome: "answered", closedAt: FUTURE_TIME },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000688"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Closed mail with waiting answer.",
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000689"),
+          seq: 2,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Approved release" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: STUDIO_ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+      ],
+    });
+    const t3Detail = makeMail(t3MailId, {
+      status: { state: "closed", outcome: "answered", closedAt: FUTURE_TIME },
+      origin: {
+        arrivedOver: { via: "this_machine", machine: "Office" },
+        claimed: {
+          environmentId: ENV_ID,
+          machine: "Office",
+          origin: "t3",
+        },
+      },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000690"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Scheduled run paused.",
+          actions: [
+            { id: "reply-thread", label: "Continue thread" },
+            { id: "pause-schedule", label: "Pause schedule" },
+            { id: "resume-limit", label: "Go on" },
+          ],
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000691"),
+          seq: 2,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            action: { id: "reply-thread", label: "Continue thread" },
+          },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: ENV_ID, threadId: MOVED_THREAD_ID },
+            },
+          },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000692"),
+          seq: 3,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            action: { id: "pause-schedule", label: "Pause schedule" },
+          },
+          delivery: { reached: "thread", at: BASE_TIME },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000693"),
+          seq: 4,
+          at: FUTURE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            action: { id: "resume-limit", label: "Go on" },
+          },
+          delivery: { reached: "not_yet" },
+        },
+      ],
+    });
+
+    using run = controller.start([plainDetail, closedDetail, t3Detail]);
+
+    {
+      await using view = await openMail(plainMailId);
+      const items = view.screen.getByRole("list", { name: "Conversation" }).getByRole("listitem");
+
+      const knownMachineWait = items.nth(0);
+      await expect
+        .element(knownMachineWait.getByText(/Waiting: Office takes only signed messages/u))
+        .toBeVisible();
+      await expect.element(knownMachineWait.getByRole("link", { name: "Thread" })).toBeVisible();
+      const signedOnlyLink = knownMachineWait.getByRole("link", { name: "Signed only" });
+      await expect.element(signedOnlyLink).toBeVisible();
+      expect(signedOnlyLink.element().getAttribute("href")).toBe(
+        "/settings/identity#identity-machines",
+      );
+
+      const unknownMachineWait = items.nth(1);
+      await expect
+        .element(
+          unknownMachineWait.getByText(/Waiting: another machine takes only signed messages/u),
+        )
+        .toBeVisible();
+      expect(unknownMachineWait.getByRole("link", { name: "Thread" }).query()).toBeNull();
+      expect(unknownMachineWait.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+
+      const policyKnownWait = items.nth(2);
+      await expect
+        .element(
+          policyKnownWait.getByText(
+            /Your answer to the policy agent waits: Studio takes only signed messages/u,
+          ),
+        )
+        .toBeVisible();
+      const policyThreadLink = policyKnownWait.getByRole("link", { name: "Thread" });
+      await expect.element(policyThreadLink).toBeVisible();
+      expect(policyThreadLink.element().getAttribute("href")).toContain(STUDIO_ENV_ID);
+      await expect
+        .element(policyKnownWait.getByRole("link", { name: "Signed only" }))
+        .toBeVisible();
+
+      const mixedPolicyUnknownWait = items.nth(3);
+      await expect
+        .element(
+          mixedPolicyUnknownWait.getByText(
+            /Your answer to the policy agent waits: another machine takes only signed messages/u,
+          ),
+        )
+        .toBeVisible();
+      expect(mixedPolicyUnknownWait.getByRole("link", { name: "Thread" }).query()).toBeNull();
+      expect(mixedPolicyUnknownWait.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+
+      await userEvent.click(signedOnlyLink);
+      await expect.element(view.screen.getByText("Identity")).toBeVisible();
+      expect(view.router.state.location.pathname).toBe("/settings/identity");
+      expect(view.router.state.location.hash).toBe("identity-machines");
+    }
+
+    {
+      await using view = await openMail(closedMailId);
+      const item = view.screen
+        .getByRole("list", { name: "Conversation" })
+        .getByRole("listitem")
+        .nth(0);
+      await expect
+        .element(item.getByText(/Waiting: Studio takes only signed messages/u))
+        .toBeVisible();
+      await expect.element(item.getByRole("link", { name: "Signed only" })).toBeVisible();
+
+      const [first, waiting] = closedDetail.messages;
+      if (waiting?.by !== "user") {
+        throw new Error("Expected closed mail reply message");
+      }
+      run.updateMail({
+        ...closedDetail,
+        revision: closedDetail.revision + 1,
+        messages: [
+          first,
+          {
+            ...waiting,
+            delivery: { reached: "thread", at: FUTURE_TIME },
+          },
+        ],
+      });
+
+      await expect.element(item.getByText(/takes only signed messages/u)).not.toBeInTheDocument();
+      expect(item.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+    }
+
+    {
+      await using view = await openMail(t3MailId);
+      const items = view.screen.getByRole("list", { name: "Conversation" }).getByRole("listitem");
+
+      const waitingClick = items.nth(0);
+      await expect
+        .element(waitingClick.getByText(/Waiting: Office takes only signed messages/u))
+        .toBeVisible();
+      await expect.element(waitingClick.getByRole("link", { name: "Thread" })).toBeVisible();
+      await expect.element(waitingClick.getByRole("link", { name: "Signed only" })).toBeVisible();
+
+      const t3OnlyDone = items.nth(1);
+      await expect.element(t3OnlyDone.getByText("Pause schedule")).toBeVisible();
+      expect(t3OnlyDone.getByText(/takes only signed messages/u).query()).toBeNull();
+      expect(t3OnlyDone.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+
+      const t3OnlyPending = items.nth(2);
+      await expect.element(t3OnlyPending.getByText("Go on")).toBeVisible();
+      expect(t3OnlyPending.getByText(/takes only signed messages/u).query()).toBeNull();
+      expect(t3OnlyPending.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+    }
   });
 
   it("keeps policy questions answerable off the user's turn while locking agent questions and chips", async () => {

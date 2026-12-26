@@ -1,9 +1,15 @@
+import * as Identity from "../identity/index.ts";
+import { at, clock, key } from "../identity/signing.testkit.ts";
+import { buildSignedBytes, canonicalAnswerSha256 } from "@t3tools/shared/signedText";
+import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type AuthMcpClientAccess,
+  CommandId,
+  ComposerContextId,
   EnvironmentId,
   EventId,
   managedPolicyDeniedMessage,
@@ -391,80 +397,82 @@ const wrapBoxProjects = (seen: Ref.Ref<Seen>) =>
     ),
   );
 
-const seedBoxState = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const projectStore = yield* ProjectStore.ProjectStoreV2;
-    yield* projectStore.apply({
-      sequence: 1,
-      eventId: EventId.make("seed:project:box"),
-      aggregateKind: "project",
-      aggregateId: boxProject,
-      occurredAt: "2026-10-18T00:00:00.000Z",
-      commandId: null,
-      causationEventId: null,
-      correlationId: null,
-      metadata: {},
-      type: "project.created",
-      payload: {
-        projectId: boxProject,
-        title: "t3code",
-        workspaceRoot: "/box/t3code",
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: "2026-10-18T00:00:00.000Z",
-        updatedAt: "2026-10-18T00:00:00.000Z",
-      },
-    });
-    const eventSink = yield* EventSink.EventSinkV2;
-    const boxShell = {
-      ...liveThreadShell(boxThread, { runtimeMode: "auto" }),
-      projectId: boxProject,
-    };
-    const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
-      {
-        id: EventId.make("seed:thread:box"),
-        type: "thread.created",
-        threadId: boxThread,
-        occurredAt: DateTime.makeUnsafe(0),
+const seedBoxState = (extraBoxEvents: ReadonlyArray<OrchestrationV2DomainEvent> = []) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const projectStore = yield* ProjectStore.ProjectStoreV2;
+      yield* projectStore.apply({
+        sequence: 1,
+        eventId: EventId.make("seed:project:box"),
+        aggregateKind: "project",
+        aggregateId: boxProject,
+        occurredAt: "2026-10-18T00:00:00.000Z",
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
         payload: {
-          ...idleThreadProjection(boxShell).thread,
-          budget: {
-            id: ThreadBudgetId.make("budget:box"),
-            startedAt: DateTime.makeUnsafe(0),
-            changedAt: DateTime.makeUnsafe(0),
-            offsetUsd: 0,
-            usd: null,
-            dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z"),
-            hard: false,
-            wentOnTo: {},
-            usedUsd: 0,
-            warnedPercent: { usd: 0, due: 0 },
-            linked: [],
+          projectId: boxProject,
+          title: "t3code",
+          workspaceRoot: "/box/t3code",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-10-18T00:00:00.000Z",
+          updatedAt: "2026-10-18T00:00:00.000Z",
+        },
+      });
+      const eventSink = yield* EventSink.EventSinkV2;
+      const boxShell = {
+        ...liveThreadShell(boxThread, { runtimeMode: "auto" }),
+        projectId: boxProject,
+      };
+      const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+        {
+          id: EventId.make("seed:thread:box"),
+          type: "thread.created",
+          threadId: boxThread,
+          occurredAt: DateTime.makeUnsafe(0),
+          payload: {
+            ...idleThreadProjection(boxShell).thread,
+            budget: {
+              id: ThreadBudgetId.make("budget:box"),
+              startedAt: DateTime.makeUnsafe(0),
+              changedAt: DateTime.makeUnsafe(0),
+              offsetUsd: 0,
+              usd: null,
+              dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z"),
+              hard: false,
+              wentOnTo: {},
+              usedUsd: 0,
+              warnedPercent: { usd: 0, due: 0 },
+              linked: [],
+            },
           },
         },
-      },
-      {
-        id: EventId.make("seed:run:box"),
-        type: "run.created",
-        threadId: boxThread,
-        runId: boxRun,
-        occurredAt: DateTime.makeUnsafe(0),
-        payload: makeRun(boxThread, "running"),
-      },
-      {
-        id: EventId.make("seed:thread:box-stopped"),
-        type: "thread.created",
-        threadId: boxStoppedThread,
-        occurredAt: DateTime.makeUnsafe(0),
-        payload: {
-          ...idleThreadProjection({ ...boxShell, id: boxStoppedThread }).thread,
-          pause: { ...stoppedByBudget, cutRunId: RunId.make("run:box-stopped") },
+        {
+          id: EventId.make("seed:run:box"),
+          type: "run.created",
+          threadId: boxThread,
+          runId: boxRun,
+          occurredAt: DateTime.makeUnsafe(0),
+          payload: makeRun(boxThread, "running"),
         },
-      },
-    ];
-    yield* eventSink.write({ events });
-  }),
-).pipe(Layer.provide(ProjectStore.layer));
+        {
+          id: EventId.make("seed:thread:box-stopped"),
+          type: "thread.created",
+          threadId: boxStoppedThread,
+          occurredAt: DateTime.makeUnsafe(0),
+          payload: {
+            ...idleThreadProjection({ ...boxShell, id: boxStoppedThread }).thread,
+            pause: { ...stoppedByBudget, cutRunId: RunId.make("run:box-stopped") },
+          },
+        },
+        ...extraBoxEvents,
+      ];
+      yield* eventSink.write({ events });
+    }),
+  ).pipe(Layer.provide(ProjectStore.layer));
 
 const layerNamedProjectsRoot = Layer.effect(
   ManagedProjectFolders.ManagedProjectFolders,
@@ -511,6 +519,7 @@ const serveBox = (
   descriptor = box,
   keys: Layer.Layer<never> = Layer.empty,
   budgets = ThreadBudgets.layerNone,
+  extraBoxEvents: ReadonlyArray<OrchestrationV2DomainEvent> = [],
 ) =>
   Effect.gen(function* () {
     const layerConfig = ServerConfig.layerTest(process.cwd(), {
@@ -533,7 +542,7 @@ const serveBox = (
       Layer.provide(FetchHttpClient.layer),
     );
     const layerBoxSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
-      Layer.provideMerge(seedBoxState),
+      Layer.provideMerge(seedBoxState(extraBoxEvents)),
       Layer.provide(layerBoxPeerLinks),
       Layer.provide(layerBoxEnv),
       Layer.provide(FetchHttpClient.layer),
@@ -637,11 +646,11 @@ const makeLaptopWith = Effect.fnUntraced(function* (keys: Layer.Layer<never>) {
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerNamedProjectsRoot),
     Layer.provide(UserClock.layerOf({ timeZone: "America/New_York", hour12: true })),
-    Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
+    Layer.provideMerge(McpToolkitSupport.layerMcpToolkitSupport),
     Layer.provide(seedLaptopThreads),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeedContext(linking)),
-    Layer.provide(layerLaptopCore),
+    Layer.provideMerge(layerLaptopCore),
     Layer.provide(keys),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-forwarding-laptop-" }).pipe(
@@ -692,7 +701,15 @@ const makeLaptopWith = Effect.fnUntraced(function* (keys: Layer.Layer<never>) {
       }),
       Effect.provideService(McpSchema.McpServerClient, mcpClient),
     );
-  return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient };
+  return {
+    links: Context.get(linking, PeerLinks.PeerLinks),
+    roster: Context.get(here, Identity.IdentityRoster.IdentityRoster),
+    quotes: Context.get(here, Identity.QuoteResolver.QuoteResolver),
+    eventSink: Context.get(here, EventSink.EventSinkV2),
+    threads: Context.get(here, ThreadManagement.ThreadManagementService),
+    call,
+    callAsClient,
+  };
 });
 
 const makeLaptop = makeLaptopWith(Layer.empty);
@@ -815,6 +832,13 @@ it.effect(
         }).pipe(
           Effect.provide(
             PeerForwarding.layer.pipe(
+              Layer.provide(
+                Identity.QuoteResolver.layer.pipe(
+                  Layer.provide(Identity.Overrides.layer),
+                  Layer.provide(Identity.layerBase),
+                  Layer.provide(FetchHttpClient.layer),
+                ),
+              ),
               Layer.provide(
                 layerOrchestrationCore("peer-forwarding-policy").pipe(
                   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -1317,4 +1341,304 @@ it.effect("refuses a load schedule for a peer without load schedules, in either 
       expect((yield* Ref.get(b.bearers)).length).toBeGreaterThan(0);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("forwarding a valid quote that carries a nested not_found quote still succeeds", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(
+        seen,
+        linkSession,
+        descriptorOf("environment-box", "Box", { signedMessages: true }),
+      );
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "auto");
+      yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+      const now = DateTime.makeUnsafe("2026-12-25T10:00:00.000Z");
+      const wrapperId = MessageId.make("msg:wrapper-with-nested-missing");
+      const missingId = MessageId.make("msg:missing-nested");
+      const callerThread = ThreadId.make("thread:laptop-full");
+      yield* a.eventSink.write({
+        commandId: CommandId.make("cmd:seed-wrapper"),
+        events: [
+          {
+            id: EventId.make("evt:seed-wrapper"),
+            type: "message.updated",
+            threadId: callerThread,
+            occurredAt: now,
+            payload: {
+              id: wrapperId,
+              threadId: callerThread,
+              createdBy: "user",
+              creationSource: "web",
+              runId: null,
+              nodeId: null,
+              role: "user",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+              text: "Wrapper context [Quote](t3-context://v1/quote/quote_nested_missing)",
+              context: {
+                version: 1,
+                records: [
+                  {
+                    version: 1,
+                    kind: "quote",
+                    contextId: ComposerContextId.make("quote_nested_missing"),
+                    label: "Quote",
+                    request: { threadId: callerThread, messageId: missingId },
+                    quote: {
+                      found: "not_found",
+                      claimed: {
+                        environmentId: laptop.environmentId,
+                        threadId: callerThread,
+                        messageId: missingId,
+                      },
+                      text: "Quote cannot be found for message msg:missing-nested.",
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      });
+      const sent = yield* a.call("thread:laptop-full", "t3_thread_send", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        message: "Please review this.",
+        quotes: [{ messageId: wrapperId }],
+        clientRequestId: "send-nested-missing",
+      });
+      expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
+      const delivered = (yield* Ref.get(seen)).sends[0];
+      expect(delivered?.text).toContain("Quote cannot be found for message msg:missing-nested.");
+      expect(
+        delivered?.context?.records.some(
+          (r) => r.kind === "quote" && "quote" in r && r.quote?.found === "original",
+        ),
+      ).toBe(true);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "direct remote quote by reference reads real peer /mcp with nested quotes and verified answers",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const signer = yield* key("ash");
+        yield* clock(13);
+        const seen = yield* Ref.make<Seen>(nothingSeen);
+        const linkSession = yield* Ref.make("");
+        const now = DateTime.makeUnsafe(at(13));
+        const qId = MessageId.make("msg:box-q");
+        const embeddedId = MessageId.make("msg:box-embedded");
+        const quotedId = MessageId.make("msg:box-quoted");
+        const embeddedText = "Approved staging window.";
+        const questionText = "Can we roll out tonight?";
+        const quotedText = "Yes, see [Quote](t3-context://v1/quote/quote_box_embedded)";
+        const quotedStatement = {
+          version: 1 as const,
+          kind: "message" as const,
+          signers: ["github:ash"],
+          to: { environmentId: box.environmentId, threadId: boxThread },
+          id: quotedId,
+          date: at(13),
+          files: [],
+          answers: [{ id: qId, sha256: canonicalAnswerSha256(questionText) }],
+        };
+        const quotedArmored = (yield* Effect.promise(() =>
+          signBytesWithOpenPgp(
+            buildSignedBytes(quotedStatement, quotedText),
+            signer.privateKey,
+            at(13),
+          ),
+        )).trim();
+        const extraBoxEvents: ReadonlyArray<OrchestrationV2DomainEvent> = [
+          {
+            id: EventId.make("evt:box-q-msg"),
+            type: "message.updated",
+            threadId: boxThread,
+            occurredAt: now,
+            payload: {
+              id: qId,
+              threadId: boxThread,
+              createdBy: "agent",
+              creationSource: "provider",
+              runId: boxRun,
+              nodeId: null,
+              role: "assistant",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+              text: questionText,
+            },
+          },
+          {
+            id: EventId.make("evt:box-q-item"),
+            type: "turn-item.updated",
+            threadId: boxThread,
+            runId: boxRun,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("item:box-q"),
+              threadId: boxThread,
+              runId: boxRun,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              type: "assistant_message",
+              messageId: qId,
+              text: questionText,
+              streaming: false,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("evt:box-quoted-msg"),
+            type: "message.updated",
+            threadId: boxThread,
+            occurredAt: DateTime.add(now, { seconds: 10 }),
+            payload: {
+              id: quotedId,
+              threadId: boxThread,
+              createdBy: "user",
+              creationSource: "web",
+              runId: boxRun,
+              nodeId: null,
+              role: "user",
+              attachments: [],
+              streaming: false,
+              createdAt: DateTime.add(now, { seconds: 10 }),
+              updatedAt: DateTime.add(now, { seconds: 10 }),
+              text: quotedText,
+              context: {
+                version: 1,
+                records: [
+                  {
+                    version: 1,
+                    kind: "quote",
+                    contextId: ComposerContextId.make("quote_box_embedded"),
+                    label: "Quote",
+                    request: {
+                      environmentId: box.environmentId,
+                      threadId: boxThread,
+                      messageId: embeddedId,
+                    },
+                    quote: {
+                      found: "original",
+                      source: {
+                        environmentId: box.environmentId,
+                        threadId: boxThread,
+                        messageId: embeddedId,
+                      },
+                      text: embeddedText,
+                      author: { createdBy: "user" },
+                      sentAt: DateTime.formatIso(now),
+                      laterFromSigner: { signed: 0, unsigned: 0 },
+                    },
+                  },
+                ],
+              },
+              signature: {
+                statement: quotedStatement,
+                armored: quotedArmored,
+                fingerprint: signer.fingerprint,
+                checkedAt: at(13),
+                verdict: { is: "valid" },
+              },
+            },
+          },
+          {
+            id: EventId.make("evt:box-quoted-item"),
+            type: "turn-item.updated",
+            threadId: boxThread,
+            runId: boxRun,
+            occurredAt: DateTime.add(now, { seconds: 10 }),
+            payload: {
+              id: TurnItemId.make("item:box-quoted"),
+              threadId: boxThread,
+              runId: boxRun,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              type: "user_message",
+              createdBy: "user",
+              creationSource: "web",
+              inputIntent: "turn_start",
+              attachments: [],
+              messageId: quotedId,
+              text: quotedText,
+              status: "completed",
+              title: null,
+              startedAt: DateTime.add(now, { seconds: 10 }),
+              completedAt: DateTime.add(now, { seconds: 10 }),
+              updatedAt: DateTime.add(now, { seconds: 10 }),
+            },
+          },
+        ];
+        const b = yield* serveBox(
+          seen,
+          linkSession,
+          box,
+          Layer.empty,
+          ThreadBudgets.layerNone,
+          extraBoxEvents,
+        );
+        const a = yield* makeLaptop;
+        yield* a.roster.pinFirst(signer);
+        yield* linkTo(a.links, b, "auto");
+        yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+
+        const quoteRecords = yield* a.quotes.fromRequests(
+          {
+            environmentId: laptop.environmentId,
+            threadId: ThreadId.make("thread:laptop-full"),
+            capabilities: new Set(["orchestration"]),
+          },
+          [
+            {
+              environmentId: box.environmentId,
+              threadId: boxThread,
+              messageId: quotedId,
+            },
+          ],
+        );
+        expect(quoteRecords).toHaveLength(2);
+        expect(quoteRecords[0]?.quote).toMatchObject({
+          found: "original",
+          source: {
+            environmentId: box.environmentId,
+            threadId: boxThread,
+            messageId: quotedId,
+          },
+          signer: { person: "ash" },
+          answers: [{ messageId: qId, text: questionText, covered: true, hashMatches: true }],
+        });
+        expect(quoteRecords[1]?.quote).toMatchObject({
+          found: "original",
+          source: {
+            environmentId: box.environmentId,
+            threadId: boxThread,
+            messageId: embeddedId,
+          },
+          text: embeddedText,
+        });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

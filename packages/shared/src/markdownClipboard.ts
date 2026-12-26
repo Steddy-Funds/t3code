@@ -348,7 +348,11 @@ export function setBareLinkMeasure(measure: (text: string) => number | undefined
 const LIST_MARKER = /(?:\d{1,9}[.)]|[•◦▪‣·*+-])(?=\s)/y;
 
 /** Restores link destinations only when the HTML and plain clipboard describe the same text. */
-export function restorePastedMarkdownLinks(plain: string, html: string): string {
+export function restorePastedMarkdownLinks(
+  plain: string,
+  html: string,
+  excludedRanges?: ReadonlyArray<{ readonly start: number; readonly end: number }>,
+): string {
   if (!plain || !/<a[\s>]/i.test(html)) return plain;
   // Template contents stay inert, including resources and custom elements.
   const template = document.createElement("template");
@@ -425,6 +429,7 @@ export function restorePastedMarkdownLinks(plain: string, html: string): string 
     }
     const href = destinations.get(node);
     if (href === undefined || start === undefined) continue;
+    if (excludedRanges?.some((range) => start < range.end && end > range.start)) continue;
     const label = plain.slice(start, end);
     if (autolinksBare(label, href, () => plain.slice(end))) continue;
     const prefix = plain.slice(resultEnd, start).replace(/(?<!\\)((?:\\\\)*)([!\\])$/, "$1\\$2");

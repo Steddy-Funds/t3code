@@ -586,7 +586,7 @@ export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
 export const MailWait = Schema.Struct({
-  reason: Schema.Literals(["link_access"]),
+  reason: Schema.Literals(["link_access", "signed_only"]),
   thread: ScopedThreadRef,
 });
 export type MailWait = typeof MailWait.Type;

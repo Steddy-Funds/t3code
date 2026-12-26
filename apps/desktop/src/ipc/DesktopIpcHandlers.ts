@@ -7,6 +7,19 @@ import {
   appleSpeechPrepare,
   appleSpeechTranscribe,
 } from "./methods/appleSpeech.ts";
+import {
+  identityCheckMessage,
+  identityCreateKey,
+  identityDeleteKey,
+  identityGetKeysState,
+  identityGetLocalRoster,
+  identityReplaceKey,
+  identitySetDefaultKey,
+  identitySetProjectKey,
+  identitySignMessage,
+  identitySignRosterEntry,
+  identitySyncLocalRoster,
+} from "./methods/identity.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
@@ -184,6 +197,17 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechAvailable);
   yield* ipc.handle(appleSpeechPrepare);
   yield* ipc.handle(appleSpeechTranscribe);
+  yield* ipc.handle(identityGetKeysState);
+  yield* ipc.handle(identityCreateKey);
+  yield* ipc.handle(identitySetDefaultKey);
+  yield* ipc.handle(identitySetProjectKey);
+  yield* ipc.handle(identityDeleteKey);
+  yield* ipc.handle(identityReplaceKey);
+  yield* ipc.handle(identitySignMessage);
+  yield* ipc.handle(identitySignRosterEntry);
+  yield* ipc.handle(identityCheckMessage);
+  yield* ipc.handle(identitySyncLocalRoster);
+  yield* ipc.handle(identityGetLocalRoster);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);

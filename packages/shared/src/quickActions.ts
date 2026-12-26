@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 
 import { latestExecutedRun } from "./orchestrationV2ThreadError.ts";
 
@@ -109,4 +110,32 @@ export function quickActionMessage(
       typedLength: hasTyped ? Math.min(typedContext?.typedLength ?? typed.length, typed.length) : 0,
     },
   };
+}
+
+export interface QuickActionClickMessageInput {
+  readonly offer: ThreadQuickActions;
+  readonly actionId: string;
+  readonly typed: string;
+  readonly context?: OrchestrationMessageContext | undefined;
+  readonly readAt?: string | undefined;
+  readonly timeZone?: string | undefined;
+  readonly clock?: ReaderClock | undefined;
+}
+
+export function quickActionMessageForClick(
+  click: QuickActionClickMessageInput,
+  fallbackNow?: number,
+): { readonly text: string; readonly context: OrchestrationMessageContext } | null {
+  const action = click.offer.actions.find((candidate) => candidate.id === click.actionId);
+  if (action === undefined) return null;
+  const seenAt = click.readAt === undefined ? Option.none() : DateTime.make(click.readAt);
+  const now = Option.match(seenAt, {
+    onNone: () => fallbackNow,
+    onSome: DateTime.toEpochMillis,
+  });
+  return quickActionMessage(action, click.typed, click.context, {
+    ...(now !== undefined && { now }),
+    ...(click.timeZone !== undefined && { timeZone: click.timeZone }),
+    ...(click.clock !== undefined && { clock: click.clock }),
+  });
 }

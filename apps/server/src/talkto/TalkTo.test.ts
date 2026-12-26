@@ -13,10 +13,14 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { signedBlock } from "@t3tools/shared/signedText";
+import { key, signed } from "../identity/signing.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
@@ -90,6 +94,45 @@ const makeWorld = Effect.gen(function* () {
       ),
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer));
+  let readersSleeping = 0;
+  let readerActivity = Deferred.makeUnsafe<void>();
+  const signalReaderActivity = () => {
+    Deferred.doneUnsafe(readerActivity, Exit.void);
+    readerActivity = Deferred.makeUnsafe<void>();
+  };
+  yield* Effect.acquireRelease(
+    Effect.sync(() => board.onRead(signalReaderActivity)),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  const layerObservedClock = Layer.effect(
+    Clock.Clock,
+    Effect.map(
+      Clock.Clock,
+      (clock) =>
+        new Proxy(clock, {
+          get(target, prop) {
+            if (prop === "sleep") {
+              return (duration: Duration.Duration) => {
+                if (Duration.toMillis(duration) !== 1_000) return target.sleep(duration);
+                return Effect.acquireUseRelease(
+                  Effect.sync(() => {
+                    readersSleeping += 1;
+                    signalReaderActivity();
+                  }),
+                  () => target.sleep(duration),
+                  () =>
+                    Effect.sync(() => {
+                      readersSleeping = Math.max(0, readersSleeping - 1);
+                    }),
+                );
+              };
+            }
+            const value = Reflect.get(target, prop, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        }),
+    ),
+  );
   /** One server's life on that database. */
   const server = (
     settings: {
@@ -99,6 +142,7 @@ const makeWorld = Effect.gen(function* () {
     options: { readonly recoverOnStartup?: boolean } = {},
   ) =>
     TalkTo.layer.pipe(
+      Layer.provideMerge(layerObservedClock),
       Layer.provideMerge(TalkToRegistrations.layer),
       Layer.provide(Layer.mergeAll(McpClientOAuth.layer, IdAllocator.layer)),
       Layer.provide(layerHttp),
@@ -116,7 +160,17 @@ const makeWorld = Effect.gen(function* () {
     );
   /** The database alone, as a server that just died left it. */
   const registrations = TalkToRegistrations.layer.pipe(Layer.provide(databaseLayer), Layer.fresh);
-  return { board, turns, steers, provider, cwd, server, registrations };
+  return {
+    board,
+    turns,
+    steers,
+    provider,
+    cwd,
+    server,
+    registrations,
+    readersSleeping: () => readersSleeping,
+    snapshotReaderActivity: () => readerActivity,
+  };
 });
 type World = Effect.Success<typeof makeWorld>;
 
@@ -150,8 +204,28 @@ const happens = (threadId: ThreadId, matches: (event: OrchestrationV2DomainEvent
       ),
     ),
   );
-/** A thread that got messages waits a second before it asks TalkTo again. */
-const nextRead = TestClock.adjust("1 second");
+const nextRead = (world: World, participantId: string) =>
+  Effect.gen(function* () {
+    const target = world.board.messages.length;
+    while (world.board.readCount(participantId) < target) {
+      const activity = world.snapshotReaderActivity();
+      if (world.readersSleeping() > 0) {
+        yield* TestClock.adjust("1 second");
+      } else if (world.board.readCount(participantId) < target) {
+        yield* Deferred.await(activity);
+      }
+    }
+  });
+const caughtUp = (world: World, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const registrations = yield* TalkToRegistrations.TalkToRegistrations;
+    while (true) {
+      const activity = world.snapshotReaderActivity();
+      const registration = yield* registrations.get(threadId);
+      if (registration !== null && !registration.catchingUp) return;
+      yield* Deferred.await(activity);
+    }
+  });
 const drain = EffectWorker.OrchestrationEffectWorkerV2.pipe(
   Effect.flatMap((worker) => worker.drain()),
 );
@@ -304,6 +378,37 @@ const inWorld = <A, E, R>(test: (world: World) => Effect.Effect<A, E, R>) =>
   makeWorld.pipe(Effect.flatMap(test), Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("TalkTo", () => {
+  it.effect("resolves a carried quote beyond the TalkTo excerpt against the original words", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const reader = yield* startThread(world, "reader");
+        const { participantId } = yield* register(reader, "reader");
+        yield* endTurn(world, reader);
+        const alice = world.board.join({ name: "alice" });
+        const proof = yield* signed(yield* key("ash"), {
+          id: MessageId.make("message:reader"),
+          to: { threadId: reader, environmentId },
+        });
+        const block = signedBlock.render({ ...proof, text: "Changed wording" }, "sig");
+        world.board.post({
+          from: alice.id,
+          to: participantId,
+          body: `Review this. ${"x".repeat(8100)}\n${block}`,
+        });
+        yield* gets(reader, "Review this.");
+        const delivered = (yield* projection(reader)).messages.at(-1)!;
+        assert.notInclude(delivered.text, "<sig>");
+        const record = delivered.context?.records[0];
+        assert.isDefined(record);
+        assert.deepInclude(record && "quote" in record ? record.quote : undefined, {
+          found: "original",
+          text: "Join TalkTo",
+          carriedText: "Changed wording",
+        });
+      }).pipe(Effect.provide(world.server({ talkToWaitMinutes: 0 }))),
+    ),
+  );
+
   it.effect("wakes the idle thread a message is for, and keeps the rest until its turn ends", () =>
     inWorld((world) =>
       Effect.gen(function* () {
@@ -344,14 +449,14 @@ describe("TalkTo", () => {
         board.post({ from: alice.id, to: participantId, body: "Second" });
         board.post({ from: bob.id, to: participantId, body: "Third" });
         board.post({ from: bob.id, to: participantId, body: "Right now", urgent: true });
-        yield* nextRead;
+        yield* nextRead(world, participantId);
         yield* gets(reader, "Right now");
         assert.lengthOf(world.steers, 1);
         assert.notInclude(world.steers[0]!.text, "Second");
 
         yield* endTurn(world, reader);
         board.post({ from: alice.id, to: participantId, body: "Fourth" });
-        yield* nextRead;
+        yield* nextRead(world, participantId);
         yield* gets(reader, "Second");
         assert.deepEqual(
           (yield* deliveries(reader)).map(({ source }) => [source.senders, source.count]),
@@ -444,7 +549,7 @@ describe("TalkTo", () => {
         for (const body of ["Right now", "And now", "And again"]) {
           board.post({ from: alice.id, to: participantId, body, urgent: true });
           // Only as far as TalkTo is asked again: a paced turn would never come.
-          yield* nextRead;
+          yield* nextRead(world, participantId);
           yield* gets(threadId, body);
           yield* endTurn(world, threadId);
         }
@@ -813,16 +918,17 @@ describe("TalkTo", () => {
         });
         board.post({ from: alice.id, to: participantId, body: "Anyone there?", urgent: true });
         yield* register(after, "worker", participantId);
+        yield* caughtUp(world, after);
         yield* send(after, "alice", "Back");
         board.post({ from: alice.id, to: participantId, body: "Right now", urgent: true });
-        yield* nextRead;
+        yield* nextRead(world, participantId);
         yield* gets(after, "Right now");
         // What was urgent before this thread took over waits for its turn to end.
         assert.lengthOf(world.steers, 1);
         assert.notInclude(world.steers[0]!.text, "Anyone there?");
         yield* endTurn(world, after);
         board.post({ from: alice.id, to: participantId, body: "And now?" });
-        yield* nextRead;
+        yield* nextRead(world, participantId);
         yield* gets(after, "Anyone there?");
         assert.include((yield* deliveries(after))[1]!.text, "may have been handled already");
         assert.isEmpty(yield* deliveries(before));

@@ -1,0 +1,74 @@
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentId,
+  IdentityOverridesSnapshot,
+  IdentityRosterSnapshot,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+
+import { identityEnvironment, serverEnvironment } from "./server.ts";
+
+const NO_OVERRIDES_FOR_UNSUPPORTED_HOST: IdentityOverridesSnapshot = {
+  overrides: [],
+};
+
+export const offersSignedMessagesAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .signedMessages === true,
+  ).pipe(Atom.withLabel(`nitro:signed-messages:offered:${environmentId}`)),
+);
+
+export const signedMessagesOnlyAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.settings.signedMessagesOnly === true,
+  ).pipe(Atom.withLabel(`nitro:signed-messages:signed-only:${environmentId}`)),
+);
+
+const nullRosterAtom = Atom.make<IdentityRosterSnapshot | null>(null).pipe(
+  Atom.withLabel("nitro:signed-messages:roster:null"),
+);
+
+const nullOverridesAtom = Atom.make<IdentityOverridesSnapshot | null>(null).pipe(
+  Atom.withLabel("nitro:signed-messages:overrides:null"),
+);
+
+const falseAtom = Atom.make(false).pipe(Atom.withLabel("nitro:signed-messages:false"));
+
+export const environmentRosterAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): IdentityRosterSnapshot | null => {
+    if (!get(offersSignedMessagesAtom(environmentId))) return null;
+    return get(identityEnvironment.rosterValue(environmentId));
+  }).pipe(Atom.withLabel(`nitro:signed-messages:roster:${environmentId}`)),
+);
+
+export const environmentOverridesAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): IdentityOverridesSnapshot | null => {
+    if (!get(offersSignedMessagesAtom(environmentId))) {
+      return NO_OVERRIDES_FOR_UNSUPPORTED_HOST;
+    }
+    return get(identityEnvironment.overridesValue(environmentId));
+  }).pipe(Atom.withLabel(`nitro:signed-messages:overrides:${environmentId}`)),
+);
+
+export function useOffersSignedMessages(environmentId: EnvironmentId | null | undefined): boolean {
+  return useAtomValue(environmentId ? offersSignedMessagesAtom(environmentId) : falseAtom);
+}
+
+export function useSignedMessagesOnly(environmentId: EnvironmentId | null | undefined): boolean {
+  return useAtomValue(environmentId ? signedMessagesOnlyAtom(environmentId) : falseAtom);
+}
+
+export function useEnvironmentRoster(
+  environmentId: EnvironmentId | null | undefined,
+): IdentityRosterSnapshot | null {
+  return useAtomValue(environmentId ? environmentRosterAtom(environmentId) : nullRosterAtom);
+}
+
+export function useEnvironmentOverrides(
+  environmentId: EnvironmentId | null | undefined,
+): IdentityOverridesSnapshot | null {
+  return useAtomValue(environmentId ? environmentOverridesAtom(environmentId) : nullOverridesAtom);
+}

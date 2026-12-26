@@ -1,4 +1,9 @@
-import { type EnvironmentId, OrchestratorMcpFailure, type ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  OrchestratorMcpFailure,
+  type QuoteRequest,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Clock from "effect/Clock";
@@ -10,6 +15,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
+import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as TalkToRegistrations from "../persistence/TalkToRegistrations.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -104,6 +111,8 @@ export class TalkTo extends Context.Service<
       input: {
         readonly to?: string | undefined;
         readonly message?: string | undefined;
+        readonly quotes?: ReadonlyArray<QuoteRequest> | undefined;
+        readonly scope?: McpInvocationContext.McpInvocationScope | undefined;
         readonly urgent: boolean;
         readonly newChannel: boolean;
         readonly confirms?: string | undefined;
@@ -185,6 +194,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   // One registration at a time a thread: two parallel calls must not make two participants.
   const registering = yield* KeyedLock.make<ThreadId>();
 
@@ -531,7 +541,18 @@ const make = Effect.gen(function* () {
       );
     }
     const { serverId, participantId } = registration;
-    const message = input.message?.trim() ?? "";
+    let message = input.message?.trim() ?? "";
+    if (input.quotes !== undefined && input.quotes.length > 0) {
+      const caller =
+        input.scope === undefined ? { threadId } : QuoteResolver.quoteCallerFromScope(input.scope);
+      const records = yield* quoteResolver.fromRequests(caller, input.quotes);
+      const blocks = records.flatMap((record) =>
+        record.quote === undefined ? [] : [QuoteResolver.formatQuoteAsPlainFallback(record.quote)],
+      );
+      if (blocks.length > 0) {
+        message = message.length > 0 ? `${message}\n\n${blocks.join("\n\n")}` : blocks.join("\n\n");
+      }
+    }
     if (message === "" && input.confirms === undefined) {
       return yield* invalid("message is empty.");
     }

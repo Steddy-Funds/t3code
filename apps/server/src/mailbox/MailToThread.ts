@@ -133,6 +133,10 @@ const make = Effect.gen(function* () {
     if (received === "hold") return null;
     if (mail.lostAt === null && answersUnknownMessage(said, message)) return null;
     const paths = yield* store.originalPaths(mail.id).pipe(store.read("toThread.originalPaths"));
+    const noteWait = (wait: MailWait) =>
+      Equal.equals(wait, next.wait)
+        ? Effect.void
+        : store.recordWait(message.id, wait).pipe(store.change("toThread.recordWait"));
 
     if ("moved" in received) {
       const { environmentId, threadId } = received.moved;
@@ -142,10 +146,6 @@ const make = Effect.gen(function* () {
         reception.machine,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
-      const noteWait = (wait: MailWait) =>
-        Equal.equals(wait, next.wait)
-          ? Effect.void
-          : store.recordWait(message.id, wait).pipe(store.change("toThread.recordWait"));
       if (!(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait))) {
         return yield* nobody("thread_deleted");
       }
@@ -174,6 +174,7 @@ const make = Effect.gen(function* () {
         message: messageFrom(mail, said, paths, message, attached),
         attachments: [...attached.values()],
         quickActionClick: yield* clickIn(mail, said, next),
+        noteWait,
       })
       .pipe(
         Effect.tapErrorTag("OrchestratorCommandPreviouslyRejectedError", () =>

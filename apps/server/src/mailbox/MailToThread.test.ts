@@ -5,6 +5,7 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
+  GuestMessageId,
   MailFileName,
   type ComposerAction,
   type MailDelivery,
@@ -12,11 +13,13 @@ import {
   type MailReply,
   type MailUserMessage,
   type MailWait,
+  type MessageSignature,
   MessageId,
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadHandoff,
   OrchestratorMcpFailure,
   ProjectId,
@@ -26,19 +29,26 @@ import {
   ProviderTurnId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
+  type SignatureVerdict,
   ThreadId,
   TurnItemId,
+  UNTYPED_MESSAGE_CONTEXT,
+  withMessageSenderNote,
 } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -61,12 +71,24 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { key as testSigningKey, signed } from "../identity/signing.testkit.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { isUserMessage } from "../threadRecords/userWords.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
-import { colour, messageIdOf, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
+import {
+  colour,
+  envelopeOf,
+  key,
+  mailId,
+  messageIdOf,
+  overLink,
+  says,
+  setTime,
+  untilMailIs,
+  words,
+} from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
 import { mailScreenedIn } from "./mailScreenerChat.ts";
 import { findMailIn } from "./mailSentFromHere.ts";
@@ -235,6 +257,14 @@ const linkRefuses = (threadId: ThreadId): MailWait => ({
   thread: { environmentId: elsewhere.environmentId, threadId },
 });
 
+const waitsForSignedOnly = (threadId: ThreadId): MailDelivery => ({
+  reached: "not_yet",
+  waits: {
+    reason: "signed_only",
+    thread: { environmentId: EnvironmentId.make("environment-laptop"), threadId },
+  },
+});
+
 const refusalWhereItMoved = {
   archived: "thread_not_sendable",
   gone: "thread_not_found",
@@ -277,6 +307,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       getMessagesById: orchestrator.getMessagesById,
       getThreadShell: (id) =>
         Effect.tap(orchestrator.getThreadShell(id), () => Queue.offer(looks, undefined)),
+      hasReceipt: (commandId) =>
+        receipts.getByCommandId(commandId).pipe(
+          Effect.orElseSucceed(() => Option.none()),
+          Effect.map(Option.isSome),
+        ),
       dispatch: (command) => {
         if (command.type !== "message.dispatch") return orchestrator.dispatch(command);
         if (mailScreenedIn(command.threadId) !== null) {
@@ -704,6 +739,57 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     };
   });
 
+  const marked = Effect.fnUntraced(function* (
+    { messageId }: { readonly messageId: MessageId },
+    marks: Partial<OrchestrationV2ConversationMessage>,
+  ) {
+    const message = (yield* orchestrator.getMessagesById(doors, [messageId])).get(messageId)!;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`event:test:${++ids}`),
+          type: "message.updated",
+          threadId: doors,
+          runId: message.runId!,
+          occurredAt: yield* DateTime.now,
+          payload: { ...message, ...marks },
+        },
+      ],
+    });
+  });
+
+  const signedBy = Effect.fnUntraced(function* (
+    role: "person" | "agent" | "nobody we know",
+    verdict: SignatureVerdict = { is: "valid" },
+  ) {
+    const person = yield* testSigningKey("jordan");
+    const signer = role === "person" ? person : yield* testSigningKey("helper");
+    yield* laptop.roster.pinFirst(person);
+    const now = DateTime.formatIso(yield* DateTime.now);
+    if (role === "agent") {
+      const { person: name, github, publicKey } = signer;
+      const added = {
+        kind: "key-add",
+        person: name,
+        github,
+        role,
+        publicKey,
+        createdAt: now,
+        signedBy: person.fingerprint,
+      } as const;
+      yield* laptop.roster.append(
+        yield* Effect.promise(() => signRosterEntry(added, person.privateKey, now)),
+      );
+    }
+    const signature: MessageSignature = {
+      ...(yield* signed(signer)),
+      fingerprint: signer.fingerprint,
+      checkedAt: now,
+      verdict,
+    };
+    return { signature };
+  });
+
   const cameWithDoors = Effect.fnUntraced(function* (text: string) {
     yield* createThread(doors, "Doors");
     const createdAt = DateTime.formatIso(yield* DateTime.now);
@@ -750,7 +836,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
 
   const start = Effect.gen(function* () {
     const services = yield* laptop.start;
-    const { outbox, mailbox, screening, store, until, fromT3 } = services;
+    const { outbox, arrivals, mailbox, screening, store, until, fromT3 } = services;
     goOn.findMail = findMailIn(store);
     const send = Effect.fnUntraced(function* (
       caller: MailCaller = agent,
@@ -796,11 +882,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (
         .takeNews(mailbox, [{ mailId: id, messages: [message], closing: null }], now)
         .pipe(store.change("test"));
     });
-    const sendToScreen = Effect.gen(function* () {
+    const needsScreening = { ...inADraft, kind: "decision" } as const;
+    const toScreen = Effect.fnUntraced(function* <E, R>(bring: Effect.Effect<Sent, E, R>) {
       yield* createThread(policyThreadId, "User policy");
       yield* laptop.settings.updateSettings({ mailbox: { screenerThreadId: policyThreadId } });
-      const draft = { ...inADraft, kind: "decision" } as const;
-      const { id } = yield* outbox.send({ caller: agent, draft });
+      const id = yield* bring;
       const by = yield* Queue.take(screeners);
       const giveBack = Effect.fnUntraced(function* (text = "Every door is blue.") {
         yield* Queue.clear(looks);
@@ -820,13 +906,27 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       });
       return { id, by, giveBack, letInWithQuestion };
     });
-    const deliveries = (id: Sent, are: (delivery: MailDelivery) => boolean, count = 1) =>
+    const sendToScreen = toScreen(
+      Effect.map(outbox.send({ caller: agent, draft: needsScreening }), ({ id }) => id),
+    );
+    const bringToScreen = toScreen(
+      arrivals
+        .deliver({ envelope: envelopeOf(mailId, needsScreening), key, arrivedOver: overLink })
+        .pipe(Effect.as(mailId)),
+    );
+    const deliveries = (
+      id: Sent,
+      are: (delivery: MailDelivery) => boolean,
+      count = 1,
+      of: "delivery" | "policyAnswer" = "delivery",
+    ) =>
       mailbox.changes.pipe(
         Stream.mapEffect(() => mailbox.get({ mailId: id })),
         Stream.map(({ messages }) =>
-          messages.flatMap((said) =>
-            said.by === "user" && are(said.delivery) ? [said.delivery] : [],
-          ),
+          messages.flatMap((said) => {
+            const delivery = said.by === "user" ? said[of] : undefined;
+            return delivery !== undefined && are(delivery) ? [delivery] : [];
+          }),
         ),
         Stream.filter((found) => found.length >= count),
         Stream.runHead,
@@ -835,6 +935,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     const answeredPolicyAgent = (id: Sent, count = 1) =>
       deliveries(id, ({ reached }) => reached !== "not_yet", count);
     const heldBack = (id: Sent) => deliveries(id, (delivery) => "waits" in delivery);
+    const policyAnswer = (id: Sent, are: (delivery: MailDelivery) => boolean) =>
+      deliveries(id, are, 1, "policyAnswer");
     const isTold = (id: Sent) =>
       until(
         Effect.all([store.mail(id), store.returnToTell(id)]).pipe(store.read("test")),
@@ -871,8 +973,10 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       reply,
       hears,
       sendToScreen,
+      bringToScreen,
       answeredPolicyAgent,
       heldBack,
+      policyAnswer,
       isTold,
       arrived,
       isHeld,
@@ -881,6 +985,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
 
   return {
     laptop,
+    looks,
     orchestrator,
     start,
     createThread,
@@ -901,6 +1006,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     openRequest,
     cameWithDoors,
     userSaysInDoors,
+    marked,
+    signedBy,
     inThread,
     inPolicyThread,
     toldReturned,
@@ -918,6 +1025,12 @@ const makeWorld = Effect.fn("makeWorld")(function* (
 });
 
 type World = Effect.Success<ReturnType<typeof makeWorld>>;
+type Marks = (
+  world: World,
+) => Effect.Effect<
+  Partial<OrchestrationV2ConversationMessage>,
+  Effect.Error<ReturnType<World["signedBy"]>>
+>;
 
 const inAWorld = <A, E, R>(
   body: (world: World) => Effect.Effect<A, E, R>,
@@ -1355,6 +1468,110 @@ describe("a mail the policy agent returned", () => {
     ),
   );
 
+  const context = { version: 1, records: [] } as const;
+  const sentBy = (world: World, marks: Marks) =>
+    Effect.gen(function* () {
+      const { screening, sendToScreen } = yield* world.start;
+      const { id, by } = yield* sendToScreen;
+      const saidIn = yield* world.userSaysInDoors();
+      yield* world.marked(saidIn, yield* marks(world));
+      const verdict = { action: "return", userWords: "Every door is blue.", saidIn } as const;
+      return yield* screening.decide({ by, mailId: id, verdict }).pipe(Effect.result);
+    });
+
+  it.effect.each<[string, Marks, string]>([
+    [
+      "an agent edited",
+      () => Effect.succeed({ context: { ...context, typedLength: 0, editedByAgent: true } }),
+      "didn't write that message",
+    ],
+    [
+      "an agent edited, and the user after it",
+      () => Effect.succeed({ context: { ...context, editedByAgent: true } }),
+      "didn't write that message",
+    ],
+    [
+      "came with a bad signature",
+      ({ signedBy }) => signedBy("person", { is: "bad", why: "mismatch" }),
+      "didn't write that message",
+    ],
+    ["an agent signed", ({ signedBy }) => signedBy("agent"), "didn't write that message"],
+    [
+      "a schedule sent",
+      () => Effect.succeed({ scheduledTaskId: ScheduledTaskId.make("scheduled-task:doors") }),
+      "didn't write that message",
+    ],
+    [
+      "a guest wrote",
+      () =>
+        Effect.succeed({
+          context: {
+            ...context,
+            guest: {
+              guestMessageId: GuestMessageId.make("guest-message-1"),
+              name: "Sam",
+              text: "Every door is blue.",
+            },
+          },
+        }),
+      "didn't write that message",
+    ],
+    [
+      "came for another thread",
+      () => Effect.succeed({ senderThreadId: threadId }),
+      "didn't write that message",
+    ],
+    [
+      "holds a plan of the agent's",
+      () => Effect.succeed({ text: "PLEASE IMPLEMENT THIS PLAN:\nEvery door is blue." }),
+      "didn't write that message",
+    ],
+    [
+      "the user only approved",
+      () => Effect.succeed({ context: UNTYPED_MESSAGE_CONTEXT }),
+      "own text",
+    ],
+    [
+      "holds the words before what the user typed",
+      () =>
+        Effect.succeed({
+          text: "Every door is blue.\n\nGo on.",
+          context: { ...context, typedLength: "Go on.".length },
+        }),
+      "own text",
+    ],
+  ])("isn't returned on a message that %s", ([, marks, problem]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const refused = yield* Effect.flip(Effect.fromResult(yield* sentBy(world, marks)));
+        assert.strictEqual(refused._tag, "MailNotToReturnError");
+        assert.include(refused.message, problem);
+      }),
+    ),
+  );
+
+  it.effect.each<[string, Marks]>([
+    ["the user signed", ({ signedBy }) => signedBy("person")],
+    [
+      "a key signed that nobody here knows",
+      ({ signedBy }) => signedBy("nobody we know", { is: "unknown_key" }),
+    ],
+    [
+      "the user typed after a label",
+      () =>
+        Effect.succeed({
+          text: "Go on.\n\nEvery door is blue.",
+          context: { ...context, typedLength: "Every door is blue.".length },
+        }),
+    ],
+  ])("is returned on a message that %s", ([, marks]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        assert.isTrue(Result.isSuccess(yield* sentBy(world, marks)));
+      }),
+    ),
+  );
+
   it.effect("isn't returned on a message that moved here with its thread", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -1692,6 +1909,319 @@ describe("each message once and in order", () => {
             modelSelection: input.modelSelection,
           }),
       },
+    ),
+  );
+
+  it.effect(
+    "reads mail replies as unsigned when a key is pinned, holds and logs refusals under Signed only, and delivers once off",
+    () =>
+      Effect.gen(function* () {
+        const logged: Array<{ readonly message: unknown; readonly logLevel: string }> = [];
+        const captureLogger = Logger.make((options) => {
+          const message = Array.isArray(options.message)
+            ? options.message.join(" ")
+            : options.message;
+          logged.push({
+            message,
+            logLevel: String(options.logLevel),
+          });
+        });
+        yield* inAWorld(
+          Effect.fnUntraced(function* (world) {
+            const signer = yield* testSigningKey("jordan");
+            yield* world.laptop.roster.pinFirst(signer);
+            const rosterSnapshot = yield* world.laptop.roster.current;
+
+            const { send, reply, arrived, store } = yield* world.start;
+
+            const idUnsigned = yield* send();
+            yield* reply(idUnsigned, "answer-unsigned", blue("Unsigned reply arrives."));
+            yield* arrived(idUnsigned);
+            const [firstMessage] = yield* world.inThread;
+            assert.isDefined(firstMessage);
+            const promptWithPinnedKey = withMessageSenderNote(
+              {
+                createdBy: firstMessage!.by,
+                creationSource: firstMessage!.source,
+              },
+              firstMessage!.text,
+              { keys: rosterSnapshot.keys, overrides: [] },
+            );
+            assert.include(
+              promptWithPinnedKey,
+              "[T3 Code: unsigned, from a signed-in client of this environment.]",
+            );
+
+            yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+            const idHeld = yield* send();
+            yield* reply(idHeld, "answer-held", blue("Hold until signed-only is off."));
+
+            for (const pause of [
+              "1 second",
+              "2 seconds",
+              "4 seconds",
+              "8 seconds",
+              "16 seconds",
+              "32 seconds",
+              "64 seconds",
+              "128 seconds",
+              "256 seconds",
+              "5 minutes",
+              "5 minutes",
+            ] as const) {
+              yield* TestClock.adjust(pause);
+            }
+
+            assert.strictEqual((yield* world.inThread).length, 1);
+            assert.strictEqual(world.sent.length, 1);
+            const heldSaid = yield* store.said(idHeld).pipe(store.read("test"));
+            const heldUser = heldSaid.filter((each) => each.by === "user");
+            assert.strictEqual(heldUser.length, 1);
+            assert.isNull(heldUser[0]!.arrival);
+            assert.isTrue(
+              logged.some(
+                (entry) =>
+                  typeof entry.message === "string" && entry.message.includes("Signed only"),
+              ),
+              `expected explicit Signed only refusal log, got: ${JSON.stringify(logged.map((e) => e.message))}`,
+            );
+
+            yield* world.laptop.settings.updateSettings({ signedMessagesOnly: false });
+            yield* TestClock.adjust("5 minutes");
+            const deliveries = yield* arrived(idHeld);
+            assert.strictEqual(deliveries[0]?.reached, "thread");
+            const messagesInThread = yield* world.inThread;
+            assert.strictEqual(messagesInThread.length, 2);
+            assert.include(messagesInThread[1]!.text, "Hold until signed-only is off.");
+          }),
+        ).pipe(Effect.provide(Logger.layer([captureLogger])));
+      }),
+  );
+});
+
+describe("an answer while the environment takes only signed messages", () => {
+  type Running = Effect.Success<World["start"]>;
+  const onlySigned = (world: World, signedMessagesOnly: boolean) =>
+    world.laptop.settings.updateSettings({ signedMessagesOnly });
+  const noWaitsLeft = Effect.fnUntraced(function* ({ laptop }: World) {
+    const left = yield* laptop.sql`
+      SELECT message_id FROM mailbox_outbox_wait
+      UNION ALL SELECT message_id FROM mailbox_message_wait
+      UNION ALL SELECT message_id FROM mailbox_policy_reply_wait
+    `;
+    assert.deepStrictEqual(left, []);
+  });
+  const isIn = ({ reached }: MailDelivery) => reached === "thread";
+  const waits = (delivery: MailDelivery) => "waits" in delivery;
+
+  const plain = Effect.fnUntraced(function* (_world: World, { send, mailbox }: Running) {
+    const id = yield* send();
+    return { ids: [id], answer: mailbox.reply(says("answer", blue("Not too dark."), 1, id)) };
+  });
+  const inABundle = Effect.fnUntraced(function* (world: World, { send, mailbox }: Running) {
+    const ids = [yield* send(), yield* send()] as const;
+    yield* world.laptop.sql`
+      UPDATE mailbox_mail
+      SET summary_json = json_set(summary_json, '$.bundle', json('{"id":"doors","title":"Doors"}'))
+    `;
+    const [first, second] = ids.map(
+      (id, row) => says(`answer ${row}`, blue(`Door ${row}.`), 1, id).mails[0],
+    );
+    return { ids, answer: mailbox.reply({ surface: "web", mails: [first!, second!] }) };
+  });
+  const clicked = Effect.fnUntraced(function* (_world: World, { sendFromT3, mailbox }: Running) {
+    const id = yield* sendFromT3;
+    return { ids: [id], answer: mailbox.reply(says("click", goesOn(), 1, id)) };
+  });
+
+  it.effect.each<[string, typeof plain | typeof inABundle | typeof clicked]>([
+    ["a plain mail", plain],
+    ["each mail of a bundle", inABundle],
+    ["a click in T3's own mail", clicked],
+  ])("says so and goes in once it may, over a restart: %s", ([, prepare]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const { ids, answer } = yield* prepare(world, first);
+        yield* onlySigned(world, true);
+        yield* answer;
+        yield* TestClock.adjust("10 seconds");
+        const waiting = waitsForSignedOnly(threadId);
+        for (const id of ids) {
+          assert.deepStrictEqual(yield* first.heldBack(id), [waiting]);
+        }
+        yield* first.stop;
+
+        yield* Queue.clear(world.looks);
+        const second = yield* world.start;
+        yield* Queue.take(world.looks);
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(world.looks);
+        assert.deepStrictEqual(world.sent, []);
+
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        for (const id of ids) {
+          assert.strictEqual((yield* second.answeredPolicyAgent(id))[0]?.reached, "thread");
+        }
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual(world.sent.length, ids.length);
+        assert.strictEqual((yield* world.inThread).length, ids.length);
+        assert.strictEqual(world.goOn.taken.length, prepare === clicked ? 1 : 0);
+        yield* noWaitsLeft(world);
+      }),
+    ),
+  );
+
+  it.effect.each<[string, "sendToScreen" | "bringToScreen"]>([
+    ["of this machine", "sendToScreen"],
+    ["from a linked machine", "bringToScreen"],
+  ])("holds the policy agent's answer in a mail %s, over a restart", ([, bring]) =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const { id, letInWithQuestion } = yield* first[bring];
+        const some = yield* letInWithQuestion;
+        yield* onlySigned(world, true);
+        const answers = { colour: { picked: ["Blue"] }, ...some };
+        yield* first.reply(id, "both", words("Not too dark.", { answers }));
+        const waiting = waitsForSignedOnly(policyThreadId);
+        assert.deepStrictEqual(yield* first.policyAnswer(id, waits), [waiting]);
+        yield* first.stop;
+
+        yield* onlySigned(world, false);
+        const second = yield* world.start;
+        yield* second.policyAnswer(id, isIn);
+        if (bring === "sendToScreen") yield* second.arrived(id);
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual((yield* world.inPolicyThread).length, 1);
+        assert.strictEqual((yield* world.inThread).length, bring === "sendToScreen" ? 1 : 0);
+        yield* noWaitsLeft(world);
+      }),
+    ),
+  );
+
+  it.effect("tells each half of an answer what it waits for", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendToScreen, reply, heldBack, policyAnswer, answeredPolicyAgent } =
+          yield* world.start;
+        const { id, letInWithQuestion } = yield* sendToScreen;
+        const some = yield* letInWithQuestion;
+        yield* world.moveAway;
+        world.next.movedIs = "out of reach";
+        yield* onlySigned(world, true);
+        yield* reply(id, "both", words("Not too dark.", { answers: some }));
+        assert.deepStrictEqual(yield* heldBack(id), [
+          { reached: "not_yet", waits: linkRefuses(there) },
+        ]);
+        assert.deepStrictEqual(yield* policyAnswer(id, waits), [
+          waitsForSignedOnly(policyThreadId),
+        ]);
+
+        world.next.movedIs = "open";
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        yield* policyAnswer(id, isIn);
+        assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "moved_thread");
+        yield* noWaitsLeft(world);
+      }),
+    ),
+  );
+
+  it.effect("names the refused link when both keep the policy agent's answer", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendToScreen, reply, heldBack } = yield* world.start;
+        const { id, letInWithQuestion } = yield* sendToScreen;
+        const some = yield* letInWithQuestion;
+        const now = ThreadId.make("thread-policy-now");
+        yield* world.createThread(now, "User policy");
+        yield* world.laptop.settings.updateSettings({ mailbox: { screenerThreadId: now } });
+        yield* world.moveAwayOf(policyThreadId);
+        world.next.movedIs = "out of reach";
+        yield* onlySigned(world, true);
+        yield* reply(id, "own", words("", { answers: some }));
+        const waiting: MailDelivery = { reached: "not_yet", waits: linkRefuses(there) };
+        assert.deepStrictEqual(yield* heldBack(id), [waiting]);
+        yield* TestClock.adjust("5 minutes");
+        assert.deepStrictEqual(yield* heldBack(id), [waiting]);
+        assert.deepStrictEqual(world.sent, []);
+      }),
+    ),
+  );
+
+  it.effect("goes nowhere when the user takes it back in time, and in when it's too late", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, mailbox, heldBack, answeredPolicyAgent } = yield* world.start;
+        yield* onlySigned(world, true);
+        const id = yield* send();
+        const undoOf = (name: string) =>
+          mailbox.undo({ mails: [{ mailId: id, messageId: messageIdOf(name) }] });
+        yield* mailbox.reply(says("back", blue("one"), 1, id));
+        yield* TestClock.adjust("9 seconds");
+        yield* undoOf("back");
+        yield* mailbox.reply(says("stays", blue("two"), 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* heldBack(id);
+        const tooLate = yield* Effect.flip(undoOf("stays"));
+        assert.strictEqual(tooLate._tag, "MailUndoTooLateError");
+
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        yield* answeredPolicyAgent(id);
+        const said = (yield* world.inThread).map(({ text }) => text.split("\n").at(-1));
+        assert.deepStrictEqual(said, ["two"]);
+      }),
+    ),
+  );
+
+  it.effect("goes in once though the agent tries to withdraw the answered mail", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, outbox, heldBack, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* onlySigned(world, true);
+        yield* reply(id, "answer", blue("Not too dark."));
+        yield* heldBack(id);
+        const refused = yield* Effect.flip(outbox.withdraw({ caller: agent, mailId: id }));
+        assert.strictEqual(refused._tag, "MailAlreadyClosedError");
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "thread");
+        assert.strictEqual((yield* world.inThread).length, 1);
+        assert.strictEqual(world.sent.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("leaves an archived thread archived until it goes in, with its file", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, mailbox, heldBack, arrived } = yield* world.start;
+        const { attachmentsDir, fileSystem } = world.laptop;
+        const id = yield* send();
+        const attachmentId = createPendingAttachmentId("txt");
+        yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+        yield* fileSystem.writeFileString(`${attachmentsDir}/${attachmentId}.txt`, "a note");
+        const name = MailFileName.make("notes.txt");
+        const file = yield* mailbox.addFile({ mailId: id, attachmentId, name });
+        yield* world.command("thread.archive");
+        yield* onlySigned(world, true);
+        yield* reply(id, "answer", words("See this.", { files: [file] }));
+        yield* heldBack(id);
+        assert.isNotNull((yield* world.orchestrator.getThreadShell(threadId))!.archivedAt);
+
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        yield* arrived(id);
+        assert.isNull((yield* world.orchestrator.getThreadShell(threadId))!.archivedAt);
+        const [message] = yield* world.inThread;
+        const [attachment] = message!.attachments;
+        const path = resolveAttachmentPath({ attachmentsDir, attachment: attachment! });
+        assert.strictEqual(yield* fileSystem.readFileString(path!), "a note");
+      }),
     ),
   );
 });

@@ -638,6 +638,7 @@ export const AntigravityDriver: ProviderDriver<
       options: {
         readonly profileMcpLogFile?: string | undefined;
         readonly gatewayKey?: Redacted.Redacted<string> | undefined;
+        readonly model?: string | undefined;
       } = {},
     ): Effect.fn.Return<
       {
@@ -660,7 +661,11 @@ export const AntigravityDriver: ProviderDriver<
           ? auth
           : { ...auth, gatewayKey: Redacted.value(options.gatewayKey) };
       if (gatewayAddress !== undefined) {
-        yield* checkAntigravityGateway(gatewayAddress, processAuth.gatewayKey ?? "").pipe(
+        yield* checkAntigravityGateway(
+          gatewayAddress,
+          processAuth.gatewayKey ?? "",
+          options.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : options.model,
+        ).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
           Effect.mapError(
             ({ detail }) => new ProviderSetupError({ instanceId, operation: "configure", detail }),
@@ -802,6 +807,7 @@ export const AntigravityDriver: ProviderDriver<
         processEnvironment: threadEnvironment,
         profileMcpLogFile,
         gatewayKey,
+        model,
         ...runtimeInput
       } = input;
       const { executable, spawn, profileMcpNames } = yield* prepareSpawn(
@@ -809,7 +815,7 @@ export const AntigravityDriver: ProviderDriver<
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
-        { profileMcpLogFile, gatewayKey },
+        { profileMcpLogFile, gatewayKey, model },
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
@@ -1312,11 +1318,12 @@ export const AntigravityDriver: ProviderDriver<
             defaultModel,
             gateway: auth.authMethod === "gateway",
             withProcess: authFlow.withProcess,
-            makeRuntime: (cwd, gatewayKey) =>
+            makeRuntime: (cwd, gatewayKey, model) =>
               makeRuntime({
                 cwd,
                 mcpServers: [],
                 gatewayKey,
+                model,
               }),
           }),
         ),

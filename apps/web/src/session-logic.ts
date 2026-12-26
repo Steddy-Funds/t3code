@@ -757,6 +757,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
               ...(item.scheduledTaskId !== undefined
                 ? { scheduledTaskId: item.scheduledTaskId }
                 : {}),
+              ...(item.signature !== undefined ? { signature: item.signature } : {}),
+              ...(item.clientSurface !== undefined ? { clientSurface: item.clientSurface } : {}),
             }
           : {}),
         createdAt,

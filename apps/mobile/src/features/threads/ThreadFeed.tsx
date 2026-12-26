@@ -91,10 +91,21 @@ import {
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
+  buildGpgBlock,
+  buildSignedMessageClipboard,
+  findOverriddenByMessage,
+  findOverrideForMessage,
+  splitUserMessageQuotes,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
   AuthFilesystemReadScope,
+  type ClientSurface,
+  type ComposerContextRecord,
   idleCompactionOf,
   isOrchestrationV2WorkActive,
+  type MessageSignature,
   type OrchestrationMessageContext,
+  type OrchestrationV2CreationSource,
   type ReviewCommentContextRecord,
   type ThreadId,
   type ChatAttachment,
@@ -109,7 +120,10 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import {
+  decodeComposerContextFragment,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import {
   hasThreadLinks,
   hostedThreadLink,
@@ -407,6 +421,10 @@ import {
 } from "../../state/threads";
 import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-opening";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { identityEnvironment } from "../../state/server";
+import { useEnvironmentOverrides, useEnvironmentRoster } from "../../state/signedMessages";
+import { MessageStandingMark } from "./MessageStandingMark";
+import { QuoteCard } from "./QuoteCard";
 import { useV2ItemSupport } from "../../state/v2-item-support";
 import {
   fileRoutePathSegments,
@@ -546,37 +564,117 @@ const USER_MESSAGE_COPY_MENU_ACTIONS = [
 
 function UserMessageCopyButton(props: {
   readonly text: string;
+  readonly rawText?: string | undefined;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly threadId?: ThreadId | undefined;
+  readonly messageId?: MessageId | undefined;
+  readonly records?: ReadonlyArray<ComposerContextRecord> | undefined;
+  readonly signature?: MessageSignature | undefined;
+  readonly isUserMessage?: boolean | undefined;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
   readonly tintColor: ColorValue;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const getSignedBlock = useAtomCommand(identityEnvironment.getSignedBlock, {
+    reportFailure: false,
+  });
+
+  const signedClipboard =
+    props.isUserMessage && props.signature && props.environmentId && props.messageId
+      ? buildSignedMessageClipboard({
+          text: props.rawText ?? props.text,
+          signature: props.signature,
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          messageId: props.messageId,
+          records: props.records,
+        })
+      : null;
+
+  const signedCopyHandler = signedClipboard
+    ? async () => {
+        const parsed = signedClipboard.fragment
+          ? decodeComposerContextFragment(signedClipboard.fragment)
+          : null;
+        if (parsed) {
+          await writeComposerContextClipboard(signedClipboard.plain, parsed);
+          return;
+        }
+        copyTextWithHaptic(signedClipboard.plain);
+      }
+    : props.onCopy;
+
   const button = (
     <CopyTextButton
       accessibilityLabel={gt`Copy message`}
-      text={props.text}
+      text={signedClipboard ? signedClipboard.plain : props.text}
       onBeforeCopy={props.onBeforeCopy}
-      onCopy={props.onCopy}
+      onCopy={signedCopyHandler}
       tintColor={props.tintColor}
       buttonSize={28}
       iconSize={13}
     />
   );
   const linkText = replaceComposerContextReferences(props.text, (reference) => reference.label);
-  if (
-    linkText.length > PROMPT_LINK_MAX_PROMPT_LENGTH ||
-    sanitizeLinkedPrompt(linkText).text.length === 0
-  ) {
+  const canCopyLink =
+    linkText.length <= PROMPT_LINK_MAX_PROMPT_LENGTH &&
+    sanitizeLinkedPrompt(linkText).text.length > 0;
+
+  const actions: Array<{ id: string; title: string; image: string }> = [];
+  if (signedClipboard) {
+    actions.push(
+      { id: "copy-text-only", title: m(msg("Copy text only")), image: "doc.on.doc" },
+      { id: "copy-for-gpg", title: m(msg("Copy for gpg")), image: "key" },
+    );
+  }
+  if (canCopyLink) {
+    for (const action of USER_MESSAGE_COPY_MENU_ACTIONS) {
+      actions.push({ ...action, title: m(action.title) });
+    }
+  }
+  if (actions.length === 0) {
     return button;
   }
   return (
     <Menu
-      actions={USER_MESSAGE_COPY_MENU_ACTIONS.map((action) => ({
-        ...action,
-        title: m(action.title),
-      }))}
+      actions={actions}
       onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "copy-text-only") {
+          props.onBeforeCopy();
+          copyTextWithHaptic(linkText);
+          return;
+        }
+        if (
+          nativeEvent.event === "copy-for-gpg" &&
+          props.signature &&
+          props.environmentId &&
+          props.threadId &&
+          props.messageId
+        ) {
+          props.onBeforeCopy();
+          const envId = props.environmentId;
+          const thId = props.threadId;
+          const msgId = props.messageId;
+          const sig = props.signature;
+          void (async () => {
+            let gpgBlock = buildGpgBlock({ text: props.rawText ?? props.text, signature: sig });
+            if (!gpgBlock) {
+              const result = await getSignedBlock({
+                environmentId: envId,
+                input: { threadId: thId, messageId: msgId, format: "gpg" },
+              });
+              if (result._tag === "Success") gpgBlock = result.value.block;
+            }
+            if (gpgBlock) {
+              copyTextWithHaptic(gpgBlock);
+            } else {
+              Dialog.alert(gt`Could not format signature for gpg.`);
+            }
+          })();
+          return;
+        }
         if (nativeEvent.event === "copy-prompt-link") {
           props.onBeforeCopy();
           void copyPromptLink(linkText);
@@ -586,6 +684,44 @@ function UserMessageCopyButton(props: {
     >
       {button}
     </Menu>
+  );
+}
+
+function UserMessageSignedMark(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly messageId: MessageId;
+  readonly createdBy: "user" | "agent";
+  readonly editedByAgent?: boolean | undefined;
+  readonly createdAt?: string | undefined;
+  readonly signature?: MessageSignature | undefined;
+  readonly clientSurface?: ClientSurface | undefined;
+  readonly creationSource?: OrchestrationV2CreationSource | undefined;
+  readonly answersPreview?: string | undefined;
+}) {
+  const roster = useEnvironmentRoster(props.environmentId);
+  const overrides = useEnvironmentOverrides(props.environmentId);
+  const ref = {
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    messageId: props.messageId,
+  };
+  const override = overrides ? findOverrideForMessage(overrides.overrides, ref) : null;
+  const replaces = overrides ? findOverriddenByMessage(overrides.overrides, ref) : null;
+  return (
+    <MessageStandingMark
+      environmentId={props.environmentId}
+      createdBy={props.createdBy}
+      editedByAgent={props.editedByAgent}
+      createdAt={props.createdAt}
+      signature={props.signature}
+      clientSurface={props.clientSurface}
+      creationSource={props.creationSource}
+      roster={roster}
+      override={override}
+      replaces={replaces}
+      answersPreview={props.answersPreview}
+    />
   );
 }
 
@@ -2319,6 +2455,7 @@ function renderFeedEntry(
     ThreadFeedProps,
     | "detailRef"
     | "environmentId"
+    | "feed"
     | "onOpenAgents"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
@@ -3072,6 +3209,8 @@ function renderFeedEntry(
                         <UserMessageContent
                           text={renderedText}
                           environmentId={props.environmentId}
+                          threadId={props.threadId}
+                          messageId={message.id}
                           context={message.context}
                           markdownStyles={styles}
                           reviewCommentColors={props.reviewCommentColors}
@@ -3144,23 +3283,68 @@ function renderFeedEntry(
                   <SymbolView name="pencil" size={14} tintColor={iconSubtleColor} />
                 </Pressable>
               ) : null}
-              {renderedText.trim().length > 0 ? (
-                <UserMessageCopyButton
-                  text={renderedText}
-                  onBeforeCopy={props.onCancelPendingWorkRowCopy}
-                  onCopy={
-                    message.context && presentation.attribution !== "guest"
-                      ? () =>
-                          writeComposerContextClipboard(message.text, {
-                            version: 1,
-                            source: { environmentId: props.environmentId, messageId: message.id },
-                            records: message.context!.records,
-                          })
-                      : undefined
-                  }
-                  tintColor={iconSubtleColor}
-                />
-              ) : null}
+              {(() => {
+                const sourceThreadId = message.projectedItem?.sourceThreadId ?? props.threadId;
+                const firstAnswerId = message.signature?.statement.answers?.[0]?.id;
+                const answeredEntry = firstAnswerId
+                  ? props.feed.find(
+                      (candidate) =>
+                        candidate.type === "message" && candidate.message.id === firstAnswerId,
+                    )
+                  : undefined;
+                const answersPreview =
+                  answeredEntry?.type === "message"
+                    ? answeredEntry.message.text.trim().split(/\r?\n/, 1)[0]?.trim()
+                    : undefined;
+                return (
+                  <>
+                    {renderedText.trim().length > 0 ||
+                    (foldRowId === null &&
+                      presentation.attribution === null &&
+                      message.signature !== undefined) ? (
+                      <UserMessageCopyButton
+                        text={renderedText}
+                        rawText={message.text}
+                        environmentId={props.environmentId}
+                        threadId={sourceThreadId}
+                        messageId={message.id}
+                        records={message.context?.records}
+                        signature={foldRowId === null ? message.signature : undefined}
+                        isUserMessage={foldRowId === null && presentation.attribution === null}
+                        onBeforeCopy={props.onCancelPendingWorkRowCopy}
+                        onCopy={
+                          message.context && presentation.attribution !== "guest"
+                            ? () =>
+                                writeComposerContextClipboard(message.text, {
+                                  version: 1,
+                                  source: {
+                                    environmentId: props.environmentId,
+                                    messageId: message.id,
+                                  },
+                                  records: message.context!.records,
+                                })
+                            : undefined
+                        }
+                        tintColor={iconSubtleColor}
+                      />
+                    ) : null}
+                    <UserMessageSignedMark
+                      environmentId={props.environmentId}
+                      threadId={sourceThreadId}
+                      messageId={message.id}
+                      createdBy={
+                        foldRowId !== null || message.createdBy === "agent" ? "agent" : "user"
+                      }
+                      editedByAgent={message.context?.editedByAgent === true}
+                      createdAt={message.createdAt}
+                      signature={message.signature}
+                      clientSurface={message.clientSurface}
+                      creationSource={message.creationSource}
+                      answersPreview={answersPreview}
+                    />
+                  </>
+                );
+              })()}
             </View>
           ) : null}
         </Animated.View>
@@ -3233,6 +3417,8 @@ function renderFeedEntry(
 type UserMessageContentProps = {
   readonly text: string;
   readonly environmentId: EnvironmentId;
+  readonly threadId?: ThreadId | undefined;
+  readonly messageId?: MessageId | undefined;
   readonly context?: OrchestrationMessageContext;
   readonly markdownStyles: MarkdownStyleSet;
   readonly reviewCommentColors: ReviewCommentColors;
@@ -3297,7 +3483,18 @@ function UserMessageContent(props: UserMessageContentProps) {
       ? reviewCommentChipLabel(label, record.rangeLabel, messages)
       : label;
   };
-  const body = splitUserMessageFileQuotes(liveText, props.context?.records);
+  const fileQuoteSplit = splitUserMessageFileQuotes(liveText, props.context?.records);
+  const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, props.context?.records);
+  const body = { text: signedQuoteSplit.text, quotes: fileQuoteSplit.quotes };
+  const overrides = useEnvironmentOverrides(props.environmentId);
+  const isOverridden =
+    props.threadId && props.messageId && overrides
+      ? findOverrideForMessage(overrides.overrides, {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          messageId: props.messageId,
+        }) !== null
+      : false;
   const text = replaceComposerContextReferences(body.text, (ref) => {
     const available = props.context?.records.some((record) => record.contextId === ref.contextId);
     const label = available
@@ -3338,64 +3535,66 @@ function UserMessageContent(props: UserMessageContentProps) {
   };
   return (
     <>
-      <UserMessageMarkdownContent
-        {...props}
-        text={text}
-        linkHandlers={{
-          ...props.linkHandlers,
-          onLinkPress,
-          fileContextMenu: (href) => {
-            const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.fileContextMenu(href);
-            const record = props.context?.records.find(
-              (item) => item.contextId === reference.contextId,
-            );
-            return {
-              title: record?.label ?? gt`Context unavailable`,
-              actions: [
-                { id: "open-context", title: gt`Open context` },
-                { id: "copy-context", title: gt`Copy context`, disabled: !record },
-              ],
-            };
-          },
-          onFileContextMenuAction: (href, actionId) => {
-            const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.onFileContextMenuAction(href, actionId);
-            if (actionId === "open-context") return onLinkPress(href);
-            const record = props.context?.records.find(
-              (item) => item.contextId === reference.contextId,
-            );
-            if (actionId === "copy-context" && record) {
-              props.onCancelPendingWorkRowCopy();
-              void writeComposerContextClipboard(
-                formatComposerContextReference({
-                  ...reference,
-                  label: record.label,
-                }),
-                {
-                  version: 1,
-                  source: { environmentId: props.environmentId },
-                  records: [record],
-                },
-              )
-                .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
-                .catch(() => {
-                  Dialog.alert(gt`Could not copy context`, gt`Try copying this context again.`);
-                });
-            }
-          },
-          linkCustomization: (href) =>
-            withChipIcon(
-              enrichedContextLinkCustomization(
-                href,
-                props.context?.records ?? [],
-                messages,
-                locale,
-              ) ?? props.linkHandlers.linkCustomization?.(href),
-              threadIcons.get(href),
-            ),
-        }}
-      />
+      <View className={isOverridden ? "opacity-70" : undefined}>
+        <UserMessageMarkdownContent
+          {...props}
+          text={text}
+          linkHandlers={{
+            ...props.linkHandlers,
+            onLinkPress,
+            fileContextMenu: (href) => {
+              const reference = parseComposerContextHref(href);
+              if (!reference) return props.linkHandlers.fileContextMenu(href);
+              const record = props.context?.records.find(
+                (item) => item.contextId === reference.contextId,
+              );
+              return {
+                title: record?.label ?? gt`Context unavailable`,
+                actions: [
+                  { id: "open-context", title: gt`Open context` },
+                  { id: "copy-context", title: gt`Copy context`, disabled: !record },
+                ],
+              };
+            },
+            onFileContextMenuAction: (href, actionId) => {
+              const reference = parseComposerContextHref(href);
+              if (!reference) return props.linkHandlers.onFileContextMenuAction(href, actionId);
+              if (actionId === "open-context") return onLinkPress(href);
+              const record = props.context?.records.find(
+                (item) => item.contextId === reference.contextId,
+              );
+              if (actionId === "copy-context" && record) {
+                props.onCancelPendingWorkRowCopy();
+                void writeComposerContextClipboard(
+                  formatComposerContextReference({
+                    ...reference,
+                    label: record.label,
+                  }),
+                  {
+                    version: 1,
+                    source: { environmentId: props.environmentId },
+                    records: [record],
+                  },
+                )
+                  .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
+                  .catch(() => {
+                    Dialog.alert(gt`Could not copy context`, gt`Try copying this context again.`);
+                  });
+              }
+            },
+            linkCustomization: (href) =>
+              withChipIcon(
+                enrichedContextLinkCustomization(
+                  href,
+                  props.context?.records ?? [],
+                  messages,
+                  locale,
+                ) ?? props.linkHandlers.linkCustomization?.(href),
+                threadIcons.get(href),
+              ),
+          }}
+        />
+      </View>
       {body.quotes.map(({ record, start }, index) => {
         const label = displayLabel(record.label, record.contextId);
         return (
@@ -3416,6 +3615,9 @@ function UserMessageContent(props: UserMessageContentProps) {
           </Pressable>
         );
       })}
+      {signedQuoteSplit.quotes.map(({ record, start }) => (
+        <QuoteCard key={`quote-${start}`} environmentId={props.environmentId} record={record} />
+      ))}
       {selected ? (
         <ComposerContextSheet
           label={selected.label}
@@ -5460,6 +5662,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             {renderFeedEntry(info, {
               m,
               detailRef: props.detailRef,
+              feed: props.feed,
               userMessageGrouping: info.item.userMessageGrouping,
               formatMessageTime,
               environmentId: props.environmentId,

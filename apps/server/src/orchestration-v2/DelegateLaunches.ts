@@ -22,6 +22,8 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import {
+  antigravityModelsShareQuota,
+  antigravityWindowLimitsModel,
   exhaustedUsageWindow,
   planUsageWindows,
   windowLimitsModel,
@@ -316,14 +318,34 @@ function updateLogin(account: Account, report: UsageReport) {
   if (isEndpoint(account.login.auth)) holdByModel(account);
 }
 
+const isGooglePlan = ({ driver, auth }: Pick<ServerProvider, "driver" | "auth">) =>
+  driver === "antigravity" && auth.type?.startsWith("oauth-") === true;
+
+function quotaShared({ models }: ServerProvider, model: string) {
+  const slugs = models.map(({ slug }) => slug);
+  return { id: model, modelIds: slugs.filter((slug) => antigravityModelsShareQuota(slug, model)) };
+}
+
+function lastUsedUp(windows: readonly ServerProviderUsageWindow[], now: number) {
+  const endOf = ({ resetsAt }: ServerProviderUsageWindow) => Date.parse(resetsAt ?? "");
+  return windows
+    .filter((window) => window.usedPercent >= 100 && !(endOf(window) <= now))
+    .toSorted((a, b) => (endOf(b) || 0) - (endOf(a) || 0))[0];
+}
+
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
-  return model === undefined
-    ? exhaustedUsageWindow(provider, now, null)
-    : provider.usageLimits?.windows.find((candidate) =>
-        typeof model === "string"
-          ? !windowLimitsModel(candidate, null) && windowLimitsModel(candidate, model)
-          : candidate.id === model.id,
-      );
+  if (model === undefined) return exhaustedUsageWindow(provider, now, null);
+  const windows = provider.usageLimits?.windows ?? [];
+  if (isGooglePlan(provider)) {
+    const refused = typeof model === "string" ? model : model.id;
+    const metering = windows.filter((window) => antigravityWindowLimitsModel(window, refused));
+    return lastUsedUp(metering, now) ?? metering[0];
+  }
+  return windows.find((candidate) =>
+    typeof model === "string"
+      ? !windowLimitsModel(candidate, null) && windowLimitsModel(candidate, model)
+      : candidate.id === model.id,
+  );
 }
 
 /** Claude sends the full window first and the refusal just after, so that report is the older one. */
@@ -390,7 +412,9 @@ function reconcileQuota(
       auth,
       reset,
       reported: true,
-      ...(model !== undefined && { model: typeof model === "string" ? model : window }),
+      ...(model !== undefined && {
+        model: typeof model === "object" && model.id === window.id ? window : model,
+      }),
     };
   }
   return next;
@@ -1558,9 +1582,19 @@ const make = Effect.gen(function* () {
       };
       return [[slug, limited] as const];
     });
+    if (provider && isGooglePlan(provider)) return limits;
     const first = limits[0]?.[1];
     return first && limits.length === models.length ? [[undefined, first]] : limits;
   };
+
+  const snapshotOf = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+    const registered = (yield* providers?.getProviders ?? Effect.succeed([])).find(
+      (provider) => provider.instanceId === instanceId,
+    );
+    if (registered && isGooglePlan(registered)) return registered;
+    const instance = yield* instances.getInstance(instanceId);
+    return instance && (yield* instance.snapshot.getSnapshot);
+  });
 
   const outagesOf = Effect.fn("DelegateLaunches.outagesOf")(function* (
     instanceId: ProviderInstanceId,
@@ -1568,7 +1602,6 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const waitMs = yield* holdWaitMs;
     const { key, provider } = yield* accountKey(instanceId);
-    const instance = yield* instances.getInstance(instanceId);
     const stuck = startFailures.get(instanceId);
     const byKey = namesByKey(instanceId);
     const namesOn = (gatewayKey: GatewayKeyName) =>
@@ -1582,11 +1615,7 @@ const make = Effect.gen(function* () {
           )
         : [],
     );
-    const limits = limitsOf(
-      provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined),
-      key,
-      now,
-    );
+    const limits = limitsOf(provider ?? (yield* snapshotOf(instanceId)), key, now);
     const isListed = (limited: string | undefined) =>
       outagesOnKey(outages, "own").some(
         ({ kind, model }) => isLimit(kind) && (model === undefined || model === limited),
@@ -1838,8 +1867,7 @@ const make = Effect.gen(function* () {
     if (!mayBePlansSignIn) return undefined;
     const { key, provider } = yield* accountKey(instanceId);
     const now = yield* Clock.currentTimeMillis;
-    const instance = yield* instances.getInstance(instanceId);
-    const known = provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined);
+    const known = provider ?? (yield* snapshotOf(instanceId));
     const [scope, limited] =
       limitsOf(known, key, now).find(([limitedModel]) => !limitedModel || limitedModel === model) ??
       [];
@@ -2367,6 +2395,15 @@ const make = Effect.gen(function* () {
         yield* startLook(account, key, ask);
       if (!timing) return yield* signal;
       const { at, until } = timing;
+      const googlePlan =
+        !account.models && source.provider && isGooglePlan(source.provider)
+          ? source.provider
+          : undefined;
+      if (googlePlan && restoring) {
+        if (!modelBlocked(account, model))
+          account.pressure = transition(account.pressure, now, { type: "probe" });
+        return yield* signal;
+      }
       if (!checkQuota && !modelCooldown) {
         limit(account, now, until);
         return yield* signal;
@@ -2398,19 +2435,25 @@ const make = Effect.gen(function* () {
         reset: restoring ? 0 : reset,
         ...(!restoring && isReported({ reset }, current ?? [], now) && { reported: true }),
       };
-      if (modelCooldown?.resetAt) {
-        const { model, resetAt, windowId } = modelCooldown;
-        const end = Date.parse(resetAt);
-        const id = windowId ?? model;
+      const sharedQuota =
+        googlePlan && model && !modelCooldown ? quotaShared(googlePlan, model) : undefined;
+      const held = modelCooldown?.resetAt
+        ? {
+            model: modelCooldown.windowId ? { id: modelCooldown.windowId } : modelCooldown.model,
+            reset: Date.parse(modelCooldown.resetAt),
+          }
+        : sharedQuota && { model: sharedQuota, reset };
+      if (held) {
+        const id = typeof held.model === "string" ? held.model : held.model.id;
         const previous = account.modelResets.get(id);
-        const held = { model: windowId ? { id } : model, reset: end };
         const reported =
           (previous?.reported && previous.reset > now) || isReported(held, current ?? [], now);
-        if (end > Math.max(now, previous?.reset ?? 0))
+        if (held.reset > Math.max(now, previous?.reset ?? 0))
           account.modelResets.set(id, { ...held, at, auth, ...(reported && { reported: true }) });
       }
       if (current) reconcileModels(account, current, now, at);
-      if (!checkQuota) return yield* signal;
+      if (sharedQuota && reset <= now) limit(account, now, until);
+      if (sharedQuota || !checkQuota) return yield* signal;
       const quota = current ? reconcileQuota(hold, current, now) : hold;
       if (quota) {
         const previous = account.quota;

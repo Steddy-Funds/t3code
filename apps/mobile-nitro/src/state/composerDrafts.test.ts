@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -38,6 +43,7 @@ vi.mock("./registry.ts", () => ({ appAtomRegistry: AtomRegistry.make() }));
 
 const {
   addComposerDraftRecord,
+  addComposerDraftRecords,
   clearComposerDraft,
   composerDraftContext,
   flushComposerDrafts,
@@ -127,4 +133,31 @@ it("drops a removed environment's unsent new chat, picks and files included", as
   expect(removeCacheFiles).toHaveBeenCalledWith(photo.thumbnailPath);
   expect(readComposerDraft("removed:unsent")).toEqual({ text: "", records: [] });
   expect(writeCacheFile.mock.lastCall?.[1]).not.toContain("removed:unsent");
+});
+
+it("rejects an over-cap batch of records atomically without leaving partial additions", () => {
+  const key = "atomic-cap-batch";
+  clearComposerDraft(key);
+  const seed = Array.from({ length: COMPOSER_CONTEXT_MAX_RECORDS - 1 }, (_, i) =>
+    threadContextRecord(
+      { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make(`thread-${i}`) },
+      `Thread ${i}`,
+    ),
+  );
+  expect(addComposerDraftRecords(key, seed)).toBe(true);
+  expect(
+    addComposerDraftRecords(key, [
+      threadContextRecord(
+        { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("overflow-1") },
+        "Overflow 1",
+      ),
+      threadContextRecord(
+        { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("overflow-2") },
+        "Overflow 2",
+      ),
+    ]),
+  ).toBe(false);
+  expect(readComposerDraft(key).records).toHaveLength(COMPOSER_CONTEXT_MAX_RECORDS - 1);
+  expect(readComposerDraft(key).records.some((r) => r.label === "Overflow 1")).toBe(false);
+  clearComposerDraft(key);
 });

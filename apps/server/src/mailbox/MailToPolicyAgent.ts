@@ -1,7 +1,6 @@
 import {
   CommandId,
   type MailArrival,
-  type MailboxStorageError,
   type MailId,
   type MailUserMessage,
   type MailWait,
@@ -26,7 +25,12 @@ import {
 import { MAIL_REPLY_ID, type MailReplyMessage, mailReplyMessage } from "./mailReplyMessage.ts";
 import * as MailStore from "./MailStore.ts";
 import { replyForPolicyAgent, replyForSender, talkWithPolicyAgent } from "./policyAnswer.ts";
-import { LINK_ACCESS_CODES, makeThreadReception, passedOn } from "./threadReception.ts";
+import {
+  LINK_ACCESS_CODES,
+  makeThreadReception,
+  type NoteWait,
+  passedOn,
+} from "./threadReception.ts";
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const POLICY_REPLY_ID = `${MAIL_REPLY_ID}policy-agent:`;
@@ -60,7 +64,7 @@ const make = Effect.gen(function* () {
     message: MailReplyMessage,
     { id, surface }: MailUserMessage,
     refusals: number,
-    noteWait: (wait: MailWait) => Effect.Effect<void, MailboxStorageError>,
+    noteWait: NoteWait,
   ) {
     const messageId = `${POLICY_REPLY_ID}${id}`;
     const commandId = CommandId.make(`server:${messageId}:${refusals}`);
@@ -68,13 +72,21 @@ const make = Effect.gen(function* () {
     const acceptedBefore = yield* reception.acceptedAt(commandId);
     if (acceptedBefore !== null) return inThread(acceptedBefore);
     const refusedByLink: Array<OrchestratorMcpFailure> = [];
+    const noteSignedOnly: NoteWait = (wait) =>
+      refusedByLink.length === 0 ? noteWait(wait) : Effect.void;
     for (const threadId of threadIds) {
       const received = yield* reception.receive(threadId);
       if (received === "hold") return null;
       if (received === "nobody") continue;
       if ("here" in received) {
         yield* reception
-          .sayAsUser(received.here, { commandId, messageId, surface, message })
+          .sayAsUser(received.here, {
+            commandId,
+            messageId,
+            surface,
+            message,
+            noteWait: noteSignedOnly,
+          })
           .pipe(
             Effect.tapErrorTag("OrchestratorCommandPreviouslyRejectedError", () =>
               store.policyAgentRefused(id).pipe(store.keep("toPolicyAgent.refused")),
@@ -137,10 +149,13 @@ const make = Effect.gen(function* () {
     ]);
     const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
     const noteWait = Effect.fn("MailToPolicyAgent.noteWait")(function* (wait: MailWait) {
-      if (!isOnlyForPolicyAgent || Equal.equals(wait, said.wait)) return;
+      const { policyAnswer } = said;
+      const noted = policyAnswer?.reached === "not_yet" ? policyAnswer.waits : undefined;
+      if (Equal.equals(wait, noted)) return;
       const now = yield* nowIso;
       yield* Effect.gen(function* () {
-        yield* store.recordWait(messageId, wait);
+        yield* store.policyAgentWaits(messageId, wait);
+        if (isOnlyForPolicyAgent) yield* store.recordWait(messageId, wait);
         yield* store.update(yield* store.load(mailId, now), {}, now);
       }).pipe(
         Effect.catchTags({ MailNotFoundError: () => Effect.void }),

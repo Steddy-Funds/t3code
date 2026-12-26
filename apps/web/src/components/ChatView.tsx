@@ -1,3 +1,4 @@
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { type MessageReply } from "../composer-logic";
 import {
   composerRequiresModifier,
@@ -50,6 +51,8 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import { useSigningComposerBannerItems } from "./chat/SigningComposerBanner";
+import { OverrideNotifyDialog } from "./chat/MessageOverrideDialogs";
 import { useThreadLoadPause } from "./chat/useThreadLoadPause";
 import {
   isThreadEnvironmentLocked,
@@ -1824,6 +1827,7 @@ export default function ChatView(props: ChatViewProps) {
     activePendingUserInput,
     activePendingIsResponding,
     respondingRequestIds,
+    signingFailures,
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,
@@ -2421,13 +2425,15 @@ export default function ChatView(props: ChatViewProps) {
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
   const sendAppMessage = async (text: string) => {
-    if (!isServerThread || activeThreadId === null) {
+    if (!isServerThread || activeThreadId === null || activeThreadProjectId === undefined) {
       throw new Error(gt`Messages from apps need a started thread.`);
     }
     const result = await startThreadTurn({
       environmentId,
       input: {
         threadId: activeThreadId,
+        projectId: activeThreadProjectId,
+        answers: captureSignedAnswers(serverProjection?.messages),
         message: {
           messageId: newMessageId(),
           role: "user",
@@ -3164,6 +3170,7 @@ export default function ChatView(props: ChatViewProps) {
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
     onOpenRelatedThreadStable,
+    onOpenMessageRefStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
@@ -3930,6 +3937,22 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const onComposerSendUnsignedStable = useStableCallback(() => {
+    void onSend(undefined, "auto", "foreground", undefined, undefined, undefined, {
+      sendUnsigned: true,
+    });
+  });
+  const signingBannerItems = useSigningComposerBannerItems({
+    environmentId,
+    projectId: activeProject?.id ?? null,
+    routeThreadKey,
+    onRetrySend: () => void onComposerSendStable(),
+    onSendUnsigned: onComposerSendUnsignedStable,
+  });
+  const allComposerBannerItems =
+    signingBannerItems.length === 0
+      ? composerBannerItems
+      : [...composerBannerItems, ...signingBannerItems];
   const sendDisabledReason = !canOperateThread
     ? gt`This connection cannot change threads.`
     : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
@@ -4573,6 +4596,7 @@ export default function ChatView(props: ChatViewProps) {
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
+                  signingFailures={signingFailures}
                   onRespondToApproval={onRespondToApprovalStable}
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
@@ -4658,6 +4682,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? {}
                     : { onOpenTurnDiff: onOpenTurnDiffStable, onForkFromRun: onForkFromRunStable })}
                   onOpenThread={onOpenRelatedThreadStable}
+                  onOpenMessageRef={onOpenMessageRefStable}
                   {...(canOperateThread && isServerThread
                     ? {
                         reviewNoteReplies: {
@@ -4883,9 +4908,9 @@ export default function ChatView(props: ChatViewProps) {
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
+                                  isDraftHeroState || allComposerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                    : allComposerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -4908,6 +4933,11 @@ export default function ChatView(props: ChatViewProps) {
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
+                                userInputSigningFailure={
+                                  activePendingUserInput
+                                    ? signingFailures[activePendingUserInput.requestId]
+                                    : undefined
+                                }
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
@@ -5072,11 +5102,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
+                      {isDraftHeroState && allComposerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
-                          <ComposerBannerStack items={composerBannerItems} detached />
+                          <ComposerBannerStack items={allComposerBannerItems} detached />
                         </div>
                       ) : null}
                     </div>
@@ -5092,6 +5122,7 @@ export default function ChatView(props: ChatViewProps) {
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
             ) : null}
+            <OverrideNotifyDialog />
             {activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
               <ThreadPreviewMiniPlayerHost
                 key={`${activeThreadKey}:${previewMiniPlayerSourceKey(shownPreviewMiniPlayer.source)}`}

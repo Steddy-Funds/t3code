@@ -18,6 +18,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     alert: vi.fn(),
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
+    empty: new Set<string>(),
     projectSelected: false,
   },
 }));
@@ -42,7 +43,7 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => AsyncResult.success({}),
+  useAtomValue: (id: string) => AsyncResult.success({ keys: mocks.empty.has(id) ? [] : [{}] }),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/preferences", () => ({
@@ -65,7 +66,10 @@ vi.mock("../../state/session", () => ({
         .filter((environmentId) => !mocks.readOnly.has(environmentId)),
     ),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { updateSettings: {} },
+  identityEnvironment: { roster: (id: string) => id },
+}));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
@@ -199,6 +203,7 @@ function environment(environmentId: string, label: string) {
       },
       environment: {
         capabilities: {
+          signedMessages: false,
           projectSettingsOverrides: true,
           threadAutoSettlement: true,
           threadBudgets: false,
@@ -218,6 +223,7 @@ beforeEach(() => {
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
+  mocks.empty = new Set();
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
@@ -245,6 +251,33 @@ describe("SettingsServerControlsRouteScreen", () => {
       input: {
         patch: { branchNamingMode: "custom", branchNameInstructions: "Use issue IDs." },
       },
+    });
+  });
+
+  it("writes Signed only to one capable machine without affecting the others", async () => {
+    const targets = [
+      environment("studio", "Studio"),
+      environment("build", "Build"),
+      environment("guest", "Guest"),
+    ];
+    for (const target of targets)
+      target.serverConfig.environment.capabilities.signedMessages = true;
+    mocks.targets = [...targets, environment("old", "Old")];
+    mocks.empty.add("build");
+    mocks.readOnly.add("guest");
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const row = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === label,
+      );
+    expect(row("Old")).toBeUndefined();
+    expect(row("Guest")?.disabled).toBe(true);
+    expect(row("Build")?.disabled).toBe(true);
+    expect(row("Build")?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => row("Studio")!.click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "studio",
+      input: { patch: { signedMessagesOnly: true } },
     });
   });
 

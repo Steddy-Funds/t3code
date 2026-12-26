@@ -1,4 +1,10 @@
-import { ThreadBudgetError, type ThreadBudgetId, type ThreadId } from "@t3tools/contracts";
+import {
+  budgetPauseCauseOf,
+  type BudgetStopReason,
+  ThreadBudgetError,
+  type ThreadBudgetId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,6 +21,7 @@ export interface BudgetStoppedThread {
 
 export interface BudgetPausedThread extends BudgetStoppedThread {
   readonly isHeldByLoad: boolean;
+  readonly reason: BudgetStopReason;
 }
 
 export class BudgetPauses extends Context.Service<
@@ -22,7 +29,12 @@ export class BudgetPauses extends Context.Service<
   {
     readonly stopped: Effect.Effect<ReadonlyArray<BudgetPausedThread>, ThreadBudgetError>;
     readonly stop: (
-      at: BudgetStoppedThread & { readonly isAtDueDate: boolean },
+      at: BudgetStoppedThread,
+      reason: BudgetStopReason,
+    ) => Effect.Effect<void, ThreadBudgetError>;
+    readonly restate: (
+      at: BudgetStoppedThread,
+      reason: BudgetStopReason,
     ) => Effect.Effect<void, ThreadBudgetError>;
     readonly goOn: (at: BudgetStoppedThread) => Effect.Effect<void, ThreadBudgetError>;
   }
@@ -37,16 +49,16 @@ export const make = Effect.gen(function* () {
   const pauses = yield* ThreadPauseService.ThreadPauseService;
   return BudgetPauses.of({
     stopped: store.stopped,
-    stop: Effect.fn("BudgetPauses.stop")(function* ({ threadId, budgetId, isAtDueDate }) {
+    stop: Effect.fn("BudgetPauses.stop")(function* ({ threadId, budgetId }, reason) {
       const at = DateTime.formatIso(yield* DateTime.now);
       yield* pauses
-        .add(threadId, {
-          type: "budget",
-          id: budgetId,
-          at,
-          ...(isAtDueDate && { stoppedAtDueDate: true }),
-        })
+        .add(threadId, budgetPauseCauseOf({ id: budgetId, at }, reason))
         .pipe(Effect.mapError(notDone("The thread could not be stopped.")));
+    }),
+    restate: Effect.fn("BudgetPauses.restate")(function* ({ threadId, budgetId }, reason) {
+      yield* pauses
+        .restate(threadId, budgetId, reason)
+        .pipe(Effect.mapError(notDone("Why the thread is stopped could not be updated.")));
     }),
     goOn: Effect.fn("BudgetPauses.goOn")(function* ({ threadId, budgetId }) {
       yield* figures.letGoOn(threadId);

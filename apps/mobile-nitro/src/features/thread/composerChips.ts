@@ -67,6 +67,7 @@ const PRESENTATIONS = {
   thread: { accent: "#009c96", symbol: "bubble.left.and.bubble.right", icon: "messages-square" },
   environment: { accent: "#3f9a4f", symbol: "server.rack", icon: "server" },
   response: { accent: "#7f8793", symbol: "", icon: null },
+  quote: { accent: "#7f8793", symbol: "quote.bubble", icon: null },
 } as const satisfies Record<string, Look>;
 
 const PULL_REQUEST_PRESENTATIONS = {
@@ -138,6 +139,11 @@ function sizeDetail(
   resolve: MessageResolver,
   locale: string,
 ): string {
+  if (record?.kind === "quote" && record.quote?.found === "not_found") {
+    return record.quote.reason === "timeout"
+      ? resolve(msg("Other machine timed out"))
+      : resolve(msg("Not found"));
+  }
   return record !== undefined && (record.kind === "file" || record.kind === "image")
     ? formatAttachmentSize(record.sizeBytes, resolve, locale)
     : "";

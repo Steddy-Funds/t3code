@@ -1,4 +1,9 @@
-import { CommandId, type OrchestrationV2ThreadPauseCause, type ThreadId } from "@t3tools/contracts";
+import {
+  type BudgetStopReason,
+  CommandId,
+  type OrchestrationV2ThreadPauseCause,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,11 @@ export class ThreadPauseService extends Context.Service<
     readonly add: (
       threadId: ThreadId,
       cause: OrchestrationV2ThreadPauseCause,
+    ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
+    readonly restate: (
+      threadId: ThreadId,
+      causeId: string,
+      reason: BudgetStopReason,
     ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
     readonly drop: (
       threadId: ThreadId,
@@ -29,6 +39,15 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(`server:pause-add:${yield* randomUuidV4}`),
         threadId,
         cause,
+      });
+    }),
+    restate: Effect.fn("ThreadPauseService.restate")(function* (threadId, causeId, reason) {
+      yield* orchestrator.dispatch({
+        type: "thread.pause.restate",
+        commandId: CommandId.make(`server:pause-restate:${yield* randomUuidV4}`),
+        threadId,
+        causeId,
+        ...reason,
       });
     }),
     drop: Effect.fn("ThreadPauseService.drop")(function* (threadId, causeId) {

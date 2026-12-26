@@ -32,6 +32,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { McpSchema, McpServer } from "effect/ai";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import {
   reviewNoteFromToolItem,
   reviewNoteSectionId,
@@ -41,6 +42,8 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Identity from "../identity/index.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -57,6 +60,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -165,6 +169,25 @@ const makeHarness = (settings: Parameters<typeof ServerSettings.layerTest>[0] = 
       Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest(settings))),
     );
     const project = { id: projectId, workspaceRoot: workspace } as Project;
+    const layerIdentity = Identity.layerWithQuotes.pipe(
+      Layer.provide(PeerMcpClient.layer),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironment,
+          ServerEnvironment.ServerEnvironment.of({
+            getEnvironmentId: Effect.succeed(scope.environmentId),
+            getDescriptor: Effect.succeed({
+              environmentId: scope.environmentId,
+              label: "Review notes",
+              platform: { os: "linux", arch: "x64" },
+              serverVersion: "0.0.0",
+              capabilities: { repositoryIdentity: false },
+            }),
+          }),
+        ),
+      ),
+    );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provide(ReviewNotes.layer),
@@ -184,6 +207,7 @@ const makeHarness = (settings: Parameters<typeof ServerSettings.layerTest>[0] = 
         ),
       ),
       Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      Layer.provide(layerIdentity),
       Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
       Layer.provide(NodeCrypto.layer),
       Layer.provideMerge(layerThreads),
@@ -202,9 +226,14 @@ const makeHarness = (settings: Parameters<typeof ServerSettings.layerTest>[0] = 
       ),
       Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
       Layer.provide(Layer.mock(ThreadLaunch.ThreadLaunchService)({})),
-      Layer.provide(layerUnbound),
-      Layer.provide(Layer.merge(ThreadBudgets.layerNone, UserClock.layerOf(null))),
-      Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+      Layer.provide(
+        Layer.mergeAll(
+          layerUnbound,
+          ThreadBudgets.layerNone,
+          UserClock.layerOf(null),
+          Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+        ),
+      ),
       Layer.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-review-notes-config-" }).pipe(
           Layer.provide(NodeServices.layer),

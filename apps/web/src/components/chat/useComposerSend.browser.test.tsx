@@ -30,6 +30,16 @@ import { draftSendState } from "./chatViewSend";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import type { ChatMessage } from "../../types";
 import { toastManager } from "../ui/toast";
+import {
+  composerSigningNoticeAtom,
+  openOverrideNotifyModal,
+  pendingOverrideNotifyAtom,
+  seededDesktopKeysStateAtom,
+  seededIdentityOverridesAtom,
+  seededOffersSignedMessagesAtom,
+  setComposerReplacingMessage,
+  setComposerSigningNotice,
+} from "../../state/signedMessages";
 import { useComposerSend } from "./useComposerSend";
 
 type SendInput = Parameters<typeof useComposerSend>[0];
@@ -143,6 +153,7 @@ function setup(scenario: Scenario = {}) {
       reviewComments: draft()?.reviewComments ?? [],
       threadContexts: [],
       environmentContexts: [],
+      quoteContexts: [],
       selectedPromptEffort: null,
       selectedModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       multipleModelSelections: null,
@@ -236,6 +247,7 @@ function setup(scenario: Scenario = {}) {
     acknowledgeActiveThreadWoke: () => {},
     sideChatDisabledReason: null,
     handleNewThreadInActiveProject: () => {},
+    refreshBeforeSend: () => null,
     persistThreadSettingsForNextTurn: async () => AsyncResult.success(undefined),
   } as unknown as SendInput;
   return {
@@ -725,5 +737,172 @@ describe("annotation sends", () => {
     expect(sentMessage()?.attachments).toHaveLength(1);
     expect(draft()?.prompt ?? "").toBe("");
     expect(draft()?.images ?? []).toEqual([]);
+  });
+});
+
+describe("Item 6: Replacing a message requires signing and waits for recorded override", () => {
+  const TARGET = {
+    environmentId: ENV,
+    threadId: THREAD.threadId,
+    messageId: "msg-to-replace" as never,
+  };
+
+  it("refuses sendUnsigned while replacing without attaching overrides or opening Notify", async () => {
+    const { input, hook } = setup();
+    openOverrideNotifyModal(null);
+    setComposerSigningNotice(ROUTE_KEY, null);
+    setComposerReplacingMessage(THREAD, { target: TARGET, preview: "Old words" });
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+
+    await hook.current?.onSend(undefined, "auto", "foreground", undefined, undefined, undefined, {
+      sendUnsigned: true,
+    });
+
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+    expect(appAtomRegistry.get(pendingOverrideNotifyAtom)).toBeNull();
+    const notice = appAtomRegistry.get(composerSigningNoticeAtom).get(ROUTE_KEY);
+    expect(notice?.kind).toBe("signing_failed");
+    if (notice?.kind === "signing_failed") {
+      expect(notice.canSendUnsigned).toBe(false);
+    }
+    setComposerReplacingMessage(THREAD, null);
+  });
+
+  it("does not open Notify when the override has not been recorded on the server", async () => {
+    const { input, hook } = setup();
+    const prevBridge = window.desktopBridge;
+    try {
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map([[ENV, true]]));
+      appAtomRegistry.set(seededIdentityOverridesAtom, new Map([[ENV, { overrides: [] }]]));
+      appAtomRegistry.set(seededDesktopKeysStateAtom, {
+        supported: true,
+        keys: [
+          {
+            fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+            keyId: "66778899AABBCCDD",
+            person: "Mara Vance",
+            github: "maravance",
+            createdAt: "2026-12-20T00:00:00.000Z",
+            isDefault: true,
+            projectIds: [],
+            publicKey: "fake",
+          },
+        ],
+        defaultFingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+        projectKeyOverrides: {},
+      });
+      window.desktopBridge = {
+        ...(prevBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
+        getLocalEnvironmentEnabled: () => false,
+        getLocalEnvironmentBootstraps: () => [],
+        identity: {} as never,
+      };
+      openOverrideNotifyModal(null);
+      setComposerReplacingMessage(THREAD, { target: TARGET, preview: "Old words" });
+      await using _screen = await render(<Harness input={input} hookRef={hook} />);
+
+      await hook.current?.onSend(undefined, "auto", "foreground");
+
+      expect(mocks.startTurn).toHaveBeenCalledOnce();
+      expect(appAtomRegistry.get(pendingOverrideNotifyAtom)).toBeNull();
+    } finally {
+      setComposerReplacingMessage(THREAD, null);
+      openOverrideNotifyModal(null);
+      appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+      appAtomRegistry.set(seededIdentityOverridesAtom, new Map());
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map());
+      if (prevBridge === undefined) delete window.desktopBridge;
+      else window.desktopBridge = prevBridge;
+    }
+  });
+
+  it("opens Notify once the server records the replacement override", async () => {
+    const { input, hook } = setup();
+    const prevBridge = window.desktopBridge;
+    try {
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map([[ENV, true]]));
+      appAtomRegistry.set(seededIdentityOverridesAtom, new Map([[ENV, { overrides: [] }]]));
+      appAtomRegistry.set(seededDesktopKeysStateAtom, {
+        supported: true,
+        keys: [
+          {
+            fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+            keyId: "66778899AABBCCDD",
+            person: "Mara Vance",
+            github: "maravance",
+            createdAt: "2026-12-20T00:00:00.000Z",
+            isDefault: true,
+            projectIds: [],
+            publicKey: "fake",
+          },
+        ],
+        defaultFingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+        projectKeyOverrides: {},
+      });
+      window.desktopBridge = {
+        ...(prevBridge ?? ({} as NonNullable<typeof window.desktopBridge>)),
+        getLocalEnvironmentEnabled: () => false,
+        getLocalEnvironmentBootstraps: () => [],
+        identity: {} as never,
+      };
+      mocks.startTurn.mockImplementationOnce(async (call) => {
+        const replacementMessageId = (call.input.message as { messageId?: string }).messageId;
+        appAtomRegistry.set(
+          seededIdentityOverridesAtom,
+          new Map([
+            [
+              ENV,
+              {
+                overrides: [
+                  {
+                    target: TARGET,
+                    how: "replaced",
+                    by: {
+                      environmentId: ENV,
+                      threadId: THREAD.threadId,
+                      messageId: replacementMessageId as never,
+                    },
+                    at: "2026-12-26T00:00:00.000Z",
+                    text: TYPED,
+                    statement: {
+                      version: 1,
+                      signers: ["github:maravance" as never],
+                      to: { environmentId: ENV, threadId: THREAD.threadId },
+                      id: replacementMessageId as never,
+                      date: "2026-12-26T00:00:00.000Z",
+                      kind: "message",
+                      files: [],
+                      overrides: TARGET,
+                    },
+                    armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+                  },
+                ],
+              },
+            ],
+          ]),
+        );
+        return AsyncResult.success(undefined);
+      });
+      openOverrideNotifyModal(null);
+      setComposerReplacingMessage(THREAD, { target: TARGET, preview: "Old words" });
+      await using _screen = await render(<Harness input={input} hookRef={hook} />);
+
+      await hook.current?.onSend(undefined, "auto", "foreground");
+
+      expect(mocks.startTurn).toHaveBeenCalledOnce();
+      expect(appAtomRegistry.get(pendingOverrideNotifyAtom)).toEqual({
+        environmentId: ENV,
+        target: TARGET,
+        kind: "replace",
+      });
+    } finally {
+      setComposerReplacingMessage(THREAD, null);
+      openOverrideNotifyModal(null);
+      appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+      appAtomRegistry.set(seededIdentityOverridesAtom, new Map());
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map());
+      if (prevBridge === undefined) delete window.desktopBridge;
+      else window.desktopBridge = prevBridge;
+    }
   });
 });

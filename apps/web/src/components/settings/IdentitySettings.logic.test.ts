@@ -4,6 +4,8 @@ import {
   ProjectId,
   ThreadId,
   type DesktopSigningKeyInfo,
+  type DesktopSignRosterEntryInput,
+  type RosterEntry,
   type IdentityRosterSnapshot,
   type ManagedPolicySummary,
   type SignedRosterEntry,
@@ -14,6 +16,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   aggregateRosterPeople,
   removeSigningKey,
+  addSigningKey,
+  trustsKey,
   signerForRoster,
   classifyMachinePinState,
   classifySignedOnlyLock,
@@ -410,20 +414,71 @@ describe("signing key removal", () => {
     pinnedAt: key.createdAt,
   } as const;
   const after = makeRoster({ keys: [{ ...pinned, removedAt: removal.createdAt }], log: [removal] });
-  const bridge = () => ({
-    getLocalRoster: async () => makeRoster(),
-    signRosterEntry: vi.fn(async () => ({ is: "signed", entry: removal }) as const),
-    syncLocalRoster: vi.fn(async () => after),
-    deleteKey: vi.fn(async () => ({
-      supported: true,
-      keys: [],
-      defaultFingerprint: null,
-      projectKeyOverrides: {},
-    })),
+  const pin = {
+    kind: "key-add",
+    pinned: true,
+    person: key.person,
+    github: [key.github],
+    role: "person",
+    publicKey: key.publicKey,
+    createdAt: key.createdAt,
+    armored: null,
+    signedBy: null,
+  } as const;
+  const remote = makeRoster({ keys: [pinned], log: [pin] });
+  const bridge = (initial = makeRoster()) => {
+    let local = initial;
+    return {
+      getLocalRoster: async () => local,
+      signRosterEntry: vi.fn(
+        async ({ signingFingerprint, ...input }: DesktopSignRosterEntryInput) =>
+          ({
+            is: "signed",
+            entry: makeSignedEntry({
+              ...input,
+              createdAt: input.createdAt ?? removal.createdAt,
+              signedBy: signingFingerprint ?? FP_MAYA,
+            }),
+          }) as const,
+      ),
+      syncLocalRoster: vi.fn(async (entries: readonly RosterEntry[]) => {
+        for (const entry of entries) {
+          if (!entry.pinned && !trustsKey(local, entry.signedBy)) continue;
+          const target = [key, second].find((candidate) => candidate.publicKey === entry.publicKey);
+          if (!target || (entry.kind === "key-remove" && !trustsKey(local, target.fingerprint)))
+            continue;
+          const keys = local.keys.filter((item) => item.fingerprint !== target.fingerprint);
+          const next = {
+            ...pinned,
+            fingerprint: target.fingerprint,
+            publicKey: target.publicKey,
+            manuallyPinned: entry.pinned === true,
+            ...(entry.kind === "key-remove" ? { removedAt: entry.createdAt } : {}),
+          };
+          local = makeRoster({ keys: [...keys, next], log: [...local.log, entry] });
+        }
+        return local;
+      }),
+      deleteKey: vi.fn(async () => ({
+        supported: true,
+        keys: [],
+        defaultFingerprint: null,
+        projectKeyOverrides: {},
+      })),
+    };
+  };
+
+  it("deletes a never-pinned key without signing even if a machine is offline", async () => {
+    const mac = bridge();
+    const deliver = vi.fn();
+    await removeSigningKey(mac, key, [makeRoster(), null], deliver, "not saved");
+    expect(mac.signRosterEntry).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(mac.deleteKey).toHaveBeenCalledExactlyOnceWith(key.fingerprint);
   });
 
-  it("retains the key on refused signing or local replay, including an unknown remote roster", async () => {
-    const mac = bridge();
+  it("retains a trusted key on refused signing or local replay", async () => {
+    const mac = bridge(remote);
     const send = vi.fn();
     await expect(
       removeSigningKey(
@@ -436,7 +491,7 @@ describe("signing key removal", () => {
     ).rejects.toThrow("Touch ID cancelled");
     await expect(
       removeSigningKey(
-        { ...mac, syncLocalRoster: async () => makeRoster() },
+        { ...mac, syncLocalRoster: async () => mac.getLocalRoster() },
         key,
         [null],
         send,
@@ -447,13 +502,14 @@ describe("signing key removal", () => {
     expect(mac.deleteKey).not.toHaveBeenCalled();
   });
 
-  it("self-signs and saves before sending, then deletes even if a machine is offline", async () => {
+  it("imports a machine-only pin before self-removal, persists it before delivery and deletes last", async () => {
     const mac = bridge();
-    const deliver = vi.fn(async () => {
-      expect(mac.syncLocalRoster).toHaveBeenCalledWith([removal]);
+    const deliver = vi.fn(async (entry: SignedRosterEntry) => {
+      expect((await mac.getLocalRoster()).log).toEqual([pin, entry]);
       expect(mac.deleteKey).not.toHaveBeenCalled();
     });
-    await removeSigningKey(mac, key, [null, makeRoster({ keys: [pinned] })], deliver, "not saved");
+    await removeSigningKey(mac, key, [null, remote], deliver, "not saved");
+    expect(mac.syncLocalRoster).toHaveBeenNthCalledWith(1, remote.log);
     expect(mac.signRosterEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "key-remove",
@@ -461,8 +517,32 @@ describe("signing key removal", () => {
         signingFingerprint: key.fingerprint,
       }),
     );
-    expect(deliver).toHaveBeenCalledWith(removal);
+    expect(deliver).toHaveBeenCalledOnce();
     expect(mac.deleteKey).toHaveBeenCalledExactlyOnceWith(key.fingerprint);
+  });
+
+  it("does not delete or sign when Touch ID refuses the machine-only pin", async () => {
+    const mac = bridge();
+    mac.syncLocalRoster.mockRejectedValueOnce(new Error("Touch ID cancelled"));
+    await expect(removeSigningKey(mac, key, [remote], vi.fn(), "not saved")).rejects.toThrow(
+      "Touch ID cancelled",
+    );
+    expect(mac.signRosterEntry).not.toHaveBeenCalled();
+    expect(mac.deleteKey).not.toHaveBeenCalled();
+  });
+
+  it("saves the second key’s signed addition locally before sending, and never sends a rejected add", async () => {
+    const mac = bridge(remote);
+    const send = vi.fn(async (entry: SignedRosterEntry) => {
+      expect((await mac.getLocalRoster()).log).toEqual([pin, entry]);
+      expect(trustsKey(await mac.getLocalRoster(), second.fingerprint)).toBe(true);
+    });
+    await addSigningKey(mac, second, key.fingerprint, send, "not saved");
+    expect(send).toHaveBeenCalledOnce();
+    await expect(
+      addSigningKey(bridge(), second, key.fingerprint, send, "not saved"),
+    ).rejects.toThrow("not saved");
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("uses the second trusted key for a new key, but requires recovery after the last removal", () => {

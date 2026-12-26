@@ -125,6 +125,7 @@ export function createMailboxHarness(
     );
 
   const delays: Array<MailDelayInput> = [];
+  let delayAnswer = Promise.resolve();
   const client = {
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
@@ -157,8 +158,9 @@ export function createMailboxHarness(
         } satisfies MailDetail;
       }),
     [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
-      Effect.sync(() => {
+      Effect.promise(() => {
         delays.push(input);
+        return delayAnswer;
       }),
     [WS_METHODS.subscribeServerConfig]: serverConfigStream,
     [WS_METHODS.mailboxSubscribe]: subscribeMailbox,
@@ -261,6 +263,11 @@ export function createMailboxHarness(
   return {
     registry,
     delays,
+    holdDelayAnswer() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayAnswer = promise;
+      return resolve;
+    },
     closedRequests,
     setClosedPages(pages: ReadonlyArray<readonly [string, MailClosedPage]>) {
       closedPages = new Map(pages);

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { startWorkspaceFocusIn } from "~/lib/workspaceFocus";
 import { useWaitingMailCount } from "~/state/mailbox";
 
 import { act, fakeTimers, render } from "../../../test/render";
@@ -89,6 +90,7 @@ describe("putting mail off", () => {
     await using _desktop = await desktopViewport();
     vi.setSystemTime(new Date(now));
     using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    using _focus = { [Symbol.dispose]: startWorkspaceFocusIn(document) };
     using harness = createMailboxHarness(both);
     await using screen = await render(mailbox(harness), { router: false });
     await expect.element(screen.getByRole("button", { name: "Request details" })).toBeVisible();
@@ -98,8 +100,15 @@ describe("putting mail off", () => {
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(page.getByRole("menuitem", { name: /37 minutes/ })).toBeVisible();
     await expect.element(page.getByText("Indefinitely")).not.toBeInTheDocument();
+    const answerDelay = harness.holdDelayAnswer();
     await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    answerDelay();
     await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    await expect.element(trigger).toHaveFocus();
     expect(harness.delays).toEqual([{ mailIds: [first.id], until }]);
     harness.pushSnapshot(waiting);
     await expect.element(screen.getByText("Waiting: 1")).toBeVisible();

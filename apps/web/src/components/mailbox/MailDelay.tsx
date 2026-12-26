@@ -35,13 +35,14 @@ export function MailDelayButton({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const sending = useIsMailSending(mailRef);
+  const busy = useIsMailSending(mailRef) || disabled;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [presets, setPresets] = useState<ReadonlyArray<SnoozePreset>>([]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
+      if (busy) return;
       setPresets(
         resolveSnoozePresets(new Date(), timestampFormat, mailRef.environmentId, m).filter(
           (preset) => !isIndefiniteSnooze(preset.snoozedUntil),
@@ -101,7 +102,7 @@ export function MailDelayButton({
                 size="icon-sm"
                 variant="ghost"
                 className="[-webkit-app-region:no-drag]"
-                disabled={disabled || sending}
+                aria-disabled={busy || undefined}
                 aria-label={gt`Put off`}
               />
             }

@@ -179,7 +179,7 @@ it.effect(
 );
 
 it.effect(
-  "a carried quote of a remote message shows a take-back only when signed by the same person",
+  "a carried quote of a remote message shows withdrawn and replaced overrides only when signed by the same person",
   () =>
     Effect.gen(function* () {
       const quotes = yield* QuoteResolver;
@@ -189,10 +189,20 @@ it.effect(
       const bryn = yield* key("bryn");
       yield* roster.pinFirst(ash);
       yield* roster.append(yield* entry(ash, bryn, 12));
+      yield* clock(14);
       const sameTarget = { environmentId, threadId, messageId: MessageId.make("remote-same") };
+      const replacedTarget = {
+        environmentId,
+        threadId,
+        messageId: MessageId.make("remote-replaced"),
+      };
       const otherTarget = { environmentId, threadId, messageId: MessageId.make("remote-other") };
       const sameProof = yield* signed(ash, {
         id: sameTarget.messageId,
+        to: { environmentId, threadId },
+      });
+      const replacedProof = yield* signed(ash, {
+        id: replacedTarget.messageId,
         to: { environmentId, threadId },
       });
       const otherProof = yield* signed(ash, {
@@ -206,6 +216,13 @@ it.effect(
         kind: "retract",
         overrides: sameTarget,
       });
+      const sameReplace = yield* signed(ash, {
+        id: MessageId.make("replace-same"),
+        to: { environmentId, threadId },
+        date: at(14),
+        kind: "edit",
+        overrides: replacedTarget,
+      });
       const otherRetract = yield* signed(bryn, {
         id: MessageId.make("retract-other"),
         to: { environmentId, threadId },
@@ -214,22 +231,60 @@ it.effect(
         overrides: otherTarget,
       });
       yield* overrides.record({ ...sameRetract, text });
+      yield* overrides.record({ ...sameReplace, text });
       yield* overrides.record({ ...otherRetract, text });
-      const withdrawn = yield* quotes.resolveOne({
-        carried: signedBlock.render({ ...sameProof, text }, "sig"),
-      });
-      expect(withdrawn).toMatchObject({
+      const [withdrawnRec, replacedRec, untouchedRec] = yield* quotes.fromRequests(
+        { threadId, linkedEnvironments: false },
+        [
+          { carried: signedBlock.render({ ...sameProof, text }, "sig") },
+          { carried: signedBlock.render({ ...replacedProof, text }, "sig") },
+          { carried: signedBlock.render({ ...otherProof, text }, "sig") },
+        ],
+      );
+      expect(withdrawnRec?.quote).toMatchObject({
         found: "carried",
         overridden: {
           how: "withdrawn",
           by: { environmentId, threadId, messageId: sameRetract.statement.id },
+          at: at(14),
+          reason: text,
         },
       });
-      const untouched = yield* quotes.resolveOne({
-        carried: signedBlock.render({ ...otherProof, text }, "sig"),
+      expect(replacedRec?.quote).toMatchObject({
+        found: "carried",
+        overridden: {
+          how: "replaced",
+          by: { environmentId, threadId, messageId: sameReplace.statement.id },
+          at: at(14),
+          reason: text,
+        },
       });
-      expect(untouched).toMatchObject({ found: "carried" });
-      expect(untouched).not.toHaveProperty("overridden");
+      expect(untouchedRec?.quote).toMatchObject({ found: "carried" });
+      expect(untouchedRec?.quote).not.toHaveProperty("overridden");
+      const render = (record: typeof withdrawnRec) =>
+        projectComposerContextForProvider({
+          text: `[Quote](t3-context://v1/quote/${record!.contextId})`,
+          records: [record!],
+        });
+      const withdrawnProjected = render(withdrawnRec);
+      expect(withdrawnProjected).toContain(
+        `status: withdrawn at ${at(14)} by t3-thread://v2/${environmentId}/${threadId} (message ${sameRetract.statement.id})`,
+      );
+      expect(withdrawnProjected).toContain(`override reason:\n  ${text}`);
+      expect(formatQuoteAsPlainFallback(withdrawnRec!.quote!)).toContain(
+        `Note: withdrawn at ${at(14)} (${text})`,
+      );
+      const replacedProjected = render(replacedRec);
+      expect(replacedProjected).toContain(
+        `status: replaced at ${at(14)} by t3-thread://v2/${environmentId}/${threadId} (message ${sameReplace.statement.id})`,
+      );
+      expect(replacedProjected).toContain(`override reason:\n  ${text}`);
+      expect(formatQuoteAsPlainFallback(replacedRec!.quote!)).toContain(
+        `Note: replaced at ${at(14)} (${text})`,
+      );
+      const untouchedProjected = render(untouchedRec);
+      expect(untouchedProjected).not.toContain("status: withdrawn");
+      expect(untouchedProjected).not.toContain("status: replaced");
     }).pipe(Effect.provide(base), (test) => Effect.andThen(clock(12), test)),
 );
 

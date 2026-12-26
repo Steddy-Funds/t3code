@@ -83,6 +83,9 @@ questions and galleries before they reach you, and mail from outside. It lets a 
 together, or answers the agent with what you said before. A mail it hasn't decided on after 5 minutes
 reaches you anyway. Mail about money always comes straight to you, with your spend guidelines.
 
+A mail it answered for you is under **Answered**. The line on top shows which of your words it used and links
+to where you said them. If the answer is wrong, write in that mail: your new words go to the agent that asked.
+
 When none of your rules fits, the mail carries one question from the **Policy agent**. Your answer to
 that question goes to your policy thread, not to the agent that wrote.
 

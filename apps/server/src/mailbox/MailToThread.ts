@@ -33,6 +33,7 @@ import type * as DocumentText from "../provider/DocumentText.ts";
 import { forkParked } from "../serverActivation.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { clickedAction, MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
+import { mailReturnedMessage } from "./mailReturnedMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import * as ReplyAttachments from "./ReplyAttachments.ts";
 
@@ -43,6 +44,8 @@ const growingPause = (failures: number) =>
   Duration.millis(Math.min(LONGEST_PAUSE_MS, 1_000 * 2 ** failures));
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+const MAIL_RETURNED_ID = "mail-returned:";
 
 type Reception =
   | { readonly here: OrchestrationV2ThreadShell }
@@ -141,6 +144,22 @@ const make = Effect.gen(function* () {
   >();
   const scope = yield* Effect.scope;
 
+  const unarchived = Effect.fn("MailToThread.unarchived")(function* (
+    thread: OrchestrationV2ThreadShell,
+  ) {
+    if (thread.archivedAt === null) return;
+    yield* threads.dispatch({
+      type: "thread.unarchive",
+      commandId: CommandId.make(`server:${MAIL_REPLY_ID}unarchive:${yield* random.uuidV4()}`),
+      threadId: thread.id,
+    });
+  });
+
+  const acceptedAt = Effect.fn("MailToThread.acceptedAt")(function* (commandId: CommandId) {
+    const receipt = Option.getOrNull(yield* receipts.getByCommandId(commandId));
+    return receipt?.status === "accepted" ? DateTime.formatIso(receipt.acceptedAt) : null;
+  });
+
   const intoThread = Effect.fn("MailToThread.intoThread")(function* (
     thread: OrchestrationV2ThreadShell,
     next: OutboxStore.ReceivedSaid,
@@ -149,13 +168,7 @@ const make = Effect.gen(function* () {
     quickActionClick: QuickActionClick | null,
   ) {
     const { message } = next;
-    if (thread.archivedAt !== null) {
-      yield* threads.dispatch({
-        type: "thread.unarchive",
-        commandId: CommandId.make(`server:${MAIL_REPLY_ID}unarchive:${yield* random.uuidV4()}`),
-        threadId: thread.id,
-      });
-    }
+    yield* unarchived(thread);
     yield* ThreadMessageIntake.dispatchCommand(
       {
         type: "message.dispatch",
@@ -202,7 +215,7 @@ const make = Effect.gen(function* () {
   const toMovedThread = Effect.fn("MailToThread.toMovedThread")(function* (
     thread: OrchestrationV2ThreadShell,
     { environmentId, threadId }: Extract<Reception, { readonly moved: unknown }>["moved"],
-    { id }: MailUserMessage,
+    clientRequestId: string,
     message: string,
   ) {
     const there = {
@@ -217,7 +230,7 @@ const make = Effect.gen(function* () {
         threadId,
         message,
         mode: "auto",
-        clientRequestId: `${MAIL_REPLY_ID}${id}`,
+        clientRequestId,
       },
       success: OrchestratorMcpThreadSendResult,
     });
@@ -254,12 +267,9 @@ const make = Effect.gen(function* () {
     const nobody = (reason: "thread_deleted" | "outside_client") =>
       Effect.map(nowIso, (at): MailArrival => ({ reached: "nobody", at, reason }));
     if (mail.threadId === null) return yield* nobody("outside_client");
-    const receipt = Option.getOrNull(yield* receipts.getByCommandId(commandIdOf(next)));
-    if (receipt?.status === "accepted") {
-      const arrival: MailArrival = {
-        reached: "thread",
-        at: DateTime.formatIso(receipt.acceptedAt),
-      };
+    const acceptedBefore = yield* acceptedAt(commandIdOf(next));
+    if (acceptedBefore !== null) {
+      const arrival: MailArrival = { reached: "thread", at: acceptedBefore };
       return arrival;
     }
     const thread = yield* threads.getThreadShell(mail.threadId);
@@ -272,7 +282,8 @@ const make = Effect.gen(function* () {
     if ("moved" in reception) {
       const { environmentId, threadId } = reception.moved;
       const words = passedOn(mail, messageFrom(mail, said, paths, message, new Map()), machine);
-      if (!(yield* toMovedThread(thread, reception.moved, message, words))) {
+      const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
+      if (!(yield* toMovedThread(thread, reception.moved, clientRequestId, words))) {
         return yield* nobody("thread_deleted");
       }
       const arrival: MailArrival = {
@@ -303,14 +314,68 @@ const make = Effect.gen(function* () {
     return arrival;
   });
 
+  const tellReturned = Effect.fn("MailToThread.tellReturned")(function* (
+    { id: mailId, threadId, closing, envelope }: OutboxStore.OutgoingMail,
+    { refusals }: OutboxStore.ReturnToTell,
+  ) {
+    if (threadId === null || closing?.outcome !== "returned") return true;
+    const commandId = CommandId.make(`server:${MAIL_RETURNED_ID}${mailId}:${refusals}`);
+    if ((yield* acceptedAt(commandId)) !== null) return true;
+    const thread = yield* threads.getThreadShell(threadId);
+    const reception = receptionOf(thread);
+    if (thread === null || reception === "nobody") return true;
+    if (reception === "hold") return false;
+    const { title } = envelope.draft;
+    const { policyAgentWords } = closing;
+    const text = (sentFrom: string | null) =>
+      mailReturnedMessage({ mailId, title, policyAgentWords, sentFrom });
+    const messageId = `${MAIL_RETURNED_ID}${mailId}`;
+    if ("moved" in reception) {
+      yield* toMovedThread(thread, reception.moved, messageId, text(machine));
+      return true;
+    }
+    yield* unarchived(thread);
+    yield* threads
+      .dispatch({
+        type: "message.dispatch",
+        commandId,
+        messageId: MessageId.make(messageId),
+        threadId,
+        createdBy: "agent",
+        creationSource: "server",
+        text: text(null),
+        attachments: [],
+        notification: {
+          source: { kind: "system" },
+          outcome: "updated",
+          summary: `Mail returned: ${title}`,
+          detail: policyAgentWords,
+        },
+        dispatchMode: { type: "queue_after_active" },
+      })
+      .pipe(
+        Effect.tapErrorTag("OrchestratorCommandPreviouslyRejectedError", () =>
+          store.countReturnRefusal(mailId).pipe(store.keep("toThread.countReturnRefusal")),
+        ),
+      );
+    return true;
+  });
+
   const deliverAll = Effect.fn("MailToThread.deliverAll")(function* (mailId: MailId) {
     while (true) {
-      const { mail, said } = yield* Effect.all({
+      const { mail, said, returned } = yield* Effect.all({
         mail: store.mail(mailId),
         said: store.said(mailId),
+        returned: store.returnToTell(mailId),
       }).pipe(store.read("toThread.mail"));
+      if (mail === null) return "all_arrived" as const;
+      if (returned !== null) {
+        if (!(yield* tellReturned(mail, returned))) return "held" as const;
+        yield* store.returnTold(mailId, yield* nowIso).pipe(store.change("toThread.returnTold"));
+        continue;
+      }
       const next = said.find((each) => each.by === "user" && each.arrival === null);
-      if (mail === null || next?.by !== "user") return "all_arrived" as const;
+      if (next?.by !== "user") return "all_arrived" as const;
       const arrival = yield* deliver(mail, said, next);
       if (arrival === null) return "held" as const;
       yield* store.recordArrival(next.id, arrival).pipe(store.change("toThread.recordArrival"));

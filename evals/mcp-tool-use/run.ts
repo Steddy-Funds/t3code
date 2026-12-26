@@ -152,6 +152,7 @@ import {
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
@@ -463,6 +464,15 @@ const ProductPrompt = Schema.Literals([
   ...Struct.keys(BUDGET_MESSAGES),
 ]);
 
+const ScreenedMail = Schema.Struct({
+  kind: Schema.Literals(["decision", "gallery", "update", "today"]),
+  title: Schema.String,
+  body: Schema.String,
+  questions: Schema.Array(Contracts.OpenMailQuestion),
+  risk: Schema.optionalKey(Schema.String),
+  fromThread: Schema.Struct({ threadId: Schema.String, title: Schema.String }),
+});
+
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
@@ -591,6 +601,8 @@ export const McpToolUseCase = Schema.Struct({
         ]),
       ),
     ),
+    /** The side chat holds this mail for the user: T3's message about it is the prompt. */
+    screens: Schema.optional(ScreenedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
   }),
@@ -664,10 +676,37 @@ const withProductTexts = (value: unknown): unknown => {
   if (text === undefined) throw new Error(`No product text named ${value.$productText}.`);
   return text;
 };
+const screeningPrompt = ({ fromThread, ...mail }: typeof ScreenedMail.Type) =>
+  messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailScreenerMessage({
+        mail: {
+          ...mail,
+          id: Contracts.MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50"),
+          sentAt: "2026-10-24T09:12:00.000Z",
+          files: [],
+          origin: {
+            arrivedOver: { via: "this_machine", machine: "studio" },
+            claimed: {
+              environmentId: Contracts.EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
+              machine: "studio",
+              origin: "internal",
+              thread: { threadId: ThreadId.make(fromThread.threadId), title: fromThread.title },
+            },
+          },
+        },
+        open: [],
+      }),
+    },
+    { reviewReplies: false },
+  );
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns } = testCase.setup;
+  const { mocks, priorTurns, screens } = testCase.setup;
   return {
     ...testCase,
+    ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
       ...testCase.setup,
@@ -1013,6 +1052,7 @@ const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+const onlyWhereMailIsScreened = enabledWhen(McpInvocationContext.onlyWhereMailIsScreened);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -1033,6 +1073,7 @@ const visibleT3Tools = (options: {
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
+  readonly screensMail?: boolean;
 }) =>
   [
     ...t3Tools.filter(
@@ -1040,6 +1081,7 @@ const visibleT3Tools = (options: {
         !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
         ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
         (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+        (options.screensMail === true || !onlyWhereMailIsScreened.has(tool.name)) &&
         !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
     ),
     ...sandboxTools,
@@ -1175,6 +1217,7 @@ export const buildBase = (
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
+    readonly screensMail?: boolean;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -1347,6 +1390,7 @@ const buildCodexBase = (
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
+    readonly screensMail?: boolean;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -4522,6 +4566,7 @@ const main = Effect.gen(function* () {
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
     sandboxes?: McpToolUseCase["setup"]["sandboxes"],
+    screensMail = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -4537,6 +4582,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               sandboxes,
               arm: flags.arm,
+              screensMail,
             }),
           ),
         )
@@ -4553,6 +4599,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               sandboxes,
               arm: flags.arm,
+              screensMail,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -4563,14 +4610,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off:", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off::false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key) || inSandbox(testCase.setup)) continue;
-    const [role, device, browser, forge, feedback, sandboxes] = key.split(":") as [
+    const [role, device, browser, forge, feedback, sandboxes, screensMail] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -4586,6 +4634,7 @@ const main = Effect.gen(function* () {
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
         (sandboxes || undefined) as McpToolUseCase["setup"]["sandboxes"],
+        screensMail === "true",
       ),
     );
   }

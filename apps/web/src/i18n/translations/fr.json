@@ -28487,5 +28487,13 @@
   "a77a0bb59800869a": "Une seule",
   "f69f2ecee1f8801b": "Côte à côte",
   "3b5027192f9a223a": "Ordinateur",
-  "8d9ff8d11ae284b7": "Mobile"
+  "8d9ff8d11ae284b7": "Mobile",
+  "9e801c5f82e44a35": "Impossible d'activer les notifications.",
+  "825fdb2eb6a54a4b": "Impossible de désactiver les notifications.",
+  "e0dc36d8a28d0ef3": "Cette connexion ne peut pas modifier les notifications sur cette machine.",
+  "0c59ed9d7549eefc": "M'avertir",
+  "264d9717048d29e1": "Ouvrez T3 Code en HTTPS pour activer les notifications.",
+  "ada4511cb935fa89": "Ajoutez T3 Code à votre écran d'accueil, puis ouvrez-le depuis celui-ci.",
+  "07ee43e174cda6dd": "Les notifications sont bloquées. Autorisez-les dans les paramètres de votre navigateur ou de votre système.",
+  "59e0af057f2849c8": "Ce navigateur ne prend pas en charge les notifications push."
 }

@@ -51,6 +51,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as QuickActions from "../orchestration-v2/QuickActions.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
 import { colour, messageIdOf, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
@@ -199,7 +200,13 @@ type MessageCommand = QuickActions.MessageDispatchCommand;
 
 type Provider = Effect.Success<typeof makeProvider>["provider"];
 
-const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: GoOn) {
+const makeWorld = Effect.fn("makeWorld")(function* (
+  provider: Provider,
+  goOn: GoOn,
+  options?: {
+    readonly generateMailMessage?: TextGeneration.TextGeneration["Service"]["generateMailMessage"];
+  },
+) {
   const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -242,6 +249,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
         }),
     } as unknown as PeerMcpClient.PeerMcpClient["Service"],
     receipts,
+    ...(options?.generateMailMessage ? { generateMailMessage: options.generateMailMessage } : {}),
   });
 
   let ids = 0;
@@ -452,10 +460,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
 
 const inAWorld = <A, E, R>(
   body: (world: Effect.Success<ReturnType<typeof makeWorld>>) => Effect.Effect<A, E, R>,
+  options?: Parameters<typeof makeWorld>[2],
 ) => {
   const running = Effect.gen(function* () {
     const { provider, goOn, layerThreads } = yield* makeProvider;
-    return yield* makeWorld(provider, goOn).pipe(
+    return yield* makeWorld(provider, goOn, options).pipe(
       Effect.flatMap(body),
       Effect.scoped,
       Effect.provide(layerThreads),
@@ -762,6 +771,50 @@ describe("each message once and in order", () => {
         const opened = resolveAttachmentPathById({ attachmentsDir, attachmentId: attachment!.id });
         assert.strictEqual(opened, path);
       }),
+    ),
+  );
+
+  it.effect("tells the thread when a comment quotes T3's summary of message 1", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, mailbox } = yield* world.start;
+        const id = yield* send();
+        const detail = yield* mailbox.get({ mailId: id });
+        assert.strictEqual(detail.written?.message, "Choose a paint shade for the front door.");
+        yield* reply(
+          id,
+          "summary-comment",
+          words("Actually keep the primer.", {
+            comments: [
+              {
+                id: "c1",
+                text: "Not the front door, the shed door",
+                seq: 1,
+                on: {
+                  what: "text",
+                  file: null,
+                  quote: "front door",
+                  start: 28,
+                  end: 38,
+                  prefix: "for the ",
+                  suffix: ".",
+                },
+              },
+            ],
+          }),
+        );
+        yield* arrived(id);
+        const [message] = yield* world.inThread;
+        assert.include(message!.text, "on a passage from T3's summary of your message");
+      }),
+      {
+        generateMailMessage: (input) =>
+          Effect.succeed({
+            title: "Door paint colour",
+            message: "Choose a paint shade for the front door.",
+            modelSelection: input.modelSelection,
+          }),
+      },
     ),
   );
 });

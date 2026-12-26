@@ -47,6 +47,7 @@ const MailRow = Schema.Struct({
   deliveredAt: Schema.NullOr(IsoDateTime),
   lostAt: Schema.NullOr(IsoDateTime),
   closing: Schema.NullOr(Schema.fromJsonString(MailClosing)),
+  summarized: Schema.BooleanFromBit,
 });
 export type OutgoingMail = typeof MailRow.Type;
 
@@ -241,9 +242,14 @@ const make = Effect.gen(function* () {
       attempted_at TEXT,
       delivered_at TEXT,
       lost_at TEXT,
-      closing_json TEXT
+      closing_json TEXT,
+      summarized INTEGER NOT NULL DEFAULT 0
     )
   `;
+  const outboxColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_outbox)`;
+  if (!outboxColumns.some(({ name }) => name === "summarized")) {
+    yield* sql`ALTER TABLE mailbox_outbox ADD COLUMN summarized INTEGER NOT NULL DEFAULT 0`;
+  }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_caller ON mailbox_outbox (caller, sent_at)`;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_moved ON mailbox_outbox (mailbox, moved_at)`;
   yield* sql`
@@ -311,7 +317,7 @@ const make = Effect.gen(function* () {
     mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName", thread_id AS "threadId",
     session_id AS "sessionId", client AS "client", envelope_json AS "envelope", mail_key AS "key",
     attempted_at AS "attemptedAt", delivered_at AS "deliveredAt", lost_at AS "lostAt",
-    closing_json AS "closing"
+    closing_json AS "closing", summarized AS "summarized"
   `);
   const agentColumns = sql.literal(`
     said.message_id AS "id", said.mail_id AS "mailId", said.author AS "by", said.seq AS "seq",
@@ -547,11 +553,12 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.flatMap(decodeAsks));
     }),
     takeNews: Effect.fn("OutboxStore.takeNews")(function* (mailbox, news, now) {
-      for (const { mailId, messages, closing } of news) {
+      for (const { mailId, messages, closing, summarized } of news) {
         const asked = yield* sql`
           UPDATE mailbox_outbox
           SET moved_at = ${now},
-            closing_json = ${closing === null ? null : yield* jsonOf.closing(closing)}
+            closing_json = ${closing === null ? null : yield* jsonOf.closing(closing)},
+            summarized = CASE WHEN ${summarized === true ? 1 : 0} = 1 THEN 1 ELSE summarized END
           WHERE mail_id = ${mailId} AND mailbox = ${mailbox} AND delivered_at IS NOT NULL
           RETURNING mail_id
         `;

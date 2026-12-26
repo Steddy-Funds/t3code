@@ -39,7 +39,7 @@ const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachi
   ),
 ).pipe(Atom.withLabel("web-mailbox:machines"));
 
-const mailboxEnvironmentIdAtom = Atom.make((get) =>
+export const mailboxEnvironmentIdAtom = Atom.make((get) =>
   chosenMailbox(get(mailboxMachinesAtom), get(primaryEnvironmentIdAtom)),
 ).pipe(Atom.withLabel("web-mailbox:environment-id"));
 

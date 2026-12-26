@@ -27843,5 +27843,13 @@
   "a77a0bb59800869a": "Single",
   "f69f2ecee1f8801b": "Side by side",
   "3b5027192f9a223a": "Desktop",
-  "8d9ff8d11ae284b7": "Mobile"
+  "8d9ff8d11ae284b7": "Mobile",
+  "9e801c5f82e44a35": "Couldn't turn on notifications.",
+  "825fdb2eb6a54a4b": "Couldn't turn off notifications.",
+  "e0dc36d8a28d0ef3": "This connection can't change notifications on this machine.",
+  "0c59ed9d7549eefc": "Notify me",
+  "264d9717048d29e1": "Open T3 Code over HTTPS to turn on notifications.",
+  "ada4511cb935fa89": "Add T3 Code to your Home Screen, then open it from there.",
+  "07ee43e174cda6dd": "Notifications are blocked. Allow them in your browser or system settings.",
+  "59e0af057f2849c8": "This browser doesn't support push notifications."
 }

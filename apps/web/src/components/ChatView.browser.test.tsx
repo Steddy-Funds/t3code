@@ -1870,6 +1870,221 @@ it("every word sent by a thread composer panel fill is visible on screen", async
   }
 });
 
+const panelPicker = (title: string) =>
+  page.frameLocator(
+    page
+      .frameLocator(page.getByTitle(title, { exact: true }))
+      .getByTitle(title, { exact: true }),
+  );
+
+async function answerPanelPage(picks: ReadonlyArray<string>): Promise<Disposable> {
+  const html = injectHtmlRenderBootstrap(
+    `<!doctype html><html><body>${picks
+      .map((pick) => `<button onclick="window.t3Fill('${pick}')">${pick}</button>`)
+      .join("")}</body></html>`,
+    { composerPanel: true },
+  );
+  const { url } = (await (
+    await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    })
+  ).json()) as { url: string };
+  const relativeUrl = new URL(url, window.location.href).href;
+  return answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl, expiresAt: 4102444800000 }),
+  );
+}
+
+it("a thread panel's new pick replaces its last one after leaving and after a send that came back", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await import("~/index.css");
+  const panelThread = (id: string, title: string) => {
+    const history = threadWithHistory(id, 1);
+    return {
+      ...history,
+      composerPanel: {
+        runId: history.runs[0]!.id,
+        panel: { title, height: 120, page: { attachmentId: `${id}-options` } },
+      },
+    };
+  };
+  const thread = panelThread("panel-memory", "Options");
+  const elsewhere = panelThread("panel-memory-elsewhere", "Other options");
+  using _environment = installFakeEnvironment([thread, elsewhere], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "message.dispatch",
+  });
+  using _asset = await answerPanelPage(["Approve Option B", "Approve Option C"]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const pick = async (panel: string, option: string) => {
+    await expect.element(page.getByTitle(panel, { exact: true })).toBeVisible();
+    await panelPicker(panel).getByRole("button", { name: option }).click();
+  };
+  const draftIn = ({ id }: { readonly id: ThreadId }) =>
+    readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, id));
+  const draft = () => draftIn(thread);
+  await pick("Options", "Approve Option B");
+  await vi.waitFor(() => expect(draft()).toBe("Approve Option B"));
+
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${elsewhere.id}` });
+  await pick("Other options", "Approve Option B");
+  await vi.waitFor(() => expect(draftIn(elsewhere)).toBe("Approve Option B"));
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+  await pick("Options", "Approve Option C");
+  await vi.waitFor(() => expect(draft()).toBe("Approve Option C"));
+
+  await page.getByRole("button", { name: "Submit message", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", text: "Approve Option C" }),
+    ),
+  );
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${elsewhere.id}` });
+  await pick("Other options", "Approve Option C");
+  await vi.waitFor(() => expect(draftIn(elsewhere)).toBe("Approve Option C"));
+  await rejectPendingCommand("Sending is paused.");
+  await vi.waitFor(() => expect(draft()).toBe("Approve Option C"));
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+  await pick("Options", "Approve Option B");
+  await vi.waitFor(() => expect(draft()).toBe("Approve Option B"));
+});
+
+it("a mail panel's new pick replaces its last one after Undo and after another mail with a panel", async () => {
+  await import("~/index.css");
+  const at = "2026-12-25T00:00:00.000Z";
+  const panelMail = (id: string, title: string) => {
+    const panel = { title: `${title} options`, height: 120, page: { file: "options.html" } };
+    return decodeMailDetail({
+      id,
+      revision: 1,
+      kind: "decision",
+      title,
+      originalTitle: title,
+      written: null,
+      origin: {
+        arrivedOver: { via: "this_machine", machine: "Office" },
+        claimed: {
+          environmentId: ENVIRONMENT_ID,
+          machine: "Office",
+          origin: "internal",
+          thread: { threadId: "thread:1", title: "Release" },
+        },
+      },
+      sentAt: at,
+      queuedAt: at,
+      status: { state: "open" },
+      opened: true,
+      questionCount: 0,
+      fileCount: 0,
+      questions: [],
+      combined: [],
+      actions: [],
+      panel: { ...panel, seq: 1 },
+      predictions: {},
+      draft: null,
+      messages: [
+        {
+          id,
+          seq: 1,
+          at,
+          by: "agent",
+          body: "Which option?",
+          actions: [],
+          panel,
+          files: [
+            {
+              name: panel.page.file,
+              sha256: "c".repeat(64),
+              bytes: 320,
+              mimeType: "text/html",
+              state: "here",
+              page: { title: panel.title, height: panel.height },
+            },
+          ],
+        },
+      ],
+      about: [],
+      closing: null,
+    });
+  };
+  const release = panelMail("33b67bcd-cfbf-4e80-a5d3-26153e3cf161", "Release");
+  const budget = panelMail("44b67bcd-cfbf-4e80-a5d3-26153e3cf161", "Budget");
+  const mails = [release, budget];
+  const refOf = ({ id }: MailDetail) => ({ environmentId: ENVIRONMENT_ID, mailId: id });
+  const textOf = (mail: MailDetail) => readMailDraft(refOf(mail)).text;
+  using _environment = installFakeEnvironment([], { mailbox: true });
+  using _mailbox = answerRpc(WS_METHODS.mailboxSubscribe, () =>
+    Stream.make({
+      now: at,
+      mails,
+      newIcons: {},
+      counts: { open: 2, incoming: 0 },
+      closedRevision: 0,
+      stuck: [],
+    }).pipe(Stream.concat(Stream.never)),
+  );
+  using _read = answerRpc(WS_METHODS.mailboxGet, ({ mailId }: { mailId: MailId }) =>
+    Effect.succeed(mails.find(({ id }) => id === mailId)),
+  );
+  using _send = answerRpc(WS_METHODS.mailboxReply, () =>
+    Effect.succeed({ now: at, undoUntil: "2026-12-25T00:01:00.000Z" }),
+  );
+  using _undo = answerRpc(WS_METHODS.mailboxUndo, () => Effect.void);
+  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () =>
+    Effect.succeed({ outcome: "saved", draft: null }),
+  );
+  using _drafts = {
+    [Symbol.dispose]: () => mails.forEach((mail) => clearSentMailDraft(refOf(mail), mail)),
+  };
+  using _asset = await answerPanelPage(["Approve Option B", "Approve Option C"]);
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: at });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/mailbox/${release.id}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const pick = async (mail: MailDetail, option: string) => {
+    await expect
+      .element(page.getByTitle(`${mail.title} options`, { exact: true }))
+      .toBeVisible();
+    await panelPicker(`${mail.title} options`).getByRole("button", { name: option }).click();
+  };
+
+  await pick(release, "Approve Option B");
+  await vi.waitFor(() => expect(textOf(release)).toBe("Approve Option B"));
+  await router.navigate({ to: "/mailbox/$mailId", params: { mailId: budget.id } });
+  await pick(budget, "Approve Option B");
+  await vi.waitFor(() => expect(textOf(budget)).toBe("Approve Option B"));
+  await router.navigate({ to: "/mailbox/$mailId", params: { mailId: release.id } });
+  await pick(release, "Approve Option C");
+  await vi.waitFor(() => expect(textOf(release)).toBe("Approve Option C"));
+  expect(textOf(budget)).toBe("Approve Option B");
+
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.element(page.getByText('Sent "Approve Option C"')).toBeVisible();
+  await vi.waitFor(() => expect(textOf(release)).toBe(""));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await vi.waitFor(() => expect(textOf(release)).toBe("Approve Option C"));
+  await router.navigate({ to: "/mailbox/$mailId", params: { mailId: release.id } });
+  await pick(release, "Approve Option B");
+  await vi.waitFor(() => expect(textOf(release)).toBe("Approve Option B"));
+  await expect
+    .element(page.getByRole("textbox", { name: /Reply to/ }))
+    .toHaveValue("Approve Option B");
+});
+
 it("a composer panel fill in an open mail stays plain text, handles refusals, and scrolls to the end", async () => {
   await import("~/index.css");
   const id = MailId.make("22b67bcd-cfbf-4e80-a5d3-26153e3cf161");

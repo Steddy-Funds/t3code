@@ -13,7 +13,7 @@ import type {
 import type { MailDelivery, MailFile, MailWait, OpenMailQuestion } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { ExternalLinkIcon, FileIcon } from "lucide-react";
+import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
@@ -135,16 +135,26 @@ function UserMessage({
         {action === undefined ? null : <p className="font-medium wrap-anywhere">{action.label}</p>}
         {answered.length > 0 ? (
           <dl className="flex flex-col gap-1">
-            {answered.map(({ id, question, answer }) => (
-              <div key={id} className="flex min-w-0 flex-col">
-                <dt className="text-2xs text-muted-foreground wrap-anywhere">
-                  {questionLabel(question)}
-                </dt>
-                <dd className="font-medium">
-                  <AnswerWords question={question} answer={answer} />
-                </dd>
-              </div>
-            ))}
+            {answered.map(({ id, question, answer }) => {
+              const isPolicy = isPolicyAgentQuestion(question);
+              return (
+                <div key={id} className="flex min-w-0 flex-col">
+                  <dt
+                    className={
+                      isPolicy
+                        ? "flex items-center gap-1 text-2xs text-muted-foreground wrap-anywhere"
+                        : "text-2xs text-muted-foreground wrap-anywhere"
+                    }
+                  >
+                    {isPolicy ? <ShieldIcon aria-hidden className="size-3 shrink-0" /> : null}
+                    {questionLabel(question)}
+                  </dt>
+                  <dd className="font-medium">
+                    <AnswerWords question={question} answer={answer} />
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         ) : null}
         <SentMailComments comments={comments} />

@@ -12,7 +12,7 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mailReplyMessage } from "./mailReplyMessage.ts";
+import { mailReplyMessage, type MailReplyMessageInput } from "./mailReplyMessage.ts";
 import { mailReplyWords } from "./mailReplyWords.ts";
 
 const isRecords = Schema.is(Schema.Array(ComposerContextRecord));
@@ -96,7 +96,7 @@ const agent = decodeAgentMessage({
 const intoThread = (
   fields: object,
   more: object = {},
-  inputMore: Partial<Parameters<typeof mailReplyMessage>[0]> = {},
+  inputMore: Partial<MailReplyMessageInput> = {},
 ) => {
   const sentByUser: unknown = {
     by: "user",
@@ -109,6 +109,7 @@ const intoThread = (
     ...more,
   };
   const sent = mailReplyMessage({
+    writtenBy: "agent",
     mailId,
     title: "Ship it?",
     earlier: [agent],

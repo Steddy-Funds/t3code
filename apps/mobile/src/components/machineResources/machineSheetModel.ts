@@ -4,12 +4,13 @@ import {
   topProcessesByName,
 } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
-import type {
-  BucketRule,
-  GpuDeviceSample,
-  MachineTotalsSummary,
-  OrchestrationV2ThreadShell,
-  ThreadId,
+import {
+  type BucketRule,
+  type GpuDeviceSample,
+  loadPauseCauseOf,
+  type MachineTotalsSummary,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 export interface MachineThread {
@@ -20,12 +21,15 @@ export interface MachineThread {
 
 /** The threads at work on a machine; load-paused ones stay listed, after the rest. */
 export function machineThreads(
-  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "loadPause">>,
+  threads: ReadonlyArray<
+    Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "pause" | "loadPause">
+  >,
 ): ReadonlyArray<MachineThread> {
   const active: MachineThread[] = [];
   const paused: MachineThread[] = [];
-  for (const { id, title, status, loadPause } of threads) {
-    if (loadPause != null) paused.push({ id, title, state: "paused" });
+  for (const thread of threads) {
+    const { id, title, status } = thread;
+    if (loadPauseCauseOf(thread) !== undefined) paused.push({ id, title, state: "paused" });
     else if (status === "queued") active.push({ id, title, state: "queued" });
     else if (status === "preparing" || status === "starting" || status === "running")
       active.push({ id, title, state: "working" });

@@ -20,6 +20,8 @@ import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
+import * as MailSentFromHere from "../mailbox/mailSentFromHere.ts";
+import * as OutboxStore from "../mailbox/OutboxStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -64,6 +66,7 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadPauseService from "./ThreadPauseService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -450,6 +453,7 @@ const layerLeaves = Layer.mergeAll(
   TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
   // Terminal launch restores through it, so turn start still runs setup.
   layerThreadWorktreeRestore,
+  MailSentFromHere.layer.pipe(Layer.provide(OutboxStore.layer)),
 );
 
 export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));
@@ -468,6 +472,7 @@ export const layerProduction = Layer.mergeAll(
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
   GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  ThreadPauseService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
   SandboxTurnStop.layer.pipe(Layer.provide(layerEventSink)),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),

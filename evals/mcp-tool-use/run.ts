@@ -56,6 +56,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   orchestratorMcpHeldTaskNext,
   PullRequestState,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -124,9 +125,13 @@ import {
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
+import * as ThreadPause from "../../apps/server/src/orchestration-v2/ThreadPause.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
-import { budgetPauseText } from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
 import { AppKeyToolkit } from "../../apps/server/src/mcp/toolkits/appKey/tools.ts";
+import {
+  budgetPauseText,
+  cancelIfPausedCall,
+} from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
 import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gatewayBudget/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -149,6 +154,7 @@ import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidget
 import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
+import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
 import { ThreadUsageToolkit } from "../../apps/server/src/mcp/toolkits/threadUsage/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
@@ -168,6 +174,7 @@ import {
   elsewhereCommandsNote,
   WAKE_CUT_SHORT_NOTE,
 } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
+import { BUDGET_LINES, BUDGET_MESSAGES } from "./budgetTexts.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -450,7 +457,11 @@ const McpToolUseWorld = Schema.StructWithRest(
   Rest,
 );
 
-const ProductPrompt = Schema.Literals(["machine-buckets", "budget-pause"]);
+const ProductPrompt = Schema.Literals([
+  "machine-buckets",
+  "budget-pause",
+  ...Struct.keys(BUDGET_MESSAGES),
+]);
 
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
@@ -552,6 +563,7 @@ export const McpToolUseCase = Schema.Struct({
         ownWorktree: Schema.optionalKey(Schema.Boolean),
       }),
     ),
+    budgetLine: Schema.optional(Schema.Literals(Struct.keys(BUDGET_LINES))),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The sandbox its agent had asked for did not start: T3 says why ahead of `prompt`. */
@@ -614,20 +626,62 @@ const PRODUCT_PROMPTS = {
     ],
     "first",
   ),
+  ...BUDGET_MESSAGES,
+};
+const pausedByBudget = {
+  cutRunId: null,
+  causes: [{ type: "budget" as const, id: "budget-1", at: "2026-12-25T14:05:00.000Z" }],
+};
+const pausedAtDueDate = {
+  cutRunId: null,
+  causes: pausedByBudget.causes.map((cause) => ({ ...cause, stoppedAtDueDate: true as const })),
+};
+const pausedTaskNext = (pause: Parameters<typeof ThreadPause.pausedTaskNext>[0]) =>
+  ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(NodeId.make("task-1")));
+const pausedByBudgetText = (pause: typeof pausedByBudget) => {
+  const cutRunId = RunId.make("run-child-1");
+  const text = ThreadPause.pausedByBudget(
+    { budget: { id: "budget-1" }, pause: { ...pause, cutRunId } },
+    [{ id: cutRunId, status: "interrupted" }],
+  );
+  if (text === undefined) throw new Error("This pause has no budget in it.");
+  return text;
+};
+const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
+  "paused-thread": pausedByBudgetText(pausedByBudget),
+  "paused-at-due-date-thread": pausedByBudgetText(pausedAtDueDate),
+  "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
+  "paused-task-next": pausedTaskNext(pausedByBudget),
+  "paused-at-due-date-start-refusal": ThreadPause.startRefusal(pausedAtDueDate),
+  "paused-at-due-date-task-next": pausedTaskNext(pausedAtDueDate),
+};
+const withProductTexts = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withProductTexts);
+  if (!isRecord(value)) return value;
+  if (typeof value.$productText !== "string")
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, withProductTexts(v)]));
+  const text = PRODUCT_TEXTS[value.$productText];
+  if (text === undefined) throw new Error(`No product text named ${value.$productText}.`);
+  return text;
 };
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { priorTurns } = testCase.setup;
+  const { mocks, priorTurns } = testCase.setup;
   return {
     ...testCase,
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
-    ...(priorTurns !== undefined && {
-      setup: {
-        ...testCase.setup,
+    setup: {
+      ...testCase.setup,
+      ...(mocks !== undefined && {
+        mocks: Object.fromEntries(
+          Object.entries(mocks).map(([tool, mock]) => [tool, withProductTexts(mock)]),
+        ),
+      }),
+      ...(priorTurns !== undefined && {
         priorTurns: priorTurns.map(({ productPrompt: said, ...turn }) =>
           said === undefined ? turn : { ...turn, text: PRODUCT_PROMPTS[said] },
         ),
-      },
-    }),
+      }),
+    },
   };
 };
 const AnyBlock = Schema.StructWithRest(
@@ -734,6 +788,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   ThreadRecordToolkit,
   ThreadUsageToolkit,
+  ThreadBudgetToolkit,
   GatewayBudgetToolkit,
   AppKeyToolkit,
   AttachmentToolkit,
@@ -1934,6 +1989,8 @@ export const buildMessages = (sample: Sample) => {
         },
       ])}\n\n`
     : "";
+  const { budgetLine } = testCase.setup;
+  const budgetNote = budgetLine === undefined ? "" : `${BUDGET_LINES[budgetLine]}\n\n`;
   const cutShortNote = testCase.setup.lastTurnCutShort ? `${WAKE_CUT_SHORT_NOTE}\n\n` : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
@@ -1941,6 +1998,7 @@ export const buildMessages = (sample: Sample) => {
     startNote +
     cutShortNote +
     elsewhereNote +
+    budgetNote +
     withInlineContext(
       sideChatContext ??
         (handoff

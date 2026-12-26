@@ -28,7 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { mailDatabase, type MailDatabase, type Rows } from "./mailDatabase.ts";
-import type { MailCaller } from "./MailOutbox.ts";
+import type { MailFromT3Ref, OutboxCaller } from "./MailOutbox.ts";
 import { firstMessageOf } from "./mailRecord.ts";
 
 const OutgoingMessage = Schema.Struct(Struct.omit(MailAgentMessage.fields, ["seq"]));
@@ -103,6 +103,9 @@ const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow));
 const decodeAsks = Schema.decodeUnknownEffect(Schema.Array(AskRow));
 const decodeArrivals = Schema.decodeUnknownEffect(Schema.Array(ArrivalRow));
 const decodeFiles = Schema.decodeUnknownEffect(Schema.Array(FileRow));
+const decodeFromT3 = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ threadId: ThreadId, key: Schema.String })),
+);
 const decodeMailboxes = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ mailbox: EnvironmentId })),
 );
@@ -124,8 +127,16 @@ export interface OutboxRequest {
 
 export type OriginalPaths = ReadonlyMap<string, string>;
 
-const callerKeyOf = (caller: MailCaller) =>
-  caller.origin === "internal" ? `thread:${caller.threadId}` : `session:${caller.sessionId}`;
+const callerKeyOf = (caller: OutboxCaller) => {
+  switch (caller.origin) {
+    case "internal":
+      return `thread:${caller.threadId}`;
+    case "external":
+      return `session:${caller.sessionId}`;
+    case "t3":
+      return `t3:${caller.threadId}`;
+  }
+};
 
 export class OutboxStore extends Context.Service<
   OutboxStore,
@@ -134,7 +145,7 @@ export class OutboxStore extends Context.Service<
     readonly alone: KeyedLock.KeyedLock<MailId>["withLock"];
 
     readonly addMail: (input: {
-      readonly caller: MailCaller;
+      readonly caller: OutboxCaller;
       readonly mailbox: { readonly environmentId: EnvironmentId; readonly name: string };
       readonly envelope: MailEnvelope;
       readonly key: MailKey;
@@ -142,19 +153,20 @@ export class OutboxStore extends Context.Service<
       readonly request: OutboxRequest | null;
     }) => Rows<void>;
     readonly addReply: (input: {
-      readonly caller: MailCaller;
+      readonly caller: OutboxCaller;
       readonly mailId: MailId;
       readonly message: OutgoingMessage;
       readonly paths: OriginalPaths;
       readonly request: OutboxRequest | null;
     }) => Rows<void>;
     readonly requestOf: (
-      caller: MailCaller,
+      caller: OutboxCaller,
       requestId: string,
     ) => Rows<typeof RequestRow.Type | null>;
     readonly mail: (mailId: MailId) => Rows<OutgoingMail | null>;
-    readonly mailOf: (caller: MailCaller, mailId: MailId) => Rows<OutgoingMail | null>;
-    readonly mailsOf: (caller: MailCaller) => Rows<ReadonlyArray<OutgoingMail>>;
+    readonly mailOf: (caller: OutboxCaller, mailId: MailId) => Rows<OutgoingMail | null>;
+    readonly mailsOf: (caller: OutboxCaller) => Rows<ReadonlyArray<OutgoingMail>>;
+    readonly openFromT3: Rows<ReadonlyArray<MailFromT3Ref>>;
     readonly said: (mailId: MailId) => Rows<ReadonlyArray<OutboxSaid>>;
     readonly originalPaths: (mailId: MailId) => Rows<ReadonlyMap<string, string>>;
     readonly close: (mailId: MailId, closing: MailClosing) => Rows<void>;
@@ -186,6 +198,11 @@ export class OutboxStore extends Context.Service<
     ) => Rows<void>;
     readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
     readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
+    readonly claimClick: (
+      mailId: MailId,
+      messageId: MailMessageId,
+      now: IsoDateTime,
+    ) => Rows<boolean>;
     readonly countRefusal: (messageId: MailMessageId) => Rows<void>;
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
@@ -288,6 +305,13 @@ const make = Effect.gen(function* () {
     CREATE INDEX IF NOT EXISTS mailbox_outbox_file_waiting
     ON mailbox_outbox_file (message_id) WHERE sent_at IS NULL
   `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_outbox_click (
+      mail_id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      claimed_at TEXT NOT NULL
+    )
+  `;
 
   const mailColumns = sql.literal(`
     mail_id AS "id", mailbox AS "mailbox", mailbox_name AS "mailboxName", thread_id AS "threadId",
@@ -347,15 +371,16 @@ const make = Effect.gen(function* () {
       request,
     }) {
       const { id: mailId, sentAt, from } = envelope;
-      const isInternal = caller.origin === "internal";
+      const client = caller.origin === "external" ? caller : null;
+      const threadId = caller.origin === "external" ? null : caller.threadId;
       yield* sql`
         INSERT INTO mailbox_outbox (
           mail_id, mailbox, mailbox_name, origin, caller, thread_id, session_id, client, mail_key,
           envelope_json, sent_at, moved_at
         ) VALUES (
           ${mailId}, ${mailbox.environmentId}, ${mailbox.name}, ${from.origin},
-          ${callerKeyOf(caller)}, ${isInternal ? caller.threadId : null},
-          ${isInternal ? null : caller.sessionId}, ${isInternal ? null : caller.client},
+          ${callerKeyOf(caller)}, ${threadId}, ${client?.sessionId ?? null},
+          ${client?.client ?? null},
           ${yield* encodeKey(key)}, ${yield* jsonOf.envelope(envelope)}, ${sentAt}, ${sentAt}
         )
       `;
@@ -392,6 +417,18 @@ const make = Effect.gen(function* () {
         WHERE caller = ${callerKeyOf(caller)} ORDER BY sent_at DESC
       `.pipe(Effect.flatMap(decodeMails));
     }),
+    openFromT3: sql`
+      SELECT mail.thread_id AS "threadId", said.request_id AS "key"
+      FROM mailbox_outbox mail
+      JOIN mailbox_outbox_message said ON said.mail_id = mail.mail_id
+      WHERE mail.origin = 't3' AND mail.closing_json IS NULL AND mail.lost_at IS NULL
+        AND said.request_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM mailbox_outbox_message answer
+          WHERE answer.mail_id = mail.mail_id AND answer.author = 'user'
+        )
+      ORDER BY mail.sent_at
+    `.pipe(Effect.flatMap(decodeFromT3), Effect.withSpan("OutboxStore.openFromT3")),
     said: Effect.fn("OutboxStore.said")(function* (mailId) {
       return yield* sql`
         SELECT ${agentColumns}, said.arrival_json AS "arrival", said.refusals AS "refusals"
@@ -547,6 +584,17 @@ const make = Effect.gen(function* () {
         UPDATE mailbox_outbox_message SET arrival_json = ${yield* jsonOf.arrival(arrival)}
         WHERE message_id = ${messageId} AND arrival_json IS NULL
       `;
+    }),
+    claimClick: Effect.fn("OutboxStore.claimClick")(function* (mailId, messageId, now) {
+      yield* sql`
+        INSERT INTO mailbox_outbox_click (mail_id, message_id, claimed_at)
+        VALUES (${mailId}, ${messageId}, ${now})
+        ON CONFLICT (mail_id) DO NOTHING
+      `;
+      const held = yield* sql`
+        SELECT 1 FROM mailbox_outbox_click WHERE mail_id = ${mailId} AND message_id = ${messageId}
+      `;
+      return held.length > 0;
     }),
     countRefusal: Effect.fn("OutboxStore.countRefusal")(function* (messageId) {
       yield* sql`

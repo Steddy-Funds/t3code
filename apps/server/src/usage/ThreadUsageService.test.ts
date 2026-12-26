@@ -8,7 +8,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
   OrchestratorMcpFailure,
+  RunId,
   ThreadId,
   ThreadUsageRead,
   type TurnTokenUsage,
@@ -23,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import * as Struct from "effect/Struct";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -45,6 +48,7 @@ import {
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { claudeUsageFormat } from "../provider/Drivers/claudeUsage.ts";
+import type { OrderSenders } from "./ThreadOrders.ts";
 import * as ThreadUsageService from "./ThreadUsageService.ts";
 import {
   make as makeCorrections,
@@ -108,6 +112,9 @@ const usageThread = (
   launchedBy: null,
   delegatedFrom: null,
   model: null,
+  isSettled: false,
+  isSubagent: false,
+  createdAt: "2026-11-01T09:00:00.000Z",
   ...fields,
 });
 
@@ -332,7 +339,10 @@ describe("thread usage", () => {
 
 describe("a thread's tree", () => {
   const here = descriptorOf("environment-here", "Here");
-  const box = descriptorOf("environment-box", "Box", { threadUsageTree: true });
+  const box = descriptorOf("environment-box", "Box", {
+    threadUsageTree: true,
+    threadUsageStartedBy: true,
+  });
   const offline = EnvironmentId.make("environment-offline");
   const id = (name: string) => ThreadId.make(name);
   const child = (name: string, parent: string, root: string) =>
@@ -352,6 +362,8 @@ describe("a thread's tree", () => {
       threadId: id(threadId),
       label: there === offline ? "Offline" : "Box",
       relation,
+      isOver: false,
+      startedAt: null,
     }) satisfies Linked;
 
   const unreachable = new OrchestratorMcpFailure({
@@ -359,18 +371,100 @@ describe("a thread's tree", () => {
     message: "unreachable",
   });
 
+  interface Message {
+    readonly from: string;
+    readonly fromMachine?: EnvironmentId;
+    readonly to: string;
+    readonly at: number;
+    readonly turns?: ReadonlyArray<string>;
+    readonly startsThread?: boolean;
+  }
+
+  const minute = (at: number) => `2026-11-01T10:${String(at).padStart(2, "0")}:00.000Z`;
+
+  const ordersOver = (
+    messages: ReadonlyArray<Message>,
+    above: Readonly<Record<string, ReadonlyArray<string>>>,
+  ): ThreadUsageSources["orders"] => {
+    const sentBy = (senders: OrderSenders) =>
+      messages.filter(
+        ({ from, fromMachine }) =>
+          senders.threadIds.includes(id(from)) && (fromMachine ?? null) === senders.environmentId,
+      );
+    const read: ThreadUsageSources["orders"]["read"] = ({ threadIds, from: senders }) =>
+      Effect.succeed(
+        [
+          ...Map.groupBy(
+            sentBy(senders).filter(({ to }) => threadIds.includes(id(to))),
+            ({ from, to }) => `${from} ${to}`,
+          ).values(),
+        ].map((all) => ({
+          from: { environmentId: senders.environmentId, threadId: id(all[0]!.from) },
+          threadId: id(all[0]!.to),
+          firstAt: minute(Math.min(...all.map(({ at }) => at))),
+          startedThread: all.some(({ startsThread }) => startsThread === true),
+          runIds: all.flatMap(({ turns }) => (turns ?? []).map((turn) => RunId.make(turn))),
+        })),
+      );
+    return {
+      read,
+      timesOf: read,
+      placesOf: (senders) =>
+        Effect.succeed(
+          sentBy(senders).map(({ from, to }) => ({ from: id(from), threadId: id(to) })),
+        ),
+      turnsOf: (runIds) => Effect.succeed(new Map(runIds.map((runId) => [runId, [runId]]))),
+      managersOf: (threadIds) =>
+        Effect.succeed(
+          new Map(
+            threadIds.map((threadId) => {
+              const opener = messages.find(
+                ({ to, startsThread }) => id(to) === threadId && startsThread === true,
+              );
+              return [
+                threadId,
+                {
+                  here: new Set(
+                    opener !== undefined && opener.fromMachine === undefined
+                      ? [id(opener.from)]
+                      : (above[threadId] ?? []).map(id),
+                  ),
+                  elsewhere:
+                    opener?.fromMachine === undefined
+                      ? []
+                      : [{ environmentId: opener.fromMachine, threadId: id(opener.from) }],
+                },
+              ];
+            }),
+          ),
+        ),
+    };
+  };
+
   /** Every thread runs one turn; its output tokens are its cost. */
   const serviceOver = (input: {
     readonly environmentId: EnvironmentId;
     readonly threads: ReadonlyArray<readonly [ProjectionUsageThread, cost: number]>;
     readonly remoteThreads?: ReadonlyArray<Linked>;
     readonly callPeer: ThreadUsageSources["callPeer"];
+    readonly links?: ReadonlyArray<ExecutionEnvironmentDescriptor>;
+    readonly messages?: ReadonlyArray<Message>;
+    readonly above?: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly turns?: ReadonlyArray<{
+      readonly id: string;
+      readonly thread: string;
+      readonly cost: number;
+      readonly from: number;
+      readonly to: number;
+    }>;
     readonly corrections?: ReadonlyMap<string, TurnUsageCorrection>;
     readonly apps?: Readonly<Record<string, readonly [label: string, usd: number]>>;
   }) =>
     ThreadUsageService.make({
       environmentId: input.environmentId,
       callPeer: input.callPeer,
+      links: Effect.succeed(input.links ?? []),
+      orders: ordersOver(input.messages ?? [], input.above ?? {}),
       corrections: () => Effect.succeed(input.corrections ?? new Map()),
       appCalls: () =>
         Effect.succeed(
@@ -390,14 +484,24 @@ describe("a thread's tree", () => {
           threads: new Map(input.threads.map(([thread]) => [thread.id, thread])),
           toolCalls: new Map(),
           remoteThreads: input.remoteThreads ?? [],
-          providerTurns: input.threads.map(([thread, cost]) => ({
-            ...unrun,
-            id: `turn:${thread.id}`,
-            threadId: thread.id,
-            startedAt: "2026-11-01T10:00:00.000Z",
-            completedAt: "2026-11-01T10:01:00.000Z",
-            usage: usage({ outputTokens: cost, models: ["m"] }),
-          })),
+          providerTurns: [
+            ...input.threads.map(([thread, cost]) => ({
+              ...unrun,
+              id: `turn:${thread.id}`,
+              threadId: thread.id,
+              startedAt: "2026-11-01T10:00:00.000Z",
+              completedAt: "2026-11-01T10:01:00.000Z",
+              usage: usage({ outputTokens: cost, models: ["m"] }),
+            })),
+            ...(input.turns ?? []).map((turn) => ({
+              ...unrun,
+              id: turn.id,
+              threadId: id(turn.thread),
+              startedAt: minute(turn.from),
+              completedAt: minute(turn.to),
+              usage: usage({ outputTokens: turn.cost, models: ["m"] }),
+            })),
+          ],
         }),
     });
 
@@ -428,7 +532,9 @@ describe("a thread's tree", () => {
         ["cell", 200],
         ["loop", 10],
       ]);
-      const trees = yield* service.readTrees({ threadIds: [id("root"), id("cell"), id("gone")] });
+      const trees = yield* service.readTrees({
+        threads: [{ threadId: id("root") }, { threadId: id("cell") }, { threadId: id("gone") }],
+      });
       expect(trees.map((entry) => entry.tree.costUsd)).toEqual([3211, 200]);
     }),
   );
@@ -477,7 +583,7 @@ describe("a thread's tree", () => {
           environmentId: box.environmentId,
           callPeer: (input) =>
             input.environmentId === attic
-              ? atticService.readTrees({ threadIds: [id("moved-there")] }).pipe(
+              ? atticService.readTrees({ threads: [{ threadId: id("moved-there") }] }).pipe(
                   Effect.map((threads) => ({ threads }) as never),
                   Effect.orDie,
                 )
@@ -542,7 +648,7 @@ describe("a thread's tree", () => {
           ],
         });
 
-        const [root] = yield* service.readTrees({ threadIds: [id("root")] });
+        const [root] = yield* service.readTrees({ threads: [{ threadId: id("root") }] });
         expect(root).toMatchObject({
           thread: { costUsd: 3_000_001 },
           tree: {
@@ -555,7 +661,20 @@ describe("a thread's tree", () => {
           },
           launched: null,
           uncounted: [{ environmentId: offline, label: "Offline", threads: 2 }],
+          machines: [
+            { environmentId: box.environmentId, label: "Box", costUsd: 2_021_000 },
+            { environmentId: attic, label: "Box", costUsd: 500_000 },
+          ],
         });
+        expect(
+          root?.counted.map((row) => [row.environmentId, row.threadId, row.title, row.usedUsd]),
+        ).toEqual([
+          [here.environmentId, "root", "root", 1],
+          [here.environmentId, "cell", "cell", 10],
+          [box.environmentId, "scout", "scout", 1000],
+          [attic, "moved-there", undefined, 20_000],
+          ...["1", "2", "3", "4", "5"].map((name) => [attic, name, undefined, 100_000]),
+        ]);
         // The link is below full access, so the attic's threads count but stay unnamed.
         expect(root?.largest.map((row) => [row.environmentId, row.threadId])).toEqual([
           [here.environmentId, "cell"],
@@ -578,6 +697,511 @@ describe("a thread's tree", () => {
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
+  it.effect("reads threads with starts of their own at once, each from its own start", () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: (input) =>
+          Ref.update(asked, (all) => [...all, input.arguments["since"] as string | undefined]).pipe(
+            Effect.andThen(Effect.fail(unreachable)),
+          ),
+        threads: [
+          [usageThread("root"), 1],
+          [child("cell", "root", "root"), 10],
+          [usageThread("done", { isSettled: true, launchedBy: id("cell") }), 200],
+        ],
+        remoteThreads: [remote("cell", "lost", offline)],
+      });
+      const late = "2026-11-01T10:01:00.000Z";
+      const trees = yield* service.readTrees({
+        threads: [
+          { threadId: id("root") },
+          { threadId: id("cell"), since: late },
+          { threadId: id("cell") },
+        ],
+      });
+      expect(trees.map((entry) => [entry.threadId, entry.tree.costUsd])).toEqual([
+        ["root", 11],
+        ["cell", 0],
+        ["cell", 10],
+      ]);
+      expect(trees[0]?.counted.map((row) => [row.threadId, row.usedUsd, row.isSettled])).toEqual([
+        ["root", 1, false],
+        ["cell", 10, false],
+        ["done", 200, true],
+      ]);
+      expect([...(yield* Ref.get(asked))].sort()).toEqual([late, undefined]);
+    }),
+  );
+
+  const partsOf = ({ all, counted, elsewhere }: ThreadUsageService.ThreadUsageTree) => ({
+    used: all.costUsd,
+    parts:
+      counted.reduce((sum, row) => sum + row.usedUsd, 0) +
+      elsewhere.reduce((sum, row) => sum + row.usedUsd, 0) +
+      (all.apps ?? []).reduce((sum, row) => sum + row.usd, 0),
+  });
+
+  it.effect("counts the turns its threads opened elsewhere, with the children of those turns", () =>
+    Effect.gen(function* () {
+      const inOther = (name: string, at: number) =>
+        [
+          usageThread(name, {
+            parentThreadId: id("other"),
+            rootThreadId: id("other"),
+            isSubagent: true,
+            createdAt: minute(at),
+          }),
+          at * 1_000,
+        ] as const;
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: () => Effect.fail(unreachable),
+        threads: [
+          [usageThread("boss"), 1_000_000],
+          [usageThread("root", { launchedBy: id("boss") }), 1],
+          [child("cell", "root", "root"), 10],
+          [child("scribe", "root", "root"), 0],
+          [usageThread("other"), 5_000_000],
+          inOther("before", 4),
+          inOther("during", 6),
+          inOther("after", 9),
+          [usageThread("asker"), 7_000_000],
+          [
+            usageThread("boss-cell", {
+              parentThreadId: id("boss"),
+              rootThreadId: id("boss"),
+              isSubagent: true,
+              createdAt: minute(6),
+            }),
+            8_000_000,
+          ],
+        ],
+        turns: [
+          { id: "opened", thread: "other", cost: 500, from: 5, to: 8 },
+          { id: "opened-later", thread: "other", cost: 70, from: 12, to: 13 },
+          { id: "briefed", thread: "boss-cell", cost: 600, from: 7, to: 8 },
+          { id: "reported", thread: "boss", cost: 9_000_000, from: 5, to: 8 },
+          { id: "answered", thread: "asker", cost: 9_000_000, from: 5, to: 8 },
+          { id: "asked", thread: "cell", cost: 20, from: 2, to: 3 },
+          { id: "replied", thread: "root", cost: 30, from: 8, to: 9 },
+        ],
+        messages: [
+          { from: "boss", to: "root", at: 0, startsThread: true, turns: ["turn:root"] },
+          { from: "cell", to: "other", at: 5, turns: ["opened"] },
+          { from: "scribe", to: "other", at: 12, turns: ["opened-later"] },
+          { from: "cell", to: "boss-cell", at: 7, turns: ["briefed"] },
+          { from: "other", to: "root", at: 8, turns: ["replied"] },
+          { from: "root", to: "boss", at: 5, turns: ["reported"] },
+          { from: "asker", to: "cell", at: 2, turns: ["asked"] },
+          { from: "cell", to: "asker", at: 5, turns: ["answered"] },
+        ],
+        apps: { root: ["shell", 40_000], other: ["shell", 3_000_000], during: ["eval", 50_000] },
+      });
+      const [root, asker] = yield* service.readTrees({
+        threads: [{ threadId: id("root") }, { threadId: id("asker") }],
+      });
+      expect(root?.counted.map((row) => [row.threadId, row.usedUsd])).toEqual([
+        ["root", 31],
+        ["cell", 30],
+        ["scribe", 0],
+      ]);
+      expect(root?.elsewhere).toEqual([
+        { environmentId: here.environmentId, threadId: "other", title: "other", usedUsd: 6_570 },
+        {
+          environmentId: here.environmentId,
+          threadId: "boss-cell",
+          title: "boss-cell",
+          usedUsd: 600,
+        },
+      ]);
+      expect(partsOf(root!)).toEqual({ used: 97_231, parts: 97_231 });
+      // The same turn counts in the budget of whoever asked for it, too.
+      expect(asker?.elsewhere.map((row) => [row.threadId, row.usedUsd])).toEqual([["cell", 20]]);
+      const { tree } = yield* service.read({ threadId: id("root") });
+      expect(tree?.costUsd).toBe(40_061);
+    }),
+  );
+
+  it.effect("counts what its threads started on linked machines once, and names the silent", () =>
+    Effect.gen(function* () {
+      const old = descriptorOf("environment-old", "Old");
+      const asleep = descriptorOf("environment-asleep", "Asleep");
+      type Service = ThreadUsageService.ThreadUsageService["Service"];
+      const services = new Map<EnvironmentId, Service>();
+      const callPeer: ThreadUsageSources["callPeer"] = ({
+        environmentId,
+        arguments: input,
+        requires,
+      }) => {
+        const service = services.get(environmentId);
+        const asked = input as {
+          readonly threadIds: ReadonlyArray<ThreadId>;
+          readonly startedBy?: OrderSenders & { readonly environmentId: EnvironmentId };
+        };
+        if (environmentId === old.environmentId)
+          return requires?.capability === "threadUsageTree" && !("startedBy" in input)
+            ? service!
+                .readTrees({ threads: asked.threadIds.map((threadId) => ({ threadId })) })
+                .pipe(
+                  Effect.map(
+                    (threads) =>
+                      ({
+                        threads: threads.map((one) =>
+                          Struct.omit(one, ["counted", "elsewhere", "machines", "roots", "all"]),
+                        ),
+                      }) as never,
+                  ),
+                  Effect.orDie,
+                )
+            : Effect.fail(
+                new OrchestratorMcpFailure({ code: "invalid_request", message: "Too old." }),
+              );
+        if (service === undefined || asked.startedBy === undefined) return Effect.fail(unreachable);
+        return service
+          .answerLink({
+            threads: asked.threadIds.map((threadId) => ({ threadId })),
+            startedBy: asked.startedBy,
+          })
+          .pipe(
+            Effect.map((answer) => answer as never),
+            Effect.orDie,
+          );
+      };
+      const fromHere = { fromMachine: here.environmentId };
+      const fromBox = { fromMachine: box.environmentId };
+      services.set(
+        box.environmentId,
+        yield* serviceOver({
+          environmentId: box.environmentId,
+          callPeer,
+          links: [here],
+          threads: [
+            [
+              usageThread("scout", {
+                delegatedFrom: { environmentId: here.environmentId, threadId: id("cell") },
+              }),
+              100,
+            ],
+            [
+              usageThread("assist", {
+                delegatedFrom: { environmentId: here.environmentId, threadId: id("helped") },
+              }),
+              2_000_000,
+            ],
+            [usageThread("far"), 1_000],
+            [child("far-cell", "far", "far"), 2_000],
+            [usageThread("friend"), 8_000_000],
+            [usageThread("neighbour"), 9_000_000],
+          ],
+          turns: [
+            { id: "friendly", thread: "friend", cost: 30_000, from: 5, to: 6 },
+            { id: "neighbourly", thread: "neighbour", cost: 400_000, from: 5, to: 6 },
+          ],
+          messages: [
+            { from: "cell", ...fromHere, to: "scout", at: 1, startsThread: true },
+            { from: "cell", ...fromHere, to: "far", at: 1, startsThread: true },
+            { from: "far-cell", to: "friend", at: 5, turns: ["friendly"] },
+            { from: "root", ...fromHere, to: "neighbour", at: 5, turns: ["neighbourly"] },
+            { from: "root", ...fromHere, to: "far-cell", at: 7, turns: [] },
+          ],
+        }),
+      );
+      services.set(
+        old.environmentId,
+        yield* serviceOver({
+          environmentId: old.environmentId,
+          callPeer,
+          threads: [
+            [
+              usageThread("veteran", {
+                delegatedFrom: { environmentId: here.environmentId, threadId: id("cell") },
+              }),
+              4_000_000,
+            ],
+            [child("veteran-cell", "veteran", "veteran"), 6_000_000],
+          ],
+        }),
+      );
+      services.set(
+        here.environmentId,
+        yield* serviceOver({
+          environmentId: here.environmentId,
+          callPeer,
+          links: [box, old, asleep],
+          above: { cell: ["root"] },
+          threads: [
+            [usageThread("root"), 1],
+            [child("cell", "root", "root"), 10],
+            [usageThread("back"), 5_000],
+            [usageThread("helped"), 6_000_000],
+          ],
+          turns: [
+            { id: "report", thread: "root", cost: 2, from: 8, to: 9 },
+            { id: "thanks", thread: "root", cost: 3, from: 10, to: 11 },
+            { id: "help", thread: "helped", cost: 1_000_000, from: 12, to: 14 },
+          ],
+          messages: [
+            { from: "far", ...fromBox, to: "root", at: 8, turns: ["report"] },
+            { from: "neighbour", ...fromBox, to: "root", at: 10, turns: ["thanks"] },
+            { from: "far-cell", ...fromBox, to: "back", at: 4, startsThread: true },
+            { from: "cell", to: "helped", at: 12, turns: ["help"] },
+          ],
+          remoteThreads: [
+            remote("cell", "scout", box.environmentId),
+            { ...remote("cell", "veteran", old.environmentId), label: "Old" },
+            { ...remote("helped", "assist", box.environmentId), startedAt: minute(13) },
+          ],
+        }),
+      );
+      const readOne = (machine: EnvironmentId, name: string) =>
+        services
+          .get(machine)!
+          .readTrees({ threads: [{ threadId: id(name) }] })
+          .pipe(Effect.map(([entry]) => entry!));
+
+      const root = yield* readOne(here.environmentId, "root");
+      expect(root.counted.map((row) => [row.environmentId, row.threadId, row.usedUsd])).toEqual([
+        [here.environmentId, "root", 6],
+        [here.environmentId, "cell", 10],
+        [box.environmentId, "scout", 100],
+        [old.environmentId, "veteran", 10_000_000],
+        [box.environmentId, "far", 1_000],
+        [box.environmentId, "far-cell", 2_000],
+        [here.environmentId, "back", 5_000],
+      ]);
+      expect(root.elsewhere.map((row) => [row.threadId, row.usedUsd])).toEqual([
+        ["friend", 30_000],
+        ["neighbour", 400_000],
+        ["helped", 3_000_000],
+      ]);
+      expect(partsOf(root)).toEqual({ used: 13_438_116, parts: 13_438_116 });
+      expect(root.tree.costUsd).toBe(10_000_116);
+      expect(root.missing).toEqual([
+        { environmentId: old.environmentId, label: "Old" },
+        { environmentId: asleep.environmentId, label: "Asleep" },
+      ]);
+      expect(root.machines).toEqual([
+        { environmentId: box.environmentId, label: "Box", costUsd: 2_438_100 },
+        { environmentId: old.environmentId, label: "Old", costUsd: 10_000_000 },
+      ]);
+      expect(root.roots).toEqual([
+        { environmentId: box.environmentId, threadId: "scout", costUsd: 100 },
+        { environmentId: old.environmentId, threadId: "veteran", costUsd: 10_000_000 },
+        { environmentId: box.environmentId, threadId: "far", costUsd: 38_000 },
+      ]);
+      const itself = yield* readOne(box.environmentId, "far");
+      expect(itself.all.costUsd).toBe(38_000);
+
+      // Neither a report to a thread above its launcher nor an answer is billed to the sender.
+      const far = yield* readOne(box.environmentId, "far");
+      expect(far.elsewhere.map((row) => row.threadId)).toEqual(["friend"]);
+      expect(far.all.costUsd).toBe(38_000);
+      const neighbour = yield* readOne(box.environmentId, "neighbour");
+      expect(neighbour.elsewhere).toEqual([]);
+    }),
+  );
+
+  it.effect("counts a moved thread's work on both machines in one row", () =>
+    Effect.gen(function* () {
+      const boxService = yield* serviceOver({
+        environmentId: box.environmentId,
+        callPeer: () => Effect.fail(unreachable),
+        threads: [
+          [usageThread("landed"), 100],
+          [child("landed-cell", "landed", "landed"), 1_000],
+        ],
+      });
+      const online = yield* Ref.make(true);
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: () =>
+          Effect.flatMap(Ref.get(online), (isOnline) =>
+            isOnline
+              ? boxService
+                  .answerLink({
+                    threads: [{ threadId: id("landed") }],
+                    startedBy: { environmentId: here.environmentId, threadIds: [] },
+                  })
+                  .pipe(
+                    Effect.map((answer) => answer as never),
+                    Effect.orDie,
+                  )
+              : Effect.fail(unreachable),
+          ),
+        links: [box],
+        threads: [
+          [usageThread("root"), 1],
+          [child("cell", "root", "root"), 10],
+        ],
+        remoteThreads: [remote("root", "landed", box.environmentId, "moved")],
+      });
+      const readRoot = service
+        .readTrees({ threads: [{ threadId: id("root") }] })
+        .pipe(Effect.map(([entry]) => entry!));
+      const moved = yield* readRoot;
+      expect(moved.counted.map((row) => [row.threadId, row.usedUsd])).toEqual([
+        ["cell", 10],
+        ["landed", 101],
+        ["landed-cell", 1_000],
+      ]);
+      expect(partsOf(moved)).toEqual({ used: 1_111, parts: 1_111 });
+
+      yield* Ref.set(online, false);
+      yield* TestClock.adjust("1 minute");
+      const silent = yield* readRoot;
+      expect(silent.counted.map((row) => [row.threadId, row.usedUsd])).toEqual([
+        ["root", 1],
+        ["cell", 10],
+      ]);
+      expect(silent.machines).toEqual([]);
+      expect(silent.missing.map((row) => row.label)).toEqual(["Box"]);
+    }),
+  );
+
+  it.effect("follows a thread over two moves, and says what each machine on the way cost", () =>
+    Effect.gen(function* () {
+      const asleep = new Set<EnvironmentId>();
+      const services = new Map<EnvironmentId, ThreadUsageService.ThreadUsageService["Service"]>();
+      const callPeer: ThreadUsageSources["callPeer"] = ({ environmentId, arguments: input }) => {
+        const service = services.get(environmentId);
+        const asked = input as unknown as {
+          readonly threadIds: ReadonlyArray<ThreadId>;
+          readonly startedBy: OrderSenders & { readonly environmentId: EnvironmentId };
+        };
+        if (service === undefined || asleep.has(environmentId)) return Effect.fail(unreachable);
+        return service
+          .answerLink({
+            threads: asked.threadIds.map((threadId) => ({ threadId })),
+            startedBy: asked.startedBy,
+          })
+          .pipe(
+            Effect.map((answer) => answer as never),
+            Effect.orDie,
+          );
+      };
+      const atticLink = descriptorOf("environment-attic", "Attic");
+      services.set(
+        attic,
+        yield* serviceOver({
+          environmentId: attic,
+          callPeer,
+          links: [box],
+          threads: [[usageThread("third"), 1_000]],
+          turns: [{ id: "landed-attic", thread: "third", cost: 5_000, from: 8, to: 9 }],
+          messages: [
+            {
+              from: "second",
+              fromMachine: box.environmentId,
+              to: "third",
+              at: 8,
+              turns: ["landed-attic"],
+            },
+          ],
+        }),
+      );
+      services.set(
+        box.environmentId,
+        yield* serviceOver({
+          environmentId: box.environmentId,
+          callPeer,
+          links: [here, atticLink],
+          threads: [
+            [usageThread("second"), 100],
+            [
+              usageThread("scout", {
+                delegatedFrom: { environmentId: here.environmentId, threadId: id("root") },
+              }),
+              20_000,
+            ],
+          ],
+          turns: [{ id: "landed-box", thread: "second", cost: 500, from: 5, to: 6 }],
+          messages: [
+            {
+              from: "first",
+              fromMachine: here.environmentId,
+              to: "second",
+              at: 5,
+              turns: ["landed-box"],
+            },
+          ],
+          remoteThreads: [{ ...remote("second", "third", attic, "moved"), label: "Attic" }],
+        }),
+      );
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer,
+        links: [box],
+        threads: [
+          [usageThread("root"), 1],
+          [usageThread("first", { launchedBy: id("root") }), 10],
+        ],
+        turns: [{ id: "asked", thread: "first", cost: 300_000, from: 3, to: 4 }],
+        messages: [
+          { from: "root", to: "first", at: 0, startsThread: true, turns: ["turn:first"] },
+          {
+            from: "scout",
+            fromMachine: box.environmentId,
+            to: "first",
+            at: 3,
+            turns: ["asked"],
+          },
+        ],
+        remoteThreads: [
+          remote("root", "scout", box.environmentId),
+          remote("first", "second", box.environmentId, "moved"),
+        ],
+      });
+      services.set(here.environmentId, service);
+      const readRoot = service
+        .readTrees({ threads: [{ threadId: id("root") }] })
+        .pipe(Effect.map(([entry]) => entry!));
+
+      const root = yield* readRoot;
+      expect(root.counted.map((row) => [row.threadId, row.usedUsd])).toEqual([
+        ["root", 1],
+        ["scout", 20_000],
+        ["third", 306_610],
+      ]);
+      expect(root.elsewhere).toEqual([]);
+      expect(partsOf(root)).toEqual({ used: 326_611, parts: 326_611 });
+      expect(root.machines.map((row) => [row.environmentId, row.costUsd])).toEqual([
+        [box.environmentId, 20_600],
+        [attic, 6_000],
+      ]);
+
+      asleep.add(attic);
+      yield* TestClock.adjust("1 minute");
+      const without = yield* readRoot;
+      expect(without.machines.map((row) => [row.environmentId, row.costUsd])).toEqual([
+        [box.environmentId, 20_600],
+      ]);
+      expect(without.missing.map((row) => row.environmentId)).toEqual([attic]);
+    }),
+  );
+
+  it.effect("reads any number of starts in the time of one while a machine sleeps", () =>
+    Effect.gen(function* () {
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: () => Effect.never,
+        links: [box],
+        threads: [[usageThread("root"), 1]],
+      });
+      const reading = yield* Effect.forkChild(
+        service.readTrees({
+          threads: Array.from({ length: 12 }, (_, at) => ({
+            threadId: id("root"),
+            since: minute(at),
+          })),
+        }),
+      );
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(reading)).toHaveLength(12);
+    }),
+  );
+
   it.effect("a machine that sleeps two links away doesn't hide the one in front of it", () =>
     Effect.gen(function* () {
       const boxService = yield* serviceOver({
@@ -596,14 +1220,16 @@ describe("a thread's tree", () => {
       const service = yield* serviceOver({
         environmentId: here.environmentId,
         callPeer: ({ arguments: input }) =>
-          boxService.readTrees(input as unknown as ThreadUsageService.ThreadUsageTreesInput).pipe(
+          boxService.readTrees({ ...input, threads: [{ threadId: id("scout") }] }).pipe(
             Effect.map((threads) => ({ threads }) as never),
             Effect.orDie,
           ),
         threads: [[usageThread("root"), 1]],
         remoteThreads: [remote("root", "scout", box.environmentId)],
       });
-      const reading = yield* Effect.forkChild(service.readTrees({ threadIds: [id("root")] }));
+      const reading = yield* Effect.forkChild(
+        service.readTrees({ threads: [{ threadId: id("root") }] }),
+      );
       yield* TestClock.adjust("10 seconds");
       const [root] = yield* Fiber.join(reading);
       expect(root?.tree.costUsd).toBe(1001);

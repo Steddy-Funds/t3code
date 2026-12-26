@@ -25,13 +25,14 @@ import * as Queue from "effect/Queue";
 import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
 import { forkParked } from "../serverActivation.ts";
 import type * as ServerSettings from "../serverSettings.ts";
-import { MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
+import { clickedAction, MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import * as ReplyAttachments from "./ReplyAttachments.ts";
 
@@ -71,6 +72,16 @@ const answersUnknownMessage = (
   );
 };
 
+const saidBefore = (said: ReadonlyArray<OutboxStore.OutboxSaid>, { seq }: MailUserMessage) =>
+  said
+    .flatMap<MailAgentMessage | MailUserMessage>((each) => {
+      if (each.by === "user") return [each.message];
+      return each.seq === null ? [] : [{ ...each.message, seq: each.seq }];
+    })
+    .filter((each) => each.seq < seq);
+
+const isFromT3 = ({ envelope }: OutboxStore.OutgoingMail) => envelope.from.origin === "t3";
+
 const messageFrom = (
   mail: OutboxStore.OutgoingMail,
   said: ReadonlyArray<OutboxStore.OutboxSaid>,
@@ -78,13 +89,9 @@ const messageFrom = (
   message: MailUserMessage,
   attached: Parameters<typeof mailReplyMessage>[0]["attached"],
 ) => {
-  const earlier = said
-    .flatMap<MailAgentMessage | MailUserMessage>((each) => {
-      if (each.by === "user") return [each.message];
-      return each.seq === null ? [] : [{ ...each.message, seq: each.seq }];
-    })
-    .filter(({ seq }) => seq < message.seq);
+  const earlier = saidBefore(said, message);
   return mailReplyMessage({
+    writtenBy: isFromT3(mail) ? "t3" : "agent",
     mailId: mail.id,
     title: mail.envelope.draft.title,
     firstMessageSummarized: mail.summarized,
@@ -98,13 +105,20 @@ const messageFrom = (
   });
 };
 
-const passedOn = ({ text, records }: ReturnType<typeof mailReplyMessage>, machine: string) => {
+const passedOn = (
+  mail: OutboxStore.OutgoingMail,
+  { text, records }: ReturnType<typeof mailReplyMessage>,
+  machine: string,
+) => {
+  const theMail = isFromT3(mail)
+    ? "a mail that T3 Code sent about this thread"
+    : "a mail that this thread sent";
   const [opening, _howToAnswer, ...rest] = projectComposerContextForProvider({
     text,
     records,
   }).split("\n");
   return [
-    `The user answered a mail that this thread sent from ${JSON.stringify(machine)}, before it moved here. T3 Code passes their answer on as it is. The mail can't be answered from here: to write to the user, send a new one with \`t3_mail_send\`.`,
+    `The user answered ${theMail} from ${JSON.stringify(machine)}, before it moved here. T3 Code passes their answer on as it is. The mail can't be answered from here: to write to the user, send a new one with \`t3_mail_send\`.`,
     [opening, ...rest].map((line) => `> ${line}`.trimEnd()).join("\n"),
   ].join("\n\n");
 };
@@ -132,6 +146,7 @@ const make = Effect.gen(function* () {
     next: OutboxStore.ReceivedSaid,
     { text, typedLength, records }: ReturnType<typeof mailReplyMessage>,
     attached: Effect.Success<ReturnType<ReplyAttachments.ReplyAttachments["Service"]["fetch"]>>,
+    quickActionClick: QuickActionClick | null,
   ) {
     const { message } = next;
     if (thread.archivedAt !== null) {
@@ -154,6 +169,7 @@ const make = Effect.gen(function* () {
         attachments: [...attached.values()],
         deliveryIntent: "auto",
         dispatchMode: { type: "start_immediately" },
+        ...(quickActionClick === null ? {} : { quickActionClick }),
       },
       { managesProviders: false },
     ).pipe(
@@ -162,6 +178,25 @@ const make = Effect.gen(function* () {
         store.countRefusal(message.id).pipe(store.keep("toThread.countRefusal")),
       ),
     );
+  });
+
+  const clickIn = Effect.fn("MailToThread.clickIn")(function* (
+    mail: OutboxStore.OutgoingMail,
+    said: ReadonlyArray<OutboxStore.OutboxSaid>,
+    { id, message }: OutboxStore.ReceivedSaid,
+  ) {
+    const action = clickedAction(saidBefore(said, message), message.reply);
+    if (!isFromT3(mail) || action === undefined) return null;
+    const isFirstClick = yield* store
+      .claimClick(mail.id, id, yield* nowIso)
+      .pipe(store.keep("toThread.claimClick"));
+    if (!isFirstClick) return null;
+    const click: QuickActionClick = {
+      actionId: action.id,
+      text: message.reply.text.trim(),
+      from: { type: "mail", mailId: mail.id, key: mail.key },
+    };
+    return click;
   });
 
   const toMovedThread = Effect.fn("MailToThread.toMovedThread")(function* (
@@ -236,7 +271,7 @@ const make = Effect.gen(function* () {
 
     if ("moved" in reception) {
       const { environmentId, threadId } = reception.moved;
-      const words = passedOn(messageFrom(mail, said, paths, message, new Map()), machine);
+      const words = passedOn(mail, messageFrom(mail, said, paths, message, new Map()), machine);
       if (!(yield* toMovedThread(thread, reception.moved, message, words))) {
         return yield* nobody("thread_deleted");
       }
@@ -257,7 +292,13 @@ const make = Effect.gen(function* () {
     });
     const now = receptionOf(yield* threads.getThreadShell(thread.id));
     if (typeof now === "string" || "moved" in now) return null;
-    yield* intoThread(now.here, next, messageFrom(mail, said, paths, message, attached), attached);
+    yield* intoThread(
+      now.here,
+      next,
+      messageFrom(mail, said, paths, message, attached),
+      attached,
+      yield* clickIn(mail, said, next),
+    );
     const arrival: MailArrival = { reached: "thread", at: yield* nowIso };
     return arrival;
   });

@@ -85,6 +85,7 @@ export interface SettingsSearchItem {
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
+  readonly threadBudgetsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
 }
@@ -105,6 +106,7 @@ export interface SettingsSearchAvailability {
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
+  readonly hasThreadBudgetsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
@@ -411,6 +413,38 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [msg("delegate subagent child thread usage limit budget wait hold start reset")],
     environmentOnly: true,
+  },
+  {
+    id: "budget-tell-over",
+    title: msg("Tell me at"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost over alert notify amount")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-tell-late",
+    title: msg("Tell me when late by"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget due date late alert notify time")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-stop-at",
+    title: msg("Stop a thread at"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost over limit pause stop amount")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-warn-every",
+    title: msg("Warn the agent every"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost due date warning agent")],
+    threadBudgetsOnly: true,
   },
   {
     id: "color-scheme",
@@ -1001,13 +1035,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "thread-notifications",
     title: msg("Thread notifications"),
     to: "/settings/general",
-    searchTerms: [msg("notification sound alert completion input approval desktop")],
+    searchTerms: [msg("notification sound alert completion input approval desktop mail")],
   },
   {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
-    searchTerms: [msg("notification toast popup completion input approval failure")],
+    searchTerms: [msg("notification toast popup completion input approval failure mail")],
   },
   {
     id: "language",
@@ -2198,6 +2232,7 @@ export function filterAvailableSettingsSearchItems(
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
+      (!item.threadBudgetsOnly || availability.hasThreadBudgetsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );

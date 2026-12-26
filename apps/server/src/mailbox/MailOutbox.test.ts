@@ -47,6 +47,7 @@ import {
 } from "./Mailbox.testkit.ts";
 import { mailFileRouteOf } from "./mailLinkCarrier.ts";
 import type { SentMailState } from "./MailOutbox.ts";
+import { findMailIn } from "./mailSentFromHere.ts";
 
 const picksAColour = {
   title: "Pick a colour",
@@ -485,6 +486,113 @@ describe("what an agent sends", () => {
         );
         assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
         assert.deepStrictEqual(here.wire.calls, []);
+      }),
+    ),
+  );
+});
+
+describe("mail from T3 itself", () => {
+  const stopped = {
+    title: "Stopped at $100",
+    body: "The thread used what it had.",
+    kind: "today",
+    questions: [],
+    actions: [{ id: "go-on:125", label: "Let it go on, to $125" }],
+  } as const;
+  const { threadId } = agent;
+  const stop = { threadId, key: "budget-1:stop:1" };
+
+  it.effect(
+    "is one mail a key, T3's by its own machine's word, with the link's name beside it",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { fromT3, store } = yield* laptop.start;
+          const { id } = yield* fromT3.send({ ...stop, draft: stopped });
+          const again = yield* fromT3.send({
+            ...stop,
+            draft: { ...stopped, title: "Later words" },
+          });
+          assert.strictEqual(again.id, id);
+          const others = yield* Effect.all([
+            fromT3.send({ ...stop, key: "budget-1:stop:2", draft: stopped }),
+            fromT3.send({ ...stop, threadId: otherAgent.threadId, draft: stopped }),
+          ]);
+          assert.strictEqual(new Set([id, ...others.map((mail) => mail.id)]).size, 3);
+
+          const { mails } = yield* snapshotWhere(desk.mailbox, (shown) => shown.mails.length === 3);
+          const { claimed, arrivedOver } = mails.find((mail) => mail.id === id)!.origin;
+          assert.deepInclude(claimed, {
+            origin: "t3",
+            thread: { threadId, title: "Paint the door" },
+          });
+          assert.isUndefined(claimed.model);
+          assert.strictEqual(arrivedOver.via, "link");
+
+          const sent = yield* findMailIn(store)(id);
+          assert.deepInclude(sent, { origin: "t3", threadId, actions: stopped.actions });
+        }),
+      ),
+  );
+
+  it.effect("is out of reach for the thread's own agent", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { start } = yield* senderMachine();
+        const { fromT3, outbox } = yield* start;
+        const { id: mailId } = yield* fromT3.send({ ...stop, draft: stopped });
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+        const refusals = yield* Effect.all([
+          Effect.flip(outbox.read({ caller: agent, mailId })),
+          Effect.flip(outbox.reply({ caller: agent, mailId, said: { body: "Mine now." } })),
+          Effect.flip(outbox.withdraw({ caller: agent, mailId })),
+        ]);
+        assert.deepStrictEqual(
+          refusals.map(({ _tag }) => _tag),
+          ["MailNotFoundError", "MailNotFoundError", "MailNotFoundError"],
+        );
+        const own = yield* outbox.send({
+          caller: agent,
+          draft: stopped,
+          clientRequestId: stop.key,
+        });
+        assert.notStrictEqual(own.id, mailId);
+      }),
+    ),
+  );
+
+  it.effect("is withdrawn while it waits for the user, and stays once they answered", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { start } = yield* senderMachine();
+        const { fromT3, mailbox, until } = yield* start;
+        const late = { threadId, key: "budget-1:late:1" };
+        const over = { threadId, key: "budget-1:over:1" };
+        const first = yield* fromT3.send({ ...stop, draft: stopped });
+        const answered = yield* fromT3.send({ ...late, draft: { ...stopped, actions: [] } });
+        yield* TestClock.adjust("1 second");
+        yield* fromT3.send({ ...over, draft: { ...stopped, actions: [] } });
+        assert.sameDeepMembers([...(yield* fromT3.open)], [stop, late, over]);
+
+        yield* untilMailIs(mailbox, "open", answered.id);
+        yield* mailbox.reply(says("answer", words("Fine."), 1, answered.id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(fromT3.open, (open) => open.length === 2);
+        yield* fromT3.withdraw(stop);
+        yield* fromT3.withdraw(stop);
+        yield* fromT3.withdraw(late);
+        yield* fromT3.withdraw({ threadId, key: "never sent" });
+
+        assert.deepStrictEqual(yield* fromT3.open, [over]);
+        const { mails } = yield* mailbox.closed({});
+        assert.deepStrictEqual(
+          mails.map(({ id, status }) => [id, status.state === "closed" && status.outcome]),
+          [
+            [first.id, "withdrawn"],
+            [answered.id, "answered"],
+          ],
+        );
       }),
     ),
   );

@@ -8,6 +8,7 @@ import {
   ANOTHER_ADDRESS,
   type LinkPairingInput,
   linkPairing,
+  oldLinkLeftNotice,
   staleLinkChoices,
   linkRequestFailureMessage,
 } from "@t3tools/client-runtime/link-request";
@@ -578,6 +579,9 @@ export function LinkEnvironmentDialog({
           back?.kind === "linked"
             ? gt`Linked ${{ source: names.source }} and ${{ target: names.target }} both ways`
             : gt`Linked ${{ label: result.value.label }}`,
+        ...(result.value.oldLinkLeftThere && {
+          description: (await getMessages())(oldLinkLeftNotice(result.value.label)),
+        }),
       });
       if (back?.kind === "failed") {
         failureToast(
@@ -794,6 +798,8 @@ export function peerLinkStatusText(health: PeerLinkHealth, gt: ReturnType<typeof
 export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSummary) {
   const gt = useGT();
   const unlink = useAtomCommand(peerLinkEnvironment.unlink, { label: UNLINK_COMMAND_LABEL });
+  const hasBudgets =
+    useEnvironment(environmentId)?.serverConfig?.environment.capabilities.threadBudgets === true;
   const [busy, setBusy] = useState(false);
   const forget = async () => {
     const ending = await readSandboxesAt(environmentId, link.environmentId);
@@ -811,6 +817,7 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
                 },
               )}`,
             ]),
+        ...(hasBudgets ? [gt`Threads there that a budget here stopped go on in 2 minutes.`] : []),
       ].join(" "),
       { variant: "destructive" },
     ) ?? Promise.resolve(false));

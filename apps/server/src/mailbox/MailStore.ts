@@ -41,6 +41,7 @@ import {
   type UserSaid,
 } from "./mailRecord.ts";
 import {
+  backSince,
   closingKnownToSender,
   incomingOf,
   settledAt,
@@ -170,6 +171,7 @@ export class MailStore extends Context.Service<
       record: MailRecord,
       change: Partial<Changeable>,
       now: IsoDateTime,
+      options?: { readonly announces: boolean },
     ) => Rows<MailRecord>;
     readonly event: (
       mailId: MailId,
@@ -357,8 +359,10 @@ const make = Effect.gen(function* () {
       FROM mailbox_message WHERE mail_id = ${mailId} ORDER BY seq
     `.pipe(Effect.flatMap(decodeSaidRows));
     const standing = settledAt(stored, now);
+    const back = backSince(stored, standing);
     const record: MailRecord = {
       ...mail,
+      ...(back === null ? {} : { queuedAt: back, opened: false }),
       stored,
       standing,
       visible: visible || (stored.state === "not_due" && standing.state !== "not_due"),
@@ -373,6 +377,7 @@ const make = Effect.gen(function* () {
     record: MailRecord,
     change: Partial<Changeable>,
     now: IsoDateTime,
+    { announces } = { announces: true },
   ) {
     const next: MailRecord = { ...record, ...change, revision: record.revision + 1 };
     const { standing } = next;
@@ -403,7 +408,9 @@ const make = Effect.gen(function* () {
         WHERE mail_id = ${record.id}
       `;
     }
-    if (next.queuedAt !== null && next.queuedAt !== record.queuedAt) {
+    const isBack = standing.state === "open" && backSince(record.stored, record.standing) !== null;
+    const isQueued = next.queuedAt !== null && next.queuedAt !== record.queuedAt;
+    if (announces && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
     }
     return { ...next, stored: standing };
@@ -583,7 +590,7 @@ const make = Effect.gen(function* () {
     inQueue: Effect.gen(function* () {
       const rows = yield* sql`
         SELECT ${listColumns} FROM mailbox_mail
-        WHERE state IN ('incoming', 'open', 'held')
+        WHERE state IN ('incoming', 'open', 'delayed', 'held')
         ORDER BY COALESCE(queued_at, arrived_at) DESC
       `.pipe(Effect.flatMap(decodeListRows));
       const [closed] = yield* sql<{ readonly revision: number | null }>`

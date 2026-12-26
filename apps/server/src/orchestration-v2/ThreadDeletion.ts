@@ -6,7 +6,8 @@ import type {
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { loadPauseCleanupEffect, type PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import { pauseCleanupEffect, type PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import { containersToUnpause } from "./ThreadPause.ts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 
 export interface ThreadDeletionPlan {
@@ -69,7 +70,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       ...projection.thread,
       deletedAt: projection.thread.deletedAt ?? now,
       titleRegeneration: null,
-      loadPause: null,
+      pause: null,
       updatedAt: now,
     },
   });
@@ -268,16 +269,15 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     threadId: command.threadId,
     request: { type: "machine-claims.cleanup" },
   });
-  const loadPauseCleanup =
-    projection.thread.loadPause == null
+  const pauseCleanup =
+    projection.thread.pause == null
       ? null
-      : loadPauseCleanupEffect({
+      : pauseCleanupEffect({
           commandId: command.commandId,
           threadId: command.threadId,
-          loadPause: projection.thread.loadPause,
-          continueRun: false,
+          containersPaused: containersToUnpause(projection.thread.pause, null),
         });
-  if (loadPauseCleanup !== null) effects.push(loadPauseCleanup);
+  if (pauseCleanup !== null) effects.push(pauseCleanup);
   const attachmentIds = Array.from(new Set(input.attachmentIds));
   if (attachmentIds.length > 0) {
     effects.push({

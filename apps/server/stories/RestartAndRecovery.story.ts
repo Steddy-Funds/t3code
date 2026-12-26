@@ -114,9 +114,8 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
       Story.when(Thread.loadPause(t1)),
       Story.call(Provider.interruptTurn, { threadId: t1 }),
 
-      // The continuation waits behind the pause, which outlives the restart.
       Story.reconcile("startup", { abortInFlightCalls: true }),
-      Story.runs(t1, ["cancelled", "queued:held"]),
+      Story.runs(t1, ["cancelled"]),
 
       Story.when(Thread.loadResume(t1)),
       Story.turnStarts(t1),

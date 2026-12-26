@@ -85,6 +85,7 @@ const layerFixedPeerLink = (
 const probeThrough = Effect.fn(function* (
   http: HttpClient.HttpClient,
   links: Partial<PeerLinks.PeerLinks["Service"]> = {},
+  tool = "probe",
 ) {
   const box = descriptorOf("environment-box", "Box");
   const context = yield* Layer.build(
@@ -100,7 +101,7 @@ const probeThrough = Effect.fn(function* (
   );
   return Context.get(context, PeerMcpClient.PeerMcpClient).call({
     environmentId: box.environmentId,
-    tool: "probe",
+    tool,
     arguments: {},
     limits: { runtimeMode: "approval-required", interactionMode: "plan" },
     success: Result,
@@ -397,6 +398,34 @@ it.effect.each([
     expect(yield* call()).toMatchObject({ _tag: "Success", value: { modes: "ok" } });
   }).pipe(Effect.scoped),
 );
+const dueAbove = { title: "Box lead", dueAt: "2030-01-31T23:00:00.000Z" };
+it.effect.each([
+  { tool: "t3_thread_budget", code: "invalid_request", sent: dueAbove, isKept: true },
+  { tool: "t3_thread_budget", code: "invalid_request", sent: { title: "Lead" }, isKept: false },
+  { tool: "t3_thread_budget", code: "capability_denied", sent: dueAbove, isKept: false },
+  { tool: "probe", code: "invalid_request", sent: dueAbove, isKept: false },
+])("a peer's $code from $tool keeps its words, with the date above: $isKept", (refusal) =>
+  Effect.gen(function* () {
+    const { tool, code, sent, isKept } = refusal;
+    const text = JSON.stringify({ code, message: "Too late.", dueAbove: sent });
+    const refused = JSON.stringify({
+      result: { isError: true, content: [{ type: "text", text }] },
+    });
+    const bodies = ["", "", refused];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() =>
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(bodies.shift(), { headers: { "mcp-session-id": "session" } }),
+        ),
+      ),
+    );
+    const failure = yield* Effect.flip(yield* probeThrough(http, {}, tool));
+    expect(failure).toMatchObject({ code, message: "Too late." });
+    expect(failure.dueAbove?.title).toBe(isKept ? "Box lead" : undefined);
+  }).pipe(Effect.scoped),
+);
+
 /** Answers each request in order with a status, or drops the connection for "drop". */
 const answering = (answers: ReadonlyArray<number | "drop">) => {
   let requests = 0;

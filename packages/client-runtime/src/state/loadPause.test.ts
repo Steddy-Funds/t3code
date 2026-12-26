@@ -2,8 +2,7 @@ import {
   LOAD_PAUSE_MAX_MS,
   LOW_PRIORITY_THREAD_TAG,
   NORMAL_PRIORITY_THREAD_TAG,
-  type OrchestrationV2LoadPause,
-  RunId,
+  type OrchestrationV2LoadPauseCause,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -27,10 +26,12 @@ const config = (loadPause: boolean | undefined, enabled: boolean): Config =>
 
 const FULL_ID = "a".repeat(12) + "b".repeat(52);
 
-const pause = (overrides: Partial<OrchestrationV2LoadPause> = {}): OrchestrationV2LoadPause => ({
-  runId: RunId.make("run:1"),
-  episodeId: "episode:1",
-  pausedAt: "2026-11-08T10:00:00.000Z",
+const pause = (
+  overrides: Partial<OrchestrationV2LoadPauseCause> = {},
+): OrchestrationV2LoadPauseCause => ({
+  type: "load",
+  id: "episode:1",
+  at: "2026-11-08T10:00:00.000Z",
   reason: { rule: "load", value: 4.25, threshold: 3, shareOfLoad: 0.4 },
   containersPaused: [],
   ...overrides,
@@ -79,7 +80,7 @@ describe("threadPriorityChoice", () => {
 });
 
 describe("loadPauseDeadlineMs", () => {
-  it("is pausedAt plus the 30 min cap", () => {
+  it("is the pause's start plus the 30 min cap", () => {
     expect(loadPauseDeadlineMs(pause())).toBe(
       Date.parse("2026-11-08T10:00:00.000Z") + LOAD_PAUSE_MAX_MS,
     );

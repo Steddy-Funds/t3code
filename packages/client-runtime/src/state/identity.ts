@@ -1,5 +1,4 @@
 import {
-  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   type EnvironmentId,
   type IdentityGetOverridesInput,
   type IdentityOverridesSnapshot,
@@ -8,83 +7,90 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { requestGuarded, subscribe } from "../rpc/client.ts";
+import { requestGuarded } from "../rpc/client.ts";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
-  followStreamInEnvironment,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  createGuardedEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
-
-export const EMPTY_IDENTITY_OVERRIDES_SNAPSHOT: IdentityOverridesSnapshot = {
-  overrides: [],
-};
 
 export function createIdentityEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
-  const roster = Atom.family((environmentId: EnvironmentId) =>
-    runtime
-      .atom(() =>
-        followStreamInEnvironment(
-          environmentId,
-          Stream.suspend(() =>
-            subscribe(WS_METHODS.identitySubscribeRoster, {}).pipe(
-              Stream.catch(() => Stream.succeed(EMPTY_IDENTITY_ROSTER_SNAPSHOT)),
-            ),
-          ),
-        ),
-      )
-      .pipe(
-        Atom.setIdleTTL(30_000),
-        Atom.withLabel(`environment-data:identity:roster:${environmentId}`),
-      ),
-  );
-
+  const rosterStream = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:identity:roster",
+    tag: WS_METHODS.identitySubscribeRoster,
+    idleTtlMs: 30_000,
+  });
+  const roster = (environmentId: EnvironmentId) => rosterStream({ environmentId, input: {} });
   const rosterValue = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): IdentityRosterSnapshot => {
+    Atom.make((get): IdentityRosterSnapshot | null => {
       const state = get(roster(environmentId));
-      return AsyncResult.getOrElse(state, () => EMPTY_IDENTITY_ROSTER_SNAPSHOT);
+      return AsyncResult.isSuccess(state) ? state.value : null;
     }).pipe(Atom.withLabel(`environment-data:identity:roster-value:${environmentId}`)),
   );
-
-  const overrides = Atom.family((environmentId: EnvironmentId) =>
-    runtime
-      .atom(() =>
-        followStreamInEnvironment(
-          environmentId,
-          Stream.suspend(() =>
-            subscribe(WS_METHODS.identitySubscribeOverrides, {}).pipe(
-              Stream.catch(() => Stream.succeed(EMPTY_IDENTITY_OVERRIDES_SNAPSHOT)),
-            ),
-          ),
-        ),
-      )
-      .pipe(
-        Atom.setIdleTTL(30_000),
-        Atom.withLabel(`environment-data:identity:overrides:${environmentId}`),
-      ),
-  );
-
+  const overridesStream = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:identity:overrides",
+    tag: WS_METHODS.identitySubscribeOverrides,
+    idleTtlMs: 30_000,
+  });
+  const overrides = (environmentId: EnvironmentId) => overridesStream({ environmentId, input: {} });
   const overridesValue = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): IdentityOverridesSnapshot => {
+    Atom.make((get): IdentityOverridesSnapshot | null => {
       const state = get(overrides(environmentId));
-      return AsyncResult.getOrElse(state, () => EMPTY_IDENTITY_OVERRIDES_SNAPSHOT);
+      return AsyncResult.isSuccess(state) ? state.value : null;
     }).pipe(Atom.withLabel(`environment-data:identity:overrides-value:${environmentId}`)),
   );
-
+  const getRoster = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:identity:get-roster",
+    tag: WS_METHODS.identityGetRoster,
+    staleTimeMs: 10_000,
+  });
+  const unsignedMessages = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:identity:unsigned-messages",
+    tag: WS_METHODS.identityListUnsignedMessages,
+    staleTimeMs: 10_000,
+  });
+  const refreshRoster = (
+    { environmentId }: { environmentId: EnvironmentId },
+    registry: AtomRegistry.AtomRegistry,
+  ) =>
+    Effect.sync(() => {
+      registry.refresh(getRoster({ environmentId, input: {} }));
+    });
   return {
     roster,
     rosterValue,
     overrides,
     overridesValue,
-    getRoster: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:identity:get-roster",
-      staleTimeMs: 10_000,
-      execute: () => requestGuarded(WS_METHODS.identityGetRoster, {}),
+    getRoster,
+    unsignedMessages,
+    pinFirst: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:identity:pin-first",
+      tag: WS_METHODS.identityPinFirst,
+      onSuccess: refreshRoster,
+    }),
+    appendRosterEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:identity:append-roster-entry",
+      tag: WS_METHODS.identityAppendRosterEntry,
+      onSuccess: refreshRoster,
+    }),
+    syncRoster: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:identity:sync-roster",
+      tag: WS_METHODS.identitySyncRoster,
+      onSuccess: refreshRoster,
+    }),
+    fetchGitHubKeys: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:identity:fetch-github-keys",
+      tag: WS_METHODS.identityFetchGitHubKeys,
+    }),
+    checkGitHubKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:identity:check-github-key",
+      tag: WS_METHODS.identityCheckGitHubKey,
     }),
     resolveQuote: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:identity:resolve-quote",
@@ -125,6 +131,10 @@ export function createIdentityEnvironmentAtoms<R, E>(
     confirmMessage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:identity:confirm-message",
       tag: WS_METHODS.identityConfirmMessage,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.refresh(unsignedMessages({ environmentId, input: {} }));
+        }),
     }),
   };
 }

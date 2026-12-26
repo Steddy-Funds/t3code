@@ -13496,6 +13496,11 @@
     ]
   },
   "d3cefa3c951eb2b9": "Skrivs…",
+  "dce884789b47e43e": "Besvarat av din policyagent",
+  "aaf20ebc1ffdbb5a": ["Besvarat av din policyagent, med dina ord: \"", ["words"], "\""],
+  "2158db48a0c156f1": "Visa mindre",
+  "125c28af399d3808": "Visa mer",
+  "f613206058427be9": ["Policyagentens anteckning: \"", ["note"], "\""],
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
   "d81f4ac87ffbe784": "Brevlådan är offline",

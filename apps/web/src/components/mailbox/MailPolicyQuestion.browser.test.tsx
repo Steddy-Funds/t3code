@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AssetUrlMinter } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
@@ -29,6 +30,7 @@ import {
   MailMessageId,
   MailNotFoundError,
   MailNotYourTurnError,
+  MessageId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ServerConfig,
   ThreadId,
@@ -71,6 +73,7 @@ import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
 import { render } from "../../../test/render";
+import { clearThreadMessageJump, pendingThreadMessageJump } from "../chat/threadMessageJump";
 import { SidebarProvider } from "../ui/sidebar";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { MailboxPage } from "./MailboxPage";
@@ -257,6 +260,23 @@ function makeMail(id: MailId, overrides: Partial<MailDetail> = {}): MailDetail {
     closing: null,
     ...overrides,
   };
+}
+
+const LONG_WORDS = Array.from(
+  { length: 8 },
+  (_, till) => `Till ${till + 1} gets the new receipt once the one before it ran a full day.`,
+).join(" ");
+
+function makeReturnedMail(id: MailId, overrides: Partial<MailDetail> = {}): MailDetail {
+  return makeMail(id, {
+    status: { state: "closed", outcome: "returned", closedAt: BASE_TIME },
+    closing: {
+      outcome: "returned",
+      closedAt: BASE_TIME,
+      policyAgentWords: "The user already said.",
+    },
+    ...overrides,
+  });
 }
 
 function createController() {
@@ -1078,6 +1098,174 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
       await expect.element(alert.getByText(/Withdrawn by meridian-audit/u)).toBeVisible();
       expect(alert.getByText(/Agent's note:/u).query()).toBeNull();
     }
+  });
+
+  it("says a returned mail was answered with the user's words and links to their message", async () => {
+    await using _viewport = await desktopViewport();
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000671");
+    const words = "Till 4 first, then the rest";
+    const saidIn = {
+      environmentId: STUDIO_ENV_ID,
+      threadId: ThreadId.make("thread-till-rollout"),
+      messageId: MessageId.make("message-till-4"),
+    };
+    using run = controller.start([
+      makeReturnedMail(mailId, {
+        returnedWith: {
+          userWords: words,
+          message: words,
+          at: BASE_TIME,
+          saidIn,
+          threadTitle: "Till rollout",
+          machine: "Studio",
+        },
+      }),
+    ]);
+    await using view = await openMail(mailId);
+    const alert = view.screen.getByRole("alert");
+    await expect
+      .element(
+        alert.getByText(
+          /Answered by your policy agent, with your words: "Till 4 first, then the rest" · [^·]+ ago · Till rollout$/u,
+        ),
+      )
+      .toBeVisible();
+    await expect.element(alert.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expect(alert.getByRole("button", { name: "Show more" }).query()).toBeNull();
+
+    await view.screen.getByRole("textbox").fill("No, till 2 first");
+    await view.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(run.replyCalls().map(({ mails }) => mails[0].reply.text)).toEqual([
+        "No, till 2 first",
+      ]),
+    );
+  });
+
+  it("jumps to the message where the user said the words", async () => {
+    await using _viewport = await desktopViewport();
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000672");
+    const saidIn = {
+      environmentId: STUDIO_ENV_ID,
+      threadId: ThreadId.make("thread-till-rollout"),
+      messageId: MessageId.make("message-till-4"),
+    };
+    using _run = controller.start([
+      makeReturnedMail(mailId, {
+        returnedWith: {
+          userWords: "Till 4 first",
+          message: "Till 4 first",
+          at: BASE_TIME,
+          saidIn,
+          threadTitle: "Till rollout",
+          machine: "Studio",
+        },
+      }),
+    ]);
+    await using view = await openMail(mailId);
+    await view.screen.getByRole("alert").getByRole("link", { name: "Till rollout" }).click();
+    await expect.element(view.screen.getByText("Thread", { exact: true })).toBeVisible();
+    expect(view.router.state.location.pathname).toBe(`/${STUDIO_ENV_ID}/${saidIn.threadId}`);
+    expect(pendingThreadMessageJump(scopedThreadKey(saidIn))?.messageId).toBe(saidIn.messageId);
+    clearThreadMessageJump();
+  });
+
+  it("folds long words and opens the whole message with the policy agent's note, over the summary and the original", async () => {
+    await using _viewport = await desktopViewport();
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000673");
+    const words = LONG_WORDS;
+    const message = `About the receipts.\n\n${words}\n\nAsk me before the shop in the station.`;
+    using _run = controller.start([
+      makeReturnedMail(mailId, {
+        title: "Order of the tills",
+        written: {
+          title: "Order of the tills",
+          message: "Which till goes first?",
+          writtenBy: "haiku",
+        },
+        returnedWith: {
+          userWords: words,
+          message,
+          at: BASE_TIME,
+          saidIn: {
+            environmentId: OTHER_ENV_ID,
+            threadId: ThreadId.make("thread-elsewhere"),
+            messageId: MessageId.make("message-elsewhere"),
+          },
+          threadTitle: "Receipts",
+          machine: "Shop laptop",
+          note: "The station shop isn't in this order.",
+        },
+      }),
+    ]);
+    await using view = await openMail(mailId);
+    const alert = view.screen.getByRole("alert");
+    const line = alert.getByText(`Answered by your policy agent, with your words: "${words}"`);
+    const isCut = () => line.element().scrollHeight > line.element().clientHeight + 1;
+    await expect.element(line).toBeVisible();
+    expect(isCut()).toBe(true);
+    await expect.element(alert.getByText(/[^·]+ ago · Shop laptop/u)).toBeVisible();
+    expect(alert.getByRole("link").query()).toBeNull();
+    expect(alert.element().textContent).not.toContain("Ask me before the shop in the station.");
+
+    await view.screen.getByRole("button", { name: "Request details" }).click();
+    await page.getByRole("button", { name: "Original message" }).click();
+    await expect.element(view.screen.getByText("Showing original message")).toBeVisible();
+    await expect.element(line).toBeVisible();
+
+    await alert.getByRole("button", { name: "Show more" }).click();
+    await expect.element(alert.getByRole("mark")).toHaveTextContent(words);
+    expect(alert.element().textContent).toContain(message);
+    await expect
+      .element(alert.getByText("Policy agent's note: \"The station shop isn't in this order.\""))
+      .toBeVisible();
+
+    await alert.getByRole("button", { name: "Show less" }).click();
+    expect(alert.getByRole("mark").query()).toBeNull();
+    expect(alert.element().textContent).not.toContain("Policy agent's note");
+  });
+
+  it.each([
+    ["the words are the whole message", LONG_WORDS],
+    ["the words only match the message loosely", LONG_WORDS.replaceAll(" ", "  ")],
+  ])("opens long words in full in the line itself when %s", async (_, message) => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000675");
+    using _run = controller.start([
+      makeReturnedMail(mailId, {
+        returnedWith: {
+          userWords: LONG_WORDS,
+          message,
+          at: BASE_TIME,
+          saidIn: {
+            environmentId: OTHER_ENV_ID,
+            threadId: ThreadId.make("thread-elsewhere"),
+            messageId: MessageId.make("message-elsewhere"),
+          },
+          threadTitle: "Receipts",
+          machine: "Shop laptop",
+        },
+      }),
+    ]);
+    await using view = await openMail(mailId);
+    const alert = view.screen.getByRole("alert");
+    const line = alert.getByText(/^Answered by your policy agent, with your words: /u);
+    await expect.element(line).toBeVisible();
+    expect(line.element().scrollHeight).toBeGreaterThan(line.element().clientHeight + 1);
+    await alert.getByRole("button", { name: "Show more" }).click();
+    expect(line.element().scrollHeight).toBeLessThanOrEqual(line.element().clientHeight + 1);
+    expect(alert.getByRole("mark").query()).toBeNull();
+  });
+
+  it("says who answered a returned mail that came without the words", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000674");
+    using _run = controller.start([makeReturnedMail(mailId)]);
+    await using view = await openMail(mailId);
+    const alert = view.screen.getByRole("alert");
+    await expect
+      .element(alert.getByText(/^Answered by your policy agent · [^·]+ ago$/u))
+      .toBeVisible();
+    expect(alert.getByRole("button", { name: "Show more" }).query()).toBeNull();
+    await expect.element(alert.getByRole("button", { name: "Dismiss" })).toBeVisible();
   });
 
   it("shows link-access waits immediately with thread and Connections links", async () => {

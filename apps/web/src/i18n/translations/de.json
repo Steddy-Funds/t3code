@@ -13696,6 +13696,15 @@
     ]
   },
   "d3cefa3c951eb2b9": "Wird geschrieben…",
+  "dce884789b47e43e": "Von deinem Richtlinien-Agent beantwortet",
+  "aaf20ebc1ffdbb5a": [
+    "Von deinem Richtlinien-Agent mit deinen Worten beantwortet: „",
+    ["words"],
+    "“"
+  ],
+  "2158db48a0c156f1": "Weniger anzeigen",
+  "125c28af399d3808": "Mehr anzeigen",
+  "f613206058427be9": ["Notiz des Richtlinien-Agents: „", ["note"], "“"],
   "2d975d1454c5c380": "Gesendet",
   "a698bedbffaa97c1": ["„", ["label"], "“ gesendet"],
   "d81f4ac87ffbe784": "Das Postfach ist offline",

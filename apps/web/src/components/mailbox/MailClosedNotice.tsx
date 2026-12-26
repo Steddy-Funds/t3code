@@ -21,10 +21,12 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import { MailReturnedNotice } from "./MailReturnedNotice";
 import { doneId, useWasSentHere } from "./mailSend";
 
 type ClosedMeanwhile =
   | { readonly how: "withdrawn"; readonly at: string; readonly reason?: string }
+  | { readonly how: "returned"; readonly at: string }
   | { readonly how: "done"; readonly at: string; readonly surface: MailSurface }
   | { readonly how: "answered"; readonly message: UserMailMessage };
 
@@ -36,6 +38,7 @@ const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
       ...(closing.reason === undefined ? {} : { reason: closing.reason }),
     };
   }
+  if (closing?.outcome === "returned") return { how: "returned", at: closing.closedAt };
   if (closing?.outcome === "done") {
     return { how: "done", at: closing.closedAt, surface: closing.surface };
   }
@@ -59,7 +62,7 @@ export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null
   );
   if (isUsersTurn(mail)) return null;
   const closed = closedBy(mail.closing);
-  if (closed?.how === "withdrawn") return closed;
+  if (closed?.how === "withdrawn" || closed?.how === "returned") return closed;
   if (!wasWaiting) return null;
   if (closed !== null) return isDoneHere ? null : closed;
   return answer === null || isAnsweredHere ? null : { how: "answered", message: answer };
@@ -112,6 +115,13 @@ export function MailClosedNotice({
           </AlertDescription>
           {dismiss}
         </Alert>
+      </div>
+    );
+  }
+  if (closed.how === "returned") {
+    return (
+      <div className="mb-4">
+        <MailReturnedNotice mail={mail} at={closed.at} dismiss={dismiss} />
       </div>
     );
   }

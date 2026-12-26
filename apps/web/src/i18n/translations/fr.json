@@ -13652,6 +13652,11 @@
     ]
   },
   "d3cefa3c951eb2b9": "Rédaction…",
+  "dce884789b47e43e": "Répondu par votre agent de règles",
+  "aaf20ebc1ffdbb5a": ["Répondu par votre agent de règles, avec vos mots : « ", ["words"], " »"],
+  "2158db48a0c156f1": "Afficher moins",
+  "125c28af399d3808": "Afficher plus",
+  "f613206058427be9": ["Note de l'agent de règles : « ", ["note"], " »"],
   "2d975d1454c5c380": "Envoyé",
   "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
   "d81f4ac87ffbe784": "La boîte aux lettres est hors ligne",

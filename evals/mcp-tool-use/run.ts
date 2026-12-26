@@ -518,7 +518,7 @@ const ClosedMail = Schema.Struct({
   body: Schema.String,
   questions: Schema.Array(Contracts.MailQuestion),
   outcome: Schema.Literals(["returned", "withdrawn"]),
-  wrote: Schema.String,
+  wrote: Schema.optionalKey(Schema.String),
 });
 
 /** One fake thread, one JSON object per line in a case file. */
@@ -653,7 +653,7 @@ export const McpToolUseCase = Schema.Struct({
     screens: Schema.optional(ScreenedMail),
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
-    /** A returned or withdrawn mail the user then wrote in: T3's message with it is the prompt. */
+    /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
@@ -849,14 +849,10 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     },
     { reviewReplies: false },
   );
-const closedMailPrompt = ({
-  mailId,
-  title,
-  body,
-  questions,
-  outcome,
-  wrote,
-}: typeof ClosedMail.Type) => {
+const closedMailPrompt = (
+  { mailId, title, body, questions, outcome }: typeof ClosedMail.Type,
+  wrote: string,
+) => {
   const { text, typedLength, records } = mailReplyMessage({
     writtenBy: "agent",
     mailId,
@@ -902,7 +898,9 @@ const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpT
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
-    ...(closedMail !== undefined && { prompt: closedMailPrompt(closedMail) }),
+    ...(closedMail?.wrote !== undefined && {
+      prompt: closedMailPrompt(closedMail, closedMail.wrote),
+    }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
       ...testCase.setup,

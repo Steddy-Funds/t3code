@@ -1380,6 +1380,7 @@ describe("a mail the policy agent returned", () => {
         assert.deepInclude(message, { by: "agent", source: "server", went: "starting" });
         assert.include(message!.text, "  > > Every door is blue.");
         assert.include(message!.text, "The user hasn't seen the mail");
+        assert.include(message!.text, "Only if they leave something open, send a new mail");
         assert.match(message!.text, /the user wrote in "Doors" \(thread "thread-doors"/);
 
         yield* world.laptop.sql`UPDATE mailbox_outbox_return SET told_at = NULL`;

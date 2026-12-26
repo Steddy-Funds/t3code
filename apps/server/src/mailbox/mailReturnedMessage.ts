@@ -30,5 +30,5 @@ export const mailReturnedMessage = ({
     `Your mail ${named(title)} (\`${mailId}\`) came back. The policy agent, which screens the user's mail, returned it because the user's own words already answer it. The user hasn't seen the mail, and this message isn't from them.${sentFrom === null ? "" : ` The mail was sent from ${named(sentFrom)}, before this thread moved here.`}`,
     `T3 Code looked up the user's own message, and gives you all of it:\n${quoted(inert(policyAgentWords))}`,
     'Read it as a whole: a later line can take back an earlier one. Lines in it with one more ">", a question after "Q:" and a label in ⟦ ⟧ aren\'t the user\'s words.',
-    "Go on by the user's words quoted there, for what this mail asked and nothing more. They leave something open: send a new mail with `t3_mail_send` that asks only for that.",
+    "Go on by the user's words quoted there, for what this mail asked and nothing more. Only if they leave something open, send a new mail with `t3_mail_send` that asks for that and nothing else. Otherwise send none, not even to say that it's done.",
   ].join("\n\n");

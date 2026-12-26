@@ -1144,6 +1144,7 @@ describe("BrowserDocumentFrame", () => {
 
 describe("an agent's page in the chat", () => {
   const FORM = '<input aria-label="First"><input aria-label="Second"><button>Send</button>';
+  const WITHOUT_TIMERS = "<script>setTimeout = () => 0;</script>";
   const REPORT_KEYS = `<script>
     addEventListener("keydown", (event) => parent.postMessage({ typed: event.key }, "*"));
     parent.postMessage({ typed: "ran" }, "*");
@@ -1236,6 +1237,8 @@ describe("an agent's page in the chat", () => {
       key: screen.getByRole("textbox", { name: "Key" }),
       still: screen.getByTitle("Report"),
       isLive: () => screen.container.querySelector(LIVE_PAGE) !== null,
+      isShown: () =>
+        screen.container.querySelector(LIVE_PAGE)?.checkVisibility({ opacityProperty: true }),
       askForSecret: () => screen.rerender(chat(true)),
       [Symbol.asyncDispose]: () => moved.disposeAsync(),
     };
@@ -1250,6 +1253,7 @@ describe("an agent's page in the chat", () => {
 
     await userEvent.click(chat.open);
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
     await userEvent.keyboard("k");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "k"]));
     await expect.element(chat.message).toHaveValue("one");
@@ -1260,6 +1264,7 @@ describe("an agent's page in the chat", () => {
     await userEvent.click(chat.message);
     await userEvent.keyboard("{Tab}");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
     await userEvent.keyboard("{Tab}a{Tab}b{Tab}{Tab}");
     await expect.element(chat.after).toHaveFocus();
     expect(chat.liveOnFocus).toHaveBeenCalledExactlyOnceWith(false);
@@ -1399,6 +1404,7 @@ describe("an agent's page in the chat", () => {
     chat.message.element().focus();
     await userEvent.keyboard("{Tab}");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
     await userEvent.keyboard("a");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "ran", "a"]));
     expect(focusSite).not.toHaveBeenCalled();
@@ -1451,7 +1457,7 @@ describe("an agent's page in the chat", () => {
         <iframe
           title="Page"
           sandbox="allow-scripts"
-          srcDoc={`${FILE_PREVIEW_SCROLL_SCRIPT}${REPORT_KEYS}${FORM}`}
+          srcDoc={`${WITHOUT_TIMERS}${FILE_PREVIEW_SCROLL_SCRIPT}${REPORT_KEYS}${FORM}`}
         />
         <button>After</button>
       </>,
@@ -1544,6 +1550,7 @@ describe("an agent's page in the chat", () => {
     await using chat = await openChat(REPORT_KEYS, { file: true });
     await userEvent.click(chat.still);
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
     await userEvent.keyboard("k");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "k"]));
     await userEvent.click(chat.message);

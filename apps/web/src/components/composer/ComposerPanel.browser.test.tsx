@@ -392,7 +392,14 @@ async function openReplyWithPanel(page: {
     ),
   );
   const cover = screen.getByRole("button", { name: "Open Schedule" });
-  if (page.isShown !== false) await expect.element(screen.getByTitle("Schedule")).toBeVisible();
+  if (page.isShown !== false) {
+    const copy = screen.getByTitle("Schedule");
+    await expect.element(copy).toBeVisible();
+    await vi.waitFor(() => {
+      const shown = copy.element() as HTMLIFrameElement;
+      expect(shown.contentDocument?.body?.childElementCount).toBeGreaterThan(0);
+    });
+  }
   const moved = stack.move();
   return { onFill, screen, cover, [Symbol.asyncDispose]: () => moved.disposeAsync() };
 }

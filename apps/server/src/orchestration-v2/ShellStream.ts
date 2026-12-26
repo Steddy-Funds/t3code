@@ -616,6 +616,7 @@ export function isSubagentTranscriptEvent(event: OrchestrationV2StoredEvent["eve
       return event.payload.kind !== "root_turn" || event.payload.runId !== null;
     case "provider-turn.updated":
     case "message.updated":
+    case "message.signature-attached":
       return true;
     default:
       return false;

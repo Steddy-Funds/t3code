@@ -32,6 +32,8 @@ import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as Overrides from "../identity/Overrides.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -66,7 +68,7 @@ export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provide(Sqlite.layerMemory),
+    Layer.provideMerge(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix })),
@@ -85,6 +87,10 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  identity?: {
+    roster: IdentityRoster.IdentityRoster["Service"];
+    overrides: Overrides.Overrides["Service"];
+  },
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -125,7 +131,19 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
             Layer.provide(McpOAuth.layer),
           ),
         ),
-        Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
+        Layer.provide(
+          PeerHttp.layer.pipe(
+            Layer.provide(PeerClientPairing.layerIssuer),
+            Layer.provide(
+              identity
+                ? Layer.succeed(IdentityRoster.IdentityRoster, identity.roster)
+                : IdentityRoster.layer,
+            ),
+            Layer.provide(
+              identity ? Layer.succeed(Overrides.Overrides, identity.overrides) : Overrides.layer,
+            ),
+          ),
+        ),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),
       ),

@@ -300,6 +300,31 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     transcribe: (input: { locale: string; pcm: Uint8Array }) =>
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_TRANSCRIBE_CHANNEL, input),
   },
+  identity: {
+    getKeysState: () => ipcRenderer.invoke(IpcChannels.IDENTITY_GET_KEYS_STATE_CHANNEL, undefined),
+    createKey: (input) => ipcRenderer.invoke(IpcChannels.IDENTITY_CREATE_KEY_CHANNEL, input),
+    setDefaultKey: (fingerprint) =>
+      ipcRenderer.invoke(IpcChannels.IDENTITY_SET_DEFAULT_KEY_CHANNEL, fingerprint),
+    setProjectKey: (input) =>
+      ipcRenderer.invoke(IpcChannels.IDENTITY_SET_PROJECT_KEY_CHANNEL, input),
+    deleteKey: (fingerprint) =>
+      ipcRenderer.invoke(IpcChannels.IDENTITY_DELETE_KEY_CHANNEL, fingerprint),
+    signMessage: (input) => ipcRenderer.invoke(IpcChannels.IDENTITY_SIGN_MESSAGE_CHANNEL, input),
+    signRosterEntry: (input) =>
+      ipcRenderer.invoke(IpcChannels.IDENTITY_SIGN_ROSTER_ENTRY_CHANNEL, input),
+    checkMessage: (input) => ipcRenderer.invoke(IpcChannels.IDENTITY_CHECK_MESSAGE_CHANNEL, input),
+    syncLocalRoster: async (entries) => {
+      const snapshot = await ipcRenderer.invoke(
+        IpcChannels.IDENTITY_SYNC_LOCAL_ROSTER_CHANNEL,
+        entries,
+      );
+      if (entries.some((entry) => entry.pinned))
+        window.dispatchEvent(new Event("t3:local-roster-pinned"));
+      return snapshot;
+    },
+    getLocalRoster: () =>
+      ipcRenderer.invoke(IpcChannels.IDENTITY_GET_LOCAL_ROSTER_CHANNEL, undefined),
+  },
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),

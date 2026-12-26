@@ -1,3 +1,4 @@
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { EnvironmentId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@t3tools/client-runtime/state/runtime", async () => {
   const Effect = await import("effect/Effect");
   return {
+    executeAtomQuery: mocks.executeAtomQuery,
     awaitAtomResult: (...args: ReadonlyArray<unknown>) =>
       mocks.settledEffect(Effect, () => mocks.executeAtomQuery(...args)),
     runAtomCommand: mocks.runAtomCommand,
@@ -84,6 +86,7 @@ vi.mock("../state/session", () => ({
 }));
 
 import {
+  computeComposerAttachmentHashes,
   awaitAttachmentUploads,
   getUploadedAttachments,
   readAttachmentUpload,
@@ -242,6 +245,46 @@ describe("attachmentUploadQueue", () => {
     }
     vi.unstubAllGlobals();
   });
+
+  it("uses the upload id for each model, not the draft file id", async () => {
+    const source = makeFile("draft");
+    const upload = { ...source, id: "upload" };
+    const hashes = await computeComposerAttachmentHashes([upload], [source], firstEnvironment);
+    expect(hashes).toEqual({ upload: sha256Hex(new Uint8Array([1, 2, 3])) });
+  });
+
+  it.each(["queued edit", "restored draft"])(
+    "hashes the visible attachment after restart: %s",
+    async (kind) => {
+      const file = makeFile("lost");
+      const upload = {
+        type: "file" as const,
+        id: "uploaded",
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: 3,
+      };
+      const sources = kind === "queued edit" ? [] : [{ ...file, file: null }];
+      mocks.executeAtomQuery.mockResolvedValue({
+        _tag: "Success",
+        value: { relativeUrl: "/assets/test" },
+      });
+      const bytes = new Uint8Array([3, 2, 1]);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(bytes)),
+      );
+      expect(await computeComposerAttachmentHashes([upload], sources, firstEnvironment)).toEqual({
+        uploaded: sha256Hex(bytes),
+      });
+      expect(mocks.createAssetUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environmentId: firstEnvironment,
+          input: { resource: expect.objectContaining({ attachmentId: "uploaded" }) },
+        }),
+      );
+    },
+  );
 
   it("reuploads an expired image while retaining other ready images", async () => {
     const images = [makeImage("first"), makeImage("second")].map((image) => ({

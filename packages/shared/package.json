@@ -459,6 +459,11 @@
       "types": "./src/signedText.ts",
       "import": "./src/signedText.ts"
     },
+    "./signatureVerify.testkit": "./src/signatureVerify.testkit.ts",
+    "./signatureVerify": {
+      "types": "./src/signatureVerify.ts",
+      "import": "./src/signatureVerify.ts"
+    },
     "./terminalLabels": {
       "types": "./src/terminalLabels.ts",
       "import": "./src/terminalLabels.ts"
@@ -892,6 +897,7 @@
     "micromark-extension-directive": "catalog:",
     "micromark-util-character": "catalog:",
     "micromark-util-decode-string": "catalog:",
+    "openpgp": "catalog:",
     "property-information": "^7.2.0",
     "rehype-raw": "catalog:",
     "rehype-sanitize": "catalog:",

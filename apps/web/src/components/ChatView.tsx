@@ -1,3 +1,4 @@
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { type MessageReply } from "../composer-logic";
 import {
   composerRequiresModifier,
@@ -2411,13 +2412,15 @@ export default function ChatView(props: ChatViewProps) {
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
   const sendAppMessage = async (text: string) => {
-    if (!isServerThread || activeThreadId === null) {
+    if (!isServerThread || activeThreadId === null || activeThreadProjectId === undefined) {
       throw new Error(gt`Messages from apps need a started thread.`);
     }
     const result = await startThreadTurn({
       environmentId,
       input: {
         threadId: activeThreadId,
+        projectId: activeThreadProjectId,
+        answers: captureSignedAnswers(serverProjection?.messages),
         message: {
           messageId: newMessageId(),
           role: "user",

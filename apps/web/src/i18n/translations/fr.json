@@ -10020,7 +10020,7 @@
     }
   ],
   "1b1131295f62c44c": "Le processus du fournisseur n’existe plus. Interrompez ou redémarrez le fil enfant pour répondre.",
-  "a2275bcd62ba9730": "Envoyer sans signature",
+  "a2275bcd62ba9730": "Envoyer sans signer",
   "410ca2b79a82f31f": [
     "Impossible de charger la sortie : ",
     {
@@ -10996,7 +10996,6 @@
   "0db22157fa1b6642": ["Impossible de signer : ", ["detail"]],
   "9c0782995b0d8fff": "Ce serveur n’accepte que les messages signés. Ouvrez T3 Code sur votre Mac pour signer.",
   "bb08ca42d9d727c3": "Ce serveur n’accepte que les messages signés. Configurez une clé de signature pour envoyer.",
-  "a2275bcd62ba9730": "Envoyer sans signer",
   "e5a18038a282eb1c": "Paramètres d’identité",
   "40e1974e273b1144": ["Skill ", ["label"]],
   "0b63f56d3b1ca80b": "Aucune description n’est disponible pour ce skill.",
@@ -13562,6 +13561,14 @@
   "f31917b6fa995267": "Envoyer",
   "a0d2096ba137d22e": "Agent de règles",
   "cd510d9826cff631": "Question",
+  "49702871e455a897": [
+    "Votre réponse à l'agent de règles attend : ",
+    ["machine"],
+    " n’accepte que les messages signés"
+  ],
+  "c54dc0fa767cb72e": "Votre réponse à l'agent de règles attend : une autre machine n’accepte que les messages signés",
+  "423827d3744cf016": ["En attente : ", ["machine"], " n’accepte que les messages signés"],
+  "5d3d4b252aab7ce2": "En attente : une autre machine n’accepte que les messages signés",
   "cd3b0a50129211f8": ["Partira vers ", ["machine"], " à son retour"],
   "ae71490018d87d78": "Envoyé au nouvel emplacement du fil",
   "b71e29e3014e6d88": "Personne ne l’a reçu : son fil a été supprimé",
@@ -29040,7 +29047,6 @@
   "0b22ae1a228f0ad3": "Impossible de charger ce document.",
   "956528642a762444": "Affichage du début d'un long document.",
   "405bccce26475b79": "Afficher la suite",
-  "239e02315a53e240": "Message",
   "22c3f74b661aa973": ["Par ", ["writer"]],
   "13b82c9c44fd37c4": "Voir le message résumé",
   "c5cef962664c63f1": "Message d'origine",

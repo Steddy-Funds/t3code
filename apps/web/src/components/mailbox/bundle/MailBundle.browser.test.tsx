@@ -1145,6 +1145,16 @@ function createBundleController() {
           };
           publish();
         },
+        updateMailDetail: (mailId: MailId, update: (detail: MailDetail) => MailDetail) => {
+          const stored = mails.get(mailId);
+          if (stored === undefined) return;
+          stored.revision += 1;
+          stored.detail = {
+            ...update(stored.detail),
+            revision: stored.revision,
+          };
+          publish();
+        },
         replyCalls: () => replyCalls,
         doneCalls: () => doneCalls,
         delayCalls: () => delayCalls,
@@ -1216,8 +1226,18 @@ function makeRouter(initialPath: string, withQueue = false) {
       return <MailboxPage mailId={mailId as MailId} />;
     },
   });
+  const threadRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/$environmentId/$threadId",
+    component: () => <div>Thread</div>,
+  });
+  const identityRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/identity",
+    component: () => <div>Identity</div>,
+  });
   return createRouter({
-    routeTree: rootRoute.addChildren([mailboxIndexRoute, mailRoute]),
+    routeTree: rootRoute.addChildren([mailboxIndexRoute, mailRoute, threadRoute, identityRoute]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
   });
@@ -2644,6 +2664,156 @@ describe("mailbox bundles", () => {
       .toBeVisible();
     await expect
       .element(opened.screen.getByRole("button", { name: "Undo", exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows signed-only waits on waiting bundle rows only, omits links for unknown machines, avoids duplicating on expand, and clears on delivery", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(46);
+    const deployBundle = bundle("Signed-only checks", undefined);
+    const unknownEnvId = EnvironmentId.make("bundle-unknown-signed-only-env");
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Deploy API?")],
+        extraMessages: [
+          {
+            id: MailMessageId.make("20000000-0000-4000-8000-000000000046"),
+            seq: 2,
+            at: "2026-12-26T10:01:30.000Z",
+            by: "user",
+            lastSeen: 1,
+            surface: "web",
+            reply: { text: "Ship API", answers: {}, comments: [], files: [] },
+            delivery: {
+              reached: "not_yet",
+              waits: {
+                reason: "signed_only",
+                thread: {
+                  environmentId: ENV_ID,
+                  threadId: ThreadId.make("thread-bundle-signed-only"),
+                },
+              },
+            },
+          },
+        ],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Run CI?")],
+        extraMessages: [
+          {
+            id: MailMessageId.make("20000000-0000-4000-8000-000000000047"),
+            seq: 2,
+            at: "2026-12-26T10:02:30.000Z",
+            by: "user",
+            lastSeen: 1,
+            surface: "web",
+            reply: { text: "CI approved", answers: {}, comments: [], files: [] },
+            delivery: { reached: "thread", at: "2026-12-26T10:02:35.000Z" },
+          },
+        ],
+      }),
+      makeStoredMail({
+        id: m3,
+        title: "Rotate keys",
+        agent: "Security bot",
+        body: "Keys ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Rotate keys?")],
+        extraMessages: [
+          {
+            id: MailMessageId.make("20000000-0000-4000-8000-000000000048"),
+            seq: 2,
+            at: "2026-12-26T10:03:30.000Z",
+            by: "user",
+            lastSeen: 1,
+            surface: "web",
+            reply: { text: "Rotate now", answers: {}, comments: [], files: [] },
+            delivery: {
+              reached: "not_yet",
+              waits: {
+                reason: "signed_only",
+                thread: {
+                  environmentId: unknownEnvId,
+                  threadId: ThreadId.make("thread-bundle-signed-only-unknown"),
+                },
+              },
+            },
+          },
+        ],
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const row1 = rowOf(opened.screen, m1);
+    const row2 = rowOf(opened.screen, m2);
+    const row3 = rowOf(opened.screen, m3);
+
+    await expect
+      .element(row1.getByText(/Waiting: Mailbox host takes only signed messages/u))
+      .toBeVisible();
+    await expect.element(row1.getByRole("link", { name: "Thread" })).toBeVisible();
+    const row1Link = row1.getByRole("link", { name: "Signed only" });
+    await expect.element(row1Link).toBeVisible();
+    expect(row1Link.element().getAttribute("href")).toBe("/settings/identity#identity-machines");
+
+    expect(row2.getByText(/takes only signed messages/u).query()).toBeNull();
+    expect(row2.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+
+    await expect
+      .element(row3.getByText(/Waiting: another machine takes only signed messages/u))
+      .toBeVisible();
+    expect(row3.getByRole("link", { name: "Thread" }).query()).toBeNull();
+    expect(row3.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+
+    await rowOf(opened.screen, m1)
+      .getByRole("button", { name: /Deploy API\?/u })
+      .click();
+    await expect.element(opened.screen.getByText("Ship API")).toBeVisible();
+    const expandedRow1 = rowOf(opened.screen, m1);
+    expect(
+      expandedRow1.getByText(/Waiting: Mailbox host takes only signed messages/u).elements(),
+    ).toHaveLength(1);
+
+    env.updateMailDetail(m1, (detail) => {
+      const [first, ...rest] = detail.messages;
+      return {
+        ...detail,
+        messages: [
+          first,
+          ...rest.map((message) =>
+            message.by === "user"
+              ? {
+                  ...message,
+                  delivery: { reached: "thread" as const, at: "2026-12-26T10:04:00.000Z" },
+                }
+              : message,
+          ),
+        ],
+      };
+    });
+
+    await expect
+      .element(opened.screen.getByText(/Waiting: Mailbox host takes only signed messages/u))
+      .not.toBeInTheDocument();
+    const deliveredRow1 = rowOf(opened.screen, m1);
+    await expect.element(deliveredRow1.getByText("Ship API")).toBeVisible();
+    expect(deliveredRow1.getByRole("link", { name: "Signed only" }).query()).toBeNull();
+    await expect
+      .element(
+        rowOf(opened.screen, m3).getByText(/Waiting: another machine takes only signed messages/u),
+      )
       .toBeVisible();
   });
 

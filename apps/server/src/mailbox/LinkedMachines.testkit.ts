@@ -9,6 +9,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -40,11 +41,15 @@ import * as MailLinkHttp from "./mailLinkHttp.ts";
 import * as MailOutbox from "./MailOutbox.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as OutboxStore from "./OutboxStore.ts";
+import * as UserWords from "./UserWords.ts";
 
 export const agent = { origin: "internal", threadId: ThreadId.make("thread-1") } as const;
 export const otherAgent = { origin: "internal", threadId: ThreadId.make("thread-2") } as const;
 
-export const serveMailbox = (capabilities = { mailbox: true }) =>
+export const serveMailbox = (
+  capabilities = { mailbox: true },
+  find: UserWords.UserWords["Service"]["find"] = () => Effect.succeed({ found: "no_message" }),
+) =>
   Effect.gen(function* () {
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
     const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
@@ -61,6 +66,7 @@ export const serveMailbox = (capabilities = { mailbox: true }) =>
         deliver: (input) => onDisk(arrivals.deliver(input)),
         receiveFile: (input) => onDisk(arrivals.receiveFile(input)),
       }),
+      Effect.provideService(UserWords.UserWords, { find }),
     );
     return { mailbox, arrivals, disk, peer, machine };
   });
@@ -92,7 +98,11 @@ const layerWire = (wire: Wire) =>
 type Threads = ThreadManagementService.ThreadManagementService["Service"];
 type Command = Parameters<Threads["dispatch"]>[0];
 
-const threadsTitled = (named: { title: string }, received: Array<Command>) =>
+const threadsTitled = (
+  named: { title: string },
+  received: Array<Command>,
+  dispatches: Queue.Enqueue<Command>,
+) =>
   ({
     getThreadShell: (threadId: ThreadId) =>
       Effect.succeed({
@@ -105,15 +115,18 @@ const threadsTitled = (named: { title: string }, received: Array<Command>) =>
         pendingRuntimeRequest: null,
       }),
     dispatch: (command: Command) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         received.push(command);
-        return { storedEvents: [] };
+        return Effect.as(Queue.offer(dispatches, command), { storedEvents: [] });
       }),
   }) as unknown as Threads;
 
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
-  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch">;
+  readonly threads?: Pick<
+    Threads,
+    "getThreadShell" | "dispatch" | "getMessagesById" | "getThreadRecords"
+  >;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
 }
@@ -135,6 +148,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
     const wire: Wire = { state: "up", calls: [] };
     const thread = { title: "Paint the door" };
     const received: Array<Command> = [];
+    const dispatches = yield* Queue.unbounded<Command>();
     const machine = yield* Layer.build(
       Layer.mergeAll(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-sender-test-" }),
@@ -144,7 +158,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerWorkspace(threads ?? threadsTitled(thread, received)),
+        layerWorkspace(threads ?? threadsTitled(thread, received, dispatches)),
         receipts === undefined
           ? CommandReceiptStore.layer
           : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),
@@ -203,6 +217,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
       wire,
       thread,
       received,
+      dispatches,
       sql: Context.get(machine, SqlClient.SqlClient),
       links,
       settings,

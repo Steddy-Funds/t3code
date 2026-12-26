@@ -364,6 +364,7 @@ const make = Effect.gen(function* () {
         handed_out_at AS "handedOutAt", undone_at AS "undoneAt", arrival_json AS "arrival"
       FROM mailbox_message WHERE mail_id = ${mailId} ORDER BY seq
     `.pipe(Effect.flatMap(decodeSaidRows));
+    const policyAnswers = yield* policyQuestions.policyAnswersOf(mailId);
     const standing = settledAt(stored, now);
     const back = backSince(stored, standing);
     const record: MailRecord = {
@@ -375,7 +376,11 @@ const make = Effect.gen(function* () {
       bundle: summary.bundle ?? null,
       iconId: summary.iconId ?? null,
       policyQuestion: yield* policyQuestions.policyQuestionOf(mailId),
-      said,
+      said: said.map((each) =>
+        each.by === "agent"
+          ? each
+          : { ...each, policyAnswer: policyAnswers.get(each.message.id) ?? null },
+      ),
     };
     return record;
   });
@@ -513,6 +518,7 @@ const make = Effect.gen(function* () {
         yield* sql<{ readonly mailId: string }>`
           SELECT mail_id AS "mailId" FROM mailbox_mail
           WHERE json_extract(summary_json, '$.bundle.id') IN ${sql.in(bundleIds)}
+            AND state != 'closed'
           ORDER BY arrived_at
         `,
       );
@@ -539,6 +545,7 @@ const make = Effect.gen(function* () {
           handedOutAt: null,
           undoneAt: null,
           arrival: null,
+          policyAnswer: null,
         };
         return { ...record, said: [...record.said, said] };
       },

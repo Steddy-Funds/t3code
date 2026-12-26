@@ -95,6 +95,23 @@ describe("mail that arrives", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("waits for the writer when only a linked machine says it is T3's own", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const toWrite = yield* Queue.unbounded<MailId>();
+      const { arrivals } = yield* startMailboxWith({
+        write: ({ id }) => Effect.andThen(Queue.offer(toWrite, id), Effect.never),
+      });
+      const { from, ...envelope } = envelopeOf();
+      yield* arrivals.deliver({
+        envelope: { ...envelope, from: { ...from, origin: "t3" } },
+        key,
+        arrivedOver: overLink,
+      });
+      assert.strictEqual(yield* Queue.take(toWrite), mailId);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("never waits for the writer when it is T3's own, however busy that one is", () =>
     Effect.gen(function* () {
       yield* setTime("10:00:00");

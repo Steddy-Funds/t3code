@@ -11,6 +11,7 @@ import {
   MailFileHash,
   MailId,
   MailMessageId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -185,6 +186,9 @@ const mailContentFields = {
 
 const MailContentFields = Schema.Struct({ ...mailContentFields, ...offered, ...attached });
 export type MailContent = typeof MailContentFields.Type;
+
+export const mailIsMoney = ({ kind, amount }: Pick<MailContent, "kind" | "amount">) =>
+  kind === "money" || amount !== undefined;
 
 const repeated = (values: ReadonlyArray<string>) =>
   values.find((value, index) => values.indexOf(value) !== index);
@@ -505,26 +509,23 @@ export const MailClosing = Schema.Union([
 ]);
 export type MailClosing = typeof MailClosing.Type;
 
-const mailArrivals = [
-  Schema.Struct({ reached: Schema.Literal("thread"), at: IsoDateTime }),
-  Schema.Struct({
-    reached: Schema.Literal("moved_thread"),
-    at: IsoDateTime,
-    thread: ScopedThreadRef,
-  }),
-  Schema.Struct({
-    reached: Schema.Literal("nobody"),
-    at: IsoDateTime,
-    reason: Schema.Literals(["thread_deleted", "outside_client"]),
-  }),
-] as const;
+const mailArrivals = <Time extends Schema.Top>(at: Time) =>
+  [
+    Schema.Struct({ reached: Schema.Literal("thread"), at }),
+    Schema.Struct({ reached: Schema.Literal("moved_thread"), at, thread: ScopedThreadRef }),
+    Schema.Struct({
+      reached: Schema.Literal("nobody"),
+      at,
+      reason: Schema.Literals(["thread_deleted", "outside_client"]),
+    }),
+  ] as const;
 
-export const MailArrival = Schema.Union(mailArrivals);
+export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
 export const MailDelivery = Schema.Union([
   Schema.Struct({ reached: Schema.Literal("not_yet") }),
-  ...mailArrivals,
+  ...mailArrivals(IsoDateTime),
 ]);
 export type MailDelivery = typeof MailDelivery.Type;
 
@@ -778,6 +779,7 @@ export const MailMessageView = Schema.Union([
     ...userMessageFields,
     undoUntil: Schema.optionalKey(IsoDateTime),
     delivery: MailDelivery,
+    policyAnswer: Schema.optionalKey(MailDelivery),
   }),
 ]);
 export type MailMessageView = typeof MailMessageView.Type;
@@ -1079,6 +1081,7 @@ export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
+export const PEER_LINK_MAIL_USER_WORDS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/user-words`;
 export const PEER_LINK_MAIL_KEY_HEADER = "x-t3-mail-key";
 
 export const MailKey = Schema.RedactedFromValue(
@@ -1094,7 +1097,10 @@ export type MailKeyHash = typeof MailKeyHash.Type;
 
 const MailAndKey = Schema.Struct({ mailId: MailId, key: MailKey });
 
-export const MailDeliverRequest = Schema.Struct({ envelope: MailEnvelope, key: MailKey });
+export const MailDeliverRequest = Schema.Struct({
+  envelope: Schema.Struct({ ...MailEnvelope.fields, sentAt: MailInstant }),
+  key: MailKey,
+});
 export type MailDeliverRequest = typeof MailDeliverRequest.Type;
 
 export const MailFileProgress = Schema.Struct({
@@ -1109,7 +1115,7 @@ export type MailDeliverResponse = typeof MailDeliverResponse.Type;
 
 export const MailWriteBackRequest = Schema.Struct({
   ...MailAndKey.fields,
-  message: Schema.Struct({ id: MailMessageId, at: IsoDateTime, ...saidOnTheWire }).check(
+  message: Schema.Struct({ id: MailMessageId, at: MailInstant, ...saidOnTheWire }).check(
     isAnswerable,
   ),
   files: Schema.Array(MailFile),
@@ -1136,11 +1142,15 @@ export const MailAnswersRequest = Schema.Struct({
     Schema.Struct({
       ...MailAndKey.fields,
       after: NonNegativeInt,
-      closedAt: Schema.NullOr(IsoDateTime),
+      closedAt: Schema.NullOr(MailInstant),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   arrivals: Schema.Array(
-    Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, arrival: MailArrival }),
+    Schema.Struct({
+      ...MailAndKey.fields,
+      messageId: MailMessageId,
+      arrival: Schema.Union(mailArrivals(MailInstant)),
+    }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   waitSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: MAIL_ANSWERS_WAIT_MAX_SECONDS }),
@@ -1165,6 +1175,28 @@ export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
+
+const MAIL_USER_WORDS_MAX_CHARS = 4_000;
+const THREAD_OR_MESSAGE_ID_MAX_CHARS = 1_000;
+
+export const MailUserWordsRequest = Schema.Struct({
+  threadId: ThreadId.check(Schema.isMaxLength(THREAD_OR_MESSAGE_ID_MAX_CHARS)),
+  messageId: MessageId.check(Schema.isMaxLength(THREAD_OR_MESSAGE_ID_MAX_CHARS)),
+  words: TrimmedNonEmptyString.check(Schema.isMaxLength(MAIL_USER_WORDS_MAX_CHARS)),
+});
+export type MailUserWordsRequest = typeof MailUserWordsRequest.Type;
+
+export const MailUserWordsResponse = Schema.Union([
+  Schema.Struct({
+    found: Schema.Literal("words"),
+    passage: Schema.String,
+    threadTitle: Schema.String,
+    at: IsoDateTime,
+    inAnswerTo: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({ found: Schema.Literals(["no_message", "not_the_users", "other_words"]) }),
+]);
+export type MailUserWordsResponse = typeof MailUserWordsResponse.Type;
 
 export const MailRouteRefusal = Schema.Struct({
   refused: Schema.Literals([

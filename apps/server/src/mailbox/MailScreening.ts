@@ -17,7 +17,16 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { ServerSettingsService } from "../serverSettings.ts";
-import { admitted, type MailRecord, type PolicyQuestion, senderKindOf } from "./mailRecord.ts";
+import * as MailCarriers from "./MailCarriers.ts";
+import {
+  admitted,
+  agentMessagesOf,
+  isMoney,
+  type MailRecord,
+  type PolicyQuestion,
+  senderKindOf,
+} from "./mailRecord.ts";
+import { type MessageOfUser, wordsForSender } from "./mailReturnedMessage.ts";
 import { incomingOf } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 
@@ -39,12 +48,12 @@ export class MailScreenedAlreadyError extends Schema.TaggedError<MailScreenedAlr
   }
 }
 
-export class MailWithUserError extends Schema.TaggedError<MailWithUserError>()(
-  "MailWithUserError",
-  { mailId: MailId },
+export class MailNotToReturnError extends Schema.TaggedError<MailNotToReturnError>()(
+  "MailNotToReturnError",
+  { mailId: MailId, problem: Schema.String },
 ) {
   override get message() {
-    return "The user has opened this mail already, so it can't be returned. Admit it.";
+    return `This mail wasn't returned: ${this.problem} It still waits for you.`;
   }
 }
 
@@ -53,7 +62,7 @@ export class MailNotToBundleError extends Schema.TaggedError<MailNotToBundleErro
   { mailId: MailId, problem: Schema.String },
 ) {
   override get message() {
-    return `This mail can't be bundled that way: ${this.problem}. It still waits for you: bundle it with other mails, or admit it.`;
+    return `This mail can't be bundled that way: ${this.problem}. It still waits for you: admit it, or bundle it another way.`;
   }
 }
 
@@ -62,9 +71,11 @@ export class MailQuestionRefusedError extends Schema.TaggedError<MailQuestionRef
   { mailId: MailId, problem: Schema.String },
 ) {
   override get message() {
-    return `Your question can't go with this mail. ${this.problem} The mail still waits for you.`;
+    return `Your question can't go with this mail. ${this.problem} The mail still waits for you: admit it without a question, or with another one.`;
   }
 }
+
+const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 export type QuestionOfPolicyAgent = Omit<MailQuestion, "id" | "predicted" | "card" | "icon">;
 
@@ -73,10 +84,17 @@ export interface BundleVerdict extends Omit<MailBundle, "id"> {
   readonly mailIds: ReadonlyArray<MailId>;
 }
 
+export interface ReturnVerdict {
+  readonly action: "return";
+  readonly userWords: string;
+  readonly saidIn: MessageOfUser;
+  readonly note?: string;
+}
+
 export type MailVerdict =
   | { readonly action: "admit"; readonly question?: QuestionOfPolicyAgent }
   | BundleVerdict
-  | { readonly action: "return"; readonly policyAgentWords: string };
+  | ReturnVerdict;
 
 export class MailScreening extends Context.Service<
   MailScreening,
@@ -89,7 +107,7 @@ export class MailScreening extends Context.Service<
       void,
       | MailNotYoursToScreenError
       | MailScreenedAlreadyError
-      | MailWithUserError
+      | MailNotToReturnError
       | MailNotToBundleError
       | MailQuestionRefusedError
       | MailboxError
@@ -99,6 +117,7 @@ export class MailScreening extends Context.Service<
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
+  const carriers = yield* MailCarriers.MailCarriers;
   const settings = yield* ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
 
@@ -142,10 +161,7 @@ const make = Effect.gen(function* () {
     const named = yield* Effect.forEach(others, loaded);
     if (named.length === 0) return yield* refused("name another mail the user has open");
     const taken = named.find(
-      (each) =>
-        each.standing.state !== "open" ||
-        each.envelope.draft.kind === "money" ||
-        senderKindOf(each) === "t3",
+      (each) => each.standing.state !== "open" || isMoney(each) || senderKindOf(each) === "t3",
     );
     if (taken !== undefined) {
       return yield* refused(`mail ${taken.id} isn't one of the open mails you were given`);
@@ -177,12 +193,11 @@ const make = Effect.gen(function* () {
     return bundle;
   });
 
-  const decide: MailScreening["Service"]["decide"] = Effect.fn("MailScreening.decide")(function* ({
-    by,
-    mailId,
-    verdict,
-  }) {
-    const now = DateTime.formatIso(yield* DateTime.now);
+  const waitingFor = Effect.fn("MailScreening.waitingFor")(function* (
+    by: ThreadId,
+    mailId: MailId,
+    now: IsoDateTime,
+  ) {
     const notYours = new MailNotYoursToScreenError({ mailId, by });
     const record = yield* store
       .load(mailId, now)
@@ -191,27 +206,111 @@ const make = Effect.gen(function* () {
     if (incomingOf(record.standing)?.waitsFor !== "screener") {
       return yield* new MailScreenedAlreadyError({ mailId });
     }
-    if (verdict.action !== "return") {
-      const bundle = verdict.action === "bundle" ? yield* bundleWith(record, verdict, now) : null;
-      const policyQuestion =
-        verdict.action === "admit" && verdict.question !== undefined
-          ? yield* ask(mailId, verdict.question)
-          : null;
-      yield* store.update({ ...record, policyQuestion }, { ...admitted(record, now), bundle }, now);
-      yield* store.event(mailId, "screened", now);
-      return;
+    return record;
+  });
+
+  const letIn = Effect.fn("MailScreening.letIn")(function* (
+    by: ThreadId,
+    mailId: MailId,
+    verdict: Exclude<MailVerdict, ReturnVerdict>,
+  ) {
+    const now = yield* nowIso;
+    const record = yield* waitingFor(by, mailId, now);
+    const isWithUser = record.standing.state !== "incoming";
+    if (verdict.action === "bundle" && isWithUser) {
+      return yield* new MailNotToBundleError({ mailId, problem: "the user has just answered it" });
+    }
+    if (verdict.action === "admit" && verdict.question !== undefined && isWithUser) {
+      const problem = "The user has just answered it.";
+      return yield* new MailQuestionRefusedError({ mailId, problem });
+    }
+    const bundle = verdict.action === "bundle" ? yield* bundleWith(record, verdict, now) : null;
+    const policyQuestion =
+      verdict.action === "admit" && verdict.question !== undefined
+        ? yield* ask(mailId, verdict.question)
+        : null;
+    yield* store.update({ ...record, policyQuestion }, { ...admitted(record, now), bundle }, now);
+    yield* store.event(mailId, "screened", now);
+  }, store.change("screening.letIn"));
+
+  const toReturn = Effect.fn("MailScreening.toReturn")(function* (
+    by: ThreadId,
+    mailId: MailId,
+    now: IsoDateTime,
+  ) {
+    const record = yield* waitingFor(by, mailId, now);
+    const admitIt = (why: string) =>
+      new MailNotToReturnError({ mailId, problem: `${why} Admit it.` });
+    if (senderKindOf(record) === "external") {
+      return yield* admitIt("it is from an outside client.");
+    }
+    if (agentMessagesOf(record).length > 1) {
+      return yield* admitIt("its sender has written again since you got it.");
     }
     if (record.standing.state !== "incoming" || (yield* store.wasOpened(mailId))) {
-      return yield* new MailWithUserError({ mailId });
+      return yield* admitIt("the user has opened it already.");
     }
-    const { policyAgentWords } = verdict;
+    return record;
+  });
+
+  const lookUp = Effect.fn("MailScreening.lookUp")(function* (
+    mailId: MailId,
+    { userWords, saidIn, note }: ReturnVerdict,
+  ) {
+    const { environmentId, threadId, messageId } = saidIn;
+    const refused = (problem: string) => new MailNotToReturnError({ mailId, problem });
+    const said = yield* carriers
+      .to(environmentId)
+      .userWords({ threadId, messageId, words: userWords })
+      .pipe(
+        Effect.mapError(() =>
+          refused("the machine that has the user's message can't look it up now. Admit it."),
+        ),
+      );
+    switch (said.found) {
+      case "words":
+        return wordsForSender({ ...said, saidIn, ...(note === undefined ? {} : { note }) });
+      case "no_message":
+        return yield* refused(
+          "there is no such message in that thread. Name the message that has the words by the `sourceThreadId` and `messageId` that `t3_thread_read` gives for it, or admit it.",
+        );
+      case "not_the_users":
+        return yield* refused(
+          "the user didn't write that message. Name one of theirs that has the words, or admit it.",
+        );
+      case "other_words":
+        return yield* refused(
+          "the user's own text in that message doesn't have these words. What they quoted or attached there, and an answer on a question card, doesn't count. Copy their words exactly, or admit it.",
+        );
+    }
+  });
+
+  const giveBack = Effect.fn("MailScreening.giveBack")(function* (
+    by: ThreadId,
+    mailId: MailId,
+    policyAgentWords: string,
+  ) {
+    const now = yield* nowIso;
+    const record = yield* toReturn(by, mailId, now);
     yield* store.update(
       record,
       { standing: { state: "closed", outcome: "returned", closedAt: now, policyAgentWords } },
       now,
     );
     yield* store.event(mailId, "returned", now);
-  }, store.change("screening.decide"));
+  }, store.change("screening.giveBack"));
+
+  const decide: MailScreening["Service"]["decide"] = Effect.fn("MailScreening.decide")(function* ({
+    by,
+    mailId,
+    verdict,
+  }) {
+    if (verdict.action !== "return") return yield* letIn(by, mailId, verdict);
+    yield* Effect.flatMap(nowIso, (now) => toReturn(by, mailId, now)).pipe(
+      store.read("screening.toReturn"),
+    );
+    yield* giveBack(by, mailId, yield* lookUp(mailId, verdict));
+  });
 
   return MailScreening.of({ decide });
 });

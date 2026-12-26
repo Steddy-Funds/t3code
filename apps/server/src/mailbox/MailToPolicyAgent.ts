@@ -127,15 +127,14 @@ const make = Effect.gen(function* () {
 
     const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
     yield* Effect.gen(function* () {
-      yield* store.policyAgentHasIt(messageId, arrival.at);
-      if (!isOnlyForPolicyAgent) return;
       const now = yield* nowIso;
-      const recorded = yield* store.recordArrival(
-        yield* store.load(mailId, now),
-        messageId,
-        arrival,
-      );
-      yield* store.update(recorded, {}, now);
+      yield* store.policyAgentHasIt(messageId, arrival);
+      const current = yield* store.load(mailId, now);
+      if (!isOnlyForPolicyAgent) {
+        yield* store.update(current, {}, now);
+        return;
+      }
+      yield* store.update(yield* store.recordArrival(current, messageId, arrival), {}, now);
       yield* store.event(mailId, "delivered", now, { messageId });
     }).pipe(store.change("toPolicyAgent.arrived"));
     return "again" as const;

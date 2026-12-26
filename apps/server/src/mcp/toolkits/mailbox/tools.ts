@@ -4,6 +4,7 @@ import {
   IsoDateTime,
   MailAgentMessage,
   MailBundle,
+  MailBundlePlace,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
@@ -14,6 +15,7 @@ import {
   MailQuestion,
   MailReply,
   MailStuck,
+  MailUserWordsRequest,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
   ThreadId,
@@ -169,6 +171,7 @@ const SentMailMessage = Schema.Union([
       files: Schema.Array(MailFile.fields.name),
     }),
     delivery: MailDelivery,
+    bundle: Schema.optionalKey(MailBundlePlace),
   }),
 ]);
 
@@ -205,6 +208,8 @@ const MailTool = Tool.make("t3_mail", {
   .annotate(Tool.Title, "Answer and manage mail")
   .annotate(Tool.Destructive, true);
 
+const userWordsFields = MailUserWordsRequest.fields;
+
 const MailScreenParameters = Schema.Struct({
   action: Schema.Literals(["admit", "bundle", "return"]),
   question: Schema.optional(Schema.Struct(askedFields)).annotate({
@@ -219,13 +224,20 @@ const MailScreenParameters = Schema.Struct({
   message: Schema.optional(MailBundle.fields.title).annotate({
     description: "For `bundle`: one line under it.",
   }),
-  userWords: Schema.optional(TrimmedNonEmptyString).annotate({
+  userWords: Schema.optional(userWordsFields.words).annotate({
     description: "For `return`: what the user wrote, word for word.",
   }),
-  saidIn: Schema.optional(TrimmedNonEmptyString).annotate({
-    description: "For `return`: the thread and time they wrote it.",
+  saidIn: Schema.optional(
+    Schema.Struct({
+      threadId: userWordsFields.threadId,
+      messageId: userWordsFields.messageId,
+      environmentId: Schema.optional(EnvironmentId),
+    }),
+  ).annotate({
+    description:
+      "For `return`: their message, by `t3_thread_read`'s `sourceThreadId` and `messageId`.",
   }),
-  note: Schema.optional(TrimmedNonEmptyString).annotate({
+  note: Schema.optional(MailBundle.fields.title).annotate({
     description: "For `return`: how those words answer the mail.",
   }),
 });

@@ -5,6 +5,7 @@ import {
   type MailReply,
   type MailReplyInput,
   mailCombinedAnswers,
+  MessageId,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ScheduledTaskId,
   ThreadId,
@@ -62,6 +63,30 @@ export const toolAnswer = <S extends Schema.Top>(
     ),
   );
 
+export const saysInThread = Effect.fn("mailboxGate.saysInThread")(function* (
+  machine: Machine,
+  threadId: string,
+  text: string,
+) {
+  const messageId = MessageId.make(yield* newId);
+  yield* Effect.scoped(
+    Effect.flatMap(machine.client, (rpc) =>
+      rpc["orchestration.dispatchCommand"]({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:${messageId}`),
+        threadId: ThreadId.make(threadId),
+        messageId,
+        text,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "queue_after_active" },
+      }),
+    ),
+  );
+  return messageId;
+});
+
 export const callFrom = Effect.fn("mailboxGate.callFrom")(function* <S extends Schema.Top>(
   machine: Machine,
   threadId: string,
@@ -70,7 +95,7 @@ export const callFrom = Effect.fn("mailboxGate.callFrom")(function* <S extends S
   schema: S,
 ) {
   const as = `${tool} ${yield* newId}`;
-  yield* machine.tellThread(threadId, [{ tool, arguments: parameters, as }]);
+  yield* saysInThread(machine, threadId, machine.said([{ tool, arguments: parameters, as }]));
   return yield* toolAnswer(machine, as, schema);
 });
 

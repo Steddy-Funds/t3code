@@ -5,11 +5,13 @@ import {
   type MailArrival,
   mailAsks,
   MailBundle,
+  type MailDelivery,
   type MailDetail,
   type MailEnvelope,
   type MailFile,
   type MailFileState,
   type MailId,
+  mailIsMoney,
   MailKind,
   MailMessageId,
   type MailMessageView,
@@ -41,6 +43,7 @@ export interface UserSaid {
   readonly handedOutAt: IsoDateTime | null;
   readonly undoneAt: IsoDateTime | null;
   readonly arrival: MailArrival | null;
+  readonly policyAnswer: MailDelivery | null;
 }
 
 export type Said = AgentSaid | UserSaid;
@@ -69,6 +72,8 @@ export interface MailRecord {
   readonly policyQuestion: PolicyQuestion | null;
   readonly said: ReadonlyArray<Said>;
 }
+
+export const isMoney = ({ envelope }: Pick<MailRecord, "envelope">) => mailIsMoney(envelope.draft);
 
 export const senderKindOf = ({ envelope, origin }: MailRecord) => {
   const claimed = envelope.from.origin;
@@ -232,6 +237,7 @@ const messageViewOf =
       ...said.message,
       ...(isPastUndo(said, now) ? {} : { undoUntil: said.deliverAfter }),
       delivery: said.arrival ?? { reached: "not_yet" },
+      ...(said.policyAnswer === null ? {} : { policyAnswer: said.policyAnswer }),
     };
   };
 

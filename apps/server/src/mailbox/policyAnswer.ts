@@ -39,9 +39,12 @@ export const replyForPolicyAgent = (reply: MailReply, questionId: string): MailR
 export const talkWithPolicyAgent = (
   talk: ReadonlyArray<MailAgentMessage | MailUserMessage>,
   { id }: OpenMailQuestion,
-): ReadonlyArray<MailAgentMessage> =>
-  talk.flatMap((said) => {
-    if (said.by === "user") return [];
+): ReadonlyArray<MailAgentMessage | MailUserMessage> =>
+  talk.flatMap((said): ReadonlyArray<MailAgentMessage | MailUserMessage> => {
+    if (said.by === "user") {
+      const reply = replyForPolicyAgent(said.reply, id);
+      return reply === null ? [] : [{ ...said, reply }];
+    }
     const { combined: _combined, actions: _actions, panel: _panel, ...rest } = said;
     return [
       { ...rest, questions: (said.questions ?? []).filter((question) => question.id === id) },

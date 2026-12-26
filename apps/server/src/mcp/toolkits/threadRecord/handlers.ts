@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import { isFull } from "../../../compute/Authority.ts";
 import { ComputeService } from "../../../compute/ComputeService.ts";
+import { isScreeningChatOfOther } from "../../../mailbox/mailScreenerChat.ts";
 import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
@@ -350,6 +351,9 @@ const make = Effect.gen(function* () {
         return {
           records: rows
             .slice(0, limit)
+            .filter(
+              ({ threadId }) => !isScreeningChatOfOther(context.scope.thread?.threadId, threadId),
+            )
             .map(({ threadId, title, record, matchedNotes, updatedAt, deletedAt }) => ({
               threadId,
               title,

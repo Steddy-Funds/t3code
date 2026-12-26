@@ -69,6 +69,7 @@ import {
   agentMessagesOf,
   asTheUserSeesIt,
   draftWithoutClick,
+  isMoney,
   isPastUndo,
   mailDetailOf,
   type MailRecord,
@@ -89,6 +90,7 @@ import { replyForPolicyAgent, replyForSender } from "./policyAnswer.ts";
 
 const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
+const WAKE_TIME = Duration.seconds(30);
 const SCREENER_TIME = Duration.minutes(5);
 const RETRY_PAUSE = Duration.seconds(5);
 const LONGEST_NAP = Duration.minutes(1);
@@ -160,11 +162,45 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const isoAfter = (at: IsoDateTime, time: Duration.Duration) =>
   DateTime.formatIso(DateTime.addDuration(DateTime.makeUnsafe(at), time));
 
-const screenedKindOf = (record: MailRecord) =>
-  MailScreener.screenedKind({
-    kind: record.envelope.draft.kind,
-    origin: senderKindOf(record),
-  });
+const isScreened = (record: MailRecord) =>
+  MailScreener.isScreened(record.envelope.draft, senderKindOf(record));
+
+const openForScreener = (record: MailRecord): ReadonlyArray<MailScreener.OpenMail> => {
+  const { id, envelope, origin, arrivedAt, bundle } = record;
+  if (isMoney(record) || senderKindOf(record) === "t3") return [];
+  const { kind, title } = envelope.draft;
+  return [
+    {
+      id,
+      kind,
+      title,
+      questions: mailOpenAsks(messagesOf(record)).questions.map(withoutPrediction),
+      origin,
+      arrivedAt,
+      ...(bundle === null ? {} : { bundle: bundle.title }),
+    },
+  ];
+};
+
+const toScreen = ({ id, envelope, origin, arrivedAt }: MailRecord): MailScreener.MailToScreen => {
+  const { kind, title, body, risk, questions, combined, actions, documents, cards } =
+    envelope.draft;
+  return {
+    id,
+    kind,
+    title,
+    body,
+    questions: questions.map(withoutPrediction),
+    combined: (combined ?? []).map(({ label }) => label),
+    actions: actions ?? [],
+    documents: (documents ?? []).map((document) => document.title),
+    cards: Object.values(cards ?? {}).map((card) => card.title),
+    files: envelope.files.map(({ name }) => name),
+    origin,
+    arrivedAt,
+    ...(risk === undefined ? {} : { risk }),
+  };
+};
 
 const sameFile = (left: MailFile, right: MailFile) =>
   left.sha256 === right.sha256 &&
@@ -624,12 +660,11 @@ const make = Effect.gen(function* () {
       const current = yield* store.load(id, now);
       if (incomingOf(current.standing)?.waitsFor !== "writer") return;
       const used = written !== null && !(yield* store.wasOpened(id)) ? written : null;
-      const isScreened = screenedKindOf(record) !== null;
       yield* store.update(
         current,
         {
           written: used,
-          ...(isScreened
+          ...(isScreened(record)
             ? {
                 standing: withIncoming(current.standing, {
                   state: "incoming",
@@ -655,44 +690,17 @@ const make = Effect.gen(function* () {
     yield* pastWriter(record, written);
   });
 
-  const forScreener = (record: MailRecord): MailScreener.OpenMail | null => {
-    const { id, envelope, origin, bundle } = record;
-    const { kind, title, questions } = envelope.draft;
-    if (kind === "money" || senderKindOf(record) === "t3") return null;
-    return {
-      id,
-      kind,
-      title,
-      questions: questions.map(withoutPrediction),
-      origin,
-      sentAt: envelope.sentAt,
-      ...(bundle === null ? {} : { bundle: bundle.title }),
-    };
-  };
-
   const screen = Effect.fn("Mailbox.screen")(function* (record: MailRecord) {
-    const { id, envelope } = record;
-    const { body, risk } = envelope.draft;
+    const { id } = record;
     const askedAt = yield* nowIso;
     const open = yield* Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
       const ids = mails.flatMap(({ id, status }) => (status.state === "open" ? [id] : []));
       return yield* Effect.forEach(ids, (id) => store.load(id, askedAt));
     }).pipe(store.read("mailbox.screen"));
-    const mail = forScreener(record);
-    const isScreening =
-      mail !== null &&
-      (yield* screener
-        .wake({
-          mail: {
-            ...mail,
-            body,
-            files: envelope.files.map(({ name }) => name),
-            ...(risk === undefined ? {} : { risk }),
-          },
-          open: open.flatMap((each) => forScreener(each) ?? []),
-        })
-        .pipe(Effect.timeoutOption(SCREENER_TIME), Effect.map(Option.getOrElse(() => false))));
+    const isScreening = yield* screener
+      .wake({ mail: toScreen(record), open: open.flatMap(openForScreener) })
+      .pipe(Effect.timeoutOption(WAKE_TIME), Effect.map(Option.getOrElse(() => false)));
     if (isScreening) return;
     const now = yield* nowIso;
     yield* Effect.gen(function* () {
@@ -711,7 +719,7 @@ const make = Effect.gen(function* () {
     );
     const arrived = yield* load;
     const isForWriter = incomingOf(arrived.standing)?.waitsFor === "writer";
-    const isInT3sWords = arrived.envelope.from.origin === "t3";
+    const isInT3sWords = senderKindOf(arrived) === "t3";
     if (isForWriter && isInT3sWords) yield* pastWriter(arrived, null);
     yield* Effect.gen(function* () {
       if (isForWriter && !isInT3sWords) yield* write(arrived);

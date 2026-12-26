@@ -55,18 +55,22 @@ const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_cit
 
 export const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
 
-export const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
+export const onOneLine = (text: string) => inert(text.replace(/[\s\u0085]+/g, " ").trim());
 
 export const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
   JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
-export const quoted = (words: string) =>
+const LINE_BREAK = /\r\n?|[\n\v\f\u0085\u2028\u2029]/;
+
+export const everyLineAfter = (mark: string, words: string) =>
   words
-    .split(/\r\n?|\n/)
-    .map((line) => `  > ${line}`.trimEnd())
+    .split(LINE_BREAK)
+    .map((line) => `${mark}${line}`.trimEnd())
     .join("\n");
+
+export const quoted = (words: string) => everyLineAfter("  > ", words);
 
 const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
   messages.filter((said) => said.by === "agent");

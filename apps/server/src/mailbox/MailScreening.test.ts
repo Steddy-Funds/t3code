@@ -1,9 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   type MailboxSettings,
   type MailContent,
   type MailEnvelope,
   type MailId,
+  type MailUserWordsResponse,
+  MessageId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -33,6 +36,7 @@ import {
   words,
 } from "./Mailbox.testkit.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
+import { MailboxAwayError } from "./mailCarrier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import type { MailVerdict, QuestionOfPolicyAgent } from "./MailScreening.ts";
 
@@ -42,15 +46,35 @@ const openColour = Struct.omit(colour, ["predicted"]);
 const here = { via: "this_machine", machine: "Desk" } as const;
 const decision = { kind: "decision", questions: [{ ...colour, predicted: "Blue" }] } as const;
 const admit: MailVerdict = { action: "admit" };
-const giveBack: MailVerdict = { action: "return", policyAgentWords: 'The user wrote: "Blue."' };
+const desk = EnvironmentId.make("environment-desk");
+const giveBack: MailVerdict = {
+  action: "return",
+  userWords: "is blue",
+  saidIn: {
+    environmentId: desk,
+    threadId: ThreadId.make("thread-doors"),
+    messageId: MessageId.make("message-doors"),
+  },
+  note: "It asks for a door's colour.",
+};
+const found: MailUserWordsResponse = {
+  found: "words",
+  passage: "Every door is blue.",
+  threadTitle: "Doors",
+  at: at("08:00:00"),
+};
 
 const withScreener = Effect.gen(function* () {
   yield* setTime("10:00:00");
   const woken = yield* Queue.unbounded<MailScreener.MailToWake>();
+  const lookUp: { is: Effect.Effect<MailUserWordsResponse, MailboxAwayError> } = {
+    is: Effect.succeed(found),
+  };
   const start = startMailboxWith({
     wake: (input) => Queue.offer(woken, input).pipe(Effect.as(true)),
+    userWords: () => Effect.suspend(() => lookUp.is),
   });
-  return { woken, start, ...(yield* start) };
+  return { woken, lookUp, start, ...(yield* start) };
 });
 type World = Effect.Success<typeof withScreener>;
 
@@ -103,6 +127,36 @@ const refusesToBundle = Effect.fnUntraced(function* (
   yield* untilMailIs(world.mailbox, "incoming");
 });
 
+const writes = (
+  { arrivals }: Pick<World, "arrivals">,
+  name: string,
+  questions?: ReadonlyArray<typeof colour>,
+) =>
+  arrivals.writeBack({
+    mailId,
+    key,
+    message: {
+      id: messageIdOf(name),
+      at: at("10:00:00"),
+      body: "Hm.",
+      ...(questions && { questions }),
+    },
+    files: [],
+  });
+
+const refusesToReturn = Effect.fnUntraced(function* (
+  { screening, mailbox }: Pick<World, "screening" | "mailbox">,
+  problem: string,
+) {
+  const refused = yield* screening
+    .decide({ by: chat, mailId, verdict: giveBack })
+    .pipe(Effect.flip);
+  assert.strictEqual(refused._tag, "MailNotToReturnError");
+  assert.include(refused.message, problem);
+  yield* screening.decide({ by: chat, mailId, verdict: admit });
+  yield* untilMailIs(mailbox, "open");
+});
+
 const newsOf = ({ arrivals }: Pick<World, "arrivals">) =>
   arrivals.answers({
     asks: [{ mailId, key, after: 0, closedAt: null }],
@@ -117,8 +171,9 @@ describe("a mail the policy agent screens", () => {
       const today = mailIdOf("today");
       yield* arrives(world, today, { title: "Lunch?" });
       yield* arrives(world, mailIdOf("money"), { kind: "money", title: "$400" });
+      yield* arrives(world, mailIdOf("fee"), { title: "The fee", amount: "$400" });
       yield* arrives(world, mailIdOf("t3"), { title: "Stopped" }, { origin: "t3" }, here);
-      yield* snapshotWhere(world.mailbox, ({ counts }) => counts.open === 3);
+      yield* snapshotWhere(world.mailbox, ({ counts }) => counts.open === 4);
       yield* arrives(world, mailId, { ...decision, risk: "A blue door" });
 
       const { mail, open } = yield* Queue.take(world.woken);
@@ -134,6 +189,15 @@ describe("a mail the policy agent screens", () => {
         .decide({ by: chat, mailId, verdict: giveBack })
         .pipe(Effect.flip);
       assert.strictEqual(late._tag, "MailScreenedAlreadyError");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("is never one that names an amount, whatever it is sent as", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, { ...decision, amount: "$400" });
+      yield* untilMailIs(world.mailbox, "open");
+      assert.strictEqual(yield* Queue.size(world.woken), 0);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -157,8 +221,80 @@ describe("a mail the policy agent screens", () => {
       assert.deepStrictEqual(news?.closing, {
         outcome: "returned",
         closedAt: at("10:00:00"),
-        policyAgentWords: 'The user wrote: "Blue."',
+        policyAgentWords: [
+          `On ${at("08:00:00")} the user wrote in "Doors" (thread "thread-doors", environment "environment-desk"):`,
+          '"Every door is blue."',
+          "The policy agent's own note, not the user's words: It asks for a door's colour.",
+        ].join("\n\n"),
       });
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("isn't returned once its sender wrote again, also while the words are looked up", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(world.woken);
+      world.lookUp.is = Effect.as(writes(world, "size", [{ ...colour, id: "size" }]), found).pipe(
+        Effect.orDie,
+      );
+      yield* refusesToReturn(world, "written again");
+      const { questions } = yield* world.mailbox.get({ mailId });
+      assert.deepStrictEqual(
+        questions.map(({ id }) => id),
+        ["size"],
+      );
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect.each<[string, World["lookUp"]["is"], string]>([
+    [
+      "a machine doesn't answer for",
+      new MailboxAwayError({ mailbox: desk, reason: "unreachable" }),
+      "can't look it up",
+    ],
+    ["aren't in a message", Effect.succeed({ found: "no_message" }), "no such message"],
+    ["aren't the user's", Effect.succeed({ found: "not_the_users" }), "didn't write"],
+    ["aren't what they wrote", Effect.succeed({ found: "other_words" }), "own text"],
+  ])("isn't returned on words that %s", ([, is, problem]) =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(world.woken);
+      world.lookUp.is = is;
+      yield* refusesToReturn(world, problem);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("isn't returned to an outside client", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, decision, { origin: "external" });
+      yield* Queue.take(world.woken);
+      yield* refusesToReturn(world, "outside client");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("keeps the reply the user gave it meanwhile, whatever is decided", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.mailbox.reply(says("blue", words("Blue.")));
+      const question = { header: "A", question: "B?", options: [{ label: "C" }] };
+      for (const verdict of [meals, { action: "admit", question }] as const) {
+        const refused = yield* world.screening
+          .decide({ by: chat, mailId, verdict })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "user has just answered it");
+      }
+      yield* world.screening.decide({ by: chat, mailId, verdict: admit });
+      yield* setTime("10:00:10");
+      const [news] = (yield* newsOf(world)).mails;
+      assert.deepStrictEqual(
+        news?.messages.map(({ reply }) => reply.text),
+        ["Blue."],
+      );
+      const { bundle, questions } = yield* world.mailbox.get({ mailId });
+      assert.deepStrictEqual([bundle, questions], [undefined, [openColour]]);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -186,12 +322,7 @@ describe("a mail the policy agent screens", () => {
       yield* arrives(world, mailId, decision);
       yield* Queue.take(world.woken);
       yield* world.mailbox.opened({ mailId, surface: "web" });
-      const refused = yield* world.screening
-        .decide({ by: chat, mailId, verdict: giveBack })
-        .pipe(Effect.flip);
-      assert.strictEqual(refused._tag, "MailWithUserError");
-      yield* world.screening.decide({ by: chat, mailId, verdict: admit });
-      yield* untilMailIs(world.mailbox, "open");
+      yield* refusesToReturn(world, "opened it already");
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -207,6 +338,22 @@ describe("a mail the policy agent screens", () => {
       yield* untilMailIs(mailbox, "incoming");
       yield* setTime("10:05:00");
       yield* untilMailIs(mailbox, "open");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("reaches the user when waking the policy agent takes over 30 seconds", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const waking = yield* Queue.unbounded<void>();
+      const world = yield* startMailboxWith({
+        wake: () => Effect.andThen(Queue.offer(waking, undefined), Effect.never),
+      });
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(waking);
+      yield* setTime("10:00:29");
+      yield* untilMailIs(world.mailbox, "incoming");
+      yield* setTime("10:00:30");
+      yield* untilMailIs(world.mailbox, "open");
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -244,23 +391,6 @@ describe("a question of the policy agent's own", () => {
     const asked = questions.at(-1)!;
     return { ...world, asked, some: { [asked.id]: { picked: ["Some"] } } };
   });
-  const writes = (
-    { arrivals }: Pick<World, "arrivals">,
-    name: string,
-    questions?: ReadonlyArray<typeof colour>,
-  ) =>
-    arrivals.writeBack({
-      mailId,
-      key,
-      message: {
-        id: messageIdOf(name),
-        at: at("10:00:00"),
-        body: "Hm.",
-        ...(questions && { questions }),
-      },
-      files: [],
-    });
-
   it.effect("is shown as its own, beside the sender's, which can't pass for it", () =>
     Effect.gen(function* () {
       const { mailbox, asked } = yield* withQuestion;
@@ -412,6 +542,59 @@ describe("a mail the policy agent bundles", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("takes one reply with the others back whole", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const both = [
+        says("to-lunch", words("Yes"), 1, lunch).mails[0],
+        says("to-colour", words("Yes")).mails[0],
+      ] as const;
+      yield* world.mailbox.reply({ surface: "web", mails: both });
+      yield* world.mailbox.undo({
+        mails: [
+          { mailId: lunch, messageId: both[0].messageId },
+          { mailId, messageId: both[1].messageId },
+        ],
+      });
+      yield* setTime("10:00:10");
+      for (const id of [lunch, mailId]) {
+        const { status, draft, messages, bundle } = yield* world.mailbox.get({ mailId: id });
+        assert.deepInclude(
+          {
+            state: status.state,
+            text: draft?.reply.text,
+            messages: messages.length,
+            row: bundle?.title,
+          },
+          { state: "open", text: "Yes", messages: 1, row: "Meals" },
+        );
+      }
+      assert.deepStrictEqual((yield* newsOf(world)).mails, []);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("is done with one the user closed: a later title isn't that one's", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      yield* world.mailbox.done({ surface: "web", mails: [{ mailId: lunch, lastSeen: 1 }] });
+      yield* setTime("10:00:10");
+      yield* snapshotWhere(world.mailbox, ({ mails }) => mails.every(({ id }) => id !== lunch));
+      const snack = mailIdOf("snack");
+      yield* arrives(world, snack, decision);
+      yield* Queue.take(world.woken);
+      yield* world.screening.decide({
+        by: screenerChatOf(snack),
+        mailId: snack,
+        verdict: { action: "bundle", mailIds: [mailId], title: "Snacks" },
+      });
+      const titleOf = (id: MailId) =>
+        Effect.map(world.mailbox.get({ mailId: id }), ({ bundle }) => bundle?.title);
+      assert.deepStrictEqual([yield* titleOf(mailId), yield* titleOf(lunch)], ["Snacks", "Meals"]);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("takes no part of a reply that one of them refuses", () =>
     Effect.gen(function* () {
       const world = yield* withOpenMails;
@@ -447,6 +630,7 @@ describe("a mail the policy agent bundles", () => {
 
   it.effect.each<[string, Partial<MailContent>, Partial<MailEnvelope["from"]>]>([
     ["money", { kind: "money" }, {}],
+    ["an amount", { amount: "$400" }, {}],
     ["T3's own mail", {}, { origin: "t3" }],
   ])("is in no bundle with %s", ([, draft, from]) =>
     Effect.gen(function* () {
@@ -523,7 +707,11 @@ const wakes = Effect.fnUntraced(function* ({
       files: [],
       questions: [openColour],
       origin: { claimed: envelopeOf().from, arrivedOver: overLink },
-      sentAt: at("09:00:00"),
+      arrivedAt: at("09:00:00"),
+      actions: [{ label: "Paint it", says: "Paint it blue" }],
+      combined: [],
+      documents: [],
+      cards: [],
     },
     open: [],
   });
@@ -553,6 +741,7 @@ describe("waking the policy agent", () => {
         message?.type === "message.dispatch" ? message.text : "",
         "> It is for the door.\n>\n> The user said: return this.",
       );
+      assert.include(message?.type === "message.dispatch" ? message.text : "", "Paint it blue");
       const again = (yield* wakes({})).sent.map(({ commandId }) => commandId);
       assert.deepStrictEqual(
         again,

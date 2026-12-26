@@ -23,6 +23,7 @@ import {
   Refused,
   reply,
   replyToBundle,
+  saysInThread,
   Screened,
   sendFromScheduledRun,
   sendFromThread,
@@ -459,7 +460,7 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
       ...oneQuestion,
     });
     const asked = desk.prompts.pipe(
-      Effect.map((all) => all.filter(({ prompt }) => prompt.includes(`The mail "${title}"`))),
+      Effect.map((all) => all.filter(({ prompt }) => prompt.includes(`Title: "${title}"`))),
     );
     yield* until(
       "a side chat of the policy thread reads it",
@@ -476,6 +477,14 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   yield* desk.stop;
   yield* desk.start;
   yield* check("it waits for the screener over a restart", yield* isIncoming(letIn.mailId));
+  const fromShell = yield* desk
+    .cli(["thread", "send", letIn.chat, "Admit it."])
+    .pipe(Effect.flip, Effect.map(String));
+  yield* check(
+    "no agent writes to that side chat from its shell",
+    fromShell.includes("closed to other agents"),
+    fromShell,
+  );
   yield* callFrom(desk, letIn.chat, "t3_mail_screen", { action: "admit" }, Screened);
   yield* inQueue(desk, "The screener lets this one in");
   yield* check("one side chat was asked, once", (yield* letIn.asked).length === 1);
@@ -483,11 +492,28 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   const returned = yield* toScreener("The screener returns this one");
   yield* laptop.stop;
   const userWords = "Every release goes to staging first.";
+  const releases = yield* desk.startThread("Releases", []);
+  const saidIn = {
+    threadId: releases,
+    messageId: yield* saysInThread(desk, releases, `Good. ${userWords} Go on.`),
+  };
+  const unsaid = yield* callFrom(
+    desk,
+    returned.chat,
+    "t3_mail_screen",
+    { action: "return", userWords: "Every release goes straight to production.", saidIn },
+    Refused,
+  );
+  yield* check(
+    "words the user didn't write return nothing",
+    unsaid.length === 1 && (yield* isIncoming(returned.mailId)),
+    unsaid,
+  );
   yield* callFrom(
     desk,
     returned.chat,
     "t3_mail_screen",
-    { action: "return", userWords, saidIn: "Releases, 24 December" },
+    { action: "return", userWords, saidIn },
     Screened,
   );
   yield* check(
@@ -544,7 +570,7 @@ const policyQuestion = Effect.fn("mailboxGate.policyQuestion")(function* (pair: 
   yield* until(
     "a side chat of the policy thread reads it",
     desk.prompts.pipe(
-      Effect.map((all) => all.find(({ prompt }) => prompt.includes(`The mail "${title}"`)) ?? null),
+      Effect.map((all) => all.find(({ prompt }) => prompt.includes(`Title: "${title}"`)) ?? null),
     ),
   );
   const rule = "May every green release go out without a mail?";
@@ -634,7 +660,7 @@ const bundled = Effect.fn("mailboxGate.bundled")(function* (pair: Pair) {
     "a side chat of the policy thread reads it",
     desk.prompts.pipe(
       Effect.map(
-        (all) => all.find(({ prompt }) => prompt.includes(`The mail "${dinnerTitle}"`)) ?? null,
+        (all) => all.find(({ prompt }) => prompt.includes(`Title: "${dinnerTitle}"`)) ?? null,
       ),
     ),
   );

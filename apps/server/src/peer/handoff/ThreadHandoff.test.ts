@@ -55,6 +55,8 @@ import {
 } from "../../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import * as SignatureCheck from "../../identity/SignatureCheck.ts";
+import * as IdentityRoster from "../../identity/IdentityRoster.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -230,6 +232,13 @@ const serveBox = (
   Effect.gen(function* () {
     const core = yield* Layer.mergeAll(
       ThreadImportService.layer.pipe(
+        Layer.provideMerge(
+          SignatureCheck.layer.pipe(
+            Layer.provideMerge(SignatureCheck.layerAttachBridge),
+            Layer.provideMerge(IdentityRoster.layer),
+            Layer.provide(SqlitePersistence.layerMemory),
+          ),
+        ),
         Layer.provideMerge(layerOrchestration("box", boxRepo, captured)),
       ),
       VcsProcess.layer,

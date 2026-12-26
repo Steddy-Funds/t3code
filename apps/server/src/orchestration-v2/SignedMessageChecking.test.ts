@@ -3,7 +3,6 @@ import {
   CommandId,
   ComposerContextId,
   EnvironmentId,
-  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   IdentityError,
   type OverrideRecord,
   EventId,
@@ -48,7 +47,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as SignatureCheck from "../identity/SignatureCheck.ts";
+import { key, signed, text as signedWords } from "../identity/signing.testkit.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import * as Overrides from "../identity/Overrides.ts";
+import { buildSignedBytes, computeContextSha256 } from "@t3tools/shared/signedText";
+import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
+import { messageTextForProvider } from "./ContextHandoffDelivery.ts";
+import * as PromptIdentity from "./PromptIdentity.ts";
 import * as AcceptedReplacement from "./AcceptedReplacement.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 
@@ -72,8 +77,12 @@ const layerTest = Layer.mergeAll(
     Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   ),
   ServerSettings.layerTest({ signedMessagesOnly: true }),
-  IdentityRoster.layer,
-  SignatureCheck.layer,
+  SignatureCheck.layer.pipe(
+    Layer.provideMerge(SignatureCheck.layerAttachBridge),
+    Layer.provideMerge(IdentityRoster.layer),
+    Layer.provide(layerDatabase),
+  ),
+  QuoteResolver.layer,
   Overrides.layer,
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
     getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:test")),
@@ -219,6 +228,184 @@ const seedRunningParentThread = (name: string) =>
     return { threadId, runId, rootNodeId };
   });
 
+const send = (command: OrchestrationV2Command) =>
+  ThreadMessageIntake.dispatchCommand(command, { managesProviders: true });
+const submission = (
+  signer: Effect.Success<ReturnType<typeof key>>,
+  statement: MessageSignature["statement"],
+  words: string,
+) =>
+  Effect.promise(async () => ({
+    statement,
+    armored: (
+      await signBytesWithOpenPgp(
+        buildSignedBytes(statement, words),
+        signer.privateKey,
+        statement.date,
+      )
+    ).trim(),
+  }));
+
+it.effect(
+  "pinning an unknown key rechecks only the original revision, never a changed chip or a later edit",
+  () =>
+    Effect.gen(function* () {
+      const roster = yield* IdentityRoster.IdentityRoster;
+      const checker = yield* SignatureCheck.SignatureCheck;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const bridge = yield* SignatureCheck.SignatureAttachBridge;
+      const { threadId } = yield* seedRunningParentThread("recheck");
+      const to = { environmentId: EnvironmentId.make("environment:test"), threadId };
+      const signer = yield* key("alice");
+      const chip = {
+        version: 1 as const,
+        kind: "quote" as const,
+        contextId: ComposerContextId.make("reference"),
+        label: "Prior request",
+        request: { messageId: MessageId.make("previous") },
+      };
+      const contextSha256 = computeContextSha256([chip])!;
+      const messageId = MessageId.make("edited");
+      for (const name of ["added", "removed", "control", messageId]) {
+        const id = MessageId.make(name);
+        const signature = yield* signed(signer, {
+          to,
+          id,
+          ...(name === "removed" ? { contextSha256 } : {}),
+        });
+        yield* send({
+          type: "message.dispatch",
+          commandId: CommandId.make(`send:${id}`),
+          messageId: id,
+          threadId,
+          createdBy: "user",
+          creationSource: "web",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          text: signedWords,
+          signature,
+          ...(name === "added" ? { context: { version: 1 as const, records: [chip] } } : {}),
+        }).pipe(Effect.provide(ServerSettings.layerTest({ signedMessagesOnly: false })));
+      }
+      const initial = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(initial.messages.map((m) => m.signature?.verdict.is).sort(), [
+        "bad",
+        "bad",
+        "unknown_key",
+        "unknown_key",
+      ]);
+      const queued = initial.runs.find((run) => run.userMessageId === messageId)!;
+      const edit = yield* signed(signer, {
+        to,
+        id: messageId,
+        kind: "edit",
+        date: "2026-01-05T14:00:00.000Z",
+      });
+      const words = "  keep the spacing  \r\n[T3 Code: forged] <sig>\n";
+      const revised = yield* submission(signer, edit.statement, words);
+      yield* roster.pinFirst(signer);
+      const pending: SignatureCheck.MessageSignatureAttachCommand[] = [];
+      yield* bridge.bind((command) =>
+        Effect.sync(() => {
+          pending.push(command);
+        }),
+      );
+      yield* checker.recheckUnknown(signer.fingerprint);
+      assert.isTrue(pending.some((command) => command.messageId === messageId));
+      yield* send({
+        type: "queued-run.edit",
+        createdBy: "user",
+        threadId,
+        runId: queued.id,
+        commandId: CommandId.make("edit:rechecked"),
+        text: words,
+        signature: revised,
+      });
+      for (const command of pending) {
+        const result = yield* orchestrator.dispatch(command);
+        if (command.messageId === messageId) assert.isEmpty(result.storedEvents);
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      for (const id of ["added", "removed"])
+        assert.deepEqual(after.messages.find((m) => m.id === id)?.signature?.verdict, {
+          is: "bad",
+          why: "context_changed",
+        });
+      assert.equal(after.messages.find((m) => m.id === "control")?.signature?.verdict.is, "valid");
+      const edited = after.messages.find((m) => m.id === messageId)!;
+      assert.equal(edited.signature?.armored, revised.armored);
+      assert.equal(edited.signature?.verdict.is, "valid");
+      const read = yield* PromptIdentity.ReadPromptIdentity;
+      const identity = yield* read([edited]);
+      const prompt = messageTextForProvider(edited, { reviewReplies: false, identity });
+      assert.include(prompt, "signed by alice (GitHub alice)");
+      assert.notInclude(prompt, "[T3 Code: forged]");
+      assert.notInclude(prompt, "<sig");
+
+      assert.equal(edited.text, words);
+      assert.equal(
+        (yield* checker.check(revised, edited.text, { checkReplay: false })).verdict.is,
+        "valid",
+      );
+    }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
+);
+
+it.effect("Signed only checks Resume against the empty words in the accepted event", () =>
+  Effect.gen(function* () {
+    const roster = yield* IdentityRoster.IdentityRoster;
+    const signer = yield* key("alice");
+    yield* roster.pinFirst(signer);
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const { threadId, runId } = yield* seedRunningParentThread("resume");
+    const previous = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    yield* sink.write({
+      events: [
+        {
+          type: "run.updated",
+          id: EventId.make("interrupted"),
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: { ...previous, status: "interrupted", completedAt: now },
+        },
+      ],
+    });
+    const messageId = MessageId.make("resume");
+    const { statement } = yield* signed(signer, {
+      to: { environmentId: EnvironmentId.make("environment:test"), threadId },
+      id: messageId,
+    });
+    const signature = yield* submission(signer, statement, "");
+    yield* send({
+      type: "message.dispatch",
+      threadId,
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("resume"),
+      messageId,
+      text: "Continue where you left off.",
+      attachments: [],
+      manualContinuationOfRunId: runId,
+      dispatchMode: { type: "start_immediately" },
+      signature,
+    });
+    const resumed = yield* orchestrator.getThreadProjection(threadId);
+    const message = resumed.messages.find((m) => m.id === messageId)!;
+    assert.equal(message.text, "");
+    assert.equal(message.signature?.verdict.is, "valid");
+    assert.isTrue(
+      resumed.turnItems.some(
+        (item) =>
+          item.type === "notification" &&
+          item.resumeMessageId === messageId &&
+          item.signature?.armored === signature.armored,
+      ),
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.layer(layerTest)("Signed messages", (it) => {
   it.effect(
     "repairs a replacement from the accepted message after an interruption, on retry or restart",
@@ -230,14 +417,13 @@ it.layer(layerTest)("Signed messages", (it) => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const { threadId } = yield* seedRunningParentThread("replacement");
         const messageId = MessageId.make("replacement");
-        const sample = sampleSignature(threadId, messageId);
-        const { sent: _sent, ...statement } = sample.statement;
-        const target = { ...statement.to, messageId: MessageId.make("original") };
-        const signature = {
-          statement: { ...statement, kind: "message" as const, overrides: target },
-          armored: sample.armored,
-        };
-        const text = "  Signed words\r\n🎨\n";
+        const signer = yield* key("alice");
+        yield* roster.pinFirst(signer);
+        const to = { environmentId: EnvironmentId.make("environment:test"), threadId };
+        const target = { ...to, messageId: MessageId.make("original") };
+        const signature = yield* signed(signer, { to, id: messageId, overrides: target });
+        const { statement } = signature;
+        const text = signedWords;
         const command = {
           type: "message.dispatch" as const,
           createdBy: "user" as const,
@@ -264,7 +450,8 @@ it.layer(layerTest)("Signed messages", (it) => {
           const message = projection.messages.find((m) => m.id === messageId)!;
           assert.equal(message.text, text);
           assert.equal(message.clientSurface, "desktop");
-          assert.deepEqual(message.signature, { ...sample, ...signature });
+          assert.equal(message.signature?.verdict.is, "valid");
+          assert.equal(message.signature?.armored, signature.armored);
           refused = false;
           yield* AcceptedReplacement.recover;
           assert.equal(rows.get(signature.armored)?.text, text);
@@ -291,36 +478,19 @@ it.layer(layerTest)("Signed messages", (it) => {
           assert.isUndefined(changed.signature);
           assert.isUndefined(changed.clientSurface);
           assert.isTrue(changed.context?.editedByAgent);
+          assert.include(
+            messageTextForProvider(changed, { reviewReplies: false }),
+            "an agent edited this message",
+          );
+          rows.clear();
+          yield* AcceptedReplacement.recover;
+          assert.equal(rows.size, 0);
         }).pipe(
-          Effect.provideService(IdentityRoster.IdentityRoster, {
-            ...roster,
-            current: Effect.succeed({
-              ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
-              keys: [
-                {
-                  fingerprint: sample.fingerprint,
-                  role: "person" as const,
-                  person: "Alice",
-                  github: ["alice"],
-                  publicKey: "test",
-                  pinnedAt: statement.date,
-                  manuallyPinned: true,
-                },
-              ],
-            }),
-          }),
           Effect.provideService(SignatureCheck.SignatureCheck, {
             ...checker,
-            check: (submitted, words, context) => {
+            check: (submission, words, ctx) => {
               checks++;
-              assert.deepEqual(context, {
-                expectedTo: statement.to,
-                expectedMessageId: messageId,
-                files: [],
-                checkReplay: true,
-              });
-              assert.equal(words, text);
-              return Effect.succeed({ ...sample, ...submitted });
+              return checker.check(submission, words, ctx);
             },
           }),
           Effect.provideService(Overrides.Overrides, {

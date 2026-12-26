@@ -59,6 +59,9 @@ declare global {
   interface HTMLElementTagNameMap {
     webview: ElectronWebview;
   }
+  interface Window {
+    __t3PreviewFocus?: { readonly presses: ReadonlyArray<number> };
+  }
 }
 
 export function HostedBrowserWebview(props: {

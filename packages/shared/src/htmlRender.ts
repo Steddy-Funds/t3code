@@ -17,6 +17,10 @@ import {
   FILE_PREVIEW_SCROLL_METHOD,
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
+  FILE_WINDOW_METHOD,
+  PAGE_ENTERED_METHOD,
+  STILL_PARAM,
+  STILL_THEME_PARAM,
 } from "./htmlRender/protocol.ts";
 import {
   base as baseCss,
@@ -24,6 +28,9 @@ import {
   escape,
   nativeOpenImage,
   filePreviewScroll,
+  still,
+  stillClean,
+  stillHooks,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
 
@@ -150,6 +157,133 @@ export function htmlRenderFileName(title: string) {
 
 export function clampHtmlRenderHeight(height: number): number {
   return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
+}
+
+export const HTML_RENDER_STILL_LAYOUTS: ReadonlyArray<
+  readonly [appearance: ThemeAppearance, width: number]
+> = [
+  ["dark", HTML_RENDER_COLUMN_WIDTH],
+  ["light", 340],
+  ["light", HTML_RENDER_COLUMN_WIDTH],
+  ["dark", 340],
+  ["dark", 520],
+  ["light", 520],
+  ["dark", 1000],
+  ["light", 1000],
+];
+
+export {
+  still as HTML_RENDER_STILL_SCRIPT,
+  stillClean as HTML_RENDER_STILL_CLEAN_SCRIPT,
+  stillHooks as HTML_RENDER_STILL_HOOKS_SCRIPT,
+};
+
+export const HTML_RENDER_STILL_POLICY = [
+  "default-src 'none'",
+  "script-src 'none'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "font-src data:",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ");
+
+export {
+  STILL_PARAM as HTML_RENDER_STILL_PARAM,
+  STILL_THEME_PARAM as HTML_RENDER_STILL_THEME_PARAM,
+};
+
+export interface HtmlRenderStill {
+  readonly drawn: ReadonlyArray<
+    readonly [appearance: ThemeAppearance, width: number, copy: number]
+  >;
+  readonly heights: ReadonlyArray<ReadonlyArray<readonly [width: number, height: number]>>;
+}
+
+function readStillHeights(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const isSize = (size: unknown): size is number => Number.isFinite(size) && (size as number) > 0;
+  return value.every((entry) => Array.isArray(entry) && isSize(entry[0]) && isSize(entry[1]))
+    ? (value as ReadonlyArray<readonly [number, number]>)
+    : undefined;
+}
+
+export function readHtmlRenderStill(data: unknown): HtmlRenderStill | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { drawn, heights } = data as Record<string, unknown>;
+  if (!Array.isArray(drawn) || !Array.isArray(heights)) return undefined;
+  const measured = heights.map(readStillHeights);
+  const layouts = drawn.flatMap((entry) =>
+    Array.isArray(entry) &&
+    (entry[0] === "dark" || entry[0] === "light") &&
+    typeof entry[1] === "number" &&
+    measured[entry[2] as number] !== undefined
+      ? [[entry[0], entry[1], entry[2] as number] as const]
+      : [],
+  );
+  if (layouts.length === 0) return undefined;
+  return { drawn: layouts, heights: measured.map((entry) => entry ?? []) };
+}
+
+export function htmlRenderStillFor(
+  still: HtmlRenderStill,
+  appearance: ThemeAppearance,
+  width: number,
+) {
+  const inAppearance = still.drawn.filter((entry) => entry[0] === appearance);
+  const layouts = [...(inAppearance.length > 0 ? inAppearance : still.drawn)].sort(
+    (left, right) => left[1] - right[1],
+  );
+  const copy = (layouts.findLast((entry) => entry[1] <= width) ?? layouts[0]!)[2];
+  return { copy, height: fitHtmlRenderHeight(measuredHeight(still.heights[copy]!, width)) };
+}
+
+export function htmlRenderStillUrl(
+  src: string,
+  copy: { readonly index: number; readonly theme: HtmlRenderTheme } | undefined,
+): string {
+  const url = `${src.split("#", 1)[0]}`;
+  const index = copy === undefined ? "" : String(copy.index);
+  const theme =
+    copy === undefined
+      ? ""
+      : `&${STILL_THEME_PARAM}=${encodeURIComponent(JSON.stringify(copy.theme))}`;
+  return `${url}${url.includes("?") ? "&" : "?"}${STILL_PARAM}=${index}${theme}`;
+}
+
+export const HTML_RENDER_STILL_THEME_PART = -1;
+
+export function htmlRenderStillDocument(
+  parts: ReadonlyArray<string | number>,
+  pictures: ReadonlyArray<string>,
+  theme: string | null,
+): string {
+  return parts
+    .map((part) => {
+      if (typeof part === "string") return part;
+      return part === HTML_RENDER_STILL_THEME_PART
+        ? rootRule(readStillTheme(theme))
+        : (pictures[part] ?? "");
+    })
+    .join("");
+}
+
+function readStillTheme(theme: string | null): HtmlRenderTheme {
+  try {
+    const { appearance, variables } = JSON.parse(theme ?? "") as Partial<HtmlRenderTheme>;
+    return {
+      appearance: appearance === "light" ? "light" : "dark",
+      variables: Object.fromEntries(
+        Object.entries(variables ?? {}).flatMap(([name, value]) =>
+          /^--[a-z0-9-]+$/.test(name) ? [[name, String(value).replace(/[;{}<>]/g, "")]] : [],
+        ),
+      ),
+    };
+  } catch {
+    return htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
+  }
 }
 
 export interface HtmlRenderFonts {
@@ -604,6 +738,17 @@ export function isFilePreviewScrollRestored(data: unknown): boolean {
     (data as Record<string, unknown>).method === FILE_PREVIEW_SCROLL_RESTORED_METHOD
   );
 }
+
+export function asksForFileWindow(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as Record<string, unknown>).jsonrpc === "2.0" &&
+    (data as Record<string, unknown>).method === FILE_WINDOW_METHOD
+  );
+}
+
+export const PAGE_ENTERED_MESSAGE = { jsonrpc: "2.0", method: PAGE_ENTERED_METHOD } as const;
 
 export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
   return {

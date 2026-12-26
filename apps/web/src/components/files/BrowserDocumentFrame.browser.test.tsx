@@ -1,6 +1,10 @@
 import {
+  asksForFileWindow,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
+  HTML_RENDER_STILL_CLEAN_SCRIPT,
+  HTML_RENDER_STILL_POLICY,
+  HTML_RENDER_STILL_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
 } from "@t3tools/shared/htmlRender";
@@ -12,11 +16,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { useFramedPage, useStillFramedPages } from "~/hooks/useFramedPage";
+import { drawFileStill } from "~/lib/fileStill";
+import { holdPagesStill } from "~/lib/framedPages";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
-import { render } from "../../../test/render";
+import { fakeTimers, render, stubGlobal } from "../../../test/render";
 
+import { shouldRefocusComposerOnWindowFocus } from "../ChatView.logic";
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
+import { useExpandedImages } from "../chat/useExpandedImages";
+import { SecretInput } from "../settings/SecretInput";
+import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
+import { FramedPage } from "./FramedPage";
 import { PreviewPositionKey } from "./previewPosition";
 
 const links = vi.hoisted(() => ({
@@ -27,6 +40,14 @@ const links = vi.hoisted(() => ({
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => links.openLink }));
 vi.mock("~/lib/openPullRequestLink", () => ({
   useOpenChangeRequestLink: () => links.openChangeRequestLink,
+}));
+vi.mock(import("~/assets/longLivedAssetUrls"), async (original) => ({
+  ...(await original()),
+  useLongLivedAssetUrl: (_environmentId, resource) => ({
+    _tag: "Success",
+    url: resource._tag === "attachment" ? resource.attachmentId : "",
+    expiresAt: Date.now() + 3_600_000,
+  }),
 }));
 vi.mock("~/lib/openIssueLink", () => ({ useOpenIssueLink: () => links.openIssueLink }));
 vi.mock(import("~/state/server"), async (original) => {
@@ -48,6 +69,16 @@ const sizeChanged = (height: number) => ({
   method: "ui/notifications/size-changed",
   params: { height },
 });
+
+function PageWithImages(props: { readonly src: string; readonly title: string }) {
+  const { expandImages, expandedImages } = useExpandedImages();
+  return (
+    <>
+      <HtmlRenderDocument {...props} className="h-72 w-60" onExpandImages={expandImages} />
+      {expandedImages}
+    </>
+  );
+}
 
 describe("HtmlRenderDocument", () => {
   it("focuses the fullscreen document and closes on an unhandled Escape", async () => {
@@ -81,12 +112,39 @@ describe("HtmlRenderDocument", () => {
     const frame = page.getByRole("dialog").getByTitle("Report");
     await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("Preview loaded"));
     await expect.element(frame).toHaveFocus();
+    await vi.waitFor(() =>
+      expect(frame.element().checkVisibility({ opacityProperty: true })).toBe(true),
+    );
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("Preview handled Escape"));
     expect(onClose).not.toHaveBeenCalled();
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the fullscreen page running while the reader zooms", async () => {
+    const src = URL.createObjectURL(new Blob(["<p>Report</p>"], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using _screen = await render(
+      <HtmlRenderDialog
+        src={src}
+        htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
+        onClose={() => undefined}
+      />,
+    );
+    const dialog = page.getByRole("dialog");
+    const opened = await vi.waitFor(
+      () => dialog.element().querySelector(LIVE_PAGE) ?? expect.fail("No page yet."),
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Zoom in" }));
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(dialog.getByRole("button", { name: "Reset zoom" }))
+      .toHaveTextContent("150%");
+    expect(dialog.element().querySelector(LIVE_PAGE)).toBe(opened);
+    await userEvent.click(dialog.getByText("Report", { exact: true }).last());
+    expect(dialog.element().querySelector(LIVE_PAGE)).toBeNull();
   });
 
   it("reports the page's first height and ignores messages from other windows", async () => {
@@ -200,7 +258,7 @@ describe("HtmlRenderDocument", () => {
     );
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
-    await using screen = await render(<HtmlRenderDocument src={src} title="Swatches" />);
+    await using screen = await render(<PageWithImages src={src} title="Swatches" />);
 
     await page.frameLocator(screen.getByTitle("Swatches")).getByAltText("Green").click();
 
@@ -208,6 +266,32 @@ describe("HtmlRenderDocument", () => {
     await expect.element(viewer.getByAltText("Green")).toBeVisible();
     await expect.element(viewer.getByRole("button", { name: "Next media" })).toBeVisible();
     await expect.element(viewer.getByRole("button", { name: "Previous media" })).toBeVisible();
+  });
+
+  it("keeps the chat in place until the picture viewer closes", async () => {
+    const html = injectHtmlRenderBootstrap(
+      '<!doctype html><html><body><img alt="Chart" width="80" height="50" src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2250%22/>"></body></html>',
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const onOpenChange = vi.fn();
+    await using screen = await render(
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("local")}
+        htmlRender={{ attachmentId: src, title: "Report", height: 200 }}
+        threadRef={undefined}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open Report" }));
+    await page.frameLocator(screen.getByTitle("Report")).getByAltText("Chart").click();
+
+    const viewer = page.getByRole("dialog", { name: "Expanded image preview" });
+    await expect.element(viewer.getByAltText("Chart")).toBeVisible();
+    await vi.waitFor(() => expect(screen.container.querySelector(LIVE_PAGE)).toBeNull());
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
   });
 
   it("opens a clicked issue link beside the thread, as chat Markdown does", async () => {
@@ -361,9 +445,7 @@ describe("HtmlRenderDocument", () => {
     </body></html>`);
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
-    await using screen = await render(
-      <HtmlRenderDocument src={src} title="Gallery" className="h-72 w-60" />,
-    );
+    await using screen = await render(<PageWithImages src={src} title="Gallery" />);
 
     const frame = page.frameLocator(screen.getByTitle("Gallery"));
     await frame.getByAltText("Hidden").click();
@@ -412,9 +494,7 @@ describe("HtmlRenderDocument", () => {
     window.addEventListener("message", (event) => reported(event.data), {
       signal: listener.signal,
     });
-    await using screen = await render(
-      <HtmlRenderDocument src={src} title="Zoom" className="h-72 w-60" />,
-    );
+    await using screen = await render(<PageWithImages src={src} title="Zoom" />);
 
     const frame = page.frameLocator(screen.getByTitle("Zoom"));
     await frame.getByAltText("Resized").click();
@@ -522,6 +602,13 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
   },
 );
 
+const LIVE_PAGE = "iframe[sandbox~=allow-forms]";
+
+function openFile(container: ParentNode) {
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Open Report"]');
+  (button ?? expect.fail("There is nothing to open.")).click();
+}
+
 describe("BrowserDocumentFrame", () => {
   it("opens the next revision where the reader left the page", async () => {
     // The first page scrolls itself, as a reader would; the second is served without scrolling.
@@ -555,7 +642,9 @@ describe("BrowserDocumentFrame", () => {
       </div>
     );
     await using screen = await render(frame("1", first));
-    const iframes = () => Array.from(screen.container.querySelectorAll("iframe"));
+    const iframes = () =>
+      Array.from(screen.container.querySelectorAll<HTMLIFrameElement>(LIVE_PAGE));
+    openFile(screen.container);
     await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
 
     await screen.rerender(frame("2", second));
@@ -602,14 +691,15 @@ describe("BrowserDocumentFrame", () => {
       </PreviewPositionKey>
     );
     await using screen = await render(frame("thread-a:report.html", first));
+    openFile(screen.container);
     await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
 
     await screen.rerender(frame("thread-b:report.html", other));
-    const iframe = () => screen.container.querySelector("iframe")!;
-    await vi.waitFor(() => expect(iframe().src).toBe(other));
     await screen.rerender(frame("thread-a:report.html", second));
-    await vi.waitFor(() => expect(iframe().src).toBe(second));
-    const shown = iframe().contentWindow;
+    openFile(screen.container);
+    const iframe = screen.container.querySelector<HTMLIFrameElement>(LIVE_PAGE)!;
+    expect(iframe.src).toBe(second);
+    const shown = iframe.contentWindow;
     await vi.waitFor(() =>
       expect(
         reports.filter((report) => report.source === shown).map((report) => report.y),
@@ -630,7 +720,7 @@ describe("BrowserDocumentFrame", () => {
       return { urls, [Symbol.dispose]: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
     })();
     const [first, second] = pages.urls as [string, string];
-    const popoutWindow = window.open("about:blank", "", "popup,width=400,height=300");
+    const popoutWindow = window.open("about:blank", "", "popup,width=400,height=900");
     if (popoutWindow === null) throw new Error("expected pop-out window to open");
     using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
     const reports: Array<{ source: MessageEventSource | null; y: number }> = [];
@@ -660,7 +750,9 @@ describe("BrowserDocumentFrame", () => {
         popoutWindow.document.body,
       );
     await using screen = await render(frame("1", first));
-    const iframes = () => Array.from(popoutWindow.document.querySelectorAll("iframe"));
+    const iframes = () =>
+      Array.from(popoutWindow.document.querySelectorAll<HTMLIFrameElement>(LIVE_PAGE));
+    openFile(popoutWindow.document);
     await vi.waitFor(() => expect(reports.map((report) => report.y)).toContain(1200));
 
     await screen.rerender(frame("2", second));
@@ -670,5 +762,674 @@ describe("BrowserDocumentFrame", () => {
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
     ).toContain(1200);
+  });
+});
+
+describe("an agent's page in the chat", () => {
+  const FORM = '<input aria-label="First"><input aria-label="Second"><button>Send</button>';
+  const REPORT_KEYS = `<script>
+    addEventListener("keydown", (event) => parent.postMessage({ typed: event.key }, "*"));
+    parent.postMessage({ typed: "ran" }, "*");
+  </script>`;
+  function SecretCard() {
+    useStillFramedPages(true);
+    return <SecretInput aria-label="Key" value="" onCommit={() => undefined} />;
+  }
+
+  function PageWithPicture(props: {
+    readonly src: string;
+    readonly picture?: string;
+    readonly prepare?: () => Promise<boolean>;
+  }) {
+    const framed = useFramedPage();
+    const still = props.picture
+      ? { src: props.picture, height: 200, appearance: "dark" as const }
+      : null;
+    return (
+      <FramedPage
+        page={framed}
+        title="Report"
+        still={still}
+        className="size-full"
+        {...(props.prepare ? { prepare: props.prepare } : {})}
+      >
+        <HtmlRenderDocument frameRef={framed.frameRef} src={props.src} title="Report" />
+      </FramedPage>
+    );
+  }
+
+  async function openChat(
+    script: string,
+    options: {
+      readonly file?: boolean;
+      readonly picture?: string;
+      readonly prepare?: () => Promise<boolean>;
+    } = {},
+  ) {
+    await using stack = new AsyncDisposableStack();
+    const src = URL.createObjectURL(new Blob([FORM + script], { type: "text/html" }));
+    stack.defer(() => URL.revokeObjectURL(src));
+    const picture =
+      options.picture && URL.createObjectURL(new Blob([options.picture], { type: "text/html" }));
+    if (picture) stack.defer(() => URL.revokeObjectURL(picture));
+    const typedInPage: Array<string> = [];
+    const liveOnFocus = vi.fn<(isLive: boolean) => void>();
+    const listener = stack.adopt(new AbortController(), (controller) => controller.abort());
+    window.addEventListener(
+      "message",
+      (event) => event.data.typed && typedInPage.push(event.data.typed),
+      {
+        signal: listener.signal,
+      },
+    );
+    const chat = (secretCard: boolean) => (
+      <>
+        <textarea aria-label="Message" />
+        <div className="flex h-50 w-100">
+          {picture || options.prepare ? (
+            <PageWithPicture src={src} {...options} {...(picture ? { picture } : {})} />
+          ) : (
+            <BrowserDocumentFrame
+              src={src}
+              title="Report"
+              pdf={false}
+              documentKey="report"
+              htmlRender={options.file !== true}
+            />
+          )}
+        </div>
+        <button
+          onFocus={(event) =>
+            liveOnFocus(event.currentTarget.ownerDocument.querySelector(LIVE_PAGE) !== null)
+          }
+        >
+          After
+        </button>
+        {secretCard ? <SecretCard /> : null}
+      </>
+    );
+    const screen = stack.use(await render(chat(false)));
+    const moved = stack.move();
+    return {
+      typedInPage,
+      liveOnFocus,
+      message: screen.getByRole("textbox", { name: "Message" }),
+      open: screen.getByRole("button", { name: "Open Report" }),
+      after: screen.getByRole("button", { name: "After" }),
+      key: screen.getByRole("textbox", { name: "Key" }),
+      still: screen.getByTitle("Report"),
+      isLive: () => screen.container.querySelector(LIVE_PAGE) !== null,
+      askForSecret: () => screen.rerender(chat(true)),
+      [Symbol.asyncDispose]: () => moved.disposeAsync(),
+    };
+  }
+
+  it("runs once the reader clicks into it", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("one");
+    expect(chat.isLive()).toBe(false);
+    expect(chat.typedInPage).toEqual([]);
+
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await userEvent.keyboard("k");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "k"]));
+    await expect.element(chat.message).toHaveValue("one");
+  });
+
+  it("lets Tab through its form and out of it, and is a copy again after", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await userEvent.keyboard("{Tab}a{Tab}b{Tab}{Tab}");
+    await expect.element(chat.after).toHaveFocus();
+    expect(chat.liveOnFocus).toHaveBeenCalledExactlyOnceWith(false);
+    expect(chat.typedInPage.filter((key) => key.length === 1)).toEqual(["a", "b"]);
+    expect(chat.isLive()).toBe(false);
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await vi.waitFor(() => expect(chat.isLive()).toBe(true));
+  });
+
+  it.each([
+    ["before the reader leaves the window", false],
+    ["while the reader is in another window", true],
+  ])("stays a copy when a dialog closes %s", async (_when, isAway) => {
+    const chat = (dialog: boolean) => (
+      <>
+        <div tabIndex={-1}>
+          <p>Message</p>
+          <div className="flex h-50 w-100">
+            <PageWithPicture src="about:blank" prepare={async () => true} />
+          </div>
+        </div>
+        <Dialog open={dialog}>
+          <DialogPopup>
+            <DialogTitle>Question</DialogTitle>
+            <input aria-label="Answer" />
+          </DialogPopup>
+        </Dialog>
+      </>
+    );
+    await using screen = await render(chat(false));
+    await userEvent.click(screen.getByText("Message"));
+    await screen.rerender(chat(true));
+    await userEvent.fill(screen.getByRole("textbox", { name: "Answer" }), "yes");
+    await userEvent.keyboard("{Enter}");
+    const cover = screen.getByRole("button", { name: "Open Report" });
+    const closeDialog = async () => {
+      await screen.rerender(chat(false));
+      await expect.element(cover).toHaveFocus();
+    };
+    if (!isAway) await closeDialog();
+    using _away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    {
+      using _timers = fakeTimers();
+      window.dispatchEvent(new Event("blur"));
+      vi.runAllTimers();
+    }
+    if (isAway) await closeDialog();
+    {
+      using _timers = fakeTimers();
+      window.dispatchEvent(new Event("focus"));
+      cover.element().dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      vi.runAllTimers();
+    }
+    await userEvent.keyboard("on we go{Enter}");
+    expect(screen.container.querySelector(LIVE_PAGE)).toBeNull();
+    await userEvent.click(cover);
+    await vi.waitFor(() => expect(screen.container.querySelector(LIVE_PAGE)).not.toBeNull());
+  });
+
+  it("is a copy again once its part of the window is set aside", async () => {
+    await using chat = await openChat("");
+    await userEvent.click(chat.open);
+    expect(chat.isLive()).toBe(true);
+    chat.message.element().parentElement!.inert = true;
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false));
+  });
+
+  it("isn't there while a secret is asked for", async () => {
+    await using chat = await openChat("");
+    await userEvent.click(chat.open);
+    expect(chat.isLive()).toBe(true);
+    await chat.askForSecret();
+    expect(chat.isLive()).toBe(false);
+    await userEvent.click(chat.open);
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("is a copy again once the reader clicks elsewhere", async () => {
+    await using chat = await openChat("");
+    await userEvent.click(chat.open);
+    expect(chat.isLive()).toBe(true);
+    await userEvent.click(chat.message);
+    expect(chat.isLive()).toBe(false);
+    await userEvent.keyboard("one");
+    await expect.element(chat.message).toHaveValue("one");
+  });
+
+  it("is a copy again once the reader switches to another window", async () => {
+    await using chat = await openChat("");
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(true));
+    using _away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false));
+  });
+
+  it.each([
+    ["is a copy again once the reader presses into a site beside the chat", []],
+    ["stays open when an agent presses into a site beside the chat", [1]],
+  ])("%s", async (_, presses) => {
+    await using chat = await openChat(REPORT_KEYS);
+    const site = document.createElement("webview");
+    site.tabIndex = -1;
+    document.body.append(site);
+    using _site = { [Symbol.dispose]: () => site.remove() };
+    using _presses = stubGlobal("__t3PreviewFocus", { presses });
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    const frame = document.querySelector(LIVE_PAGE);
+    const reportPress = () =>
+      site.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    reportPress();
+    reportPress();
+    const isAgent = presses.length > 0;
+    expect(chat.isLive()).toBe(isAgent);
+    await vi.waitFor(() => expect(document.activeElement).toBe(isAgent ? frame : site));
+    if (isAgent) return;
+    const comesBackWithoutFocus = () => {
+      site.blur();
+      window.dispatchEvent(new FocusEvent("focus"));
+    };
+    comesBackWithoutFocus();
+    expect(document.activeElement).toBe(site);
+    site.ariaHidden = "true";
+    comesBackWithoutFocus();
+    expect(document.activeElement).toBe(document.body);
+    site.ariaHidden = null;
+    using focusSite = vi.spyOn(site, "focus");
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    document.addEventListener(
+      "focusout",
+      ({ target }) => {
+        if (target instanceof HTMLIFrameElement) window.dispatchEvent(new FocusEvent("focus"));
+      },
+      { signal: listener.signal },
+    );
+    chat.message.element().focus();
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "ran"]));
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "ran", "a"]));
+    expect(focusSite).not.toHaveBeenCalled();
+    await userEvent.click(chat.message);
+    expect(document.activeElement).toBe(chat.message.element());
+  });
+
+  it("stays open while the reader chooses a file for it", async () => {
+    await using chat = await openChat(
+      `<input type="file" aria-label="Statement">${FILE_PREVIEW_SCROLL_SCRIPT}${REPORT_KEYS}`,
+    );
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(true));
+    using hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const checks = async (count: number) => {
+      const before = hasFocus.mock.calls.length;
+      await vi.waitFor(() =>
+        expect(hasFocus.mock.calls.length).toBeGreaterThanOrEqual(before + count),
+      );
+    };
+    const asked = new Promise((resolve) =>
+      window.addEventListener("message", ({ data }) => asksForFileWindow(data) && resolve(data)),
+    );
+    await userEvent.click(page.frameLocator(chat.still).getByLabelText("Statement"));
+    await asked;
+    hasFocus.mockReturnValue(false);
+    await checks(5);
+    expect(chat.isLive()).toBe(true);
+    hasFocus.mockReturnValue(true);
+    await checks(2);
+    expect(shouldRefocusComposerOnWindowFocus(document.activeElement, null)).toBe(false);
+    await userEvent.keyboard("a{Enter}");
+    await userEvent.click(chat.open);
+    await userEvent.keyboard("b");
+    await vi.waitFor(() => expect(chat.typedInPage).toContain("b"));
+    expect(chat.typedInPage).toEqual(["ran", "b"]);
+    hasFocus.mockReturnValue(false);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false));
+  });
+
+  it("takes keys again once the reader presses into a page they had left", async () => {
+    const typed: Array<string> = [];
+    const onMessage = ({ data }: MessageEvent) => data.typed && typed.push(data.typed);
+    window.addEventListener("message", onMessage);
+    using _listener = {
+      [Symbol.dispose]: () => window.removeEventListener("message", onMessage),
+    };
+    await using screen = await render(
+      <>
+        <iframe
+          title="Page"
+          sandbox="allow-scripts"
+          srcDoc={`${FILE_PREVIEW_SCROLL_SCRIPT}${REPORT_KEYS}${FORM}`}
+        />
+        <button>After</button>
+      </>,
+    );
+    const frame = screen.getByTitle("Page");
+    const field = page.frameLocator(frame).getByLabelText("First");
+    await userEvent.click(field);
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(typed).toEqual(["ran", "a"]));
+    await userEvent.click(screen.getByRole("button", { name: "After" }));
+    (frame.element() as HTMLIFrameElement).contentWindow?.focus();
+    await userEvent.keyboard("b");
+    await userEvent.click(field);
+    await userEvent.keyboard("c");
+    await vi.waitFor(() => expect(typed).toEqual(["ran", "a", "c"]));
+  });
+
+  it("leaves it to the page whether a click on a file field asks for a file", async () => {
+    await using chat = await openChat(
+      `<input type="file" aria-label="Statement">${FILE_PREVIEW_SCROLL_SCRIPT}<script>
+        document.addEventListener("click", (event) => {
+          event.preventDefault();
+          setTimeout(() => parent.postMessage({ typed: "held" }, "*"));
+        });
+      </script>`,
+    );
+    const asked = vi.fn();
+    const onMessage = ({ data }: MessageEvent) => asksForFileWindow(data) && asked();
+    window.addEventListener("message", onMessage);
+    using _listener = {
+      [Symbol.dispose]: () => window.removeEventListener("message", onMessage),
+    };
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(true));
+    await userEvent.click(page.frameLocator(chat.still).getByLabelText("Statement"));
+    await vi.waitFor(() => expect(chat.typedInPage).toContain("held"));
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the field", '<input type="file" aria-label="Statement" onclick="event.stopPropagation()">'],
+    [
+      "the box around it",
+      '<div onclick="event.stopPropagation()"><input type="file" aria-label="Statement"></div>',
+    ],
+  ])("asks for a file when %s keeps the click to itself", async (_, field) => {
+    await using chat = await openChat(`${field}${FILE_PREVIEW_SCROLL_SCRIPT}`);
+    const asked = new Promise((resolve) =>
+      window.addEventListener("message", ({ data }) => asksForFileWindow(data) && resolve(data)),
+    );
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.isLive()).toBe(true));
+    await userEvent.click(page.frameLocator(chat.still).getByLabelText("Statement"));
+    await asked;
+  });
+
+  it("stays open when the app gets a press on the page's own frame", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    const frame = document.querySelector<HTMLIFrameElement>(LIVE_PAGE)!;
+    frame.style.border = "10px solid";
+    await userEvent.click(frame, { position: { x: -5, y: -5 } });
+    expect(chat.isLive()).toBe(true);
+    await userEvent.click(chat.message);
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("stays a copy when the focus lands in it", async () => {
+    await using chat = await openChat("", { picture: "<p>Report</p>" });
+    const copy = chat.message.element().ownerDocument.querySelector("iframe")!;
+    copy.focus();
+    await expect.element(chat.message).not.toHaveFocus();
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("stays a copy when the reader has moved on before its address is renewed", async () => {
+    const renewed = Promise.withResolvers<boolean>();
+    await using chat = await openChat("", { prepare: () => renewed.promise });
+    await userEvent.click(chat.open);
+    await userEvent.click(chat.message);
+    renewed.resolve(true);
+    await renewed.promise;
+    await userEvent.keyboard("one");
+    await expect.element(chat.message).toHaveValue("one");
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("shows a file as a copy the reader can click to run", async () => {
+    await using chat = await openChat(REPORT_KEYS, { file: true });
+    await userEvent.click(chat.still);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await userEvent.keyboard("k");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "k"]));
+    await userEvent.click(chat.message);
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("a click opens a file that has text selected in its copy", async () => {
+    await using chat = await openChat(`<p>Report</p>${REPORT_KEYS}`, { file: true });
+    const text = page.frameLocator(chat.still).getByText("Report");
+    const release = holdPagesStill();
+    await userEvent.dblClick(text);
+    release();
+    await userEvent.click(text);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+  });
+
+  it("a link in a file's copy opens the file", async () => {
+    await using chat = await openChat(`<a href="https://example.com/">Report</a>${REPORT_KEYS}`, {
+      file: true,
+    });
+    await userEvent.click(page.frameLocator(chat.still).getByText("Report"));
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+  });
+
+  const touchAt = (frame: Element) => {
+    const tester = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const box = frame.getBoundingClientRect();
+    return (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      cdp().send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          y === undefined ? [] : [{ x: tester.left + box.left + 40, y: tester.top + box.top + y }],
+      });
+  };
+
+  it("a tap on a file's copy opens the file", async () => {
+    await using chat = await openChat(REPORT_KEYS, { file: true });
+    await userEvent.hover(page.frameLocator(chat.still).getByRole("button", { name: "Send" }));
+    const touch = touchAt(chat.still.element());
+    await touch("touchStart", 100);
+    await touch("touchEnd");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+  });
+
+  it("a finger that moves over a file's copy scrolls it", async () => {
+    await using chat = await openChat(`<p style="height:2000px">Report</p>${REPORT_KEYS}`, {
+      file: true,
+    });
+    await userEvent.hover(page.frameLocator(chat.still).getByText("Report"));
+    const scrolledTo = vi.fn();
+    const onMessage = (event: MessageEvent) => {
+      const position = readFilePreviewScroll(event.data);
+      if (position) scrolledTo(position.y);
+    };
+    window.addEventListener("message", onMessage);
+    using _listener = {
+      [Symbol.dispose]: () => window.removeEventListener("message", onMessage),
+    };
+    const touch = touchAt(chat.still.element());
+    await touch("touchStart", 180);
+    for (const y of [150, 120, 90, 60]) await touch("touchMove", y);
+    await vi.waitFor(() => expect(scrolledTo).toHaveBeenCalled());
+    await touch("touchEnd");
+    await userEvent.hover(page.frameLocator(chat.still).getByText("Report"));
+    expect(chat.isLive()).toBe(false);
+  });
+
+  it("shows the copy of a changed file without a step in the history", async () => {
+    const [first, second] = ["First", "Second"].map((text) =>
+      URL.createObjectURL(new Blob([`<p>${text}</p>`], { type: "text/html" })),
+    ) as [string, string];
+    using _files = {
+      [Symbol.dispose]: () => [first, second].forEach((url) => URL.revokeObjectURL(url)),
+    };
+    const file = (src: string) => (
+      <div className="flex h-50 w-100">
+        <BrowserDocumentFrame
+          src={src}
+          title="Report"
+          pdf={false}
+          documentKey={src}
+          documentId="report"
+          htmlRender={false}
+        />
+      </div>
+    );
+    await using screen = await render(file(first));
+    const copy = screen.getByTitle("Report");
+    await userEvent.hover(page.frameLocator(copy).getByText("First"));
+    const firstCopy = copy.element();
+    const steps = window.history.length;
+    await screen.rerender(file(second));
+    await vi.waitFor(() => expect(firstCopy.isConnected).toBe(false));
+    await userEvent.hover(page.frameLocator(copy).getByText("Second"));
+    expect(window.history.length).toBe(steps);
+  });
+
+  it("shows a file's copy again when its frame loads something else", async () => {
+    await using chat = await openChat("", { file: true });
+    await userEvent.hover(page.frameLocator(chat.still).getByRole("button", { name: "Send" }));
+    const copy = chat.still.element() as HTMLIFrameElement;
+    const { src } = copy;
+    copy.src = "about:blank";
+    await vi.waitFor(() => expect(copy.isConnected).toBe(false));
+    await expect.element(chat.still).toHaveAttribute("src", src);
+    expect(chat.isLive()).toBe(false);
+  });
+});
+
+describe("a page's still copy", () => {
+  async function openFrame(html: string, sandbox?: string) {
+    const frame = document.createElement("iframe");
+    if (sandbox !== undefined) frame.setAttribute("sandbox", sandbox);
+    frame.style.width = "600px";
+    const loaded = new Promise((resolve) => frame.addEventListener("load", resolve));
+    frame.srcdoc = html;
+    document.body.append(frame);
+    await loaded;
+    const view = frame.contentWindow as Window & {
+      eval: (script: string) => unknown;
+      t3CleanStill: (markup: string, reference: string, policy: string) => string | null;
+      t3Still: {
+        freeze: (resources: object) => Promise<ReadonlyArray<object>>;
+        copy: (pictures: ReadonlyArray<null>) => string;
+      };
+    };
+    return { view, [Symbol.dispose]: () => frame.remove() };
+  }
+
+  async function cleanCopy(markup: string) {
+    using frame = await openFrame("<!doctype html>");
+    frame.view.eval(HTML_RENDER_STILL_CLEAN_SCRIPT);
+    const cleaned = frame.view.t3CleanStill(markup, "t3-still-1-", HTML_RENDER_STILL_POLICY);
+    return cleaned ?? expect.fail("The copy did not come out clean.");
+  }
+
+  it("shows what the page shows, without its scripts and frames", async () => {
+    using live =
+      await openFrame(`<!doctype html><html><head><style id="t3-theme">p{color:red}</style></head>
+      <body><p>Revenue</p><input id="name"><canvas width="40" height="20"></canvas>
+      <iframe srcdoc="<p>Inner</p>" style="border:4px solid"></iframe><div id="badge"></div>
+      <script>
+        document.getElementById("name").value = "Filled in";
+        document.querySelector("canvas").getContext("2d").fillRect(0, 0, 40, 20);
+        document.getElementById("badge").attachShadow({ mode: "open", serializable: true })
+          .innerHTML = "<b onclick>Badge</b>";
+      </script></body></html>`);
+    live.view.eval(HTML_RENDER_STILL_SCRIPT);
+    const boxes = await live.view.t3Still.freeze({ sheets: {}, files: {}, fonts: [] });
+    expect(boxes).toHaveLength(1);
+    const markup = await cleanCopy(live.view.t3Still.copy([null]));
+    using shown = await openFrame(markup, "allow-same-origin");
+    const { document: copy } = shown.view;
+    expect(copy.body.innerText).toContain("Revenue");
+    expect(copy.querySelector("input")?.value).toBe("Filled in");
+    expect(copy.querySelector("canvas")?.style.backgroundImage).toContain("data:image/png");
+    expect(copy.getElementById("badge")?.shadowRoot?.textContent).toBe("Badge");
+    expect(copy.querySelector("img")?.getBoundingClientRect().height).toBe(158);
+    expect(markup).not.toMatch(/<(?:script|iframe)/i);
+  });
+
+  it("shows a file with the files beside it", async () => {
+    const folder = `${location.origin}/api/assets/token/`;
+    const sheets = [
+      "styles/page.css",
+      "/api/other",
+      "https://example.com/page.css",
+      "notes.txt",
+      "large.css",
+    ];
+    const page = `<!doctype html>${sheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("")}<p>Report</p>`;
+    const css = `p { background: url("../p(1).png") } b { content: 'url(a.png)' } i { background: url(${" ".repeat(200_000)}`;
+    const files: Record<string, readonly [string, string]> = {
+      [`${folder}page.html`]: [page, "text/html"],
+      [`${folder}styles/page.css`]: [css, "text/css"],
+      [`${folder}notes.txt`]: ["p { color: red }", "text/plain"],
+      [`${folder}large.css`]: ["p { color: red }".repeat(100_000), "text/css"],
+    };
+    using asked = vi.spyOn(window, "fetch").mockImplementation(async (address) => {
+      const [body, type] = files[String(address)] ?? expect.fail(`Asked for ${String(address)}`);
+      return new Response(body, { headers: { "content-type": type } });
+    });
+    const drawn = await drawFileStill(`${folder}page.html`, new AbortController().signal);
+    expect(asked.mock.calls.map(([address]) => String(address)).sort()).toEqual(
+      Object.keys(files).sort(),
+    );
+    const copy = new DOMParser().parseFromString((await drawn?.text()) ?? "", "text/html");
+    const styles = [...copy.querySelectorAll("base ~ style")].map((style) =>
+      style.textContent.trimEnd(),
+    );
+    expect(styles).toEqual([
+      `p { background: url("${folder}p%281%29.png") } b { content: 'url(${folder}styles/a.png)' } i { background: url(`,
+    ]);
+    expect(copy.querySelector("link")).toBeNull();
+    const policy = copy.querySelector("meta[http-equiv]")?.getAttribute("content");
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain(`img-src data: ${folder};`);
+  });
+
+  it("draws a file's links without their addresses", async () => {
+    const file = `<style>a { font-weight: bold }</style><a id="a" href="b.html" ping="c">A</a>
+      <map><area href="b.html"></map><svg><use href="#mark" />
+      <a xlink:href="b.html"><animate attributeName="href" to="b.html" /><set attributeName="href" /></a></svg>
+      <math href="b.html"><mi href="b.html">x</mi></math>`;
+    const src = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const drawn = await drawFileStill(src, new AbortController().signal);
+    using shown = await openFrame((await drawn?.text()) ?? "", "allow-same-origin");
+    const { document: copy } = shown.view;
+    const addressed = [...copy.querySelectorAll("*")].filter((element) =>
+      ["href", "xlink:href", "ping"].some((name) => element.hasAttribute(name)),
+    );
+    expect(addressed.map((element) => element.localName)).toEqual(["use"]);
+    expect(copy.querySelector("animate, set")).toBeNull();
+    const { cursor, fontWeight } = getComputedStyle(copy.querySelector("#a")!);
+    expect({ cursor, fontWeight }).toEqual({ cursor: "pointer", fontWeight: "700" });
+    expect([...copy.head.children].slice(0, 4).map((element) => element.localName)).toEqual([
+      "meta",
+      "meta",
+      "script",
+      "style",
+    ]);
+  });
+
+  it("loads nothing and goes nowhere", async () => {
+    const address = new URL("/still-copy-test", location.href).href;
+    const markup = await cleanCopy(`<!doctype html><html onload="1"><head><base href="${address}">
+      <meta http-equiv="refresh" content="0;url=${address}"><link rel="stylesheet" href="${address}">
+      <style>@import "${address}"; body { background: url(${address}) }</style></head>
+      <body background="${address}"><img src="${address}" srcset="${address} 2x" onerror="1">
+      <svg><image href="${address}" /><use href="${address}#a" /><script></script></svg>
+      <picture><source srcset="${address}"><img src="${address}"></picture>
+      <video src="${address}" poster="${address}"></video><object data="${address}"></object>
+      <embed src="${address}"><iframe src="${address}"></iframe><iframe srcdoc="<p>"></iframe>
+      <form action="${address}"><input autofocus><button formaction="${address}">Send</button></form>
+      <a href="${address}" ping="${address}">Link</a><a href="javascript:1">Script</a>
+      <div><template shadowrootmode="open"><img src="${address}"><script></script></template></div>
+      <math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=1&gt;">
+      </table></mtext></math><template><img src="${address}"></template></body></html>`);
+    using shown = await openFrame(markup, "allow-same-origin");
+    const { document: copy, performance } = shown.view;
+    await copy.fonts.ready;
+    const requests = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    expect(requests.filter((request) => request.responseStatus !== 0)).toEqual([]);
+    expect(copy.location.href).toBe("about:srcdoc");
+    const roots = [copy, ...[...copy.querySelectorAll("div")].map((host) => host.shadowRoot!)];
+    const elements = roots.flatMap((root) => [...root.querySelectorAll("*")]);
+    expect(
+      elements.filter((element) =>
+        element.matches("script, iframe, object, embed, video, source, link, base, template"),
+      ),
+    ).toEqual([]);
+    expect(
+      elements
+        .flatMap((element) => [...element.attributes])
+        .filter(({ name, value }) => /^on|^autofocus$/.test(name) || value.includes(address)),
+    ).toEqual([]);
+    expect([...copy.links].map((link) => link.getAttribute("href"))).toEqual([
+      "#t3-still",
+      "#t3-still",
+    ]);
+    expect([...copy.querySelectorAll("meta")].map((meta) => meta.getAttribute("content"))).toEqual([
+      HTML_RENDER_STILL_POLICY,
+    ]);
   });
 });

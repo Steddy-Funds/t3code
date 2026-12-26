@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { dismissContextMenu } from "../contextMenuFallback";
+import { framedPageGuard } from "./framedPages";
 import { useRightPanelStore } from "../rightPanelStore";
 import { threadPopoutWindow } from "../threadPopoutStore";
 
@@ -440,6 +441,7 @@ export function createWorkspaceFocusController(doc: Document) {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
       cancelRequest();
       hasUserInput = true;
+      framedPageGuard(doc.defaultView ?? window).noteUsersMove();
       return move(direction, fromArea, closingPalette);
     },
     focus,

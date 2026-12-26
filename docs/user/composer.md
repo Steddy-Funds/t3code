@@ -305,4 +305,4 @@ Following an agent's file link to a file outside the workspace opens it read-onl
 
 ## HTML and PDF files in the file viewer
 
-On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session; line-specific HTML links open source view). On mobile, PDFs open in the native iOS viewer or an installed Android viewer.
+On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session, and an HTML file is a picture of the page, made with only the files beside it, until you click or Tab into it; its scripts then run until you click or type elsewhere or switch to another window; line-specific HTML links open source view). On mobile, PDFs open in the native iOS viewer or an installed Android viewer.

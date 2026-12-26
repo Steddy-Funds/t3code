@@ -74,13 +74,20 @@ export function MailCardTrigger({
   readonly side?: "top" | "bottom";
   readonly openClassName?: string | undefined;
   readonly children: ReactNode;
-} & Omit<ComponentProps<"button">, "type" | "onClick" | "onPointerDown" | "children">) {
-  const { openCard } = useMailCards();
+} & Omit<
+  ComponentProps<"button">,
+  "type" | "ref" | "onClick" | "onPointerDown" | "onFocus" | "onBlur" | "children"
+>) {
+  const { openCard, isCardOpen } = useMailCards();
   const [open, setOpen] = useState(false);
   const touchTapRef = useRef(false);
+  const linkRef = useRef<HTMLButtonElement>(null);
+  const ignoresFocusRef = useRef(false);
 
   const openFull = () => {
     setOpen(false);
+    ignoresFocusRef.current = true;
+    linkRef.current?.focus({ preventScroll: true });
     openCard(message.seq, cardId);
   };
 
@@ -89,10 +96,17 @@ export function MailCardTrigger({
       <PreviewCardTrigger
         delay={200}
         closeDelay={140}
+        onFocus={(event) => {
+          if (ignoresFocusRef.current) event.preventBaseUIHandler();
+        }}
+        onBlur={() => {
+          if (!isCardOpen) ignoresFocusRef.current = false;
+        }}
         render={
           <button
             type="button"
             {...buttonProps}
+            ref={linkRef}
             onPointerDown={(event) => {
               if (event.pointerType === "touch") touchTapRef.current = true;
             }}

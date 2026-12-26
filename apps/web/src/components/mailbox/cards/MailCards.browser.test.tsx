@@ -293,14 +293,16 @@ function stubAssets() {
 
 function Subject({
   onReply,
+  message: first = mail.messages[0],
   workspaceCardId,
 }: {
   readonly onReply: (reply: MailReply) => void;
+  readonly message?: MailDetail["messages"][number];
   readonly workspaceCardId?: string;
 }) {
   const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
   onReply(reply);
-  const first = mail.messages[0];
+  const messages = [first];
   if (first.by !== "agent") return null;
   const update = (change: (current: MailReply) => MailReply) => {
     setReply(change);
@@ -310,7 +312,7 @@ function Subject({
     <MailPinsProvider
       mailRef={{ environmentId, mailId }}
       machine="Laptop"
-      messages={mail.messages}
+      messages={messages}
       comments={reply.comments}
       canComment
       onChange={update}
@@ -318,7 +320,7 @@ function Subject({
       <MailTextCommentsProvider
         environmentId={environmentId}
         mailId={mailId}
-        messages={mail.messages}
+        messages={messages}
         comments={reply.comments}
         canComment
         onChange={(change) => void update(change)}
@@ -327,7 +329,7 @@ function Subject({
           mail={mail}
           mailRef={{ environmentId, mailId }}
           machine="Laptop"
-          messages={mail.messages}
+          messages={messages}
           comments={reply.comments}
           canComment
           onChange={update}
@@ -344,7 +346,9 @@ function Subject({
               <MailText
                 environmentId={environmentId}
                 message={first}
-                text={mail.written?.message ?? first.body}
+                text={
+                  first === mail.messages[0] ? (mail.written?.message ?? first.body) : first.body
+                }
               />
               <MailCommentStrip />
             </>
@@ -506,6 +510,83 @@ const questionMail = Schema.decodeSync(MailDetail)({
       ],
     },
   ],
+});
+
+const openMailWithCardLinks = async () => {
+  await page.viewport(1280, 800);
+  const releaseCards = firstAgentMessage.cards!;
+  await using stack = new AsyncDisposableStack();
+  stack.use(stubAssets());
+  stack.use(
+    await render(
+      <Subject
+        onReply={() => {}}
+        message={{
+          ...firstAgentMessage,
+          body: "[Checks](card:checks), [screens](card:screens), [diff](card:diff), [flow](card:flow), [spec](card:spec), [last](card:last)",
+          cards: {
+            ...releaseCards,
+            spec: { ...releaseCards.spec!, opens: "modal" },
+            last: { ...releaseCards.checks!, title: "Last card" },
+          },
+        }}
+      />,
+      { router: `/mailbox/${mailId}` },
+    ),
+  );
+  const link = (name: string) => page.getByRole("button", { name, exact: true });
+  const previews = () =>
+    Array.from(document.querySelectorAll("[data-mail-card-preview]"), (preview) =>
+      preview.getAttribute("data-mail-card-preview"),
+    );
+  const mouseAway = () => userEvent.hover(document.body, { position: { x: 1200, y: 780 } });
+  const owned = stack.move();
+  return {
+    link,
+    previews,
+    mouseAway,
+    closeAndExpectNoPreview: async (name: string) => {
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await mouseAway();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await expect.element(link(name)).toHaveFocus();
+      expect(link(name).element().matches(":focus-visible")).toBe(true);
+      await link("last").hover();
+      await vi.waitFor(() => expect(previews()).toContain("last"));
+      expect(previews()).toEqual(["last"]);
+      await mouseAway();
+      await vi.waitFor(() => expect(previews()).toEqual([]));
+    },
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+};
+
+it("keeps a card's preview shut when closing its full view returns focus to its link", async () => {
+  await using mail = await openMailWithCardLinks();
+  for (const name of ["Checks", "screens", "diff", "flow", "spec"]) {
+    await mail.link(name).click();
+    await mail.closeAndExpectNoPreview(name);
+  }
+});
+
+it("opens a closed card's preview again on hover and on coming back with Tab", async () => {
+  await using mail = await openMailWithCardLinks();
+  await mail.link("Checks").click();
+  await mail.closeAndExpectNoPreview("Checks");
+
+  await userEvent.tab();
+  await userEvent.tab({ shift: true });
+  await expect.element(mail.link("Checks")).toHaveFocus();
+  await vi.waitFor(() => expect(mail.previews()).toEqual(["checks"]));
+
+  await userEvent.keyboard("{Enter}");
+  await mail.closeAndExpectNoPreview("Checks");
+
+  await mail.link("Checks").hover();
+  await vi.waitFor(() => expect(mail.previews()).toEqual(["checks"]));
+  await page.getByText("Retries (6): duplicate Stripe events deduped.").click();
+  await mail.closeAndExpectNoPreview("Checks");
 });
 
 function QuestionSubject({
@@ -1237,6 +1318,15 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
   await expect.element(docDialog.getByRole("button", { name: "jump to checks" })).toBeVisible();
   await docDialog.getByRole("button", { name: "jump to checks" }).click();
   await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "doc with link" })).toHaveFocus();
+  await screen.getByRole("button", { name: "all green" }).hover();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-mail-card-preview="green"]')).not.toBeNull(),
+  );
+  expect(document.querySelectorAll("[data-mail-card-preview]")).toHaveLength(1);
 });
 
 function findTextNode(root: Element, needle: string): Text {

@@ -31,6 +31,7 @@ interface MailCardsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly isTextCommentOpen: boolean;
+  readonly isCardOpen: boolean;
   readonly openCard: (seq: number, cardId: string, focus?: CardFocusTarget) => void;
   readonly saveResultComment: (input: {
     readonly id: string;
@@ -171,6 +172,7 @@ export function MailCardsProvider({
     comments,
     canComment,
     isTextCommentOpen: textComments.activeComposer !== null,
+    isCardOpen: opened !== null,
     openCard,
     saveResultComment: (input) =>
       void onChange((reply) => withMailResultComment(messages, reply, input)),

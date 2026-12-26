@@ -5,6 +5,9 @@ import {
   MailAgentMessage,
   MailBundle,
   MailBundlePlace,
+  MailCard,
+  MailCardId,
+  MailCards,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
@@ -60,6 +63,8 @@ const AskedQuestion = Schema.Struct({
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
   }),
+  card: questionFields.card,
+  icon: questionFields.icon,
 });
 
 const MailThread = Schema.Struct({
@@ -70,11 +75,14 @@ export type MailThread = typeof MailThread.Type;
 
 const draftFields = MailDraft.fields;
 const actionFields = draftFields.actions.schema.value.fields;
+const pageFields = MailFile.fields.page.schema.fields;
 
 const body = draftFields.body.annotate({
   description:
     "Markdown. The questions and options show below it. What an option means goes in its `description`, not here.",
 });
+
+const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
 
 const saidParameters = {
   questions: Schema.optional(Schema.Array(AskedQuestion)),
@@ -92,21 +100,34 @@ const saidParameters = {
   documents: Schema.optional(Schema.Array(MailDocument)).annotate({
     description: "Contents list: Markdown `file` names in `files`.",
   }),
+  cards: Schema.optional(cards).annotate({
+    description:
+      "`[text](card:id)` or `questions[].card`. Preview required. For exact comments use a preset, not HTML.",
+  }),
   files: Schema.optional(
     Schema.Array(
-      Schema.Struct({
-        path: TrimmedNonEmptyString,
-        name: Schema.optional(MailFile.fields.name),
-        caption: MailFile.fields.caption,
-        group: Schema.optional(MailFile.fields.group.schema).annotate({
-          description: "Its heading.",
+      Schema.Union([
+        Schema.Struct({
+          path: TrimmedNonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          caption: MailFile.fields.caption,
+          group: Schema.optional(MailFile.fields.group.schema).annotate({
+            description: "Its heading.",
+          }),
+          mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
+            description: "Its phone version's `name`, also in `files`.",
+          }),
         }),
-        mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
-          description: "Its phone version's `name`, also in `files`.",
+        Schema.Struct({
+          html: Schema.NonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          title: pageFields.title,
+          height: pageFields.height,
+          group: Schema.optional(MailFile.fields.group.schema),
         }),
-      }),
+      ]),
     ),
-  ).annotate({ description: "Pictures too, of any size." }),
+  ).annotate({ description: 'Mark HTML parts with `data-comment="<name>"`.' }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -164,6 +185,7 @@ const SentMailMessage = Schema.Union([
     combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
     actions: Schema.optionalKey(Schema.Array(ComposerAction)),
     documents: Schema.optionalKey(Schema.Array(MailDocument)),
+    cards: Schema.optionalKey(MailCards),
     files: Schema.Array(
       Schema.Struct({ name: MailFile.fields.name, caption: MailFile.fields.caption }),
     ),
@@ -203,6 +225,9 @@ const MailTool = Tool.make("t3_mail", {
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
     ...saidParameters,
+    cards: Schema.optional(
+      Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.decodeTo(cards)),
+    ).annotate({ description: "As in `t3_mail_send`." }),
   }),
   success: Schema.Union([
     Schema.Struct({ mails: Schema.Array(SentMail) }),

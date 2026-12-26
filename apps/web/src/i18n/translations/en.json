@@ -23498,14 +23498,66 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
-  "7cc4f7bad77f0a3f": "Contents",
-  "c6861240108ac6e2": "Loading document",
-  "0308991226fe08fa": "Contents",
-  "4e6c567c255f6701": "This document didn't arrive.",
-  "3eaf38d94535fd6d": "This document is still arriving.",
-  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
-  "956528642a762444": "Showing the first part of a long document.",
-  "405bccce26475b79": "Show the rest",
+  "3cc486f46aa4c995": "Previous pair",
+  "87f7df408602b76f": "Next pair",
+  "76849f77dcd74b79": "Before",
+  "8f34004b1bd34932": "After",
+  "f71fd99b0e06812a": "Missing file",
+  "c5e13446e748dc4f": "Before",
+  "2e17b58cd5d1a3c0": "After",
+  "87e747fea9651743": "This card isn't in this mail",
+  "8e9e93a555140b85": "Back to mail",
+  "c9f869e37d393b07": [
+    "Opened from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "This page is still on its way.",
+  "39d374ee18932b01": "This page didn't arrive.",
+  "e4849d5de7664d78": ["Still on ", ["machine"], ": no room here."],
+  "dde724e8a7e3b4fd": "Comment on this view…",
+  "80de6f99898c13d5": "Comment on this part…",
+  "3b708be5e41a8172": "This page couldn't be loaded.",
+  "b5239536b138880e": "Comment on this view",
+  "bc210a35d42bf760": [["count"], " passed"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " warning"],
+        "other": [["count"], " warnings"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " info"],
+  "dd6d779438f6debc": "Passed",
+  "e7eb18d98f6569b0": "Failed",
+  "1ba53d1617fc977a": "Warning",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "b50b8da87d02a041": "Filter by group",
+  "30ff4bdce0b555f6": "All groups",
+  "6a85643bbf8085e6": "Comment on this row…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment queued for reply"],
+        "other": [["count"], " comments queued for reply"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "No matching rows.",
+  "32ad6b9868508897": "Comment",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27906,12 +27958,21 @@
     },
     " comments per reply."
   ],
+  "7cc4f7bad77f0a3f": "Contents",
+  "c6861240108ac6e2": "Loading document",
+  "0308991226fe08fa": "Contents",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "405bccce26475b79": "Show the rest",
   "239e02315a53e240": "Message",
   "22c3f74b661aa973": ["By ", ["writer"]],
   "13b82c9c44fd37c4": "View summarized message",
   "c5cef962664c63f1": "Original message",
   "31e588b657f61760": "Showing original message",
   "9f8c8420d7fd325b": "View summarized message",
+  "6b0c6d6f0bccbec9": "No pictures in this card.",
   "f28a6dd2e5c4e2e7": "Choose return date",
   "10525b9d5f72e872": "Edit time options",
   "34892cdfe4c4c129": "Lost the connection",

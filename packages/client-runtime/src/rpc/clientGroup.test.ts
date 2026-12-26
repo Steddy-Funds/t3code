@@ -55,18 +55,23 @@ describe("WsRpcClientGroup shell stream", () => {
     ).toEqual([{ kind: "synchronized" }, { kind: "synchronized", throughSequence: 10_900 }]);
   });
 
-  it("carries load pauses and completed subagents through compact snapshots and patches", () => {
+  it("carries pauses and completed subagents through compact snapshots and patches", () => {
     const codec = Schema.toCodecJson(OrchestrationV2ShellStreamItem);
     const roundTrip = (item: OrchestrationV2ShellStreamItem) =>
       Schema.decodeUnknownSync(codec)(JSON.parse(JSON.stringify(Schema.encodeSync(codec)(item))));
-    const loadPause = {
-      runId: RunId.make("paused-run"),
-      episodeId: "pause-1",
-      pausedAt: "2026-12-01T00:00:00.000Z",
-      reason: { rule: "loadPerCore" as const, value: 4, threshold: 3, shareOfLoad: 0.8 },
-      containersPaused: [],
+    const threadPause = {
+      cutRunId: RunId.make("paused-run"),
+      causes: [
+        {
+          type: "load" as const,
+          id: "pause-1",
+          at: "2026-12-01T00:00:00.000Z",
+          reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+          containersPaused: [],
+        },
+      ],
     };
-    const thread = { ...v2ThreadShell, nativeSubagentsCompleted: 1, loadPause };
+    const thread = { ...v2ThreadShell, nativeSubagentsCompleted: 1, pause: threadPause };
     const start = roundTrip({
       kind: "snapshot",
       compactShell: true,
@@ -74,25 +79,28 @@ describe("WsRpcClientGroup shell stream", () => {
       snapshot: { ...v2ShellSnapshot, snapshotSequence: 1, threads: [thread] },
     });
     if (start.kind !== "snapshot") throw new Error("expected snapshot");
-    expect(start.snapshot.threads[0]).toMatchObject({ loadPause, nativeSubagentsCompleted: 1 });
+    expect(start.snapshot.threads[0]).toMatchObject({
+      pause: threadPause,
+      nativeSubagentsCompleted: 1,
+    });
     const resume = roundTrip({
       kind: "thread.patched",
       sequence: 2,
       location: "active",
       threadId: thread.id,
-      patch: { nativeSubagentsCompleted: 2, loadPause: null },
+      patch: { nativeSubagentsCompleted: 2, pause: null },
     });
     if (resume.kind !== "thread.patched") throw new Error("expected patch");
     const resumed = applyShellStreamEvent(start.snapshot, resume);
-    expect(resumed.threads[0]).toMatchObject({ nativeSubagentsCompleted: 2, loadPause: null });
+    expect(resumed.threads[0]).toMatchObject({ nativeSubagentsCompleted: 2, pause: null });
     const pause = roundTrip({
       ...resume,
       sequence: 3,
-      patch: { loadPause, nativeSubagentsCompleted: 0 },
+      patch: { pause: threadPause, nativeSubagentsCompleted: 0 },
     });
     if (pause.kind !== "thread.patched") throw new Error("expected pause");
     const paused = applyShellStreamEvent(resumed, pause);
-    expect(paused.threads[0]).toMatchObject({ nativeSubagentsCompleted: 0, loadPause });
+    expect(paused.threads[0]).toMatchObject({ nativeSubagentsCompleted: 0, pause: threadPause });
     const legacy = roundTrip({
       kind: "thread.updated",
       compactShell: true,
@@ -102,7 +110,7 @@ describe("WsRpcClientGroup shell stream", () => {
     });
     if (legacy.kind !== "thread.updated") throw new Error("expected update");
     const replaced = applyShellStreamEvent(paused, legacy);
-    expect(replaced.threads[0]?.loadPause).toBeUndefined();
+    expect(replaced.threads[0]?.pause).toBeUndefined();
     expect(replaced.threads[0]?.nativeSubagentsCompleted).toBeUndefined();
   });
 

@@ -7,6 +7,7 @@ import {
 
 import { mSource, msg } from "gt-react";
 
+import { stopHoldsCompletion } from "@t3tools/client-runtime/state/stopped-agents";
 import type { MessageResolver } from "../i18n/messages";
 import type { SidebarThreadSummary } from "../types";
 import {
@@ -38,6 +39,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
     | "latestRunStopRequested"
+    | "pause"
     | "pendingBackgroundTasks"
   >;
 }): OrchestrationV2RunStatus | null {
@@ -48,6 +50,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     (thread.source.latestRunStopRequested === true ||
       thread.source.latestRunQuiet === true ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
+      stopHoldsCompletion(thread.source) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {
     return null;

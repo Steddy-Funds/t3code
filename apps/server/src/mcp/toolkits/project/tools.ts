@@ -22,6 +22,7 @@ import {
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpLaunchedBudget,
   OrchestratorMcpPlace,
   OrchestratorMcpStartedPlace,
   OrchestratorMcpUsageLeft,
@@ -39,6 +40,8 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -244,6 +247,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+    ...OrchestratorMcpLaunchedBudget,
     notifyOnCompletion: Schema.optional(
       Schema.Boolean.annotate({
         description:
@@ -283,6 +287,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ComputeService,
     ThreadLaunchService.ThreadLaunchService,
     DelegateLaunches.DelegateLaunches,
+    ThreadBudgets,
+    UserClock,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
     FileSystem.FileSystem,

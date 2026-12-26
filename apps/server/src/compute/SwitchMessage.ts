@@ -10,8 +10,8 @@ import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { isLoadPauseInterrupt } from "../orchestration-v2/LoadPausePolicy.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { isPauseInterrupt } from "../orchestration-v2/ThreadPause.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { operationId, readBinding, written, type Store } from "./Core.ts";
@@ -82,7 +82,7 @@ const wasStopped = Effect.fn("SwitchMessage.wasStopped")(function* (
     turnItemTypes: ["run_interrupt_request"],
     turnItemRunIds: [run.id],
   });
-  return turnItems.some((item) => item.status !== "cancelled" && !isLoadPauseInterrupt(item));
+  return turnItems.some((item) => item.status !== "cancelled" && !isPauseInterrupt(item));
 });
 
 /** Who left what the thread goes on with after this turn: its agent, or T3 for a silent sandbox. */

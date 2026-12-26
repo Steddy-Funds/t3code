@@ -1690,11 +1690,18 @@ describe("sidebar row controls", () => {
         parentThreadId: ThreadId.make("parent"),
         relationshipToParent: "subagent",
       },
-      loadPause: {
-        pausedAt: "2026-01-01T00:00:00.000Z",
-        reason: { rule: "cpu", value: 1, threshold: 1, shareOfLoad: 1 },
-        containersPaused: [],
-      } as unknown as NonNullable<EnvironmentThreadShell["loadPause"]>,
+      pause: {
+        cutRunId: null,
+        causes: [
+          {
+            type: "load",
+            id: "episode:1",
+            at: "2026-01-01T00:00:00.000Z",
+            reason: { rule: "cpu", value: 1, threshold: 1, shareOfLoad: 1 },
+            containersPaused: [],
+          },
+        ],
+      },
     });
     const show = vi.fn(async (_items: ReadonlyArray<unknown>): Promise<string | null> => null);
     vi.mocked(readLocalApi).mockReturnValue({

@@ -1333,7 +1333,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const { text: outgoingMessageText, context: outgoingMessageContext } = quickAction
-      ? quickActionMessage(quickAction.action, messageTextForSend, composedMessageContext)
+      ? quickActionMessage(quickAction.action, messageTextForSend, composedMessageContext, {
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          clock: quickAction.clock,
+        })
       : {
           text: formatOutgoingPrompt({
             provider: ctxSelectedProvider,
@@ -1888,6 +1891,7 @@ export function useComposerSend(input: ComposerSendInput) {
                   offer: quickAction.offer,
                   actionId: quickAction.action.id,
                   typed: messageTextForSend,
+                  clock: quickAction.clock,
                 },
               }
             : {}),

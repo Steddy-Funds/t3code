@@ -58,6 +58,8 @@ export const describeStep = (step: Step): string => {
       return `${step.threadId} focus=${String(step.expected)}`;
     case "ResumeQueuedRuns":
       return "resumeQueuedRuns";
+    case "Budget":
+      return `${step.threadId}: ${step.label}`;
     case "RunTurns":
       return "every turn that starts";
     case "Advance":

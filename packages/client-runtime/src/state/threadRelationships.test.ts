@@ -75,6 +75,63 @@ describe("thread relationships", () => {
     ).toBe(expected);
   });
 
+  const hardBudget = (usedUsd: number) => ({
+    id: "stop",
+    usd: 100,
+    usedUsd,
+    dueAt: DateTime.makeUnsafe(0),
+    hard: true,
+    wentOnTo: {},
+  });
+  const ownStop = { type: "budget", budget: hardBudget(100) };
+  const stopAbove = { type: "budget", budget: null };
+  it.each([
+    ["out of budget", "completed", ownStop, "outOfBudget"],
+    ["out of budget", "interrupted", ownStop, "outOfBudget"],
+    ["out of budget", "failed", ownStop, "outOfBudget"],
+    ["out of budget", "cancelled", ownStop, "outOfBudget"],
+    ["out of budget", "idle", ownStop, "outOfBudget"],
+    ["out of budget", "running", { ...ownStop, activityRunStatus: "running" }, "running"],
+    ["past due", "completed", { ...ownStop, budget: hardBudget(1) }, "pastDue"],
+    ["stopped from above", "completed", stopAbove, "interrupted"],
+    ["stopped from above", "completed", { ...stopAbove, pendingBackgroundTasks: [] }, "completed"],
+    ["paused for load", "completed", { type: "load" }, "awaiting_children"],
+  ])("labels a parent %s after a %s run on its agent's page", (_, status, stopped, expected) => {
+    const { type, ...parentFields } = stopped;
+    const parent = ThreadId.make("parent");
+    const child = ThreadId.make("child");
+    const graph = deriveThreadRelationshipGraph({
+      threads: [
+        {
+          id: parent,
+          activityRunStatus: null,
+          latestRunId: "run-parent",
+          status,
+          pause: { cutRunId: null, causes: [{ type, id: "stop", at: DateTime.makeUnsafe(0) }] },
+          pendingBackgroundTasks: [{ taskId: "child", kind: "subagent", awaited: true }],
+          ...parentFields,
+          lineage: { parentThreadId: null },
+        },
+        {
+          id: child,
+          status: "interrupted",
+          lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
+        },
+      ] as never,
+      projection: {
+        thread: {
+          id: child,
+          lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
+        },
+        subagents: [],
+        contextTransfers: [],
+      } as never,
+    });
+    expect(threadRelationshipRowStatus(graph, immediateThreadRelationships(graph, child)[0]!)).toBe(
+      expected,
+    );
+  });
+
   const prWatch = { taskId: "pull-request-watch:github.com/o/r#1", kind: "monitor" };
   it.each([
     [[{ taskId: "a", kind: "subagent" }, prWatch], false, "agents", "1 agent"],
@@ -163,6 +220,37 @@ describe("thread relationships", () => {
         childrenOf,
       ).live,
     ).toBe(0);
+  });
+
+  it("counts under a thread stopped by its budget only the agents whose own run goes on", () => {
+    const node = (id: string, thread: Omit<AgentTreeNode["thread"], "id"> = {}): AgentTreeNode => ({
+      key: id,
+      thread: { id, ...thread },
+    });
+    const stopped = {
+      pause: {
+        cutRunId: null,
+        causes: [{ type: "budget" as const, id: "budget-1", at: "2026-06-20T00:00:30.000Z" }],
+      },
+      pendingBackgroundTasks: [
+        { kind: "subagent", childThreadId: "stopped-agent" },
+        { kind: "subagent" },
+      ],
+      runningSubagentCount: 2,
+    };
+    const childrenOf = (parent: AgentTreeNode) =>
+      parent.key === "parent"
+        ? [node("stopped-agent"), node("still-running", { activityRunStatus: "running" })]
+        : [];
+
+    expect(buildAgentTree(node("parent", stopped), childrenOf)).toMatchObject({ live: 1, size: 3 });
+    expect(
+      buildAgentTree(node("parent", { ...stopped, activityRunStatus: "running" }), childrenOf),
+    ).toMatchObject({ live: 2, size: 3 });
+    expect(buildAgentTree(node("parent", { ...stopped, pause: null }), childrenOf)).toMatchObject({
+      live: 3,
+      size: 4,
+    });
   });
 
   it("flattens agent trees in depth-first order for active and lineage scopes", () => {

@@ -24,6 +24,15 @@
       "value": { "enabled": false, "accountId": "", "apiToken": "" },
       "locked": true
     },
+    "budgets": {
+      "value": {
+        "overPercent": 25,
+        "warnEveryPercent": 5,
+        "tellUserOverPercent": 10,
+        "tellUserLatePercent": 5
+      },
+      "locked": true
+    },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
       "locked": true

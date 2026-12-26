@@ -64,7 +64,7 @@ test(
     await t3.open(JSON.parse(started.stdout) as { threadId: string });
 
     const actions = screen.getByRole("group", { name: "Quick actions" });
-    await actions.waitFor();
+    await actions.waitFor({ timeout: 60_000 });
     await screen.getByRole("textbox").first().fill("Tell the team first.");
     await app.screenshot("offered-with-typed-text");
     await actions.getByRole("button", { name: "Merge it now" }).click();

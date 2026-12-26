@@ -1553,19 +1553,26 @@ const make = Effect.gen(function* () {
           readonly ref: MessageRef;
           readonly targetSigner: OverrideTargetSigner | undefined;
         }> = [];
-        const seen = new Set<string>();
+        const seenRequests = new Set<string>();
         for (let i = 0; i < refs.length; i += 1) {
           const ref = refs[i]!;
-          const key = refKey(ref);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          uniqueItems.push({ ref, targetSigner: targetSigners?.[i] });
+          const targetSigner = targetSigners?.[i];
+          const signerKey =
+            targetSigner === undefined
+              ? ""
+              : `${targetSigner.person ?? ""}\0${targetSigner.fingerprint === undefined ? "" : normalizeFingerprint(targetSigner.fingerprint)}`;
+          const key = `${refKey(ref)}\0${signerKey}`;
+          if (seenRequests.has(key)) continue;
+          seenRequests.add(key);
+          uniqueItems.push({ ref, targetSigner });
         }
         const results: OverrideRecord[] = [];
+        const seenSigHashes = new Set<string>();
         for (const item of uniqueItems) {
           yield* ensurePendingRechecked(item.ref);
           const entry = yield* loadWinningEntryForTarget(item.ref, item.targetSigner);
-          if (entry !== null) {
+          if (entry !== null && !seenSigHashes.has(entry.sigHash)) {
+            seenSigHashes.add(entry.sigHash);
             results.push(entry.record);
           }
         }
@@ -1966,3 +1973,34 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(Overrides, make);
+
+const notAvailable = (operation: string) =>
+  new IdentityError({
+    code: "not_available",
+    message: `${operation} is not available yet.`,
+  });
+
+export const layerStub = Layer.succeed(
+  Overrides,
+  Overrides.of({
+    record: Effect.fn("Overrides.record")(function* () {
+      return yield* notAvailable("Overrides.record");
+    }),
+    of: Effect.fn("Overrides.of")(function* () {
+      return yield* Effect.succeed(null);
+    }),
+    ofMany: Effect.fn("Overrides.ofMany")(function* () {
+      return yield* Effect.succeed([]);
+    }),
+    holders: Effect.fn("Overrides.holders")(function* () {
+      return yield* Effect.succeed([]);
+    }),
+    notify: Effect.fn("Overrides.notify")(function* () {
+      return yield* notAvailable("Overrides.notify");
+    }),
+    sync: Effect.fn("Overrides.sync")(function* () {
+      return yield* notAvailable("Overrides.sync");
+    }),
+    changes: Stream.make({ overrides: [] }),
+  }),
+);

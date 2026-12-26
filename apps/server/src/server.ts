@@ -1078,9 +1078,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
 ).pipe(
   Layer.provideMerge(
-    Identity.layer.pipe(
+    Identity.layerOrchestration.pipe(
       Layer.provideMerge(
-        layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layerCoreOnly)),
+        layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layerBase)),
       ),
     ),
   ),

@@ -203,6 +203,7 @@ function makeHarness(initialKeys: ReadonlyArray<RosterKey>) {
             };
           }),
         recheckUnknown: () => Effect.succeed(0),
+        recheckRemoved: () => Effect.succeed(0),
       }),
     );
 
@@ -1566,6 +1567,14 @@ describe("Overrides (Piece 6: A1–A5)", () => {
           expect(withAkivaFp).toHaveLength(1);
           expect(withAkivaFp[0]!.by.messageId).toBe(MessageId.make("retract:remote-akiva"));
           expect(withAkivaFp[0]!.targetUnchecked).toBeUndefined();
+
+          const wrongFirstThenRight = yield* overrides.ofMany(
+            [remoteTarget, remoteTarget, remoteTarget],
+            [{ person: "Nobody" }, { person: "Akiva" }, { fingerprint: AKIVA_FP_2 }],
+          );
+          expect(wrongFirstThenRight).toHaveLength(1);
+          expect(wrongFirstThenRight[0]!.by.messageId).toBe(MessageId.make("retract:remote-akiva"));
+          expect(wrongFirstThenRight[0]!.targetUnchecked).toBeUndefined();
 
           const relayBefore = yield* overrides.changes.pipe(Stream.take(1), Stream.runCollect);
           const uncheckedInRelay = relayBefore[0]!.overrides.filter(

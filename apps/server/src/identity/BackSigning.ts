@@ -501,7 +501,6 @@ const make = Effect.gen(function* () {
         ...(storedContextSha256 === undefined ? {} : { contextSha256: storedContextSha256 }),
         sentAt: storedSentAt,
         checkReplay: true,
-        allowReuseForMessageId: statement.id,
       });
 
       if (checked.verdict.is !== "valid") {

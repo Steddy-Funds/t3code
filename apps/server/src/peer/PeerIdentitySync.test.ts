@@ -39,7 +39,7 @@ const makeIdentity = Effect.gen(function* () {
   const snapshot = yield* SubscriptionRef.make<IdentityOverridesSnapshot>({ overrides: [] });
   const sizes: number[] = [];
   const received = yield* Queue.unbounded<number>();
-  const base = yield* Layer.build(Overrides.layer);
+  const base = yield* Layer.build(Overrides.layerStub);
   const overrides = Overrides.Overrides.of({
     ...Context.get(base, Overrides.Overrides),
     changes: SubscriptionRef.changes(snapshot),

@@ -357,7 +357,7 @@ export const Thread = {
   /** The server pauses the thread's active run because the machine is under load. */
   loadPause: (threadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
-    label: "thread.load-pause.set",
+    label: "thread.pause.add (load)",
     threadId,
     build: Effect.fn("Story.Thread.loadPause")(function* (ctx, tid) {
       const runId = yield* orFail(
@@ -366,15 +366,50 @@ export const Thread = {
       );
       const commandId = ctx.nextCommandId("load-pause");
       return {
-        type: "thread.load-pause.set" as const,
+        type: "thread.pause.add" as const,
         commandId,
         threadId: tid,
-        runId,
-        episodeId: `episode:${commandId}`,
-        reason: { rule: "loadPerCore", value: 4.2, threshold: 3, shareOfLoad: 0.8 },
-        containersPaused: [],
+        onlyWhileRunning: runId,
+        cause: {
+          type: "load" as const,
+          id: `episode:${commandId}`,
+          at: DateTime.formatIso(yield* DateTime.now),
+          reason: { rule: "loadPerCore", value: 4.2, threshold: 3, shareOfLoad: 0.8 },
+          containersPaused: [],
+        },
       };
     }),
+  }),
+
+  budgetPause: (threadId: ThreadId, budgetId = "budget:1"): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.pause.add (budget)",
+    threadId,
+    build: Effect.fn("Story.Thread.budgetPause")(function* (ctx, tid) {
+      return {
+        type: "thread.pause.add" as const,
+        commandId: ctx.nextCommandId("budget-pause"),
+        threadId: tid,
+        cause: {
+          type: "budget" as const,
+          id: budgetId,
+          at: DateTime.formatIso(yield* DateTime.now),
+        },
+      };
+    }),
+  }),
+
+  budgetResume: (threadId: ThreadId, budgetId = "budget:1"): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.pause.drop (budget)",
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.pause.drop",
+        commandId: ctx.nextCommandId("budget-resume"),
+        threadId: tid,
+        causeId: budgetId,
+      }),
   }),
 
   /** Ends a load pause as the user's Resume does. */

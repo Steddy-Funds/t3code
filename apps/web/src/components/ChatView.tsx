@@ -285,7 +285,7 @@ import {
   useClientSettingsHydrated,
   useEnvironmentSettings,
 } from "../hooks/useSettings";
-import { formatUpcomingTimestamp } from "../timestampFormat";
+import { formatUpcomingTimestamp, readerClock } from "../timestampFormat";
 import { useDeadlinePassed, useNowAfterDeadlines } from "../hooks/useDeadline";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -3085,6 +3085,12 @@ export default function ChatView(props: ChatViewProps) {
     void copyActiveReference(target, { notifySuccess: true });
   };
   const copyActiveThreadReferenceStable = useStableCallback(copyActiveThreadReference);
+  const openThreadDetailsStable = useStableCallback(() => {
+    if (activeThreadRef === null) return;
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
+  });
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -3985,6 +3991,7 @@ export default function ChatView(props: ChatViewProps) {
       kind: "quick-action",
       offer: quickActions,
       action,
+      clock: readerClock(timestampFormat),
       reading: quickActionReading(),
     });
     if (!isCoarsePointer) focusComposerStable();
@@ -4479,6 +4486,7 @@ export default function ChatView(props: ChatViewProps) {
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
+              onOpenThreadDetails={openThreadDetailsStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4757,6 +4765,7 @@ export default function ChatView(props: ChatViewProps) {
                       {quickActions ? (
                         <ComposerActionRow
                           actions={quickActions.actions}
+                          clock={readerClock(timestampFormat)}
                           onAction={onQuickAction}
                           disabledReason={quickActionsDisabledReason}
                         />

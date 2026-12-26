@@ -165,6 +165,7 @@ import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPrese
 import { applyComposerPanelFill, type ComposerPanelFillState } from "@t3tools/shared/composerPanel";
 import { ComposerPanel } from "./ComposerPanel";
 import { ComposerActionRow } from "./ComposerActionRow";
+import { useReaderClock } from "./useMessageTimeFormatter";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -699,9 +700,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     sendBlockedReason === null &&
     !modelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const clock = useReaderClock();
   const canUseOffers =
     !operateDenied && (props.canOperateThread || props.connectionState !== "connected");
-  const quickActions = canUseOffers ? props.quickActions : null;
+  const quickActions = canUseOffers ? (props.quickActions ?? null) : null;
   const composerPanel =
     canUseOffers && queuedEdit === null && !props.redirectsApproval && !isSubmissionLocked
       ? props.composerPanel
@@ -1098,10 +1100,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <View className="gap-2 pb-2">
             <ComposerActionRow
               actions={quickActions.actions}
+              clock={clock}
               onAction={(action) =>
                 void handleSend(undefined, {
                   offer: quickActions,
                   action,
+                  clock,
                   reading: quickActionReading(),
                 })
               }

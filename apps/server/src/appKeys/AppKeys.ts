@@ -27,7 +27,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AppKeyRows from "./appKeyRows.ts";
 import * as AppKeySecrets from "./appKeySecrets.ts";
-import { isSent, termsOf } from "./appKeyTerms.ts";
+import { isSent, ROUNDING_USD, termsOf } from "./appKeyTerms.ts";
 import * as GatewayChildKeys from "./GatewayChildKeys.ts";
 import * as KeyUse from "./KeyUse.ts";
 import * as ThreadAppUsage from "./ThreadAppUsage.ts";
@@ -38,7 +38,6 @@ const WHOLE_EVERY = Duration.minutes(10);
 const REFUSED_FOR = { minutes: 10 } as const;
 const REGISTERS_WITHIN = "500 millis";
 const SENDS_AT_ONCE = 8;
-const ROUNDING_USD = 1e-6;
 
 export interface ThreadAppKey {
   readonly url: string;
@@ -241,7 +240,7 @@ const make = Effect.gen(function* () {
     const usedBeforeUsd =
       missingThereUsd > row.usedBeforeUsd + ROUNDING_USD ? missingThereUsd : row.usedBeforeUsd;
     yield* rows.taken(ref, terms, usedBeforeUsd);
-    return usedBeforeUsd === row.usedBeforeUsd;
+    return false;
   });
 
   const send = Effect.fn("AppKeys.send")((ref: AppKeyRows.AppKeyRef) =>

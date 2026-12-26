@@ -2,6 +2,7 @@ import { mSource, msg } from "gt-i18n";
 import { type M as MFunctionType, plural, part } from "gt-i18n";
 import {
   isOrchestrationV2WorkActive,
+  isStoppedByBudget,
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
   type ThreadId,
@@ -10,19 +11,26 @@ import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBa
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";
+import { runsUnderStop, workingBackgroundTasks, type MaybeStopped } from "./stoppedAgents.ts";
+import { type BudgetedThread, budgetStopCause, stopReason } from "./threadBudgetStop.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
 /** A settled thread whose own subagents still run: a kind of working, not done. */
 export const AWAITING_CHILDREN_STATUS = "awaiting_children";
 
-type ThreadStatusSource = {
+type ThreadStatusSource = BudgetedThread & {
   readonly activityRunStatus?: string | null | undefined;
   readonly pendingBackgroundTasks?: ReadonlyArray<{ readonly kind: string }> | undefined;
 };
 
 export function threadAwaitsChildren(thread: ThreadStatusSource | null | undefined): boolean {
-  return thread?.pendingBackgroundTasks?.some((task) => task.kind === "subagent") === true;
+  return (
+    thread != null &&
+    workingBackgroundTasks(thread, thread.pendingBackgroundTasks).some(
+      (task) => task.kind === "subagent",
+    )
+  );
 }
 
 export type ThreadWaitReason = "agents" | "pull_request" | "background";
@@ -71,7 +79,7 @@ export function resolveThreadWait(
 
 export interface AgentTreeNode {
   readonly key: string;
-  readonly thread: {
+  readonly thread: MaybeStopped & {
     readonly id: string;
     readonly activityRunStatus?: string | null | undefined;
     readonly blockedOnThreadWait?: boolean | undefined;
@@ -112,7 +120,7 @@ export function buildAgentTree<Node extends AgentTreeNode>(
     const childIds = new Set(children.map((child) => child.thread.id));
     const awaitedChildIds = new Set<string>();
     const subtrees: AgentTree<Node>[] = [];
-    for (const task of thread.pendingBackgroundTasks ?? []) {
+    for (const task of workingBackgroundTasks(thread, thread.pendingBackgroundTasks)) {
       if (task.kind !== "subagent") continue;
       if (task.childThreadId !== undefined && childIds.has(task.childThreadId)) {
         awaitedChildIds.add(task.childThreadId);
@@ -127,7 +135,7 @@ export function buildAgentTree<Node extends AgentTreeNode>(
       thread.activityRunStatus === "preparing" ||
       thread.activityRunStatus === "starting" ||
       thread.activityRunStatus === "running";
-    if (runActive) {
+    if (runActive && !isStoppedByBudget(thread)) {
       const known = subtrees.filter((subtree) => subtree.live > 0).length;
       for (let missing = (thread.runningSubagentCount ?? 0) - known; missing > 0; missing -= 1) {
         subtrees.push({ node: null, working: true, live: 1, size: 1, children: [] });
@@ -188,9 +196,19 @@ export function flattenAgentTree<Node extends { readonly key: string }>(
   return rows;
 }
 
+function budgetStopStatus(thread: ThreadStatusSource): string | null {
+  const stop = budgetStopCause(thread);
+  if (stop === null || runsUnderStop({ status: thread.activityRunStatus })) return null;
+  if (stop.by === "own" && thread.budget) return stopReason(thread.budget);
+  const isCutFromItsAgents = thread.pendingBackgroundTasks?.some(({ kind }) => kind === "subagent");
+  return isCutFromItsAgents ? "interrupted" : null;
+}
+
 function shellRelationshipStatus(thread: ThreadStatusSource, settled: string | null) {
   return (
-    thread.activityRunStatus ?? (threadAwaitsChildren(thread) ? AWAITING_CHILDREN_STATUS : settled)
+    budgetStopStatus(thread) ??
+    thread.activityRunStatus ??
+    (threadAwaitsChildren(thread) ? AWAITING_CHILDREN_STATUS : settled)
   );
 }
 

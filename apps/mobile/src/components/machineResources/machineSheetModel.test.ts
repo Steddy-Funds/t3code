@@ -32,7 +32,18 @@ describe("machineThreads", () => {
     const threads = machineThreads([
       shell("paused", {
         status: "idle",
-        loadPause: {} as NonNullable<ReturnType<typeof makeRawThreadShell>["loadPause"]>,
+        pause: {
+          cutRunId: null,
+          causes: [
+            {
+              type: "load",
+              id: "episode:1",
+              at: "2026-11-08T10:00:00.000Z",
+              reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+              containersPaused: [],
+            },
+          ],
+        },
       }),
       shell("idle", { status: "idle" }),
       shell("queued", { status: "queued" }),

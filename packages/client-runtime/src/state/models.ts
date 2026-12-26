@@ -3,6 +3,7 @@ import {
   backgroundWorkNeedsUserAction,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
+import { isStoppedByBudget, pauseOf } from "@t3tools/contracts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
@@ -25,6 +26,7 @@ import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { workingBackgroundTasks } from "./stoppedAgents.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
@@ -244,7 +246,7 @@ export interface EnvironmentThreadShell {
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
-  readonly loadPause?: import("@t3tools/contracts").OrchestrationV2LoadPause | null;
+  readonly pause?: import("@t3tools/contracts").OrchestrationV2ThreadPause | null;
   readonly promotedAt?: string | null;
   readonly pinnedAt: string | null;
   readonly autoSettleDisabledAt?: string | null;
@@ -299,7 +301,7 @@ export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boo
 // remaining roster is stronger than checkpoint-oriented waiting.
 export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
   const parkAtIdle =
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    backgroundWorkHoldsCompletion(workingBackgroundTasks(thread, thread.pendingBackgroundTasks)) &&
     thread.status !== "failed";
   // A provider-native subagent's work has no run; the server reports it as activity alone.
   if (thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null) {
@@ -422,10 +424,11 @@ export function presentThreadShell(
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
-    pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
-    runningSubagentCount:
-      thread.runningSubagentCount ??
-      (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length,
+    pendingBackgroundTasks: workingBackgroundTasks(thread, thread.pendingBackgroundTasks),
+    runningSubagentCount: isStoppedByBudget(thread)
+      ? 0
+      : (thread.runningSubagentCount ??
+        (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length),
     providerInstanceHistory: thread.providerInstanceHistory ?? [],
     goal: thread.goal ?? null,
     itemCount: thread.itemCount,
@@ -439,7 +442,7 @@ export function presentThreadShell(
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
-    loadPause: thread.loadPause ?? null,
+    pause: pauseOf(thread),
     promotedAt: nullableIso(thread.promotedAt ?? null),
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),

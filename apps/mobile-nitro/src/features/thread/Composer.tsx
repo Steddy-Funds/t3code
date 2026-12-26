@@ -65,6 +65,7 @@ import {
   parseSideChatCommand,
   replaceTextRange,
 } from "@t3tools/shared/composerTrigger";
+import { clockOfLocale } from "@t3tools/shared/quickActions";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -1091,12 +1092,13 @@ export const Composer = memo(function Composer(props: {
     !clickingAction &&
     queuedEdit === null &&
     props.run?.requestOpen === false;
+  const clock = clockOfLocale();
   const clickQuickAction = async (offer: ThreadQuickActions, action: ComposerAction) => {
     if (actionClick.current) return;
     actionClick.current = true;
     setClickingAction(true);
     try {
-      await send(undefined, { offer, action, reading: quickActionReading() });
+      await send(undefined, { offer, action, clock, reading: quickActionReading() });
     } finally {
       actionClick.current = false;
       setClickingAction(false);
@@ -1803,6 +1805,7 @@ export const Composer = memo(function Composer(props: {
         <View layout={{ gap: 8, paddingBottom: 2 }}>
           <ComposerActionRow
             actions={quickActions.actions}
+            clock={clock}
             onAction={(action) => void clickQuickAction(quickActions, action)}
             disabled={!canSendQuickAction}
           />

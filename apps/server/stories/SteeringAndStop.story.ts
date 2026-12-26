@@ -1046,7 +1046,7 @@ describe("Spec: Load Pause Is Not Stop", () => {
       Story.when(Thread.loadPause(target)),
       Story.call(Provider.interruptTurn, { threadId: target }),
       Story.when(Thread.stop(target)),
-      Story.projection(target, (p) => assert.isNull(p.thread.loadPause ?? null)),
+      Story.projection(target, (p) => assert.isNull(p.thread.pause ?? null)),
       Story.succeed(Provider.interruptTurn),
       Story.emit(Provider.turnInterrupted(target)),
       // The Stop's own interrupt waits for the pause's to finish.
@@ -1083,7 +1083,7 @@ describe("Spec: Load Pause Is Not Stop", () => {
 
         Story.when(Thread.stop(target)),
         Story.projection(target, (p) => {
-          assert.isNull(p.thread.loadPause ?? null);
+          assert.isNull(p.thread.pause ?? null);
           const request = p.turnItems.find((item) => item.type === "run_interrupt_request");
           assert.equal(
             request?.type === "run_interrupt_request" ? request.message : undefined,

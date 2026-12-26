@@ -1,6 +1,7 @@
 import {
   effectiveThreadPriority,
   type EnvironmentId,
+  loadPauseCauseOf,
   type OrchestrationV2ThreadShell,
   type ThreadPriority,
 } from "@t3tools/contracts";
@@ -39,7 +40,7 @@ const sameThreads = (a: ReadonlyArray<RunningThread>, b: ReadonlyArray<RunningTh
 export const runningThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): ReadonlyArray<RunningThread> =>
     get(environmentThreadShells.environmentThreadsAtom(environmentId)).flatMap((thread) => {
-      const loadPaused = thread.loadPause != null;
+      const loadPaused = loadPauseCauseOf(thread) !== undefined;
       return RUNNING_STATUS_LABELS[thread.status] === undefined && !loadPaused
         ? []
         : [

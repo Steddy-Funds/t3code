@@ -33,6 +33,7 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ThreadId,
+  type ReaderClock,
   type ThreadQuickActions,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
@@ -102,7 +103,9 @@ const deliveredThreadStateAtom = Atom.family((key: string) => {
 export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId) =>
   deliveredThreadStateAtom(scopedThreadKey({ environmentId, threadId }));
 
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
+export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom, (ref) =>
+  environmentThreadShells.quietThreadShellAtom(ref),
+);
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -363,6 +366,7 @@ const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
 export interface OfferedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
+  readonly clock: ReaderClock;
   readonly reading: QuickActionReading;
 }
 
@@ -454,6 +458,7 @@ export function sendMessage(
                 ...input.quickAction.reading,
                 offer: input.quickAction.offer,
                 actionId: input.quickAction.action.id,
+                clock: input.quickAction.clock,
                 typed: input.text,
               },
             }
@@ -472,22 +477,6 @@ export function sendMessage(
     }
     return result;
   });
-}
-
-/** Marks the thread seen so its row stops showing an unseen completion. */
-export function visitThread(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
-  return runAtomCommand(
-    appAtomRegistry,
-    threadEnvironment.visit,
-    {
-      environmentId: input.environmentId,
-      input: { threadId: input.threadId, visitedAt: new Date().toISOString(), opened: true },
-    },
-    { reportFailure: false },
-  );
 }
 
 /**

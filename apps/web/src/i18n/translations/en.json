@@ -3665,6 +3665,71 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
+  "8cd4abe646d0d310": [["amount"], " over"],
+  "9d077fd976b240fa": [["amount"], " left"],
+  "330774e4bcfd5576": [["duration"], " left"],
+  "0e6f65452b924e78": [["duration"], " late"],
+  "503fa95dd2751f9f": "Past due",
+  "ed3604c14baa5c2c": "Out of budget",
+  "d9484c96fea5e647": "Over its budget",
+  "e953303d60bd8ffe": "Past its due date",
+  "1f952b11dc5bab25": "Stopped by its budget",
+  "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "48e23fa68262519e": "Stopped with the thread above.",
+  "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
+  "e885333e4a220d54": [
+    "Stopped with ",
+    ["used"],
+    " spent, ",
+    ["percent"],
+    "% over its ",
+    ["limit"],
+    " budget"
+  ],
+  "b020b904386e2db0": ["Due ", ["time"], ", and stops then."],
+  "3db58b59e46d5db8": ["Due ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Was due ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Was due ", ["time"], ". Goes on until ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " over its ", ["limit"], " budget."],
+  "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
+  "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "a38328ac389e5801": [["used"], " is spent, so this stops the thread."],
+  "cb85ab90322ce999": [["used"], " is spent. With this, the thread stops at ", ["stop"], "."],
+  "a5950b9316b9269b": "The thread above is due before that.",
+  "fde783b88a186a93": "The budget above has no room for that.",
+  "6d45bb0f3a3c1a51": "You can't change this budget.",
+  "ddd28774da5fe2bd": "Its machine needs a newer T3 Code for budgets.",
+  "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " has no price and is not counted."],
+        "other": [["models"], " have no price and are not counted."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stopped by a budget on another machine",
+  "d997fe276e7293c7": [["thread"], " is due ", ["time"], ". This can't be later."],
+  "e8295413471c68ed": ["Stopped by a budget on ", ["machine"]],
+  "559611604b2ed4d5": ["Stopped with ", ["thread"], ", which is past due"],
+  "5f4dc8c011839e40": ["Stopped with ", ["thread"], ", which is out of budget"],
+  "f7a09b6f55f03b01": ["Stopped by the budget of ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stopped past its due date, ",
+    ["time"],
+    ", with ",
+    ["used"],
+    " spent of its ",
+    ["limit"],
+    " budget"
+  ],
+  "3e1620a0ab2b35ba": ["Agent warned: ", ["timeLeft"], ", due ", ["time"]],
+  "99d1120c54a1331f": ["Agent warned: ", ["used"], " of ", ["limit"], " spent"],
+  "27371e681109dcba": ["Agent warned: ", ["used"], " of ", ["limit"], " spent, ", ["timeLeft"]],
   "0a85b907cb9dc873": "Done",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
@@ -8089,6 +8154,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Part of its cost is not counted.",
   "4f55be1fe16f685e": "On another machine, so this machine's agent can't read it. Remove it or switch back to send.",
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -10644,6 +10710,31 @@
   "bc4f9e0dbf9ed78b": ["Put ", ["item"], " back."],
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Not saved. Try again.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Change it."],
+  "b55953735750dab5": "Enter takes the budget off.",
+  "7e179aa0daebe56d": "Enter takes the due date off.",
+  "d375955c3cebae80": "Type a time, such as 8pm, tomorrow 9:00 or 3 hours.",
+  "612f170cd1d43716": "That time has passed.",
+  "d274ce8ac3d996e9": ["Due ", ["time"], ". Enter saves."],
+  "e0021368afe3af3a": "Due",
+  "bedc6cf70e85288b": "It is past due. Enter takes the amount off and stops the thread.",
+  "b2b01d5cbb80a81e": "Enter takes the amount off.",
+  "7acc5cde129bdb38": "Type an amount, such as 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter saves."],
+  "ca864f0bf9af0c32": [["warning"], " Enter saves."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Thread details",
   "43c5fbd02c6f330a": "Show less",
   "28d123ab4d64cf98": [
@@ -11484,6 +11575,7 @@
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "176a04cb74bd9045": "Do everything in its sandbox. It can’t reach a machine.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
+  "71d440181f7ff3a1": "Due date and budget",
   "d7cb45af5c78b157": "Local checkout or worktree",
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",
@@ -16236,6 +16328,16 @@
   "c3634a39f8c033a6": "Revoke",
   "09ba343962484e0f": "Endpoint the pairing QR code and URL use",
   "dd89d1ad1667ec1e": ["Connected for ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This link ran out but still stops ", ["count"], " thread."],
+        "other": ["This link ran out but still stops ", ["count"], " threads."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Last connected at ", ["time"]],
   "3590f38baae16865": "Not connected yet.",
   "6926af8ef81aa40a": "Desktop",
@@ -16872,7 +16974,41 @@
     ["environment"],
     " from this device?\nThis forgets its pairing, credentials, and cached threads here. Switch it off instead to keep it saved."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget there stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          ["count"],
+          " threads that a budget there stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Threads here that budgets on other machines stopped go on in 2 minutes.",
   "9601411b66e0e2a4": "Revoke all other clients?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget on another machine stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          "Up to ",
+          ["count"],
+          " threads that budgets on other machines stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Enable network access",
   "22bc67cd349cb76e": "Failed to update WSL backend.",
   "51ea846864fce77a": "Could not change WSL backend",
@@ -19519,6 +19655,7 @@
   "388f38e8ab00ab3f": "Keep threads with a PR",
   "b30df6c651944a20": "Auto-settle merged threads",
   "0b9bf3c26e587da8": "Resume after usage limits",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Snooze until limits reset",
   "d5110e041bd41b25": "Snooze options",
   "ce4c1599719b5fd0": "Word wrap",
@@ -21080,6 +21217,11 @@
   "ca8b75a7d7d7ce7e": "Duplicate theme",
   "f2043e87a10cb831": "Edit theme",
   "595bdeefcdc9bf31": "Export theme file",
+  "309874a62c9b1564": "Before that only its agent is told. Agents under a thread report to that thread.",
+  "8cd50474ddc577b4": "Of the time it was given.",
+  "3bd3da478ce50303": "Its agents stop with it. A due date with no amount stops it on time.",
+  "9dc76d2b73ee33f8": "From 90% of the budget on.",
+  "108269e690af714a": [["percent"], "% over"],
   "fa7d4ad3c25e571f": "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.",
   "924e03e2b25540c1": "Reset thread details to default",
   "6376ba05eace0f70": ["Thread details: ", ["enabled"], " of ", ["total"], " on"],
@@ -21607,6 +21749,14 @@
   "fab797610f6e1fe3": "Agents’ tasks in sandboxes",
   "cd19901ce59764de": "Minutes agents’ tasks wait for a usage limit",
   "c6228500ba1b2b95": "delegate subagent child thread usage limit budget wait hold start reset",
+  "20562fd54d0f30a1": "Tell me at",
+  "26c47561417b9d4d": "budget money cost over alert notify amount",
+  "f36733bd0166dfc1": "Tell me when late by",
+  "d5e7ebd97537b21d": "budget due date late alert notify time",
+  "a5ff62baaeb2c6e2": "Stop a thread at",
+  "2ebcf98274d4a8c1": "budget money cost over limit pause stop amount",
+  "5e2b7d8dcf10cdfe": "Warn the agent every",
+  "086eb917555713fa": "budget money cost due date warning agent",
   "07b88f0e514ec75b": "Color scheme",
   "814fc53dfb629524": "appearance light dark system mode",
   "8892e553d5365d77": "Themes",
@@ -23922,6 +24072,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "fa895ba7c209a3e5": [
     "Your session on ",
     {
@@ -24317,6 +24472,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the thread budget ", ["count"], " time"],
+        "other": ["Read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the thread budget ", ["count"], " time"],
+        "other": ["Tried to read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set the thread budget ", ["count"], " time"],
+        "other": ["Set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set the thread budget ", ["count"], " time"],
+        "other": ["Tried to set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -24687,6 +24882,40 @@
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
   "120eb06b162f0b8e": "This thread",
+  "e976825cbf7180e1": ["due ", ["time"]],
+  "23e92e3261917fe3": "App calls",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " spent"
+    ]
+  },
+  "f956e8f432d286ec": "By agent",
+  "f0ebd17721c50a75": [
+    "Due",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["This thread and all under it, ", ["threads"], " threads"],
   "c6dcb7df47b9a2df": "Cost",
@@ -27509,6 +27738,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Threads there that a budget here stopped go on in 2 minutes.",
   "39dbf39462276c85": "Confirm…",
   "bf0b3f29084653f0": "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
   "6adf51568f767e0a": [

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import { type AuthSessionId, EnvironmentId } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -18,6 +19,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as LinkStops from "./LinkStops.ts";
+import { setHoldsBudgetLines } from "./peerLinkSessions.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "./utils.ts";
@@ -471,6 +474,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         "WebSocketSessionRevokedError",
       );
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("keeps showing a link that ran out while its budgets stop threads here", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const stops = yield* LinkStops.LinkStops;
+      const { sessionId } = yield* sessions.issue({
+        method: "bearer-access-token",
+        subject: "mcp-client",
+        peerLink: true,
+        ttl: Duration.seconds(1),
+      });
+      yield* setHoldsBudgetLines(yield* SqlClient.SqlClient, sessionId, true);
+      yield* TestClock.adjust(Duration.seconds(2));
+
+      const shownAfter = Effect.fnUntraced(function* (counts: ReadonlyMap<AuthSessionId, number>) {
+        const next = yield* sessions.streamChanges.pipe(
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* stops.keep(counts);
+        const change = Option.getOrThrow(yield* Fiber.join(next));
+        return change.type === "clientUpserted" ? change.clientSession.stoppedThreads : null;
+      });
+      expect(yield* shownAfter(new Map([[sessionId, 2]]))).toBe(2);
+      expect((yield* sessions.listActive()).map((one) => one.stoppedThreads)).toEqual([2]);
+      expect(yield* shownAfter(new Map())).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerSessionStore(),
+          LinkStops.layer,
+          SqlitePersistence.layerMemory,
+          TestClock.layer(),
+        ),
+      ),
+    ),
   );
 
   it.effect("extends a session once per step and refuses one that has ended", () =>

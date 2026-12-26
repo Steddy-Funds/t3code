@@ -19,6 +19,7 @@ import {
 } from "~/speech/useTextFieldSpeech";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { markdownProseDirection } from "~/textDirection";
+import { readerClock } from "~/timestampFormat";
 
 import { ComposerActionRow } from "../chat/ComposerActionRow";
 import {
@@ -41,6 +42,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const pickerRef = useRef<HTMLInputElement>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
@@ -131,6 +133,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       ) : null}
       <ComposerActionRow
         actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
+        clock={readerClock(timestampFormat)}
         onAction={act}
         disabledReason={actionsDisabledReason}
       />

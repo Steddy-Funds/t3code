@@ -16,6 +16,7 @@ import {
   ProviderTurnId,
   RunId,
   ScheduledTaskId,
+  ThreadBudgetId,
   ThreadId,
   type OrchestrationV2DomainEvent,
   type ScheduledTask,
@@ -292,7 +293,7 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
-  it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
+  it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, side chats, and threads stopped by a budget", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
@@ -332,6 +333,18 @@ describe("idleCompactionWindow", () => {
     const archived = records(cache);
     archived.thread = { ...archived.thread, archivedAt: at() };
     expect(idleCompactionWindow(archived, NOW_MS)).toBeNull();
+    const stoppedByBudget = records(cache);
+    expect(idleCompactionWindow(stoppedByBudget, NOW_MS)).not.toBeNull();
+    stoppedByBudget.thread = {
+      ...stoppedByBudget.thread,
+      pause: {
+        cutRunId: null,
+        causes: [
+          { type: "budget", id: ThreadBudgetId.make("budget"), at: "2026-10-19T11:00:00.000Z" },
+        ],
+      },
+    };
+    expect(idleCompactionWindow(stoppedByBudget, NOW_MS)).toBeNull();
     const sideChat = records(cache);
     expect(idleCompactionWindow(sideChat, NOW_MS)).not.toBeNull();
     sideChat.thread = {

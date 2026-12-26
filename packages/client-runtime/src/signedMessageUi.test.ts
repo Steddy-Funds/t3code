@@ -460,7 +460,7 @@ describe("formatting and quoteCardStanding helpers", () => {
       laterFromSigner: { signed: 0, unsigned: 0 },
     };
 
-    const resolved = resolveQuoteProofDisplay(removedQuote, null);
+    const resolved = resolveQuoteProofDisplay(removedQuote, ROSTER);
     expect(resolved.display.effectiveStanding).toBe("bad_signature");
     expect(resolved.display.rosterKey).toBeNull();
     expect(resolved.removedKey).toEqual({

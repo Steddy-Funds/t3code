@@ -4,7 +4,7 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   isLinkedThreadWorking,
   linkedThreadFailure,
@@ -321,7 +321,10 @@ export function LinkedThreadView(props: {
   const [highlightedMessageId, setHighlightedMessageId] = useState<MessageId | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entryPositionsRef = useRef(new Map<string, number>());
-  const [entryLayoutVersion, setEntryLayoutVersion] = useState(0);
+  const [jumpTargetLayout, setJumpTargetLayout] = useState<{
+    readonly entryId: string;
+    readonly y: number;
+  } | null>(null);
   const jumpHistoryPagesRef = useRef<{ messageId: MessageId | null; pages: number }>({
     messageId: null,
     pages: 0,
@@ -463,14 +466,15 @@ export function LinkedThreadView(props: {
     projection,
     showHistoryError,
     view,
-    view?.history.loading,
-    view?.thread.historyCursor,
   ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the read-only linked thread to the jump target once its layout position is measured
   useEffect(() => {
     if (jumpMessageId === null || jumpTargetEntry === undefined) return;
-    const y = entryPositionsRef.current.get(jumpTargetEntry.id);
+    const y =
+      jumpTargetLayout?.entryId === jumpTargetEntry.id
+        ? jumpTargetLayout.y
+        : entryPositionsRef.current.get(jumpTargetEntry.id);
     if (y === undefined) return;
     atEnd.current = false;
     hasInitializedScrollRef.current = true;
@@ -482,7 +486,7 @@ export function LinkedThreadView(props: {
       setHighlightedMessageId((current) => (current === jumpMessageId ? null : current));
     }, LINKED_JUMP_HIGHLIGHT_MS);
     finishThreadMessageJump(jumpThreadKey);
-  }, [entryLayoutVersion, jumpMessageId, jumpTargetEntry, jumpThreadKey]);
+  }, [jumpMessageId, jumpTargetEntry, jumpTargetLayout, jumpThreadKey]);
 
   const working = projection !== null && isLinkedThreadWorking(projection);
   const connection = useConnectLinkedEnvironment(target);
@@ -679,7 +683,7 @@ export function LinkedThreadView(props: {
                       if (entryPositionsRef.current.get(entry.id) !== nextY) {
                         entryPositionsRef.current.set(entry.id, nextY);
                         if (jumpTargetEntry?.id === entry.id) {
-                          setEntryLayoutVersion((version) => version + 1);
+                          setJumpTargetLayout({ entryId: entry.id, y: nextY });
                         }
                       }
                     }}

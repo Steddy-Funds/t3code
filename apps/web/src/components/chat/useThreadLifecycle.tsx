@@ -557,7 +557,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   };
   const onOpenRelatedThreadStable = useStableCallback(onOpenRelatedThread);
   const onOpenMessageRef = (ref: MessageRef) => {
-    requestThreadMessageJump(scopedThreadKey(ref.environmentId, ref.threadId), ref.messageId);
+    requestThreadMessageJump(
+      scopedThreadKey({ environmentId: ref.environmentId, threadId: ref.threadId }),
+      ref.messageId,
+    );
     if (ref.environmentId !== environmentId && activeThreadRef) {
       const own = appAtomRegistry.get(environmentPresentations.presentationAtom(ref.environmentId));
       const ownConnected = own?.connection.phase === "connected";

@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 import type { EnvironmentId, MessageId, ScopedThreadRef } from "@t3tools/contracts";
 import { useContext } from "react";

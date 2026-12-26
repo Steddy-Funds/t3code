@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,

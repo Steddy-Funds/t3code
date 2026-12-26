@@ -230,7 +230,10 @@ export function LinkedThread(props: {
         <ReadOnlyThreadTimeline
           // No ":" so the timeline finds no environment thread behind the key.
           threadKey={`linked-${encodeURIComponent(surface.id)}`}
-          messageJumpThreadKey={scopedThreadKey(surface.environmentId, surface.threadId)}
+          messageJumpThreadKey={scopedThreadKey({
+            environmentId: surface.environmentId,
+            threadId: surface.threadId,
+          })}
           projection={projection}
           historyControls={historyControls}
           turnItemSource={turnItemSource}

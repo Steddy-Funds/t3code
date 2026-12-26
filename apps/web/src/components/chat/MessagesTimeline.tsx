@@ -1616,7 +1616,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onOpenMessageRef(ref);
       return;
     }
-    requestThreadMessageJump(scopedThreadKey(ref.environmentId, ref.threadId), ref.messageId);
+    requestThreadMessageJump(
+      scopedThreadKey({ environmentId: ref.environmentId, threadId: ref.threadId }),
+      ref.messageId,
+    );
     onOpenThread(ref.threadId, ref.environmentId);
   });
   const sharedState: TimelineRowSharedState = {

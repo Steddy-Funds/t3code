@@ -28407,5 +28407,9 @@
   "13b82c9c44fd37c4": "Ver mensaje resumido",
   "c5cef962664c63f1": "Mensaje original",
   "31e588b657f61760": "Mostrando el mensaje original",
-  "9f8c8420d7fd325b": "Ver mensaje resumido"
+  "9f8c8420d7fd325b": "Ver mensaje resumido",
+  "dd02fa6f15d1ff8c": "Filtrado por",
+  "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
+  "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",
+  "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas"
 }

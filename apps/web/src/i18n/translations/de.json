@@ -28504,5 +28504,9 @@
   "13b82c9c44fd37c4": "Zusammengefasste Nachricht anzeigen",
   "c5cef962664c63f1": "Originalnachricht",
   "31e588b657f61760": "Originalnachricht wird angezeigt",
-  "9f8c8420d7fd325b": "Zusammengefasste Nachricht anzeigen"
+  "9f8c8420d7fd325b": "Zusammengefasste Nachricht anzeigen",
+  "dd02fa6f15d1ff8c": "Geprüft von",
+  "c7ef6e2f465cc849": "Prüft neue Mails anhand deiner Regeln, bevor sie dich erreichen.",
+  "5aab6ca9e6fb8c2e": "Prüfung für neue Mails konnte nicht geändert werden",
+  "fac64c9c5fd171df": "mail postfach richtlinien agent prüfer thread regeln"
 }

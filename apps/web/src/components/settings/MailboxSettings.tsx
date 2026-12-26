@@ -1,18 +1,30 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   machinesToTell,
   machinesWithAnotherMailbox,
   type StuckMail,
 } from "@t3tools/client-runtime/state/mailbox";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { threadTitleMatchesQuery } from "@t3tools/client-runtime/state/thread-search";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  isManagedSettingPath,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
+import {
+  useDelegatedUnderParent,
+  useDestinationThreadShells,
+  useQuietThreadShellSelector,
+} from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
 import {
   useCanChooseMailbox,
   useMailboxEnvironmentId,
@@ -20,33 +32,56 @@ import {
   useMailboxState,
   useStuckMail,
 } from "~/state/mailbox";
+import { useThreadSearch } from "~/state/queries";
+import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
+import { threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
 
 import { useStuckMailWords } from "../mailbox/StuckMailNotice";
 import { Button } from "../ui/button";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSearchInput,
+  ComboboxTrigger,
+} from "../ui/combobox";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+const LISTED_THREADS = 50;
+const NONE_VALUE = "__none__";
+type ScreenerChoice = ThreadId | typeof NONE_VALUE;
+
+const shellTitle = (shell: EnvironmentThreadShell | null) => shell?.title.trim() || null;
+
 export function MailboxSettings() {
   const gt = useGT();
-  const { id, title } = useSearchableSetting()("mailbox");
+  const searchableSetting = useSearchableSetting();
+  const { id, title } = searchableSetting("mailbox");
+  const screenerSetting = searchableSetting("mailbox-screener");
   const machines = useMailboxMachines();
   const chosen = useMailboxEnvironmentId();
   const canChoose = useCanChooseMailbox();
   const mailbox = useMailboxState();
   const stuck = useStuckMail();
+  const chosenEnvironment = useEnvironment(chosen);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const connected = machines.filter((machine) => machine.connected);
   const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
   const operable = useEnvironmentsWithScope(connected, AuthOrchestrationOperateScope);
-  const [saving, setSaving] = useState(false);
-  if (chosen === null || !canChoose) return null;
+  const [savingMailbox, setSavingMailbox] = useState(false);
+  const [savingScreener, setSavingScreener] = useState(false);
+  if (chosen === null) return null;
 
   const canChange = connected.some(
     ({ environmentId }) => writable.has(environmentId) && operable.has(environmentId),
@@ -63,9 +98,27 @@ export function MailboxSettings() {
     items.unshift({ value: chosen, label: known ?? gt`A machine this app isn't connected to` });
   }
   const chosenLabel = items.find(({ value }) => value === chosen)?.label;
+  const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
+  const screenerThreadId = mailboxMachine?.settings.screenerThreadId ?? null;
+  const managedPolicy = chosenEnvironment?.serverConfig?.managedPolicy;
+  const screenerManaged =
+    managedPolicy !== undefined &&
+    (isManagedSettingPath(managedPolicy, "mailbox") ||
+      isManagedSettingPath(managedPolicy, "mailbox.screenerThreadId"))
+      ? gt`Managed by ${{ organization: managedPolicy.organization }}.`
+      : undefined;
+  const screenerLocked =
+    screenerManaged ??
+    (!mailboxMachine?.connected
+      ? gt`The mailbox machine can't be reached.`
+      : !writable.has(chosen) || !operable.has(chosen)
+        ? gt`This connection lacks permission to change settings on ${{
+            environments: mailboxMachine.label,
+          }}.`
+        : undefined);
 
   const pickOnEveryMachine = async (environmentId: EnvironmentId) => {
-    setSaving(true);
+    setSavingMailbox(true);
     const results = await Promise.all(
       machinesToTell(connected, environmentId).map(async (machine) => ({
         machine,
@@ -75,7 +128,7 @@ export function MailboxSettings() {
         }),
       })),
     );
-    setSaving(false);
+    setSavingMailbox(false);
     const failed = results.filter(
       ({ result }) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
     );
@@ -88,33 +141,50 @@ export function MailboxSettings() {
     });
   };
 
+  const pickScreener = async (next: ThreadId | null) => {
+    setSavingScreener(true);
+    const result = await updateSettings({
+      environmentId: chosen,
+      input: { patch: { mailbox: { screenerThreadId: next } } },
+    });
+    setSavingScreener(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not change who screens mail`,
+      });
+    }
+  };
+
   return (
     <SettingsSection id={id} title={title}>
-      <SettingsRow
-        title={<T>Mailbox machine</T>}
-        managed={locked}
-        control={
-          <Select
-            items={items}
-            value={chosen}
-            disabled={saving}
-            onValueChange={(next) => {
-              if (next !== null) void pickOnEveryMachine(next);
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full sm:w-48" aria-label={gt`Mailbox machine`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {items.map(({ value, label }) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
+      {canChoose ? (
+        <SettingsRow
+          title={<T>Mailbox machine</T>}
+          managed={locked}
+          control={
+            <Select
+              items={items}
+              value={chosen}
+              disabled={savingMailbox}
+              onValueChange={(next) => {
+                if (next !== null) void pickOnEveryMachine(next);
+              }}
+            >
+              <SelectTrigger size="sm" className="w-full sm:w-48" aria-label={gt`Mailbox machine`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {items.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      ) : null}
       {differing.length > 0 ? (
         <SettingsRow
           title={gt`Mail from ${{
@@ -125,7 +195,7 @@ export function MailboxSettings() {
             <Button
               size="sm"
               variant="outline"
-              disabled={saving}
+              disabled={savingMailbox}
               onClick={() => void pickOnEveryMachine(chosen)}
             >
               {gt`Send it to ${{ machine: chosenLabel ?? "" }}`}
@@ -133,6 +203,23 @@ export function MailboxSettings() {
           }
         />
       ) : null}
+      <SettingsRow
+        {...screenerSetting}
+        description={<T>Checks new mail against your rules before it reaches you.</T>}
+        managed={screenerLocked}
+        control={
+          <ScreenerThreadPicker
+            key={chosen}
+            environmentId={chosen}
+            connected={mailboxMachine?.connected === true}
+            threadId={screenerThreadId}
+            disabled={savingMailbox || savingScreener || screenerLocked !== undefined}
+            onSelect={(next) => {
+              void pickScreener(next);
+            }}
+          />
+        }
+      />
       {stuck.map((entry) => (
         <StuckMailRow
           key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}
@@ -140,6 +227,126 @@ export function MailboxSettings() {
         />
       ))}
     </SettingsSection>
+  );
+}
+
+function useSavedThreadTitle(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  connected: boolean,
+) {
+  const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
+  const listed = useQuietThreadShellSelector(ref, shellTitle);
+  const family = useEnvironmentQuery(
+    connected && ref !== null && listed === null
+      ? threadFamilies.familyAtom(environmentId, ref.threadId)
+      : null,
+  );
+  return listed ?? family.data?.threads.find((row) => row.id === threadId)?.title.trim() ?? null;
+}
+
+function ScreenerThreadPicker({
+  environmentId,
+  connected,
+  threadId,
+  disabled,
+  onSelect,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly connected: boolean;
+  readonly threadId: ThreadId | null;
+  readonly disabled: boolean;
+  readonly onSelect: (threadId: ThreadId | null) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const noneLabel = gt`None`;
+  const untitled = gt`Untitled thread`;
+  const savedTitle = useSavedThreadTitle(environmentId, threadId, connected);
+  const currentTitle = threadId === null ? noneLabel : savedTitle || gt`Thread ${{ id: threadId }}`;
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const shells = useDestinationThreadShells(open && !disabled);
+  useThreadSearch(open && !disabled ? [environmentId] : [], query, { titlesOnly: true });
+  const visibleThreads = filterVisibleThreadListThreads(shells, {
+    delegatedUnderParent,
+    environmentId,
+  })
+    .filter((thread) => thread.id !== threadId && threadTitleMatchesQuery(thread.title, query))
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+    .slice(0, LISTED_THREADS);
+  const noneOption: { readonly value: ScreenerChoice; readonly label: string } = {
+    value: NONE_VALUE,
+    label: noneLabel,
+  };
+  const options: ReadonlyArray<{ readonly value: ScreenerChoice; readonly label: string }> = [
+    ...(query.trim() === "" || threadTitleMatchesQuery(noneLabel, query) ? [noneOption] : []),
+    ...(threadId !== null && threadTitleMatchesQuery(currentTitle, query)
+      ? [{ value: threadId, label: currentTitle }]
+      : []),
+    ...visibleThreads.map((thread) => ({
+      value: thread.id,
+      label: thread.title.trim() || untitled,
+    })),
+  ];
+  const values = options.map((option) => option.value);
+  const selectedValue: ScreenerChoice = threadId ?? NONE_VALUE;
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+
+  return (
+    <Combobox
+      items={values}
+      filteredItems={values}
+      filter={null}
+      autoHighlight
+      open={open && !disabled}
+      onOpenChange={changeOpen}
+      value={selectedValue}
+      onValueChange={(next) => {
+        if (next !== null && next !== selectedValue) {
+          onSelect(next === NONE_VALUE ? null : next);
+        }
+        changeOpen(false);
+      }}
+    >
+      <ComboboxTrigger
+        aria-label={gt`Screened by`}
+        disabled={disabled}
+        render={<Button variant="outline" size="sm" />}
+        className="w-full justify-between sm:w-48"
+      >
+        {threadId !== null ? (
+          <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : null}
+        <span className="min-w-0 flex-1 truncate text-left" dir={textDirection(currentTitle)}>
+          {currentTitle}
+        </span>
+        <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      </ComboboxTrigger>
+      <ComboboxPopup align="end" side="bottom" className="w-80">
+        <ComboboxSearchInput
+          aria-label={gt`Search threads`}
+          placeholder={gt`Search all threads...`}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <ComboboxEmpty>
+          <T>No threads found.</T>
+        </ComboboxEmpty>
+        <ComboboxList scrollAreaClassName="max-h-72">
+          {options.map((option, index) => (
+            <ComboboxItem key={option.value} index={index} value={option.value}>
+              <span className="block truncate" dir={textDirection(option.label)}>
+                {option.label}
+              </span>
+            </ComboboxItem>
+          ))}
+        </ComboboxList>
+      </ComboboxPopup>
+    </Combobox>
   );
 }
 

@@ -100,7 +100,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
-  readonly canChooseMailbox?: boolean;
+  readonly hasMailbox?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -1954,6 +1954,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mailbox mail inbox agents ask questions answer machine that holds mail")],
   },
   {
+    id: "mailbox-screener",
+    mailboxOnly: true,
+    title: msg("Screened by"),
+    to: "/settings/connections",
+    searchTerms: [msg("mail mailbox policy agent screener thread rules")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -2226,7 +2233,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
-      (!item.mailboxOnly || availability.canChooseMailbox === true) &&
+      (!item.mailboxOnly || availability.hasMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&

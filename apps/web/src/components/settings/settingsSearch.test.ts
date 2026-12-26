@@ -158,6 +158,8 @@ describe("searchSettings", () => {
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
+      "mailbox",
+      "mailbox-screener",
       "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
@@ -275,7 +277,7 @@ describe("auto-settlement search availability", () => {
       hasPrimaryEnvironment: true,
       managedTunnelActive: true,
       hasPeerLinkHost: true,
-      canChooseMailbox: true,
+      hasMailbox: true,
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,

@@ -28139,5 +28139,9 @@
   "13b82c9c44fd37c4": "Visa sammanfattat meddelande",
   "c5cef962664c63f1": "Ursprungligt meddelande",
   "31e588b657f61760": "Visar ursprungligt meddelande",
-  "9f8c8420d7fd325b": "Visa sammanfattat meddelande"
+  "9f8c8420d7fd325b": "Visa sammanfattat meddelande",
+  "dd02fa6f15d1ff8c": "Granskas av",
+  "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
+  "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
+  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler"
 }

@@ -148,9 +148,9 @@ const make = Effect.gen(function* () {
       ...(mailbox.screenerThreadId === null ? [] : [mailbox.screenerThreadId]),
     ]);
     const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
-    const noteWait = Effect.fn("MailToPolicyAgent.noteWait")(function* (wait: MailWait) {
-      const { policyAnswer } = said;
-      const noted = policyAnswer?.reached === "not_yet" ? policyAnswer.waits : undefined;
+    const { policyAnswer } = said;
+    const noted = policyAnswer?.reached === "not_yet" ? policyAnswer.waits : undefined;
+    const noteWait = Effect.fn("MailToPolicyAgent.noteWait")(function* (wait: MailWait | null) {
       if (Equal.equals(wait, noted)) return;
       const now = yield* nowIso;
       yield* Effect.gen(function* () {
@@ -162,6 +162,10 @@ const make = Effect.gen(function* () {
         store.change("toPolicyAgent.recordWait"),
       );
     });
+    if (noted !== undefined && (yield* reception.isOver(noted))) {
+      yield* noteWait(null);
+      return "again" as const;
+    }
     const arrival = yield* intoOneOf(threadIds, message, said.message, refusals, noteWait);
     if (arrival === null) return "held" as const;
     if (arrival.reached === "nobody") {

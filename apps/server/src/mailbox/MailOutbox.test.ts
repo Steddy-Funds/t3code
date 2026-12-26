@@ -420,7 +420,7 @@ describe("why the user's answer waits", () => {
           },
         } as const;
         desk.older.knowsNoWaits = true;
-        yield* store.recordWait(messageIdOf("answer"), waits).pipe(store.change("test.recordWait"));
+        yield* store.recordWait(id, waits).pipe(store.change("test.recordWait"));
         yield* Queue.take(desk.older.asked);
         desk.older.knowsNoWaits = false;
         yield* store.mail(id).pipe(store.change("test.somethingElse"));
@@ -515,6 +515,54 @@ describe("an answer that waits on another machine for a signature", () => {
             SELECT message_id FROM mailbox_message_wait
           `,
           [],
+        );
+      }),
+    ),
+  );
+});
+
+describe("two answers in one mail that wait for a signature", () => {
+  it.effect("both say so, until a question of the thread is what they wait for", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const deliveries = (are: (delivery: MailDelivery) => boolean, count: number) =>
+          desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+            Stream.map(({ messages }) =>
+              messages.flatMap((said) => (said.by === "user" ? [said.delivery] : [])),
+            ),
+            Stream.filter((all) => all.length === count && all.every(are)),
+            Stream.runHead,
+          );
+        const saysSo = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits?.reason === "signed_only";
+        const waitsPlainly = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits === undefined;
+
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        yield* desk.mailbox.reply(says("first", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* deliveries(saysSo, 1);
+        yield* desk.mailbox.reply(says("second", words("And the frame."), 2, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* deliveries(saysSo, 2);
+
+        laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* TestClock.adjust("5 minutes");
+        yield* deliveries(waitsPlainly, 2);
+        assert.deepStrictEqual(laptop.received, []);
+
+        laptop.thread.hasQuestion = false;
+        yield* TestClock.adjust("5 seconds");
+        yield* deliveries(({ reached }) => reached === "thread", 2);
+        assert.strictEqual(
+          laptop.received.filter(({ type }) => type === "message.dispatch").length,
+          2,
         );
       }),
     ),

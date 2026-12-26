@@ -62,7 +62,7 @@ const typedOut = (message: OrchestrationV2ConversationMessage) => {
   const { text, context } = message;
   return writtenOut({
     ...message,
-    text: text.slice(text.length - (context?.typedLength ?? text.length)),
+    text: text.slice(Math.max(0, text.length - (context?.typedLength ?? text.length))),
   });
 };
 
@@ -74,7 +74,9 @@ const saidIn = (message: OrchestrationV2ConversationMessage): ReadonlyArray<stri
     message.context?.typedLength ?? 0,
   );
   return [
-    ...answers.map(({ answer }) => fit(answer, ANSWER_CHARS)),
+    ...answers.flatMap(({ answer, isNoneOfThese }) =>
+      isNoneOfThese ? [] : [fit(answer, ANSWER_CHARS)],
+    ),
     ...strayComments.map(({ text }) => fit(text, ANSWER_CHARS)),
     ...ownPieces(writtenOut({ ...message, text: typed })),
   ];

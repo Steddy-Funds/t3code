@@ -352,6 +352,7 @@ describe("the message a thread gets for a reply", () => {
       "none of these",
       String.raw`"It says \"go\": \"all of it\", \"today\" \\", "No"`,
     ]);
+    expect(answers.map(({ isNoneOfThese }) => isNoneOfThese)).toEqual([false, false, true, false]);
     expect(answers[3]?.question).toBe('Say "yes": "now"?');
     expect(answers[0]?.question).toContain("Their words:");
     expect(strayComments).toEqual([{ about: "message 1", text: "Too small\n\nand grey" }]);

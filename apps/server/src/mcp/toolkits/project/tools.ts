@@ -23,6 +23,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpPlace,
+  OrchestratorMcpQuotesInput,
   OrchestratorMcpStartedPlace,
   OrchestratorMcpUsageLeft,
   OrchestratorMcpFailure,
@@ -38,7 +39,6 @@ import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as IdentityRoster from "../../../identity/IdentityRoster.ts";
 import * as Overrides from "../../../identity/Overrides.ts";
-import * as QuoteResolver from "../../../identity/QuoteResolver.ts";
 import * as SignatureCheck from "../../../identity/SignatureCheck.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -46,6 +46,7 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
+import { QuoteResolver } from "../../../identity/QuoteResolver.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -243,6 +244,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         description: "First prompt. Omit it and `attachments` for idle.",
       }),
     ),
+    quotes: OrchestratorMcpQuotesInput,
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({
@@ -288,6 +290,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ...shared.dependencies,
     ComputeService,
     ThreadLaunchService.ThreadLaunchService,
+    QuoteResolver,
     DelegateLaunches.DelegateLaunches,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
@@ -300,7 +303,6 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     EventSink.EventSinkV2,
     IdentityRoster.IdentityRoster,
     Overrides.Overrides,
-    QuoteResolver.QuoteResolver,
     ServerEnvironment.ServerEnvironmentIdentity,
     SignatureCheck.SignatureCheck,
   ],

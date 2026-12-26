@@ -1,3 +1,6 @@
+import { IdentityRoster } from "../identity/IdentityRoster.ts";
+import { at, clock, key, signed, text as signedText } from "../identity/signing.testkit.ts";
+import { canonicalAnswerSha256 } from "@t3tools/shared/signedText";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -5,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type AuthMcpClientAccess,
   CommandId,
+  ComposerContextId,
   EventId,
   MessageId,
   type ModelSelection,
@@ -108,7 +112,9 @@ interface TimelineEntry {
   readonly type: "assistant_message" | "error";
 }
 
+type LaunchContext = NonNullable<ThreadLaunch.ThreadLaunchInput["initialMessage"]>["context"];
 interface BoxThread {
+  readonly context: Ref.Ref<LaunchContext>;
   readonly timeline: Ref.Ref<ReadonlyArray<TimelineEntry> | null>;
   readonly pageSize: Ref.Ref<number>;
   readonly holdRefill: Ref.Ref<boolean>;
@@ -169,6 +175,7 @@ interface BoxThread {
 
 const makeBoxThread = Effect.gen(function* () {
   return {
+    context: yield* Ref.make<LaunchContext>(undefined),
     timeline: yield* Ref.make<ReadonlyArray<TimelineEntry> | null>(null),
     pageSize: yield* Ref.make(1),
     holdRefill: yield* Ref.make(false),
@@ -242,8 +249,14 @@ const boxProjects: ReadonlyArray<Project> = [
   },
 ];
 
-const serveBox = (thread: BoxThread) => {
-  return servePeer(box, boxToolkitLayer(thread));
+type Pin = Pick<Effect.Success<ReturnType<typeof key>>, "person" | "publicKey" | "github">;
+const serveBox = (thread: BoxThread, pin?: Pin) => {
+  return servePeer(
+    pin
+      ? descriptorOf(box.environmentId, box.label, { ...box.capabilities, signedMessages: true })
+      : box,
+    boxToolkitLayer(thread, pin),
+  );
 };
 
 const boxRunId = RunId.make("run:box");
@@ -252,7 +265,7 @@ const boxQueuedRunId = RunId.make("run:box-queued");
 const boxWakeRunId = RunId.make("run:box-wake");
 const continuationOf = (runId: RunId) => RunId.make(`${runId}:restarted`);
 
-const boxToolkitLayer = (thread: BoxThread) => {
+const boxToolkitLayer = (thread: BoxThread, pin?: Pin) => {
   const runId = boxRunId;
   const interrupts = new Set<string>();
   const shellOf = (threadId: ThreadId) =>
@@ -715,6 +728,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
                 Effect.andThen(Ref.set(thread.linkOrigin, input.linkOrigin ?? null)),
                 Effect.andThen(Ref.set(thread.delegatedFrom, input.delegatedFrom ?? null)),
                 Effect.andThen(Ref.set(thread.message, input.initialMessage?.text ?? null)),
+                Effect.andThen(Ref.set(thread.context, input.initialMessage?.context)),
                 Effect.andThen(
                   Ref.set(thread.launchedWith, {
                     modelSelection: input.modelSelection,
@@ -767,6 +781,9 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Layer.provide(FetchHttpClient.layer),
   );
   const layerBoxSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
+    Layer.tap((services) =>
+      pin ? Context.get(services, IdentityRoster).pinFirst(pin) : Effect.void,
+    ),
     Layer.provide(layerBoxPeerLinks),
     Layer.provide(layerBoxEnv),
     Layer.provide(FetchHttpClient.layer),
@@ -998,7 +1015,7 @@ const makeLaptop = (
           ),
         ),
       ),
-      Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
+      Layer.provideMerge(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeedContext(linking)),
       Layer.provide(NodeCrypto.layer),
@@ -1015,6 +1032,7 @@ const makeLaptop = (
     const server = Context.get(here, McpServer.McpServer);
     return {
       links: Context.get(linking, PeerLinks.PeerLinks),
+      roster: Context.get(here, IdentityRoster),
       orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
       remote: Context.get(here, RemoteDelegation.RemoteDelegation),
       threads: Context.get(here, ThreadManagement.ThreadManagementService),
@@ -1230,13 +1248,14 @@ const captureThreadReads = (
 };
 
 const setupDelegation = (options?: {
+  readonly pin?: Pin;
   readonly access?: AuthMcpClientAccess;
   readonly parentModelSelection?: ModelSelection;
   readonly startRemote?: boolean;
 }) =>
   Effect.gen(function* () {
     const thread = yield* makeBoxThread;
-    const b = yield* serveBox(thread);
+    const b = yield* serveBox(thread, options?.pin);
     const offers = yield* SubscriptionRef.make<
       ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
     >([]);
@@ -1247,6 +1266,249 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect(
+  "a linked child receives the whole original, checked by the box, and the paired name for unsigned words",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const signer = yield* key("ash");
+        yield* clock(13);
+        const { thread, a } = yield* setupDelegation({ pin: signer });
+        yield* a.roster.pinFirst(signer);
+        const id = MessageId.make("message:approval");
+        const unsigned = MessageId.make("message:scope");
+        const proof = yield* signed(signer, {
+          id,
+          to: { threadId: parentThreadId, environmentId: laptop.environmentId },
+        });
+        const now = yield* DateTime.now;
+        for (const messageId of [id, unsigned]) {
+          yield* a.sink.write({
+            commandId: CommandId.make(`command:${messageId}`),
+            events: [
+              {
+                id: EventId.make(`event:${messageId}`),
+                type: "message.updated",
+                threadId: parentThreadId,
+                occurredAt: now,
+                payload: {
+                  id: messageId,
+                  threadId: parentThreadId,
+                  createdBy: "user",
+                  creationSource: "web",
+                  runId: null,
+                  nodeId: null,
+                  role: "user",
+                  attachments: [],
+                  streaming: false,
+                  createdAt: now,
+                  updatedAt: now,
+                  text: messageId === id ? signedText : "Only staging.",
+                  ...(messageId === id
+                    ? {
+                        signature: {
+                          ...proof,
+                          checkedAt: at(13),
+                          fingerprint: signer.fingerprint,
+                          verdict: { is: "unknown_key" as const },
+                        },
+                      }
+                    : {}),
+                },
+              },
+            ],
+          });
+        }
+        const result = yield* a.call("delegate_task", {
+          task: "Check staging.",
+          target: {
+            environmentId: box.environmentId,
+            providerInstanceId: instanceId,
+            model: "gpt-5.4",
+          },
+          quotes: [{ messageId: id, focus: "check" }, { messageId: unsigned }],
+        });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect((yield* Ref.get(thread.context))?.records).toMatchObject([
+          {
+            quote: {
+              source: {
+                environmentId: laptop.environmentId,
+                threadId: parentThreadId,
+                messageId: id,
+              },
+              text: signedText,
+              focus: "check",
+              signature: {
+                statement: proof.statement,
+                fingerprint: signer.fingerprint,
+                verdict: { is: "valid" },
+              },
+              signer: { person: signer.person },
+            },
+          },
+          { quote: { text: "Only staging.", attestedBy: "Laptop" } },
+        ]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "a linked child receives laterFromSigner, non-file chips, and verified user_input_request answers",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const signer = yield* key("ash");
+        yield* clock(13);
+        const { thread, a } = yield* setupDelegation({ pin: signer });
+        yield* a.roster.pinFirst(signer);
+        const questions = [
+          {
+            id: "q-env",
+            header: "Environment",
+            question: "Which environment should we deploy?",
+            options: [{ label: "Staging", description: "Deploy to staging first" }],
+          },
+        ];
+        const reqId = RuntimeRequestId.make("req:deploy-env");
+        const id = MessageId.make("message:signed-with-meta");
+        const laterId = MessageId.make("message:signed-later");
+        const proof = yield* signed(signer, {
+          id,
+          to: { threadId: parentThreadId, environmentId: laptop.environmentId },
+          answers: [{ id: reqId, sha256: canonicalAnswerSha256(questions) }],
+        });
+        const laterProof = yield* signed(signer, {
+          id: laterId,
+          to: { threadId: parentThreadId, environmentId: laptop.environmentId },
+          date: at(14),
+        });
+        const now = yield* DateTime.now;
+        const laterAt = DateTime.add(now, { minutes: 5 });
+        yield* a.sink.write({
+          commandId: CommandId.make("command:seed-meta-quote"),
+          events: [
+            {
+              id: EventId.make("event:uiq-item"),
+              type: "turn-item.updated",
+              threadId: parentThreadId,
+              runId: parentRunId,
+              occurredAt: DateTime.subtract(now, { minutes: 1 }),
+              payload: {
+                id: TurnItemId.make("item:uiq"),
+                threadId: parentThreadId,
+                runId: parentRunId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                type: "user_input_request",
+                requestId: reqId,
+                questions,
+                status: "completed",
+                title: null,
+                startedAt: DateTime.subtract(now, { minutes: 1 }),
+                completedAt: DateTime.subtract(now, { minutes: 1 }),
+                updatedAt: DateTime.subtract(now, { minutes: 1 }),
+              },
+            },
+            {
+              id: EventId.make("event:signed-with-meta"),
+              type: "message.updated",
+              threadId: parentThreadId,
+              occurredAt: now,
+              payload: {
+                id,
+                threadId: parentThreadId,
+                createdBy: "user",
+                creationSource: "web",
+                runId: null,
+                nodeId: null,
+                role: "user",
+                attachments: [],
+                streaming: false,
+                createdAt: now,
+                updatedAt: now,
+                text: signedText,
+                context: {
+                  version: 1,
+                  records: [
+                    {
+                      version: 1,
+                      kind: "terminal",
+                      contextId: ComposerContextId.make("term_1"),
+                      label: "Terminal 1:1-4",
+                      terminalId: "term-1",
+                      terminalLabel: "Terminal 1",
+                      lineStart: 1,
+                      lineEnd: 4,
+                      text: "deploy ok",
+                    },
+                  ],
+                },
+                signature: {
+                  ...proof,
+                  checkedAt: at(13),
+                  fingerprint: signer.fingerprint,
+                  verdict: { is: "valid" },
+                },
+              },
+            },
+            {
+              id: EventId.make("event:signed-later"),
+              type: "message.updated",
+              threadId: parentThreadId,
+              occurredAt: laterAt,
+              payload: {
+                id: laterId,
+                threadId: parentThreadId,
+                createdBy: "user",
+                creationSource: "web",
+                runId: null,
+                nodeId: null,
+                role: "user",
+                attachments: [],
+                streaming: false,
+                createdAt: laterAt,
+                updatedAt: laterAt,
+                text: signedText,
+                signature: {
+                  ...laterProof,
+                  checkedAt: at(14),
+                  fingerprint: signer.fingerprint,
+                  verdict: { is: "valid" },
+                },
+              },
+            },
+          ],
+        });
+        const result = yield* a.call("delegate_task", {
+          task: "Check staging.",
+          target: {
+            environmentId: box.environmentId,
+            providerInstanceId: instanceId,
+            model: "gpt-5.4",
+          },
+          quotes: [{ messageId: id }],
+        });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect((yield* Ref.get(thread.context))?.records).toMatchObject([
+          {
+            quote: {
+              found: "original",
+              signer: { person: signer.person },
+              laterFromSigner: { signed: 1, unsigned: 0 },
+              chips: [{ kind: "terminal", label: "Terminal 1:1-4" }],
+              answers: [{ messageId: reqId, covered: true, hashMatches: true }],
+            },
+          },
+        ]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

@@ -41,10 +41,12 @@ const handlers = {
   ),
   t3_talkto_send: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
       const { threadId } = yield* caller;
       const talkto = yield* TalkTo.TalkTo;
       const { sent, confirmed } = yield* talkto.send(threadId, {
         ...input,
+        scope,
         urgent: input.urgent === true,
         newChannel: input.newChannel === true,
       });

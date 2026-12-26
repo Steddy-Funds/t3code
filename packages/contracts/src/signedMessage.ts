@@ -181,11 +181,35 @@ export const QuotedSigner = Schema.Struct({
 });
 export type QuotedSigner = typeof QuotedSigner.Type;
 
+export const QuotedRemovedKey = Schema.Struct({
+  person: TrimmedNonEmptyString,
+  removedAt: IsoDateTime,
+});
+export type QuotedRemovedKey = typeof QuotedRemovedKey.Type;
+
 export const PeerAttestedQuoteAnswer = Schema.Struct({
   messageId: MessageId,
   text: Schema.String,
+  hashValue: Schema.optional(Schema.Unknown),
 });
 export type PeerAttestedQuoteAnswer = typeof PeerAttestedQuoteAnswer.Type;
+
+export const PeerSignedQuoteMeta = Schema.Struct({
+  messageId: MessageId,
+  isOriginal: Schema.Boolean,
+  author: Schema.Struct({
+    createdBy: MessageAuthorActor,
+    senderThreadId: Schema.optional(ThreadId),
+  }),
+  laterFromSigner: Schema.optional(
+    Schema.Struct({
+      signed: NonNegativeInt,
+      unsigned: NonNegativeInt,
+    }),
+  ),
+  chips: Schema.optional(Schema.Array(QuotedChipSummary)),
+});
+export type PeerSignedQuoteMeta = typeof PeerSignedQuoteMeta.Type;
 
 /**
  * Server-to-server envelope for an unsigned original quoted across a peer link.
@@ -201,6 +225,12 @@ export const PeerAttestedQuote = Schema.Struct({
   sentAt: IsoDateTime,
   answers: Schema.optional(Schema.Array(PeerAttestedQuoteAnswer)),
   focus: Schema.optional(Schema.String),
+  laterFromSigner: Schema.optional(
+    Schema.Struct({
+      signed: NonNegativeInt,
+      unsigned: NonNegativeInt,
+    }),
+  ),
   chips: Schema.optional(Schema.Array(QuotedChipSummary)),
 });
 export type PeerAttestedQuote = typeof PeerAttestedQuote.Type;
@@ -213,6 +243,7 @@ const QuotedFields = {
     senderThreadId: Schema.optional(ThreadId),
   }),
   signer: Schema.optional(QuotedSigner),
+  removedKey: Schema.optional(QuotedRemovedKey),
   sentAt: IsoDateTime,
   signedAt: Schema.optional(IsoDateTime),
   answers: Schema.optional(Schema.Array(QuotedAnswer)),

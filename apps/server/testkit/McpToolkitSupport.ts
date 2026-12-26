@@ -172,7 +172,7 @@ const layerProjectOrchestration = Layer.mergeAll(
 const layerMcpToolkitSupportWith = (launch: typeof ThreadLaunch.layer) =>
   ScheduledTaskService.layer.pipe(
     Layer.provideMerge(launch.pipe(Layer.provideMerge(layerProjectOrchestration))),
-    Layer.provideMerge(Identity.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provideMerge(Identity.layerWithQuotes.pipe(Layer.provide(FetchHttpClient.layer))),
     Layer.provideMerge(
       Layer.effect(
         ServerEnvironment.ServerEnvironmentIdentity,

@@ -50,7 +50,6 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as SignatureCheck from "../identity/SignatureCheck.ts";
 import { key, signed, text as signedWords } from "../identity/signing.testkit.ts";
-import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import * as Overrides from "../identity/Overrides.ts";
 import { buildSignedBytes, computeContextSha256 } from "@t3tools/shared/signedText";
 import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
@@ -107,7 +106,6 @@ const layerTestBase = Layer.mergeAll(
     Layer.provideMerge(IdentityRoster.layer),
     Layer.provide(layerDatabase),
   ),
-  QuoteResolver.layer,
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
     getEnvironmentId: Effect.succeed(testEnvironmentDescriptor.environmentId),
   }),

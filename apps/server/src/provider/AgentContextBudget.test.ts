@@ -331,7 +331,10 @@ const layerPeerCore = Layer.mergeAll(
 
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 
-const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
+const layerPeerForwarding = PeerForwarding.layer.pipe(
+  Layer.provideMerge(Identity.layerWithQuotes),
+  Layer.provideMerge(layerPeerClients),
+);
 
 const layerPeersAndHandoff = Layer.mergeAll(
   PeerLinkRequests.layer,
@@ -400,6 +403,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   ),
   Layer.provide(
     TalkTo.layer.pipe(
+      Layer.provide(layerPeerForwarding),
       Layer.provide(
         Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, McpClientOAuth.layer),
       ),

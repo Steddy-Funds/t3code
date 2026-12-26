@@ -70,6 +70,7 @@ import {
   type EditorId,
   type ExecutionEnvironmentCapabilities,
   type FileManagerRevealKind,
+  managedCapabilityDenial,
   type OrchestrationMessageContext,
   type OrchestrationV2Command,
   type GitActionProgressEvent,
@@ -3304,6 +3305,53 @@ function withoutClientQuoteProofs(input: { readonly context?: OrchestrationMessa
     : { ...input, context: stripClientContextFields(input.context) };
 }
 
+const makeResolveIntakeQuotes = (deps: {
+  readonly maybeQuoteResolver: Option.Option<Identity.QuoteResolver.QuoteResolver["Service"]>;
+  readonly maybeServerEnvironment: Option.Option<ServerEnvironment.ServerEnvironment["Service"]>;
+  readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
+}) =>
+  Effect.fn("ws.resolveIntakeQuotes")(function* <T extends object>(
+    payload: T,
+    fallbackThreadId?: ThreadId,
+  ): Effect.fn.Return<T> {
+    if (Option.isNone(deps.maybeQuoteResolver)) return payload;
+    const record = payload as {
+      readonly threadId?: ThreadId | undefined;
+      readonly text?: string | undefined;
+      readonly context?: OrchestrationMessageContext | undefined;
+      readonly signature?: unknown;
+    };
+    const text = typeof record.text === "string" ? record.text : undefined;
+    const context = record.context;
+    const hasQuoteRecord =
+      context?.records.some((entry) => entry.kind === "quote" && "request" in entry) ?? false;
+    if (!hasQuoteRecord && (text === undefined || text.length === 0)) {
+      return payload;
+    }
+    const environmentId = Option.isSome(deps.maybeServerEnvironment)
+      ? yield* deps.maybeServerEnvironment.value.getEnvironmentId
+      : undefined;
+    const threadId = record.threadId ?? fallbackThreadId;
+    const linkedEnvironments =
+      managedCapabilityDenial(deps.serverSettings.managedPolicy, "linkedEnvironments") ===
+      undefined;
+    const resolved = yield* Identity.QuoteResolver.resolveIntake(deps.maybeQuoteResolver.value)({
+      caller: {
+        ...(environmentId === undefined ? {} : { environmentId }),
+        ...(threadId === undefined ? {} : { threadId }),
+        linkedEnvironments,
+      },
+      text: text ?? "",
+      context,
+      hasSignature: record.signature !== undefined,
+    });
+    return {
+      ...payload,
+      ...(text === undefined ? {} : { text: resolved.text }),
+      ...(resolved.context === undefined ? {} : { context: resolved.context }),
+    };
+  });
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
@@ -3328,6 +3376,16 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const maybeQuoteResolver = yield* Effect.serviceOption(Identity.QuoteResolver.QuoteResolver);
+      const maybeServerEnvironment = yield* Effect.serviceOption(
+        ServerEnvironment.ServerEnvironment,
+      );
+      const resolveIntakeQuotes = makeResolveIntakeQuotes({
+        maybeQuoteResolver,
+        maybeServerEnvironment,
+        serverSettings,
+      });
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -3372,21 +3430,24 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                         ...command,
                         startedBy: computeActorOf(currentSession),
                       })
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(
+                    : Effect.flatMap(
+                        resolveIntakeQuotes(
                           sanitizeClientCommand(command, socketClientSurfaceOf(originProps)),
-                          {
-                            createdBy: "user",
-                            creationSource:
-                              "creationSource" in command && command.creationSource === "mobile"
-                                ? "mobile"
-                                : "web",
-                          },
                         ),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
+                        (preparedCommand) =>
+                          ThreadMessageIntake.dispatchCommand(
+                            ThreadManagementService.withCreationProvenance(preparedCommand, {
+                              createdBy: "user",
+                              creationSource:
+                                "creationSource" in command && command.creationSource === "mobile"
+                                  ? "mobile"
+                                  : "web",
+                            }),
+                            {
+                              managesProviders:
+                                currentSession.scopes.includes(AuthProvidersManageScope),
+                            },
+                          ),
                       )
                   ).pipe(
                     Effect.provide(intakeContext),
@@ -3416,10 +3477,14 @@ export const layerOrchestrationDispatchWsRpc = (options: {
           }).pipe(
             Effect.andThen(
               startup.enqueueCommand(
-                sendQuickAction(withoutClientQuoteProofs(input), {
-                  managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
-                  clientSurface: socketClientSurfaceOf(originProps),
-                }).pipe(Effect.provide(intakeContext)),
+                Effect.flatMap(
+                  resolveIntakeQuotes(withoutClientQuoteProofs(input)),
+                  (preparedInput) =>
+                    sendQuickAction(preparedInput, {
+                      managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                      clientSurface: socketClientSurfaceOf(originProps),
+                    }),
+                ).pipe(Effect.provide(intakeContext)),
               ),
             ),
             Effect.tap((outcome) =>
@@ -3646,6 +3711,17 @@ const layerWsRpc = (
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const maybeQuoteResolver = yield* Effect.serviceOption(
+          Identity.QuoteResolver.QuoteResolver,
+        );
+        const maybeServerEnvironment = yield* Effect.serviceOption(
+          ServerEnvironment.ServerEnvironment,
+        );
+        const resolveIntakeQuotes = makeResolveIntakeQuotes({
+          maybeQuoteResolver,
+          maybeServerEnvironment,
+          serverSettings,
+        });
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -4037,26 +4113,29 @@ const layerWsRpc = (
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
-                              initialMessage: {
-                                ...(input.initialMessage.messageId === undefined
-                                  ? {}
-                                  : { messageId: input.initialMessage.messageId }),
-                                text: input.initialMessage.text,
-                                attachments: input.initialMessage.attachments,
-                                ...(input.initialMessage.context === undefined
-                                  ? {}
-                                  : {
-                                      context: stripClientContextFields(
-                                        input.initialMessage.context,
-                                      ),
-                                    }),
-                                ...(input.initialMessage.signature === undefined
-                                  ? {}
-                                  : { signature: input.initialMessage.signature }),
-                                ...(socketClientSurfaceOf(originProps) === undefined
-                                  ? {}
-                                  : { clientSurface: socketClientSurfaceOf(originProps) }),
-                              },
+                              initialMessage: yield* resolveIntakeQuotes(
+                                {
+                                  ...(input.initialMessage.messageId === undefined
+                                    ? {}
+                                    : { messageId: input.initialMessage.messageId }),
+                                  text: input.initialMessage.text,
+                                  attachments: input.initialMessage.attachments,
+                                  ...(input.initialMessage.context === undefined
+                                    ? {}
+                                    : {
+                                        context: stripClientContextFields(
+                                          input.initialMessage.context,
+                                        ),
+                                      }),
+                                  ...(input.initialMessage.signature === undefined
+                                    ? {}
+                                    : { signature: input.initialMessage.signature }),
+                                  ...(socketClientSurfaceOf(originProps) === undefined
+                                    ? {}
+                                    : { clientSurface: socketClientSurfaceOf(originProps) }),
+                                },
+                                input.threadId,
+                              ),
                             }),
                         createdBy: "user",
                         creationSource: input.creationSource === "mobile" ? "mobile" : "web",
@@ -5504,6 +5583,7 @@ export const layer = Layer.unwrap(
     const peerMachineRelay = yield* PeerMachineRelay.PeerMachineRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const quoteResolver = yield* Identity.QuoteResolver.QuoteResolver;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5549,7 +5629,12 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                  Layer.succeed(Identity.QuoteResolver.QuoteResolver, quoteResolver),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(
                 Layer.merge(

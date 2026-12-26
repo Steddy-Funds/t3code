@@ -674,7 +674,9 @@ it.effect(
         const record = command.context?.records[0];
         expect(record?.kind).toBe("quote");
         if (record?.kind === "quote" && "request" in record) {
-          expect(record.quote).toBeUndefined();
+          if (record.quote !== undefined) {
+            expect(record.quote.found).toBe("not_found");
+          }
           expect(record.request).toEqual({ messageId: MessageId.make("msg-forged") });
         }
         const projected = projectComposerContextForProvider({
@@ -888,11 +890,12 @@ it.live(
               thread: { quickActions?: { runId: string; actions: ReadonlyArray<{ id: string }> } };
               messages: ReadonlyArray<{
                 id: string;
+                text: string;
                 clientSurface?: string;
                 creationSource: string;
                 standing?: string;
                 signature?: { verdict: { is: string } };
-                context?: { records: ReadonlyArray<{ quote?: { text?: string } }> };
+                context?: { records: ReadonlyArray<{ quote?: { found?: string; text?: string } }> };
               }>;
               runs: ReadonlyArray<{ id: string; rootNodeId: string; userMessageId: string }>;
             }>;
@@ -1157,6 +1160,53 @@ it.live(
           expect(accepted?.signature?.verdict.is).toBe("valid");
           expect(accepted?.clientSurface).toBe("mobile");
           expect(accepted?.creationSource).toBe("web");
+
+          const quoteChip = {
+            version: 1 as const,
+            kind: "quote" as const,
+            contextId: "quote_valid",
+            label: "Prior",
+            request: { threadId: validThread, messageId: validMessageId },
+          };
+          const quotedMessageId = "valid-quoted";
+          const quotedText = `Follow up on [Prior](t3-context://v1/quote/quote_valid) and ${validMessageId}`;
+          const quotedStatement = {
+            version: 1 as const,
+            signers: ["github:alice" as never],
+            to: { environmentId: environmentId as never, threadId: validThread as never },
+            id: quotedMessageId as never,
+            date: "2026-01-05T12:05:00.000Z" as never,
+            kind: "message" as const,
+            files: [] as const,
+            contextSha256: computeContextSha256([quoteChip as never]),
+          };
+          const quotedArmored = (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(quotedStatement, quotedText),
+              keypair.privateKey,
+              quotedStatement.date,
+            )
+          ).trim();
+          await call("orchestration.dispatchCommand", {
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "ws-valid-quoted",
+            threadId: validThread,
+            messageId: quotedMessageId,
+            text: quotedText,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            context: { version: 1, records: [quoteChip] },
+            signature: { statement: quotedStatement, armored: quotedArmored },
+          });
+          const acceptedQuoted = (await read(validThread)).messages.find(
+            (m) => m.id === quotedMessageId,
+          );
+          expect(acceptedQuoted?.signature?.verdict.is).toBe("valid");
+          expect(acceptedQuoted?.text).toBe(quotedText);
+          expect(acceptedQuoted?.context?.records[0]?.quote?.found).toBe("original");
+          expect(acceptedQuoted?.context?.records[0]?.quote?.text).toBe(validText);
         } finally {
           socket?.close();
           child.kill("SIGTERM");

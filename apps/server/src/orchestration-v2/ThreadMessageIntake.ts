@@ -137,9 +137,10 @@ const resolveQuoteChips = Effect.fn("ThreadMessageIntake.resolveQuoteChips")(fun
     }
   }
   if (requests.length === 0) return context;
-  const resolver = yield* QuoteResolver.QuoteResolver;
+  const maybeResolver = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  if (Option.isNone(maybeResolver)) return context;
   const environmentId = yield* readLocalEnvironmentId;
-  const resolved = yield* resolver
+  const resolved = yield* maybeResolver.value
     .fromRequests(
       {
         environmentId,

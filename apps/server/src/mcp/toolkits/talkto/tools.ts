@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, OrchestratorMcpQuotesInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
@@ -53,6 +53,7 @@ const SendTool = Tool.make("t3_talkto_send", {
       text("A participant's name, a #channel or a conversation id. Not needed with confirms."),
     ),
     message: Schema.optional(text("Markdown. Not needed with confirms.")),
+    quotes: OrchestratorMcpQuotesInput,
     urgent: Schema.optional(
       Schema.Boolean.annotate({
         description:

@@ -8,7 +8,7 @@ import { textDirection } from "~/textDirection";
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useOptionalMailCards } from "./cards/MailCardsContext";
+import { useOpenMailComment } from "./cards/MailCardsContext";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 2;
@@ -105,21 +105,10 @@ function HiddenComments({ hidden }: { readonly hidden: ReadonlyArray<MailComment
 
 function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const gt = useGT();
-  const { canComment, open, remove } = useMailPins();
-  const cards = useOptionalMailCards();
+  const { canComment, remove } = useMailPins();
   const about = useMailCommentPlaceName(comment);
-  const { id, seq, text, on } = comment;
-  const targetFile = on.what === "text" ? on.file : null;
-  const openTarget =
-    on.what === "picture"
-      ? () => open(seq, on.file, id)
-      : on.what === "result" && cards !== null
-        ? () => cards.openCard(seq, on.card, { rowId: on.row, commentId: id })
-        : on.what === "html" && cards !== null
-          ? () => cards.openCard(seq, on.card, { commentId: id })
-          : targetFile !== null && cards !== null
-            ? () => void cards.openCardForFile(seq, targetFile)
-            : null;
+  const { id, text } = comment;
+  const openTarget = useOpenMailComment(comment);
   const words = (
     <>
       <span className="flex max-w-3/5 shrink-0 font-medium">

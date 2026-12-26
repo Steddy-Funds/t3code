@@ -26,7 +26,6 @@ import { mailCardGalleryPictures } from "./mailCards.logic";
 
 export interface CardFocusTarget {
   readonly rowId?: string | undefined;
-  readonly commentId?: string | undefined;
 }
 
 export function MailCardOverlay({

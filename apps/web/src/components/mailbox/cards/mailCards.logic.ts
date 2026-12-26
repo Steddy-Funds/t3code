@@ -3,7 +3,6 @@ import {
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_COMMENTS,
-  type MailCard,
   type MailComment,
   type MailDetail,
   type MailFileView,
@@ -24,7 +23,7 @@ const MAIL_CARD_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const POSITIVE_INT = /^[1-9]\d*$/;
 const MAIL_CARD_HREF = /^card:([A-Za-z0-9][A-Za-z0-9_-]{0,99})$/;
 
-export const RESULT_STATE_ORDER = ["failed", "warning", "passed", "info"] as const;
+const RESULT_STATE_ORDER = ["failed", "warning", "passed", "info"] as const;
 export type MailResultState = MailResultRow["state"];
 
 export type ResultComment = MailComment & { readonly on: { readonly what: "result" } };
@@ -84,7 +83,7 @@ export function mailCardGalleryPictures(
   return result;
 }
 
-export interface MailResultCounts {
+interface MailResultCounts {
   readonly total: number;
   readonly byState: Readonly<Record<MailResultState, number>>;
   readonly states: ReadonlyArray<MailResultState>;
@@ -263,38 +262,4 @@ export function withMailHtmlComment(
         },
       ];
   return withoutMarkedCopies(messages, { ...reply, comments: nextComments });
-}
-
-export function mailCardWaitingCommentCount(
-  comments: ReadonlyArray<MailComment>,
-  seq: number,
-  cardId: string,
-  card: Pick<MailCard, "full">,
-): number {
-  const onSeq = comments.filter((comment) => comment.seq === seq);
-  const { full } = card;
-  switch (full.preset) {
-    case "results":
-      return onSeq.filter(({ on }) => on.what === "result" && on.card === cardId).length;
-    case "html":
-      return onSeq.filter(({ on }) => on.what === "html" && on.card === cardId).length;
-    case "document": {
-      const file = full.file;
-      return onSeq.filter(({ on }) => on.what === "text" && on.file === file).length;
-    }
-    case "gallery": {
-      const files = full.pictures === undefined ? null : new Set(full.pictures);
-      return onSeq.filter(
-        ({ on }) => on.what === "picture" && (files === null || files.has(on.file)),
-      ).length;
-    }
-    case "before_after": {
-      const files = new Set(full.pairs.flatMap(({ before, after }) => [before, after]));
-      return onSeq.filter(
-        ({ on }) =>
-          (on.what === "picture" && files.has(on.file)) ||
-          (on.what === "text" && on.file !== null && files.has(on.file)),
-      ).length;
-    }
-  }
 }

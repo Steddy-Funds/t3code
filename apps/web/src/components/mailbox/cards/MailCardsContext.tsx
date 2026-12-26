@@ -1,4 +1,4 @@
-import { withMailCommentsBack, withoutMailComments } from "@t3tools/client-runtime/mail-pins";
+import { withoutMailComments } from "@t3tools/client-runtime/mail-pins";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   mailCardOf,
@@ -13,10 +13,11 @@ import { useRouter } from "@tanstack/react-router";
 import { createContext, type ReactNode, use, useState } from "react";
 
 import type { MailRef } from "../mailDraft";
+import { useMailPins } from "../MailPins";
 import { type CardFocusTarget, MailCardOverlay } from "./MailCardFullView";
 import { withMailHtmlComment, withMailResultComment } from "./mailCards.logic";
 
-export interface MailCardsContextValue {
+interface MailCardsContextValue {
   readonly mail: MailDetail;
   readonly mailRef: MailRef;
   readonly machine: string;
@@ -24,7 +25,6 @@ export interface MailCardsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly openCard: (seq: number, cardId: string, focus?: CardFocusTarget) => void;
-  readonly openCardForFile: (seq: number, file: string) => boolean;
   readonly saveResultComment: (input: {
     readonly id: string;
     readonly seq: number;
@@ -41,7 +41,6 @@ export interface MailCardsContextValue {
     readonly text: string;
   }) => void;
   readonly removeComments: (ids: ReadonlyArray<string>) => void;
-  readonly putBackComments: (removed: ReadonlyArray<MailComment>) => boolean;
 }
 
 interface OpenedCard {
@@ -57,6 +56,25 @@ const MailCardsContext = createContext<MailCardsContextValue | null>(null);
 
 export function useOptionalMailCards(): MailCardsContextValue | null {
   return use(MailCardsContext);
+}
+
+export function useOpenMailComment({ id, seq, on }: MailComment) {
+  const { open } = useMailPins();
+  const cards = useOptionalMailCards();
+  if (on.what === "picture") return () => open(seq, on.file, id);
+  if (cards === null) return null;
+  if (on.what === "result") return () => cards.openCard(seq, on.card, { rowId: on.row });
+  if (on.what === "html") return () => cards.openCard(seq, on.card);
+  if (on.what !== "text" || on.file === null) return null;
+  const message = cards.messages.find((each) => each.seq === seq);
+  if (message?.by !== "agent" || message.cards === undefined) return null;
+  const match = Object.entries(message.cards).find(([, { full }]) =>
+    full.preset === "document"
+      ? full.file === on.file
+      : full.preset === "before_after" &&
+        full.pairs.some(({ before, after }) => before === on.file || after === on.file),
+  );
+  return match === undefined ? null : () => cards.openCard(seq, match[0]);
 }
 
 export function useMailCards(): MailCardsContextValue {
@@ -119,23 +137,6 @@ export function MailCardsProvider({
     }));
   };
 
-  const openCardForFile = (seq: number, file: string): boolean => {
-    const message = messages.find(
-      (each): each is AgentMailMessage => each.by === "agent" && each.seq === seq,
-    );
-    if (message?.cards === undefined) return false;
-    const match = Object.entries(message.cards).find(([, card]) => {
-      if (card.full.preset === "document") return card.full.file === file;
-      if (card.full.preset === "before_after") {
-        return card.full.pairs.some(({ before, after }) => before === file || after === file);
-      }
-      return false;
-    });
-    if (match === undefined) return false;
-    openCard(seq, match[0]);
-    return true;
-  };
-
   const value: MailCardsContextValue = {
     mail,
     mailRef,
@@ -144,14 +145,11 @@ export function MailCardsProvider({
     comments,
     canComment,
     openCard,
-    openCardForFile,
     saveResultComment: (input) =>
       void onChange((reply) => withMailResultComment(messages, reply, input)),
     saveHtmlComment: (input) =>
       void onChange((reply) => withMailHtmlComment(messages, reply, input)),
     removeComments: (ids) => void onChange((reply) => withoutMailComments(messages, reply, ids)),
-    putBackComments: (removed) =>
-      onChange((reply) => withMailCommentsBack(messages, reply, removed)),
   };
 
   const active = opened?.mailId === mail.id ? findCard(opened.seq, opened.cardId) : null;

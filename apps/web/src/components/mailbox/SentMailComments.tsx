@@ -5,8 +5,8 @@ import { useState } from "react";
 import { markdownProseDirection } from "~/textDirection";
 
 import { Button } from "../ui/button";
-import { useOptionalMailCards } from "./cards/MailCardsContext";
-import { MailCommentPlaceName, useMailPins } from "./MailPins";
+import { useOpenMailComment } from "./cards/MailCardsContext";
+import { MailCommentPlaceName } from "./MailPins";
 
 const SHOWN_AT_FIRST = 4;
 
@@ -40,20 +40,8 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 }
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
-  const { open } = useMailPins();
-  const cards = useOptionalMailCards();
-  const { id, seq, on, text } = comment;
-  const targetFile = on.what === "text" ? on.file : null;
-  const openTarget =
-    on.what === "picture"
-      ? () => open(seq, on.file, id)
-      : on.what === "result" && cards !== null
-        ? () => cards.openCard(seq, on.card, { rowId: on.row, commentId: id })
-        : on.what === "html" && cards !== null
-          ? () => cards.openCard(seq, on.card, { commentId: id })
-          : targetFile !== null && cards !== null
-            ? () => void cards.openCardForFile(seq, targetFile)
-            : null;
+  const { text } = comment;
+  const openTarget = useOpenMailComment(comment);
   return (
     <li className="flex min-w-0 flex-col items-start">
       {openTarget !== null ? (

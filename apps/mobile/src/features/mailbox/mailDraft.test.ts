@@ -119,7 +119,8 @@ describe("mobile mail drafts", () => {
       postDone: async () => ({ _tag: "Success", value: HELD }),
       postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
-      clearSentDraft: (mailRef, mail) => drafts.clearSentMailDraft(mailRef, mail),
+      clearSentDraft: (mailRef, mail, sentReply) =>
+        drafts.clearSentMailDraft(mailRef, mail, sentReply),
       putBackUndone: (mailRef, undone) => drafts.putBackUndoneMail(mailRef, undone),
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
     });
@@ -777,7 +778,10 @@ describe("mobile mail drafts", () => {
         },
       ],
     }));
-    secondSession.clearSentMailDraft(sentRef, mailOnServer);
+    secondSession.clearSentMailDraft(sentRef, mailOnServer, {
+      ...EMPTY_MAIL_REPLY,
+      text: "Already sent draft",
+    });
     releaseRead(draftBacking.raw);
     await hydrating;
     await secondKept.flush();
@@ -869,5 +873,239 @@ describe("mobile mail drafts", () => {
     expect(drafts.readMailDraft(ref).text).toBe("Applied");
 
     drafts.dispose();
+  });
+
+  it("keeps unseen stored words when sending a different reply after a failed disk read", async () => {
+    const sentRef: MailRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      mailId: MailId.make(uuidOf(204)),
+    };
+    const draftBacking = memoryBacking();
+    const sendBacking = memoryBacking();
+    const mailOnServer = makeMail(null);
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => mailOnServer,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      text: "Unseen offline note",
+      comments: [
+        {
+          id: "c-unseen",
+          seq: 1,
+          text: "Offline pin",
+          on: { what: "picture", file: "shot.png", x: 0.2, y: 0.3, pin: 1 },
+        },
+      ],
+    }));
+    firstSession.changeMailDraft(sentRef, (reply) => ({ ...reply, text: "Already sent draft" }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let shouldFailRead = true;
+    const flakyBacking: MailStorageBacking = {
+      read: async () => {
+        if (shouldFailRead) throw new Error("EIO");
+        return draftBacking.raw;
+      },
+      write: draftBacking.write,
+    };
+    const secondKept = createKeptPerMail(flakyBacking, StoredMailDraftSchema);
+    const savedOnServer: Array<MailReply> = [];
+    const secondSession = createMailDraftStore({
+      kept: secondKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        return savedResult(input.reply);
+      },
+      saveAfterMs: 60_000,
+    });
+    let nextId = 80;
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(sendBacking, UnclearSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailOnServer,
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: (mailRef, mail, sentReply) =>
+        secondSession.clearSentMailDraft(mailRef, mail, sentReply),
+      putBackUndone: (mailRef, undone) => secondSession.putBackUndoneMail(mailRef, undone),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    await secondSession.hydrate();
+    shouldFailRead = false;
+    expect(
+      await sender.sendMailReply(ref, mailOnServer, 1, {
+        ...EMPTY_MAIL_REPLY,
+        text: "Quick reply",
+      }),
+    ).toEqual({ state: "sent" });
+    await secondKept.flush();
+
+    expect(secondSession.readMailDraft(ref).text).toBe("Unseen offline note");
+    expect(secondSession.readMailDraft(ref).comments.map(({ id }) => id)).toEqual(["c-unseen"]);
+
+    const thirdKept = createKeptPerMail(
+      {
+        read: async () => {
+          if (shouldFailRead) throw new Error("EIO");
+          return draftBacking.raw;
+        },
+        write: draftBacking.write,
+      },
+      StoredMailDraftSchema,
+    );
+    shouldFailRead = true;
+    const thirdSession = createMailDraftStore({
+      kept: thirdKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => savedResult(input.reply),
+      saveAfterMs: 60_000,
+    });
+    await thirdSession.hydrate();
+    shouldFailRead = false;
+    thirdSession.clearSentMailDraft(sentRef, mailOnServer, {
+      ...EMPTY_MAIL_REPLY,
+      text: "Already sent draft",
+    });
+    await thirdKept.flush();
+    expect(thirdSession.readMailDraft(sentRef).text).toBe("");
+
+    secondSession.dispose();
+    thirdSession.dispose();
+  });
+
+  it("keeps newly saved words when disk recovers right after a save before mail refreshes", async () => {
+    const draftBacking = memoryBacking();
+    const staleMail = makeMail(null);
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => staleMail,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      text: "Saved offline earlier",
+      comments: [
+        {
+          id: "c-earlier",
+          seq: 1,
+          text: "Earlier pin",
+          on: { what: "picture", file: "shot.png", x: 0.1, y: 0.2, pin: 1 },
+        },
+      ],
+    }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let shouldFailRead = true;
+    const flakyBacking: MailStorageBacking = {
+      read: async () => {
+        if (shouldFailRead) throw new Error("EIO");
+        return draftBacking.raw;
+      },
+      write: draftBacking.write,
+    };
+    const secondKept = createKeptPerMail(flakyBacking, StoredMailDraftSchema);
+    const secondSession = createMailDraftStore({
+      kept: secondKept,
+      readMail: () => staleMail,
+      saveDraft: async (_ref, input) => savedResult(input.reply, "2026-12-25T21:00:00.000Z"),
+      saveAfterMs: 60_000,
+    });
+
+    await secondSession.hydrate();
+    secondSession.changeMailDraft(ref, (reply) => ({ ...reply, text: "Freshly saved words" }));
+    await secondSession.saveMailDraft(ref);
+    await secondKept.flush();
+    expect(secondSession.readMailDraft(ref).text).toBe("Freshly saved words");
+
+    shouldFailRead = false;
+    await secondKept.ready();
+    await secondKept.flush();
+
+    expect(secondSession.readMailDraft(ref).text).toBe(
+      "Saved offline earlier\n\nFreshly saved words",
+    );
+    expect(secondSession.readMailDraft(ref).comments.map(({ id }) => id)).toEqual(["c-earlier"]);
+
+    secondSession.dispose();
+  });
+
+  it("keeps the earlier stored copy on disk when merging pushes a draft past schema limits", async () => {
+    const otherRef: MailRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      mailId: MailId.make(uuidOf(205)),
+    };
+    const draftBacking = memoryBacking();
+    const mailOnServer = makeMail(null);
+    const makeComment = (index: number) => ({
+      id: `c-${index}`,
+      seq: 1,
+      text: `Note ${index}`,
+      on: { what: "picture" as const, file: "shot.png", x: 0.2, y: 0.3, pin: index + 1 },
+    });
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => mailOnServer,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      comments: Array.from({ length: 60 }, (_, index) => makeComment(index)),
+    }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let releaseRead!: (raw: string | null) => void;
+    const delayedBacking: MailStorageBacking = {
+      read: () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+      write: draftBacking.write,
+    };
+    const secondKept = createKeptPerMail(delayedBacking, StoredMailDraftSchema);
+    const secondSession = createMailDraftStore({
+      kept: secondKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => savedResult(input.reply),
+      saveAfterMs: 60_000,
+    });
+
+    const hydrating = secondSession.hydrate();
+    secondSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      comments: Array.from({ length: 50 }, (_, index) => makeComment(60 + index)),
+    }));
+    secondSession.changeMailDraft(otherRef, (reply) => ({ ...reply, text: "Still stored" }));
+    releaseRead(draftBacking.raw);
+    await hydrating;
+    await secondKept.flush();
+
+    const persisted = JSON.parse(draftBacking.raw ?? "{}") as Record<
+      string,
+      { readonly reply: MailReply }
+    >;
+    expect(persisted[mailKey(ref)]?.reply.comments).toHaveLength(60);
+    expect(persisted[mailKey(otherRef)]?.reply.text).toBe("Still stored");
+
+    secondSession.dispose();
   });
 });

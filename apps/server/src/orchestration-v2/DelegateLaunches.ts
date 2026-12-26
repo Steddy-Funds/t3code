@@ -911,9 +911,6 @@ const make = Effect.gen(function* () {
       const account = accountFor(onKey(key, gatewayKey));
       if (previous.quota && (!account.quota || previous.quota.reset > account.quota.reset))
         account.quota = previous.quota;
-      for (const [id, hold] of previous.modelResets)
-        if (hold.reset > (account.modelResets.get(id)?.reset ?? 0))
-          account.modelResets.set(id, hold);
       account.limitedAt = Math.max(account.limitedAt, previous.limitedAt);
       if (
         account.pressure.phase === "healthy" ||
@@ -1585,10 +1582,19 @@ const make = Effect.gen(function* () {
       };
       return [[slug, limited] as const];
     });
-    const first = limits[0]?.[1];
     if (provider && isGooglePlan(provider)) return limits;
+    const first = limits[0]?.[1];
     return first && limits.length === models.length ? [[undefined, first]] : limits;
   };
+
+  const snapshotOf = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+    const registered = (yield* providers?.getProviders ?? Effect.succeed([])).find(
+      (provider) => provider.instanceId === instanceId,
+    );
+    if (registered && isGooglePlan(registered)) return registered;
+    const instance = yield* instances.getInstance(instanceId);
+    return instance && (yield* instance.snapshot.getSnapshot);
+  });
 
   const outagesOf = Effect.fn("DelegateLaunches.outagesOf")(function* (
     instanceId: ProviderInstanceId,
@@ -1596,7 +1602,6 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const waitMs = yield* holdWaitMs;
     const { key, provider } = yield* accountKey(instanceId);
-    const instance = yield* instances.getInstance(instanceId);
     const stuck = startFailures.get(instanceId);
     const byKey = namesByKey(instanceId);
     const namesOn = (gatewayKey: GatewayKeyName) =>
@@ -1610,11 +1615,7 @@ const make = Effect.gen(function* () {
           )
         : [],
     );
-    const limits = limitsOf(
-      provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined),
-      key,
-      now,
-    );
+    const limits = limitsOf(provider ?? (yield* snapshotOf(instanceId)), key, now);
     const isListed = (limited: string | undefined) =>
       outagesOnKey(outages, "own").some(
         ({ kind, model }) => isLimit(kind) && (model === undefined || model === limited),
@@ -1866,8 +1867,7 @@ const make = Effect.gen(function* () {
     if (!mayBePlansSignIn) return undefined;
     const { key, provider } = yield* accountKey(instanceId);
     const now = yield* Clock.currentTimeMillis;
-    const instance = yield* instances.getInstance(instanceId);
-    const known = provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined);
+    const known = provider ?? (yield* snapshotOf(instanceId));
     const [scope, limited] =
       limitsOf(known, key, now).find(([limitedModel]) => !limitedModel || limitedModel === model) ??
       [];
@@ -2399,7 +2399,11 @@ const make = Effect.gen(function* () {
         !account.models && source.provider && isGooglePlan(source.provider)
           ? source.provider
           : undefined;
-      if (googlePlan && restoring) return yield* signal;
+      if (googlePlan && restoring) {
+        if (!modelBlocked(account, model))
+          account.pressure = transition(account.pressure, now, { type: "probe" });
+        return yield* signal;
+      }
       if (!checkQuota && !modelCooldown) {
         limit(account, now, until);
         return yield* signal;

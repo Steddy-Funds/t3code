@@ -40,3 +40,14 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Runtime mode      | The thread's permission policy. See [permission modes](../user/permission-modes.md).                         |
 | Interaction mode  | How the agent approaches the task, such as planning. Separate from permission policy.                        |
 | Checkpoint        | A saved workspace state used for diffs and restore, stored as a hidden Git ref.                              |
+
+## Signed messages
+
+| Term           | Meaning                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Roster         | Per-environment set of trusted signing keys computed from its append-only `identity_log`, rooted at a manual pin.                          |
+| Standing       | Server-computed attribution of a message (`person`, `unsigned`, `bad_signature`, or `agent`), derived from sender provenance and key role. |
+| Signed only    | Per-environment setting (`signedMessagesOnly`) that refuses unsigned or unverified user messages at intake while agents keep running.      |
+| Quote          | Context record (`QuoteContextRecord`) carrying the whole original message and its locally verified standing across threads or machines.     |
+| Override       | Signed retraction or replacement referencing an earlier message by the same person, stored alongside it without mutating the original.     |
+| Recovery break | Visible marker in `identity_log` recorded when a key is manually pinned onto an environment that already has trusted keys.                 |

@@ -168,3 +168,23 @@ also serves the files that page loads (styles, scripts, images, media, fonts and
 the page's own folder and the folders below it. It serves no hidden file, and no file that a link
 in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
 issued URL remains valid until it expires even if the session or grant is revoked.
+
+## Signed messages
+
+- **Pinning authority.** Only a client session holding `access:write` may manually pin an
+  environment's first key (or pin a recovery break); pinning is never exposed as an MCP tool. Every
+  later key addition or removal in `identity_log` must verify against an already-pinned person key,
+  on both local append and peer-link sync.
+- **No verdicts across machines.** A server never trusts another environment's signature verdict,
+  signer label, or quote standing. Peer-forwarded quotes, TalkTo blocks, and imported/handed-off
+  threads carry raw signed statements and armor, and the receiving environment re-verifies every
+  signature locally against its own roster.
+- **Structured signing boundary on macOS.** Private keys stay encrypted in Electron's main process
+  (`safeStorage`) in [`SigningKeys.ts`](../../apps/desktop/src/identity/SigningKeys.ts). The
+  renderer IPC accepts structured message, answer, approval, schedule, override, and roster fields
+  and formats canonical bytes inside the main process—never arbitrary raw bytes—so a compromised
+  renderer or non-Mac surface cannot mint forged statements or roster entries.
+- **Fork-only persistence tables.** `identity_log`, `signed_messages`, and `overrides` (plus
+  `scheduled_task_signatures`) are created lazily by their owning services instead of numbered SQL
+  migrations, avoiding upstream migration-number collisions and allowing older builds to open the
+  database cleanly if rolled back.

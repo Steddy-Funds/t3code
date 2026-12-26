@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type MailFile,
+  MailFileHash,
+  MailFileName,
   type MailId,
   MailNotYourTurnError,
   type MailSaid,
@@ -579,6 +582,146 @@ describe("what the user sends", () => {
       );
       const wrongKey = arrivals.userFile({ mailId, key: otherKey, sha256: file.sha256 });
       assert.strictEqual((yield* wrongKey.pipe(Effect.flip))._tag, "MailNotFoundError");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("has its agent's pages drawn once all of its files are here, and only those", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const drawn: Array<string> = [];
+      const { mailbox, arrivals } = yield* startMailboxWith({
+        draw: (path) => Effect.sync(() => void drawn.push(path)),
+      });
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const source = (yield* Path.Path).join(stateDir, "source.html");
+      yield* fileSystem.writeFileString(source, "<!doctype html><p>Revenue</p>");
+      const html = (letter: string, more: Partial<MailFile> = {}): MailFile => ({
+        sha256: MailFileHash.make(letter.repeat(64)),
+        bytes: 29,
+        name: MailFileName.make(`${letter}.html`),
+        mimeType: "text/html",
+        ...more,
+      });
+      const page = html("a", { page: { title: "Revenue", height: 200 } });
+      const attached = html("b");
+      yield* arrivals.deliver({
+        envelope: envelopeOf(mailId, {}, [page, attached]),
+        key,
+        arrivedOver: overLink,
+      });
+      yield* untilMailIs(mailbox, "open");
+      yield* arrivals.adoptFile({ mailId, key, sha256: page.sha256, path: source });
+      assert.deepStrictEqual(drawn, []);
+      yield* arrivals.adoptFile({ mailId, key, sha256: attached.sha256, path: source });
+      const stored = yield* mailbox.file({ mailId, sha256: page.sha256 });
+      assert.deepStrictEqual(drawn, [stored.path]);
+      assert.isTrue(stored.page);
+      assert.isUndefined((yield* mailbox.file({ mailId, sha256: attached.sha256 })).page);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("has its pages drawn on arrival, but not before a look if it is from outside", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const drawn: Array<string> = [];
+      const { mailbox, arrivals } = yield* startMailboxWith({
+        draw: (path) => Effect.sync(() => void drawn.push(path)),
+      });
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const source = (yield* Path.Path).join(stateDir, "source.html");
+      yield* fileSystem.writeFileString(source, "<!doctype html><p>Revenue</p>");
+      const arrives = Effect.fnUntraced(function* (origin: "internal" | "external") {
+        const id = mailIdOf(origin);
+        const sha256 = MailFileHash.make((origin === "internal" ? "a" : "b").repeat(64));
+        const page = { title: "Revenue", height: 200 };
+        const name = MailFileName.make("page.html");
+        const envelope = envelopeOf(id, {}, [
+          { sha256, bytes: 29, name, mimeType: "text/html", page },
+        ]);
+        yield* arrivals.deliver({
+          envelope: { ...envelope, from: { ...envelope.from, origin } },
+          key,
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open", id);
+        yield* arrivals.adoptFile({ mailId: id, key, sha256, path: source });
+        return yield* mailbox.file({ mailId: id, sha256 });
+      });
+      const outside = yield* arrives("external");
+      assert.isTrue(outside.page);
+      assert.deepStrictEqual(drawn, []);
+      const own = yield* arrives("internal");
+      assert.deepStrictEqual(drawn, [own.path]);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("has its pages and its panel drawn, each as what it is, and no other file", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const drawn: Array<readonly [path: string, origin: string | undefined]> = [];
+      const { mailbox, arrivals } = yield* startMailboxWith({
+        draw: (path, origin) => Effect.sync(() => void drawn.push([path, origin])),
+      });
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const source = (yield* Path.Path).join(stateDir, "source.html");
+      yield* fileSystem.writeFileString(source, "<!doctype html><p>Revenue</p>");
+      const file = (letter: string, name: string, mimeType = "text/html"): MailFile => ({
+        sha256: MailFileHash.make(letter.repeat(64)),
+        bytes: 29,
+        name: MailFileName.make(name),
+        mimeType,
+      });
+      const full = file("a", "full.html");
+      const preview = file("b", "preview.html");
+      const panel = {
+        ...file("f", "panel.html"),
+        page: { title: "Pick", height: 200 },
+      };
+      const read = file("c", "read.html");
+      const attached = file("d", "attached.html");
+      const notHtml = file("e", "notes.txt", "text/plain");
+      const sent = [full, preview, panel, read, attached, notHtml];
+      const bullets = { show: "bullets", bullets: ["Up"] } as const;
+      const cards = {
+        page: { title: "Page", preview: bullets, full: { preset: "html", file: full.name } },
+        source: {
+          title: "Source",
+          preview: { show: "drawing", html: preview.name },
+          full: { preset: "document", file: read.name },
+        },
+        notes: { title: "Notes", preview: bullets, full: { preset: "html", file: notHtml.name } },
+      } as const;
+      yield* arrivals.deliver({
+        envelope: envelopeOf(
+          mailId,
+          { cards, panel: { title: "Pick", height: 200, page: { file: panel.name } } },
+          sent,
+        ),
+        key,
+        arrivedOver: overLink,
+      });
+      yield* untilMailIs(mailbox, "open");
+      yield* Effect.forEach(sent, ({ sha256 }) =>
+        arrivals.adoptFile({ mailId, key, sha256, path: source }),
+      );
+      const stored = yield* Effect.forEach(sent, ({ sha256 }) => mailbox.file({ mailId, sha256 }));
+      assert.deepStrictEqual(
+        stored.map(({ page }) => page ?? false),
+        [true, true, true, false, false, false],
+      );
+      assert.deepStrictEqual(
+        stored.map(({ composerPanel }) => composerPanel ?? false),
+        [false, false, true, false, false, false],
+      );
+      assert.deepStrictEqual(
+        drawn,
+        stored
+          .slice(0, 3)
+          .map(({ path, composerPanel }) => [path, composerPanel ? "mail-panel" : "mail"]),
+      );
     }).pipe(Effect.provide(layerMachine)),
   );
 });

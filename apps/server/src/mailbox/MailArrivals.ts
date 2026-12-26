@@ -33,14 +33,18 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import type * as Stream from "effect/Stream";
 
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import type { StoredMailFile } from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import { withoutFalseIcon } from "./mailIcon.ts";
 import { mailKeyHashOf, sameMailKey } from "./mailKey.ts";
 import {
   agentMessagesOf,
+  agentPagesOf,
+  agentPanelsOf,
   type MailRecord,
   nextSeq,
+  senderKindOf,
   standsStill,
   userSaidWith,
 } from "./mailRecord.ts";
@@ -97,6 +101,7 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const files = yield* MailFiles.MailFiles;
+  const stillCopies = yield* StillCopies.StillCopies;
   const digest = yield* Digest.Digest;
   const hashOf = (key: MailKey) =>
     mailKeyHashOf(key).pipe(Effect.provideService(Digest.Digest, digest));
@@ -318,12 +323,32 @@ const make = Effect.gen(function* () {
       .find((file) => file.sha256 === sha256);
   });
 
+  const drawPagesOnceWhole = Effect.fn("MailArrivals.drawPagesOnceWhole")(function* (
+    record: MailRecord,
+  ) {
+    if (senderKindOf(record) === "external") return;
+    const messages = agentMessagesOf(record);
+    const pages = messages.flatMap(agentPagesOf);
+    if (pages.length === 0) return;
+    const attached = messages.flatMap((said) => said.files);
+    const here = yield* Effect.forEach(attached, ({ sha256 }) => files.isHere(sha256));
+    if (!here.every(Boolean)) return;
+    const panels = new Set(messages.flatMap(agentPanelsOf).map(({ sha256 }) => sha256));
+    yield* Effect.forEach(
+      pages,
+      ({ sha256 }) =>
+        stillCopies.draw(files.pathOf(sha256), panels.has(sha256) ? "mail-panel" : "mail"),
+      { discard: true },
+    );
+  });
+
   const fileArrived = Effect.fn("MailArrivals.fileArrived")(function* (mailId: MailId) {
     const now = yield* nowIso;
-    yield* store.load(mailId, now).pipe(
-      Effect.flatMap((record) => store.update(record, {}, now)),
+    const record = yield* store.load(mailId, now).pipe(
+      Effect.tap((record) => store.update(record, {}, now)),
       store.change("mailbox.fileArrived"),
     );
+    yield* drawPagesOnceWhole(record);
   });
 
   const receiveFile: MailArrivals["Service"]["receiveFile"] = Effect.fn("MailArrivals.receiveFile")(

@@ -320,13 +320,18 @@ const datePicker = (says: string) => ({
     <div role="group" aria-label="Time">${TIMES.map((time) => `<button type="button" aria-pressed="false">${time}</button>`).join("")}</div>
     <script>
       const groups = [...document.querySelectorAll("[role=group]")];
-      const picked = (group) => group.querySelector("[aria-pressed=true]")?.textContent;
+      const picked = window.t3State ?? [];
+      const show = () => groups.forEach((group, index) => {
+        for (const each of group.children) each.setAttribute("aria-pressed", String(each.textContent === picked[index]));
+      });
+      show();
       document.addEventListener("click", ({ target }) => {
         const group = target.closest("button")?.parentElement;
         if (!group) return;
-        for (const each of group.children) each.setAttribute("aria-pressed", String(each === target));
-        const [day, time] = groups.map(picked);
-        window.t3Fill(${JSON.stringify(says)} + [day && day + " January", time && "at " + time].filter(Boolean).join(" ") + ".");
+        picked[groups.indexOf(group)] = target.textContent;
+        show();
+        const [day, time] = picked;
+        window.t3Fill(${JSON.stringify(says)} + [day && day + " January", time && "at " + time].filter(Boolean).join(" ") + ".", picked);
       });
     </script>
   </body>

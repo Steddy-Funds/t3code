@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
+import { cardPageNames } from "./mailRecord.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 
 export class MailDraftRefusedError extends Schema.TaggedError<MailDraftRefusedError>()(
@@ -166,15 +167,6 @@ const isReadableTextFile = (
   if (file.mimeType.startsWith("text/") || READABLE_TEXT_MIME.has(file.mimeType)) return true;
   const [, extension = ""] = splitName(file.name.toLowerCase());
   return READABLE_TEXT_EXTENSIONS.has(extension);
-};
-
-const cardHtmlFileNames = (cards: MailCards | undefined): ReadonlySet<string> => {
-  const names = new Set<string>();
-  for (const card of Object.values(cards ?? {})) {
-    if (card.preview.show === "drawing") names.add(card.preview.html);
-    if (card.full.preset === "html") names.add(card.full.file);
-  }
-  return names;
 };
 
 interface PackedEntry {
@@ -346,7 +338,7 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
             ),
           ),
   };
-  const cardHtml = cardHtmlFileNames(draft.cards);
+  const cardHtml = cardPageNames(draft.cards);
   const names = namesOf(page ? [...drafted, page] : drafted);
   const packed: Array<PackedEntry> = [];
   const paths = new Map<string, string>();

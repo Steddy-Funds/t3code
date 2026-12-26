@@ -60,6 +60,7 @@ export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 export const COMPOSER_PANEL_META_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'";
+export const COMPOSER_PANEL_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
 export const HTML_RENDER_COMMENT_PART_FRAGMENT = `&${COMMENT_PART_FRAGMENT_KEY}`;
 
 export interface HtmlRenderReference {

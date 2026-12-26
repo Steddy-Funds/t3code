@@ -27,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MailArrivals from "./MailArrivals.ts";
@@ -46,6 +47,7 @@ interface Helpers {
   readonly write?: MailWriter.MailWriter["Service"]["write"];
   readonly userWords?: MailCarrier["userWords"];
   readonly notify?: MailPush.MailPush["Service"]["notify"];
+  readonly draw?: StillCopies.StillCopies["Service"]["draw"];
 }
 
 const layerMailbox = ({
@@ -53,6 +55,7 @@ const layerMailbox = ({
   write = () => Effect.succeed(null),
   userWords = () => Effect.succeed({ found: "no_message" }),
   notify = () => Effect.succeed({ reached: 0 }),
+  draw = () => Effect.void,
 }: Helpers) =>
   Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
@@ -70,6 +73,11 @@ const layerMailbox = ({
           key: Effect.succeed({ publicKey: "test-key" }),
           subscribe: () => Effect.void,
           unsubscribe: () => Effect.void,
+        }),
+        Layer.succeed(StillCopies.StillCopies, {
+          draw,
+          layouts: () => Effect.succeed("never"),
+          copies: () => Effect.succeedNone,
         }),
       ),
     ),

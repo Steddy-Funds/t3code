@@ -31,6 +31,7 @@ import { describe, expect } from "vite-plus/test";
 import * as Calls from "../../testkit/story/Calls.ts";
 import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
 import * as ServerConfig from "../config.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -584,6 +585,7 @@ describe("MailWriter", () => {
             ),
             layerNoScreener,
             MailPush.layer,
+            StillCopies.layerEmpty,
           ),
         ),
       );

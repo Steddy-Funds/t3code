@@ -476,6 +476,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     width: number,
     appearance: ThemeAppearance,
     still?: "draw" | "clean",
+    policy?: string,
   ) {
     const { targetId } = yield* send(
       "Target.createTarget",
@@ -490,7 +491,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     const events: PageEvents = {
       // A page target's id is its main frame's id.
       mainFrameId: targetId,
-      policy: still === "clean" ? HTML_RENDER_STILL_POLICY : undefined,
+      policy: still === "clean" ? HTML_RENDER_STILL_POLICY : policy,
       body: undefined,
       loaded: undefined,
       consoleMessages: [],
@@ -804,6 +805,7 @@ export const drawStill = Effect.fn("headlessChrome.drawStill")(
     readonly executable: string;
     readonly noSandbox: boolean;
     readonly html: string;
+    readonly policy: string | undefined;
     readonly widths: ReadonlyArray<number>;
     readonly themes: Readonly<Record<ThemeAppearance, HtmlRenderTheme>>;
   }) {
@@ -817,7 +819,7 @@ export const drawStill = Effect.fn("headlessChrome.drawStill")(
     const body = pageBody(input.html);
 
     const draw = Effect.fnUntraced(function* (appearance: ThemeAppearance, width: number) {
-      const page = yield* browser.openPage(width, appearance, "draw");
+      const page = yield* browser.openPage(width, appearance, "draw", input.policy);
       return yield* Effect.gen(function* () {
         const loaded = yield* page
           .load(body, htmlRenderThemeFragment(input.themes[appearance]))

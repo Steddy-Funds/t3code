@@ -69,6 +69,8 @@ import { stripNotificationMarkdown } from "./mailPushCrypto.ts";
 import {
   admitted,
   agentMessagesOf,
+  agentPagesOf,
+  agentPanelsOf,
   asTheUserSeesIt,
   draftWithoutClick,
   isMoney,
@@ -106,6 +108,7 @@ export interface StoredMailFile {
   readonly fileName: string;
   readonly mimeType: string;
   readonly composerPanel?: boolean;
+  readonly page?: boolean;
 }
 
 export class Mailbox extends Context.Service<
@@ -644,24 +647,26 @@ const make = Effect.gen(function* () {
     sha256,
   }) {
     const now = yield* nowIso;
-    const { named, panelHashes } = yield* Effect.gen(function* () {
+    const { named, panelHashes, pageHashes } = yield* Effect.gen(function* () {
       const record = yield* shown(mailId, now);
       const panelHashes = new Set(
-        record.said.flatMap((each) =>
-          each.by === "agent" && each.message.panel != null
-            ? each.message.files
-                .filter(
-                  (entry) =>
-                    entry.name === each.message.panel?.page.file && entry.page !== undefined,
-                )
-                .map((entry) => entry.sha256)
-            : [],
+        agentMessagesOf(record).flatMap((message) =>
+          agentPanelsOf(message).map((entry) => entry.sha256),
+        ),
+      );
+      const pageHashes = new Set(
+        agentMessagesOf(record).flatMap((message) =>
+          agentPagesOf(message).map((entry) => entry.sha256),
         ),
       );
       const said = record.said.flatMap((each) =>
         each.by === "agent" ? each.message.files : each.message.reply.files,
       );
-      return { named: [...said, ...(yield* store.uploadedFiles(mailId))], panelHashes };
+      return {
+        named: [...said, ...(yield* store.uploadedFiles(mailId))],
+        panelHashes,
+        pageHashes,
+      };
     }).pipe(store.read("mailbox.file"));
     const found = named.find((each) => each.sha256 === sha256);
     if (found === undefined || !(yield* files.isHere(sha256))) {
@@ -672,6 +677,7 @@ const make = Effect.gen(function* () {
       fileName: found.name,
       mimeType: found.mimeType,
       ...(panelHashes.has(sha256) ? { composerPanel: true } : {}),
+      ...(pageHashes.has(sha256) ? { page: true } : {}),
     };
   });
 

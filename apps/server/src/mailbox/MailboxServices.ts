@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import * as Mailbox from "./Mailbox.ts";
 import * as MailCarriers from "./MailCarriers.ts";
@@ -36,4 +37,6 @@ export const layerWithoutHtmlRender = Layer.mergeAll(
   ),
 );
 
-export const layer = layerWithoutHtmlRender.pipe(Layer.provide(HtmlRender.layer));
+export const layer = layerWithoutHtmlRender.pipe(
+  Layer.provide(Layer.mergeAll(HtmlRender.layer, StillCopies.layer)),
+);

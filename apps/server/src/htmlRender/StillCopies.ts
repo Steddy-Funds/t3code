@@ -1,6 +1,7 @@
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  COMPOSER_PANEL_POLICY,
   HTML_RENDER_MEASURE_FONTS,
   HTML_RENDER_MEASURE_WIDTHS,
   HTML_RENDER_STILL_PARAM,
@@ -17,8 +18,8 @@ import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -65,10 +66,17 @@ const hasNoStill = Schema.is(HeadlessChrome.HtmlRenderStillError);
 
 const PUBLISHED_PAGE = /-html\.html$/;
 const MAX_LAYOUTS_BYTES = 64 * 1024;
+const MAX_DRAWN_PAGE_BYTES = 32 * 1024 * 1024;
 const MAX_KEPT_ANSWERS = 1_000;
 const RETRY_AFTER_MS = [30_000, 120_000, 480_000];
 
+export type StillPageOrigin = "thread" | "mail" | "mail-panel";
 type Answer = typeof Layouts.Type | "later" | "never";
+interface Drawing {
+  readonly pagePath: string;
+  readonly isPanel: boolean;
+  readonly answer: Deferred.Deferred<Answer>;
+}
 interface Failures {
   readonly count: number;
   readonly retryAt: number;
@@ -88,9 +96,12 @@ function keepNewest<Key, Value>(answers: Map<Key, Value>, key: Key, value: Value
 export class StillCopies extends Context.Service<
   StillCopies,
   {
-    readonly draw: (pagePath: string) => Effect.Effect<void>;
-    readonly layouts: (pagePath: string) => Effect.Effect<Answer>;
-    readonly copies: (pagePath: string) => Effect.Effect<Option.Option<typeof Copies.Type>>;
+    readonly draw: (pagePath: string, origin?: StillPageOrigin) => Effect.Effect<void>;
+    readonly layouts: (pagePath: string, origin?: StillPageOrigin) => Effect.Effect<Answer>;
+    readonly copies: (
+      pagePath: string,
+      origin?: StillPageOrigin,
+    ) => Effect.Effect<Option.Option<typeof Copies.Type>>;
   }
 >()("t3/htmlRender/StillCopies") {}
 
@@ -106,7 +117,9 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const oneAtATime = yield* Semaphore.make(1);
   const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
-  const drawing = new Map<string, Fiber.Fiber<Answer>>();
+  const drawings = new Map<string, Drawing>();
+  const waiting = new Set<Drawing>();
+  const lookedAt = new Set<Drawing>();
   const failures = new Map<string, Failures>();
   const published = new Map<string, true>();
 
@@ -118,8 +131,8 @@ const make = Effect.gen(function* () {
       Effect.option,
     );
 
-  const copies = (pagePath: string) =>
-    isPageFile(pagePath)
+  const copies = (pagePath: string, origin: StillPageOrigin = "thread") =>
+    origin !== "thread" || isPageFile(pagePath)
       ? fileSystem.readFileString(stillCopyPath(pagePath)).pipe(
           Effect.flatMap((still) => decodeCopies(still.slice(still.indexOf("\n") + 1))),
           Effect.option,
@@ -135,14 +148,19 @@ const make = Effect.gen(function* () {
   });
 
   const drawPage = Effect.fn("StillCopies.drawPage")(
-    function* (pagePath: string) {
+    function* ({ isPanel, pagePath }: Drawing) {
       const executable = yield* previewBrowser.installed;
       if (Option.isNone(executable)) return "never" as const;
+      const { size } = yield* fileSystem.stat(pagePath);
+      if (Number(size) > MAX_DRAWN_PAGE_BYTES) {
+        return yield* new HeadlessChrome.HtmlRenderStillError({ reason: "too large" });
+      }
       const html = yield* fileSystem.readFileString(pagePath);
       const still = yield* HeadlessChrome.drawStill({
         executable: executable.value,
         noSandbox,
         html,
+        policy: isPanel ? COMPOSER_PANEL_POLICY : undefined,
         widths: HTML_RENDER_MEASURE_WIDTHS,
         themes: THEMES,
       }).pipe(Effect.provideContext(services));
@@ -156,8 +174,7 @@ const make = Effect.gen(function* () {
       failures.delete(pagePath);
       return { drawn: still.drawn, heights: still.heights };
     },
-    oneAtATime.withPermits(1),
-    (drawn, pagePath) =>
+    (drawn, { pagePath }) =>
       drawn.pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
@@ -171,23 +188,39 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const start = Effect.fnUntraced(function* (pagePath: string) {
-    const running = drawing.get(pagePath);
-    if (running !== undefined) return running;
-    const fiber = yield* drawPage(pagePath).pipe(
-      Effect.ensuring(Effect.sync(() => drawing.delete(pagePath))),
-      Effect.forkIn(scope),
+  const drawNext = Effect.suspend(() => {
+    const [next] = [...lookedAt, ...waiting];
+    if (next === undefined) return Effect.void;
+    lookedAt.delete(next);
+    waiting.delete(next);
+    return drawPage(next).pipe(
+      Effect.ensuring(Effect.sync(() => drawings.delete(next.pagePath))),
+      Deferred.into(next.answer),
     );
-    drawing.set(pagePath, fiber);
-    return fiber;
+  });
+
+  const queue = Effect.fnUntraced(function* (pagePath: string, isPanel: boolean) {
+    const queued = drawings.get(pagePath);
+    if (queued !== undefined) return queued;
+    const drawing = { pagePath, isPanel, answer: Deferred.makeUnsafe<Answer>() };
+    drawings.set(pagePath, drawing);
+    waiting.add(drawing);
+    yield* drawNext.pipe(oneAtATime.withPermits(1), Effect.forkIn(scope));
+    return drawing;
   }, Effect.uninterruptible);
+
+  const answerWhileFailed = Effect.fnUntraced(function* (pagePath: string) {
+    const retryAt = failures.get(pagePath)?.retryAt ?? 0;
+    if (retryAt === Infinity) return "never" as const;
+    return (yield* Clock.currentTimeMillis) < retryAt ? ("later" as const) : undefined;
+  });
 
   const isPageFile = (pagePath: string) =>
     PUBLISHED_PAGE.test(pagePath) && path.dirname(pagePath) === path.resolve(config.attachmentsDir);
 
-  const isPublished = Effect.fnUntraced(
+  const publishedAs = Effect.fnUntraced(
     function* (pagePath: string) {
-      if (published.has(pagePath)) return true;
+      if (published.has(pagePath)) return "page" as const;
       const attachmentId = path.basename(pagePath, ".html");
       const threads = yield* sql<{ readonly threadId: string }>`
       SELECT thread_id AS "threadId" FROM orchestration_v2_projection_threads
@@ -206,29 +239,51 @@ const make = Effect.gen(function* () {
             (call) => htmlRenderFromToolItem(call)?.attachmentId === attachmentId,
           ),
         );
-        if (!isPage) continue;
-        keepNewest(published, pagePath, true);
-        return true;
+        if (isPage) {
+          keepNewest(published, pagePath, true);
+          return "page" as const;
+        }
+        const held = yield* sql`
+        SELECT 1 FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId}
+          AND json_extract(payload_json, '$.composerPanel.panel.page.attachmentId') = ${attachmentId}
+      `;
+        if (held.length > 0) return "panel" as const;
       }
-      return false;
+      return undefined;
     },
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => undefined),
   );
 
-  const layouts = Effect.fn("StillCopies.layouts")(function* (pagePath: string) {
-    if (!isPageFile(pagePath)) return "never";
+  const layouts = Effect.fn("StillCopies.layouts")(function* (
+    pagePath: string,
+    origin: StillPageOrigin = "thread",
+  ) {
+    if (origin === "thread" && !isPageFile(pagePath)) return "never";
     const kept = yield* storedLayouts(pagePath);
     if (Option.isSome(kept)) return kept.value;
-    if (!(yield* isPublished(pagePath))) return "never";
-    const retryAt = failures.get(pagePath)?.retryAt ?? 0;
-    if (retryAt === Infinity) return "never";
-    if ((yield* Clock.currentTimeMillis) < retryAt) return "later";
-    return yield* Fiber.join(yield* start(pagePath));
+    const kind =
+      origin === "thread"
+        ? yield* publishedAs(pagePath)
+        : origin === "mail-panel"
+          ? "panel"
+          : "page";
+    if (kind === undefined) return "never";
+    const failure = yield* answerWhileFailed(pagePath);
+    if (failure !== undefined) return failure;
+    const drawing = yield* queue(pagePath, kind === "panel");
+    if (waiting.has(drawing)) lookedAt.add(drawing);
+    return yield* Deferred.await(drawing.answer);
   });
 
-  const draw = Effect.fn("StillCopies.draw")(function* (pagePath: string) {
-    keepNewest(published, pagePath, true);
-    yield* start(pagePath);
+  const draw = Effect.fn("StillCopies.draw")(function* (
+    pagePath: string,
+    origin: StillPageOrigin = "thread",
+  ) {
+    if (origin === "thread") keepNewest(published, pagePath, true);
+    if (Option.isSome(yield* storedLayouts(pagePath))) return;
+    if ((yield* answerWhileFailed(pagePath)) !== undefined) return;
+    yield* queue(pagePath, origin === "mail-panel");
   });
 
   return StillCopies.of({ draw, layouts, copies });
@@ -260,10 +315,11 @@ const STILL_HEADERS = {
 export const stillResponse = Effect.fn("StillCopies.stillResponse")(function* (
   pagePath: string,
   params: URLSearchParams,
+  origin: StillPageOrigin = "thread",
 ) {
   const stillCopies = yield* StillCopies;
   const index = params.get(HTML_RENDER_STILL_PARAM);
-  const drawn = index ? yield* stillCopies.copies(pagePath) : Option.none();
+  const drawn = index ? yield* stillCopies.copies(pagePath, origin) : Option.none();
   if (Option.isSome(drawn)) {
     const { copies, pictures } = drawn.value;
     const copy = copies[Number(index)];
@@ -280,7 +336,9 @@ export const stillResponse = Effect.fn("StillCopies.stillResponse")(function* (
           },
         );
   }
-  const layouts = yield* stillCopies.layouts(pagePath).pipe(Effect.timeoutOption(STILL_WAIT));
+  const layouts = yield* stillCopies
+    .layouts(pagePath, origin)
+    .pipe(Effect.timeoutOption(STILL_WAIT));
   const answer = Option.getOrElse(layouts, () => "later" as const);
   if (answer === "later" || (index && answer !== "never")) {
     return HttpServerResponse.empty({ status: 202, headers: { "cache-control": "no-store" } });

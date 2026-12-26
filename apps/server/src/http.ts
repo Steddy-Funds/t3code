@@ -16,7 +16,7 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
-  COMPOSER_PANEL_META_CSP,
+  COMPOSER_PANEL_POLICY,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
@@ -100,7 +100,6 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_CONTENT_SECURITY_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-downloads";
-const COMPOSER_PANEL_CONTENT_SECURITY_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
 
 const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
@@ -175,7 +174,7 @@ export function assetResponseHeaders(
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy":
         options?.renderIntent === "composer-panel"
-          ? COMPOSER_PANEL_CONTENT_SECURITY_POLICY
+          ? COMPOSER_PANEL_POLICY
           : HTML_CONTENT_SECURITY_POLICY,
     };
   }
@@ -924,9 +923,20 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
-    const isPage = !("renderIntent" in asset) && !("download" in asset);
-    if (isPage && url.value.searchParams.has(HTML_RENDER_STILL_PARAM)) {
-      return yield* StillCopies.stillResponse(asset.path, url.value.searchParams);
+    const isThreadPage =
+      !("download" in asset) &&
+      (!("renderIntent" in asset) || asset.renderIntent === "composer-panel");
+    const isMailFile = "isMailPage" in asset;
+    if ((isThreadPage || isMailFile) && url.value.searchParams.has(HTML_RENDER_STILL_PARAM)) {
+      return yield* StillCopies.stillResponse(
+        asset.path,
+        url.value.searchParams,
+        isMailFile && asset.isMailPage
+          ? asset.renderIntent === "composer-panel"
+            ? "mail-panel"
+            : "mail"
+          : "thread",
+      );
     }
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },

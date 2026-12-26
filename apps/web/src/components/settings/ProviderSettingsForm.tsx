@@ -113,6 +113,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Compact idle threads", msg("Compact idle threads")],
   ["Sign-in method", msg("Sign-in method")],
   ["API key", msg("API key")],
+  ["Gateway address", msg("Gateway address")],
+  ["Gateway key", msg("Gateway key")],
   ["GCP project", msg("GCP project")],
   ["GCP location", msg("GCP location")],
   ["ACP source", msg("ACP source")],
@@ -163,9 +165,9 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     ),
   ],
   [
-    "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+    "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project. Gateway sends model calls to a CLIProxyAPI server, without a Google sign-in.",
     msg(
-      "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+      "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project. Gateway sends model calls to a CLIProxyAPI server, without a Google sign-in.",
     ),
   ],
   [
@@ -215,6 +217,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Leave blank to let T3 Code spawn the server when needed."),
   ],
   ["Stored separately on the host.", msg("Stored separately on the host.")],
+  ["HTTPS, or HTTP for a gateway on this host.", msg("HTTPS, or HTTP for a gateway on this host.")],
   ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
   [
     "Additional CLI arguments passed to pi --mode rpc on session start.",
@@ -252,6 +255,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Use default", msg("Use default")],
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
+  ["Gateway", msg({ context: "sign-in method, a server that model calls go through" })`Gateway`],
   ["Local command", msg("Local command")],
 ]);
 

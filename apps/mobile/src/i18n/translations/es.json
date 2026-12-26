@@ -6183,6 +6183,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Ofreció acciones rápidas",
+  "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7812,6 +7814,7 @@
   "65dacd78e64ee408": "Este navegador no puede decodificar la transmisión de este dispositivo (WebCodecs no disponible).",
   "d3136d981487784d": "Puede que tu DNS o tu firewall estén bloqueando T3 Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",
+  "8926458a96d123cb": "Esa acción rápida ya no se ofrece. No se ha enviado nada.",
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
@@ -8433,6 +8436,14 @@
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
   "706d2488c425d873": "Credenciales y claves para los comandos en los sandboxes de este proyecto. Un agente indica la que necesita un comando, y el comando la recibe como variable de entorno.",
   "2839fda8f264bc95": "Usa letras, dígitos y guiones bajos, y no empieces por un dígito.",
+  "6ab220a47fc9da98": "Los shells y otros programas usan este nombre. Elige otro.",
+  "7ca8872969111be0": "T3 Code o un agente usa este nombre. Elige otro.",
+  "abbcb5a546445722": "Introduce una ruta que empiece por / y solo tenga letras, dígitos y . _ ~ / -",
+  "d9cd1defd2829680": "La clave propia del hilo",
+  "05f2a29daf51d07e": "La dirección del gateway",
+  "d8ba83559e598953": "Un valor vacío",
+  "2ba71d4b421cd138": "T3 Code no define este valor. Usa la clave, la dirección o nada.",
+  "ce0698ebfef7e6fb": ["La dirección del gateway, seguida de ", ["path"]],
   "a25bd35d23a77e9a": "Un comando ya usa este nombre. Elige otro.",
   "9be7fe1b4a4908ea": ["Introduce entre ", ["min"], " y ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "En reposo",
@@ -10971,6 +10982,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "El hilo ya no está disponible",
   "fa3ff3772d3cb1ba": "Hilo en otra máquina",
+  "2e1faaa18f472048": "Llamadas de apps",
+  "a4fe0feb7507cc1c": ["Llamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Otras llamadas de apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -11001,6 +11015,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Las llamadas de apps a ", ["model"], " no tienen precio"],
   "2a69e5a7c987613a": "Uso del ordenador",
   "cade4b3919fbf44c": "Ejecutar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -12719,6 +12734,14 @@
   ],
   "97dc8d17b7903d75": "Actualizar",
   "29ae57a173db626e": "Aún no hay ninguna versión más reciente.",
+  "7ac188b474401a46": "No se pudieron guardar las variables",
+  "373a431aa984e70d": "Añadir una variable",
+  "b80aee6a7a3b1f15": "Ruta después de la dirección (opcional)",
+  "fdeff5b932246f75": "Siguiente",
+  "9ae3279ec45de26c": ["Este proyecto ya tiene ", ["name"], "."],
+  "a62038f663ebc6b7": "Quitar",
+  "4f98a58a8f112e36": "Añadir variable",
+  "f274820b4705cd3e": ["Usar ", ["file"]],
   "4e75e24839ff0af8": ["Quitar ", ["name"], " del proyecto"],
   "37e80263a4e725ab": "Quitar",
   "81ab183754e08ba1": ["Permitir que los agentes usen ", ["name"]],
@@ -12841,6 +12864,8 @@
   "ece74a6a5db59887": ["No se pudo quitar \"", ["project"], "\""],
   "631cdfb02e12bd33": "Desarchivar proyecto",
   "ae211d5b43d0bd29": "Oculta el proyecto en los selectores de proyectos. Se conservan los hilos y archivos.",
+  "1adf67467381f999": "Variables para apps",
+  "88e3b5061772e02d": ["Variables para apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Peligro",
   "728196a992e71c49": "Quitar este proyecto en todas partes",
   "d58cd2a76b084587": "Elimina las entradas de checkout de la máquina seleccionada y sus hilos. No se tocan las demás máquinas ni los archivos en disco.",
@@ -12864,8 +12889,15 @@
   "fa38c677c3af4f00": "Este proyecto no tiene checkout en los entornos conectados seleccionados. Cambia el filtro de arriba.",
   "4614a422f1430cd7": "Nombre",
   "89c5ab924f851b78": "Quitar checkout",
+  "923433741e1c10a2": "Conectado",
   "e127a4080352792f": "Conéctate para cargar los modelos",
   "4a5edce8eacf5f5a": "Quitar conexión incompleta",
+  "df97f92a03d0354e": "¿Desconectar?",
+  "d9713e074eda1c8e": [
+    "Los hilos en curso que usan esta conexión en ",
+    ["environment"],
+    " se detendrán. Se conserva el historial de los hilos."
+  ],
   "76a590ec14e574b9": "No se pudo abrir la documentación del proveedor.",
   "59c47b8b26ebf553": ["Opciones de la cuenta de ", ["provider"]],
   "0f76020eb2fe072e": ["Iniciar sesión en ", ["provider"]],
@@ -15425,6 +15457,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Creó ", ["count"], " clave de app"],
+        "other": ["Creó ", ["count"], " claves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó crear ", ["count"], " clave de app"],
+        "other": ["Intentó crear ", ["count"], " claves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15509,6 +15561,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para una app que llama a modelos por su cuenta, como una eval o un script. El shell de un agente recibe estas variables con una clave del gateway propia del hilo, así que las llamadas de la app cuentan en ese hilo.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

@@ -74,6 +74,8 @@ import {
   CornerLeftUpIcon,
   CpuIcon,
   ImagesIcon,
+  InboxIcon,
+  ScrollTextIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -1921,6 +1923,23 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (
+    activeThread !== null &&
+    activeThreadServerConfig?.environment.capabilities.threadArtifacts === true
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-artifacts",
+      searchTerms: ["artifacts", "record", "notes", "designs", "decisions", "history"],
+      title: gt`Show thread artifacts`,
+      icon: <ScrollTextIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "artifacts");
+      },
+    });
+  }
+
   const activeThreadMachine =
     activeThread === null
       ? undefined
@@ -2262,6 +2281,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:mailbox",
+    searchTerms: ["mail", "mailbox", "inbox", "questions", "answers", "agents waiting"],
+    title: gt`Open mail`,
+    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/mailbox" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

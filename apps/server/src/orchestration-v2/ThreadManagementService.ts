@@ -119,6 +119,7 @@ export function withCreationProvenance(
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
+        gatewayKey: _gatewayKey,
         ...rest
       } = command;
       return { ...rest, ...provenance };
@@ -130,8 +131,11 @@ export function withCreationProvenance(
       const { machineAccess: _machineAccess, ...rest } = dispatchMode;
       return { ...command, dispatchMode: rest, ...provenance };
     }
+    case "thread.fork": {
+      const { gatewayKey: _gatewayKey, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     case "runtime-request.respond":
-    case "thread.fork":
     case "thread.merge_back":
     case "delegated_task.request":
       return { ...command, ...provenance };
@@ -486,7 +490,7 @@ export interface ThreadManagementServiceShape {
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Orchestrator.DispatchCommand,
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError

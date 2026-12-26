@@ -54,6 +54,8 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
   readonly retired?: Effect.Effect<void>;
   /** The adapter can run in a sandbox. Asking about its login or instructions loads it. */
   readonly computeV1?: true;
+  readonly keepsShellEnvironmentFromItsProcess?: true;
+  readonly ignoresThreadEnvironment?: Effect.Effect<boolean>;
   /**
    * Capabilities reported until the adapter loads. Omit to load the adapter on the first call.
    */
@@ -134,6 +136,12 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
     ...(options.viewedIdlePolicy && { viewedIdlePolicy: options.viewedIdlePolicy }),
     ...(options.requiresInstallationWhileRunning && { requiresInstallationWhileRunning: true }),
     ...(options.retired === undefined ? {} : { retired: options.retired }),
+    ...(options.keepsShellEnvironmentFromItsProcess && {
+      keepsShellEnvironmentFromItsProcess: true,
+    }),
+    ...(options.ignoresThreadEnvironment && {
+      ignoresThreadEnvironment: options.ignoresThreadEnvironment,
+    }),
     ...(options.computeV1 && {
       computeV1: true,
       // An adapter that can't load says so when its session opens, not as a missing login.

@@ -403,7 +403,11 @@ const make = Effect.gen(function* () {
     // A retry with the same clientRequestId gets the file the first call wrote, unchanged, so a
     // command already holding that path never reads another value.
     return yield* Effect.gen(function* () {
-      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) return file;
+      if (yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false))) {
+        const now = (yield* Clock.currentTimeMillis) / 1000;
+        yield* fileSystem.utimes(file, now, now).pipe(Effect.ignore);
+        return file;
+      }
       yield* writeSecretFile(filesDir, file, input.value);
       return file;
     }).pipe(consumeLock.withPermits(1));

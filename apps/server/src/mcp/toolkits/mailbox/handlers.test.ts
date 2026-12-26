@@ -230,6 +230,78 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("a picture can name its phone version in a mail and in a reply", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { checkout, sent, replied, call } = yield* harness();
+      yield* fs.writeFileString(`${checkout}/phone.png`, "png");
+
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "today.png", mobile: "phone.png" }, { path: "phone.png" }],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(sent[0]?.draft.files).toEqual([
+        { path: `${checkout}/today.png`, mobile: "phone.png" },
+        { path: `${checkout}/phone.png` },
+      ]);
+
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Updated.",
+          files: [
+            { path: "today.png", name: "home.png", mobile: "home-phone.png" },
+            { path: "phone.png", name: "home-phone.png" },
+          ],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(replied[0]?.said.files).toEqual([
+        { path: `${checkout}/today.png`, name: "home.png", mobile: "home-phone.png" },
+        { path: `${checkout}/phone.png`, name: "home-phone.png" },
+      ]);
+    }),
+  );
+
+  it.effect("a phone version that isn't in the message is refused, and nothing goes out", () =>
+    Effect.gen(function* () {
+      const { sent, replied, call } = yield* harness();
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "today.png", mobile: "phone.png" }],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the file "phone.png"'),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "today.png", mobile: "today.png" }],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("names itself"),
+      });
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Updated.",
+          files: [{ path: "today.png", mobile: "phone.png" }],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the file "phone.png"'),
+      });
+      expect(sent).toEqual([]);
+      expect(replied).toEqual([]);
+    }),
+  );
+
   it.effect(
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>

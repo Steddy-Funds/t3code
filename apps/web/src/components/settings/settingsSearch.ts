@@ -80,6 +80,7 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly mailboxOnly?: boolean;
   readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -98,6 +99,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly canChooseMailbox?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -1773,6 +1775,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-model-env",
+    title: msg("Variables for apps"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg(
+        "model gateway key address environment variable eval script cost thread t3.json modelEnv",
+      ),
+    ],
+  },
+  {
     id: "project-saved-values",
     title: msg("Saved values"),
     to: "/settings/projects",
@@ -1899,6 +1911,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/connections",
     targetId: "linked-environments",
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
+  },
+  {
+    id: "mailbox",
+    mailboxOnly: true,
+    title: msg({ context: "mailbox" })`Mail`,
+    to: "/settings/connections",
+    searchTerms: [msg("mailbox mail inbox agents ask questions answer machine that holds mail")],
   },
   {
     id: "remote-environments",
@@ -2173,6 +2192,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.mailboxOnly || availability.canChooseMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&

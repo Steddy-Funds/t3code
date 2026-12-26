@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { create } from "zustand";
 
 import { useResizeDrag } from "~/hooks/useResizeDrag";
+import { cn } from "~/lib/utils";
 
 // ChatCanvas renders the committed width into this property; a drag writes it directly.
 const COMPOSER_DOCK_SIZE_PROPERTY = "--chat-composer-dock-size";
@@ -13,7 +14,7 @@ export const useComposerDockWidthStore = create<{
 }>()((set) => ({ width: null, setWidth: (width) => set({ width }) }));
 
 /** Drags the docked composer's left edge; double-click returns it to the default width. */
-export function ComposerDockResizeHandle() {
+export function ComposerDockResizeHandle({ className }: { className?: string }) {
   const gt = useGT();
 
   const setWidth = useComposerDockWidthStore((state) => state.setWidth);
@@ -58,7 +59,10 @@ export function ComposerDockResizeHandle() {
       role="separator"
       aria-label={gt`Resize composer`}
       aria-orientation="vertical"
-      className="group pointer-events-auto absolute inset-y-0 left-0.5 z-30 w-2 cursor-col-resize select-none"
+      className={cn(
+        "group pointer-events-auto absolute inset-y-0 left-0.5 z-30 w-2 cursor-col-resize select-none",
+        className,
+      )}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

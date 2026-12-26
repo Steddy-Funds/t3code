@@ -1749,6 +1749,13 @@ it.effect(
           readonly templateOnly?: true;
         }>
       >([]);
+      const webhookLaunched = yield* Deferred.make<{
+        readonly threadId?: ThreadId;
+        readonly commandId: CommandId;
+        readonly text: string;
+        readonly signature?: unknown;
+        readonly templateOnly?: true;
+      }>();
       const sentMessages = yield* Ref.make<
         ReadonlyArray<{ readonly text: string; readonly signature?: unknown }>
       >([]);
@@ -1806,16 +1813,17 @@ it.effect(
           launch: (input) =>
             Effect.gen(function* () {
               const verified = yield* Orchestrator.VerifiedMessageSignature;
-              yield* Ref.update(launchedMessages, (all) => [
-                ...all,
-                {
-                  ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                  commandId: input.commandId,
-                  text: input.initialMessage?.text ?? "",
-                  signature: verified?.signature,
-                  ...(verified?.templateOnly ? { templateOnly: true as const } : {}),
-                },
-              ]);
+              const entry = {
+                ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                commandId: input.commandId,
+                text: input.initialMessage?.text ?? "",
+                signature: verified?.signature,
+                ...(verified?.templateOnly ? { templateOnly: true as const } : {}),
+              };
+              yield* Ref.update(launchedMessages, (all) => [...all, entry]);
+              if (input.commandId.includes(":webhook:")) {
+                yield* Deferred.succeed(webhookLaunched, entry);
+              }
               return makeStubLaunchResult(
                 input.threadId ?? ThreadId.make("thread:sched-new"),
                 input,
@@ -2111,13 +2119,12 @@ it.effect(
           body: new TextEncoder().encode(webhookBodyText),
         });
         assert.equal(webhookResult._tag, "accepted");
-        const allLaunches = yield* Ref.get(launchedMessages);
-        const webhookLaunch = allLaunches.at(-1);
-        assert.isDefined(webhookLaunch?.threadId);
-        assert.isTrue(webhookLaunch?.threadId?.startsWith("thread:scheduled:"));
-        assert.isTrue(webhookLaunch?.templateOnly);
+        const webhookLaunch = yield* Deferred.await(webhookLaunched);
+        assert.isDefined(webhookLaunch.threadId);
+        assert.isTrue(webhookLaunch.threadId?.startsWith("thread:scheduled:"));
+        assert.isTrue(webhookLaunch.templateOnly);
         assert.equal(
-          (webhookLaunch?.signature as { verdict?: { is?: string } } | undefined)?.verdict?.is,
+          (webhookLaunch.signature as { verdict?: { is?: string } } | undefined)?.verdict?.is,
           "valid",
         );
         const templateNote = withMessageSenderNote(
@@ -2125,9 +2132,9 @@ it.effect(
             createdBy: "user",
             creationSource: "web",
             scheduledTaskId: webhookTaskId,
-            scheduledTaskTemplateSignature: webhookLaunch?.signature as never,
+            scheduledTaskTemplateSignature: webhookLaunch.signature as never,
           },
-          webhookLaunch?.text ?? "",
+          webhookLaunch.text,
           { keys: (yield* roster.current).keys, overrides: [] },
         );
         assert.include(templateNote, "Its prompt template was signed on 2026-01-05T12:00:00.000Z");

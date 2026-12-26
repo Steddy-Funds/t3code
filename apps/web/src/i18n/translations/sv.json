@@ -28081,5 +28081,49 @@
   "264d9717048d29e1": "Öppna T3 Code via HTTPS för att aktivera aviseringar.",
   "ada4511cb935fa89": "Lägg till T3 Code på hemskärmen och öppna den därifrån.",
   "07ee43e174cda6dd": "Aviseringar är blockerade. Tillåt dem i webbläsarens eller systemets inställningar.",
-  "59e0af057f2849c8": "Den här webbläsaren stöder inte push-aviseringar."
+  "59e0af057f2849c8": "Den här webbläsaren stöder inte push-aviseringar.",
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "d5d93ddde8c5c21a": "Markeringen är för lång för att kommentera",
+  "153421f623c848b2": "Kommentera",
+  "eaf015ff5fdf4932": "Kommentera tabellrad",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ]
 }

@@ -28329,5 +28329,49 @@
   "264d9717048d29e1": "Abra o T3 Code por HTTPS para ativar as notificações.",
   "ada4511cb935fa89": "Adicione o T3 Code à tela de início e abra-o por lá.",
   "07ee43e174cda6dd": "As notificações estão bloqueadas. Permita-as nas configurações do navegador ou do sistema.",
-  "59e0af057f2849c8": "Este navegador não oferece suporte a notificações push."
+  "59e0af057f2849c8": "Este navegador não oferece suporte a notificações push.",
+  "359ff224b44b0637": ["Linha: ", ["row"]],
+  "b1e5351adc95a635": ["Comentar em ", ["label"]],
+  "d5d93ddde8c5c21a": "A seleção é longa demais para comentar",
+  "153421f623c848b2": "Comentar",
+  "eaf015ff5fdf4932": "Comentar na linha da tabela",
+  "8f836df9bf16df0b": "Comentar na seção",
+  "75c60f9bec8d5b56": "Comentar em uma seção ou linha da tabela",
+  "9deafbf3c01aebeb": [
+    "Linha ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Seção ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Linha da tabela (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Seção (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
+  "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Você pode anexar até ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentários por resposta."
+  ]
 }

@@ -28495,5 +28495,49 @@
   "264d9717048d29e1": "Ouvrez T3 Code en HTTPS pour activer les notifications.",
   "ada4511cb935fa89": "Ajoutez T3 Code à votre écran d'accueil, puis ouvrez-le depuis celui-ci.",
   "07ee43e174cda6dd": "Les notifications sont bloquées. Autorisez-les dans les paramètres de votre navigateur ou de votre système.",
-  "59e0af057f2849c8": "Ce navigateur ne prend pas en charge les notifications push."
+  "59e0af057f2849c8": "Ce navigateur ne prend pas en charge les notifications push.",
+  "359ff224b44b0637": ["Ligne : ", ["row"]],
+  "b1e5351adc95a635": ["Commenter ", ["label"]],
+  "d5d93ddde8c5c21a": "La sélection est trop longue pour être commentée",
+  "153421f623c848b2": "Commenter",
+  "eaf015ff5fdf4932": "Commenter la ligne du tableau",
+  "8f836df9bf16df0b": "Commenter la section",
+  "75c60f9bec8d5b56": "Commenter une section ou une ligne de tableau",
+  "9deafbf3c01aebeb": [
+    "Ligne ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "f44703237d1a452d": [
+    "Ligne de tableau (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Vous pouvez joindre jusqu'à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " commentaires par réponse."
+  ]
 }

@@ -29,7 +29,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { toastManager } from "../ui/toast";
-import { changeMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
+import { changeMailDraft, readMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
 import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
@@ -102,7 +102,8 @@ export function useMailReply(
     }
   };
   const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
-    const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
+    const latest = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
+    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);
     if (seen < newest) return tellMovedOn(newest);

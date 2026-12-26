@@ -8,6 +8,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 
 import ChatMarkdown, { type ChatMarkdownContextReference } from "../ChatMarkdown";
 import { MailFileLink, MailFiles, MailInlinePicture } from "./MailPictures";
+import { MailCommentableText } from "./MailTextComments";
 
 export function MailText({
   environmentId,
@@ -31,12 +32,14 @@ export function MailText({
   };
   return (
     <>
-      <ChatMarkdown
-        text={linked.text}
-        cwd={undefined}
-        environmentId={environmentId}
-        renderContextReference={showFile}
-      />
+      <MailCommentableText seq={message.seq} file={null}>
+        <ChatMarkdown
+          text={linked.text}
+          cwd={undefined}
+          environmentId={environmentId}
+          renderContextReference={showFile}
+        />
+      </MailCommentableText>
       <MailFiles message={message} named={linked.named} />
     </>
   );

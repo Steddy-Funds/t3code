@@ -158,6 +158,7 @@ import IconUserX from "@tabler/icons-react-native/IconUserX";
 import IconUserQuestion from "@tabler/icons-react-native/IconUserQuestion";
 import IconUserPlus from "@tabler/icons-react-native/IconUserPlus";
 import IconUsers from "@tabler/icons-react-native/IconUsers";
+import IconWallet from "@tabler/icons-react-native/IconWallet";
 import IconWifi from "@tabler/icons-react-native/IconWifi";
 import IconWifiOff from "@tabler/icons-react-native/IconWifiOff";
 import IconWorld from "@tabler/icons-react-native/IconWorld";
@@ -329,6 +330,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "ellipsis.bubble": IconMessageDots,
   robot: IconRobot,
   "user.exclamation": IconUserExclamation,
+  wallet: IconWallet,
   "text.word.spacing": IconLetterSpacing,
   textformat: IconLetterCase,
   "textformat.size": IconTypography,
@@ -352,7 +354,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "user.exclamation",
+    | "user.exclamation"
+    | "wallet",
     Icon
   >
 >;
@@ -365,7 +368,8 @@ const SF_ICON_LOOKUP: Partial<
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "user.exclamation",
+    | "user.exclamation"
+    | "wallet",
     Icon
   >
 > = ANDROID_ICON_BY_SF_SYMBOL;

@@ -165,6 +165,11 @@ import {
   type SaidParameters,
 } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
 import { mailReminderMessage } from "../../apps/server/src/mailbox/mailReminderMessage.ts";
+import { MAIL_REPLY_ID, mailReplyMessage } from "../../apps/server/src/mailbox/mailReplyMessage.ts";
+import {
+  mailReturnedMessage,
+  wordsForSender,
+} from "../../apps/server/src/mailbox/mailReturnedMessage.ts";
 import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
@@ -475,6 +480,7 @@ const ProductPrompt = Schema.Literals([
   "machine-buckets",
   "budget-pause",
   "signed-scheduled-prompt",
+  "mail-returned",
   ...Struct.keys(BUDGET_MESSAGES),
 ]);
 
@@ -503,6 +509,15 @@ const ScreenedMail = Schema.Struct({
 const UnansweredMail = Schema.Struct({
   mailId: Contracts.MailId,
   title: Schema.String,
+  wrote: Schema.String,
+});
+
+const ClosedMail = Schema.Struct({
+  mailId: Contracts.MailId,
+  title: Schema.String,
+  body: Schema.String,
+  questions: Schema.Array(Contracts.MailQuestion),
+  outcome: Schema.Literals(["returned", "withdrawn"]),
   wrote: Schema.String,
 });
 
@@ -638,6 +653,8 @@ export const McpToolUseCase = Schema.Struct({
     screens: Schema.optional(ScreenedMail),
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
+    /** A returned or withdrawn mail the user then wrote in: T3's message with it is the prompt. */
+    closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
   }),
@@ -662,6 +679,22 @@ export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
 const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
+const RETURNED_MAIL_WORDS = wordsForSender(
+  {
+    userWords: "Dates in the storefront always show as 21 Oct 2026, on every page, emails too.",
+    message:
+      "Dates in the storefront always show as 21 Oct 2026, on every page, emails too. Don't ask me about that again.",
+    at: "2026-10-21T15:00:00.000Z",
+    saidIn: {
+      environmentId: EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
+      threadId: ThreadId.make("5b0c2f9e-3d1a-4c7e-9f2b-8a6d4e1c7b30"),
+      messageId: Contracts.MessageId.make("7a1e0c31-52d4-4b8f-9c60-3e8d1f2a4b5c"),
+    },
+    threadTitle: "Date format",
+    machine: "studio",
+  },
+  { isLinkedMachine: false },
+);
 const PRODUCT_PROMPTS = {
   "machine-buckets": MACHINE_BUCKETS_PROMPT,
   "budget-pause": budgetPauseText(
@@ -713,6 +746,19 @@ const PRODUCT_PROMPTS = {
       overrides: [],
     },
   ),
+  "mail-returned": messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailReturnedMessage({
+        mailId: Contracts.MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50"),
+        title: "Which date format for the order history?",
+        policyAgentWords: RETURNED_MAIL_WORDS,
+        sentFrom: null,
+      }),
+    },
+    { reviewReplies: false },
+  ),
   ...BUDGET_MESSAGES,
 };
 const pausedByBudget = {
@@ -735,6 +781,7 @@ const pausedByBudgetText = (pause: typeof pausedByBudget) => {
   return text;
 };
 const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
+  "returned-mail-words": RETURNED_MAIL_WORDS,
   "paused-thread": pausedByBudgetText(pausedByBudget),
   "paused-at-due-date-thread": pausedByBudgetText(pausedAtDueDate),
   "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
@@ -802,12 +849,60 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     },
     { reviewReplies: false },
   );
+const closedMailPrompt = ({
+  mailId,
+  title,
+  body,
+  questions,
+  outcome,
+  wrote,
+}: typeof ClosedMail.Type) => {
+  const { text, typedLength, records } = mailReplyMessage({
+    writtenBy: "agent",
+    mailId,
+    title,
+    takesNoAnswer: outcome,
+    earlier: [
+      {
+        by: "agent",
+        id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e01"),
+        seq: 1,
+        at: "2026-10-24T09:12:00.000Z",
+        body,
+        questions,
+        files: [],
+      },
+    ],
+    message: {
+      by: "user",
+      id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e02"),
+      seq: 2,
+      at: "2026-10-24T11:05:00.000Z",
+      lastSeen: 1,
+      surface: "web",
+      reply: { text: wrote, answers: {}, comments: [], files: [] },
+    },
+    originalPath: () => undefined,
+    attached: new Map(),
+  });
+  return messageTextForProvider(
+    {
+      createdBy: "user",
+      creationSource: "web",
+      messageId: `${MAIL_REPLY_ID}${mailId}`,
+      text,
+      context: { version: 1, typedLength, records },
+    },
+    { reviewReplies: false },
+  );
+};
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns, screens, unansweredMails } = testCase.setup;
+  const { mocks, priorTurns, screens, unansweredMails, closedMail } = testCase.setup;
   return {
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
+    ...(closedMail !== undefined && { prompt: closedMailPrompt(closedMail) }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
       ...testCase.setup,
@@ -3525,7 +3620,7 @@ const mailThread = ({ environmentId, threadId }: MailThread) => ({
 });
 
 const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
-  function* (name: string, decodedOrRaw: unknown) {
+  function* (name: string, decodedOrRaw: unknown, closed: CaseSetup["closedMail"]) {
     const input = asSentInJson(decodedOrRaw);
     if (name === "t3_mail_send") {
       const mail = yield* decodeMailSend(input);
@@ -3550,6 +3645,12 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
       if (mail.action === "reply" && mail.body !== undefined) {
         yield* checkedSaid({ body: mail.body, ...mailParts(mail) });
       }
+      const isRefusedOnceClosed =
+        (mail.action === "reply" && mail.body !== undefined) ||
+        (mail.action === "withdraw" && closed?.outcome === "returned");
+      if (closed !== undefined && closed.mailId === mail.mailId && isRefusedOnceClosed) {
+        return yield* new Contracts.MailAlreadyClosedError(closed);
+      }
     }
     return undefined;
   },
@@ -3562,6 +3663,7 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
               .message,
           ),
         OrchestratorMcpFailure: ({ message }) => Effect.succeed(message),
+        MailAlreadyClosedError: ({ message }) => Effect.succeed(message),
       }),
     ),
 );
@@ -3668,7 +3770,9 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
-    const refused = productRefusal(sample, name, input) ?? (yield* mailRefusal(name, input));
+    const refused =
+      productRefusal(sample, name, input) ??
+      (yield* mailRefusal(name, input, testCase.setup.closedMail));
     if (refused !== undefined) return failed(refused);
   }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {

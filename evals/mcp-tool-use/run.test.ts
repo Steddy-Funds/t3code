@@ -30,6 +30,7 @@ import {
   t3SystemAppend,
   withDevices,
 } from "./run.ts";
+import { MailId } from "@t3tools/contracts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -618,6 +619,46 @@ it.effect("a mail is refused for the files it names as T3 refuses it", () =>
     );
     assert.isNotTrue((yield* call("t3_mail", { ...reply, body: "Clear.", panel: null })).is_error);
     assert.isNotTrue((yield* call("t3_mail", { action: "list" })).is_error);
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
+it.effect("a returned or withdrawn mail takes no reply, as in T3", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const mailId = MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50");
+    const callIn = (outcome: "returned" | "withdrawn", input: Record<string, unknown>) => {
+      const closedMail = { mailId, title: "Ship it?", body: "", questions: [], outcome, wrote: "" };
+      const mocks = { t3_mail: { next: "Go on." } };
+      const setup = { role: "top" as const, mocks, closedMail };
+      const sample = makeSample({ ...childCase, setup }, base);
+      sample.tools.push({ name: "mcp__t3-code__t3_mail" });
+      return answerToolCall(
+        sample,
+        {
+          apiKey: "",
+          model: "claude-sonnet-5-5",
+          effort: "high",
+          maxSteps: 6,
+          shellModel: "claude-haiku-5-5",
+        },
+        { type: "tool_use", id: "m", name: "mcp__t3-code__t3_mail", input },
+      );
+    };
+    const reply = { action: "reply", mailId, body: "Will do." };
+
+    const returned = yield* callIn("returned", reply);
+    assert.isTrue(returned.is_error);
+    assert.equal(returned.content, "This mail is already closed (returned).");
+    assert.isTrue((yield* callIn("returned", { action: "withdraw", mailId })).is_error);
+
+    const withdrawn = yield* callIn("withdrawn", reply);
+    assert.isTrue(withdrawn.is_error);
+    assert.equal(withdrawn.content, "This mail is already closed (withdrawn).");
+    assert.isNotTrue((yield* callIn("withdrawn", { action: "withdraw", mailId })).is_error);
+
+    const another = "9b2e6d40-1c7f-4e35-8a90-6f1d2c3b4a59";
+    assert.isNotTrue((yield* callIn("returned", { ...reply, mailId: another })).is_error);
+    assert.isNotTrue((yield* callIn("returned", { action: "read", mailId })).is_error);
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 

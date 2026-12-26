@@ -6,7 +6,9 @@ import {
   EnvironmentId,
   EventId,
   MailFileName,
+  type ComposerAction,
   type MailReply,
+  type MailUserMessage,
   MessageId,
   NodeId,
   type OrchestrationV2ProviderCapabilities,
@@ -18,10 +20,12 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -44,16 +48,26 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as QuickActions from "../orchestration-v2/QuickActions.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
-import { colour, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
+import { colour, messageIdOf, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
+import { findMailIn } from "./mailSentFromHere.ts";
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const { threadId } = agent;
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
+
+const letItGoOn: ComposerAction = { id: "go-on:125", label: "Let it go on, to $125" };
+interface GoOn {
+  offered: ComposerAction;
+  readonly taken: Array<{ readonly actionId: string; readonly text: string }>;
+  findMail: ReturnType<typeof findMailIn>;
+}
+
 const makeProvider = Effect.gen(function* () {
   const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   const started: Array<string> = [];
@@ -124,15 +138,38 @@ const makeProvider = Effect.gen(function* () {
       };
     }),
   } satisfies ProviderAdapter.ProviderAdapter["Service"];
+  const goOn: GoOn = {
+    offered: letItGoOn,
+    taken: [],
+    findMail: () => Effect.succeed(null),
+  };
+  const source: QuickActions.QuickActionSource = {
+    actionsFor: () =>
+      Effect.sync(() => ({ runId: RunId.make("run:stopped"), actions: [goOn.offered] })),
+    onClick: (thread, actionId, text) =>
+      Effect.sync(() => {
+        goOn.taken.push({ actionId, text });
+        return thread;
+      }),
+  };
   const layerThreads = Layer.merge(
     layerDatabase,
     ProviderReplayHarness.layerWithRegistry(
       { name: "mail-to-thread" },
       ProviderAdapterRegistry.layerFromAdapters([adapter]),
       { databaseLayer: layerDatabase, runEffectWorker: false },
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(QuickActions.QuickActionSourcesBeforeStored, [source]),
+          Layer.succeed(QuickActions.FindMailSentFromHere, (id) =>
+            Effect.suspend(() => goOn.findMail(id)),
+          ),
+        ),
+      ),
     ),
   ).pipe(Layer.provide(NodeCrypto.layer));
-  return { provider, layerThreads };
+  return { provider, goOn, layerThreads };
 });
 
 const inADraft = {
@@ -141,6 +178,14 @@ const inADraft = {
   kind: "today",
   questions: [colour],
 } as const;
+const stopped = {
+  title: "Stopped at $100",
+  body: "The thread used what it had.",
+  kind: "today",
+  questions: [],
+  actions: [letItGoOn],
+} as const;
+const goesOn = (text = "") => words(text, { action: letItGoOn });
 const blue = (text = "") => words(text, { answers: { colour: { picked: ["Blue"] } } });
 const elsewhere = {
   handoffId: "handoff-1",
@@ -150,20 +195,18 @@ const elsewhere = {
 const there = ThreadId.make("thread-there");
 
 type PeerCall = Parameters<PeerMcpClient.PeerMcpClient["Service"]["call"]>[0];
-type MessageCommand = Extract<
-  Parameters<Orchestrator.OrchestratorV2["Service"]["dispatch"]>[0],
-  { readonly type: "message.dispatch" }
->;
+type MessageCommand = QuickActions.MessageDispatchCommand;
 
 type Provider = Effect.Success<typeof makeProvider>["provider"];
 
-const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
+const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: GoOn) {
   const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const looks = yield* Queue.unbounded<void>();
   const calls: Array<PeerCall> = [];
   const sent: Array<string> = [];
+  const clicks: Array<QuickActions.QuickActionClick | undefined> = [];
   const next: {
     is: (command: MessageCommand) => MessageCommand;
     movedIs: "open" | "archived" | "gone";
@@ -179,6 +222,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
       dispatch: (command) => {
         if (command.type !== "message.dispatch") return orchestrator.dispatch(command);
         sent.push(command.commandId);
+        clicks.push("quickActionClick" in command ? command.quickActionClick : undefined);
         const { is } = next;
         next.is = (same) => same;
         return orchestrator.dispatch(is(command));
@@ -312,6 +356,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
           by: message.createdBy,
           source: message.creationSource,
           text: message.text,
+          took: message.context?.quickAction,
           attachments: message.attachments,
           went:
             run?.status === "queued"
@@ -326,10 +371,16 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
 
   const start = Effect.gen(function* () {
     const services = yield* laptop.start;
-    const { outbox, mailbox, store, until } = services;
+    const { outbox, mailbox, store, until, fromT3 } = services;
+    goOn.findMail = findMailIn(store);
     const send = Effect.fnUntraced(function* (caller: MailCaller = agent) {
       const { id } = yield* outbox.send({ caller, draft: inADraft });
       yield* until(outbox.read({ caller, mailId: id }), ({ status }) => status.state === "open");
+      yield* untilMailIs(mailbox, "open", id);
+      return id;
+    });
+    const sendFromT3 = Effect.gen(function* () {
+      const { id } = yield* fromT3.send({ threadId, key: "budget-1:stop:1", draft: stopped });
       yield* untilMailIs(mailbox, "open", id);
       return id;
     });
@@ -339,6 +390,29 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
       yield* mailbox.reply(says(name, said, 1, id));
       yield* Queue.clear(looks);
       yield* TestClock.adjust("10 seconds");
+    });
+    const hears = Effect.fnUntraced(function* (
+      id: Sent,
+      name: string,
+      seq: number,
+      said: MailReply,
+      claim: object = {},
+    ) {
+      const { mailbox } = (yield* store.mail(id).pipe(store.read("test")))!;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const message: MailUserMessage = {
+        id: messageIdOf(name),
+        by: "user",
+        seq,
+        at: now,
+        lastSeen: 1,
+        surface: "web",
+        reply: said,
+        ...claim,
+      };
+      yield* store
+        .takeNews(mailbox, [{ mailId: id, messages: [message], closing: null }], now)
+        .pipe(store.change("test"));
     });
     const arrived = Effect.fnUntraced(function* (id: Sent, count = 1) {
       const said = yield* until(
@@ -353,7 +427,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
       yield* Queue.take(looks);
       assert.deepStrictEqual(yield* inThread, []);
     });
-    return { ...services, send, reply, arrived, isHeld };
+    return { ...services, send, sendFromT3, reply, hears, arrived, isHeld };
   });
 
   return {
@@ -369,6 +443,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     next,
     calls,
     sent,
+    clicks,
+    goOn,
     provider,
     worker,
   };
@@ -378,8 +454,8 @@ const inAWorld = <A, E, R>(
   body: (world: Effect.Success<ReturnType<typeof makeWorld>>) => Effect.Effect<A, E, R>,
 ) => {
   const running = Effect.gen(function* () {
-    const { provider, layerThreads } = yield* makeProvider;
-    return yield* makeWorld(provider).pipe(
+    const { provider, goOn, layerThreads } = yield* makeProvider;
+    return yield* makeWorld(provider, goOn).pipe(
       Effect.flatMap(body),
       Effect.scoped,
       Effect.provide(layerThreads),
@@ -685,6 +761,169 @@ describe("each message once and in order", () => {
         assert.strictEqual(yield* fileSystem.readFileString(path!), "a note");
         const opened = resolveAttachmentPathById({ attachmentsDir, attachmentId: attachment!.id });
         assert.strictEqual(opened, path);
+      }),
+    ),
+  );
+});
+
+describe("a click in T3's own mail", () => {
+  it.effect("takes the action the thread is offered, with what the user typed beside it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived } = yield* world.start;
+        const id = yield* sendFromT3;
+        yield* reply(id, "click", goesOn("Finish the lid too."));
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "thread");
+        assert.deepStrictEqual(world.goOn.taken, [
+          { actionId: letItGoOn.id, text: "Finish the lid too." },
+        ]);
+        const [message] = yield* world.inThread;
+        assert.deepInclude(message, { by: "user", took: { ...letItGoOn, mailId: id } });
+        assert.include(message!.text, "T3 Code wrote that mail, not you");
+        assert.isTrue(
+          message!.text.endsWith(`${breakMentions(letItGoOn.label)}\n\nFinish the lid too.`),
+        );
+      }),
+    ),
+  );
+
+  it.effect("moves nothing when the user takes it back within its 10 seconds", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived, mailbox } = yield* world.start;
+        const id = yield* sendFromT3;
+        const click = says("click", goesOn(), 1, id);
+        yield* mailbox.reply(click);
+        yield* TestClock.adjust("9 seconds");
+        const { mailId, messageId } = click.mails[0];
+        yield* mailbox.undo({ mails: [{ mailId, messageId }] });
+        yield* reply(id, "words", words("Leave it."));
+        yield* arrived(id);
+        assert.deepStrictEqual(world.clicks, [undefined]);
+        assert.deepStrictEqual(world.goOn.taken, []);
+      }),
+    ),
+  );
+
+  it.effect("goes in as a plain message once the offer is another one", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived } = yield* world.start;
+        const id = yield* sendFromT3;
+        world.goOn.offered = { ...letItGoOn, label: "Let it go on, to $150" };
+        yield* reply(id, "click", goesOn());
+        yield* arrived(id);
+        assert.deepStrictEqual(world.goOn.taken, []);
+        const [message] = yield* world.inThread;
+        assert.isUndefined(message!.took);
+        assert.isTrue(message!.text.endsWith(breakMentions(letItGoOn.label)));
+      }),
+    ),
+  );
+
+  it.effect("counts once a mail, though its mailbox lets a second one through", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived, hears } = yield* world.start;
+        const id = yield* sendFromT3;
+        yield* reply(id, "first", goesOn());
+        yield* arrived(id);
+        yield* hears(id, "second", 3, goesOn());
+        yield* arrived(id, 2);
+        assert.deepStrictEqual(
+          world.clicks.map((click) => click?.actionId),
+          [letItGoOn.id, undefined],
+        );
+        assert.strictEqual(world.goOn.taken.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("counts once when a stop came between the send and its record", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const id = yield* first.sendFromT3;
+        yield* first.reply(id, "click", goesOn());
+        yield* first.arrived(id);
+        yield* first.stop;
+        const { sql } = world.laptop;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
+
+        const second = yield* world.start;
+        assert.strictEqual((yield* second.arrived(id))[0]?.reached, "thread");
+        assert.strictEqual(world.goOn.taken.length, 1);
+        assert.deepStrictEqual(
+          (yield* world.inThread).map(({ took }) => took?.id),
+          [letItGoOn.id],
+        );
+      }),
+    ),
+  );
+
+  it.effect("isn't used up by plain words before it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived, hears } = yield* world.start;
+        const id = yield* sendFromT3;
+        yield* reply(id, "words", words("Thanks, one moment."));
+        yield* arrived(id);
+        yield* hears(id, "click", 3, goesOn());
+        yield* arrived(id, 2);
+        assert.strictEqual(world.goOn.taken.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("is still the first when the thread refused it and it goes again", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived } = yield* world.start;
+        const id = yield* sendFromT3;
+        world.next.is = (command) => ({ ...command, text: "x".repeat(200_000) });
+        yield* reply(id, "click", goesOn());
+        for (const pause of ["1 second", "2 seconds", "4 seconds"] as const) {
+          yield* TestClock.adjust(pause);
+        }
+        yield* arrived(id);
+        assert.strictEqual(new Set(world.sent).size, 2);
+        assert.deepStrictEqual(
+          (yield* world.inThread).map(({ took }) => took?.id),
+          [letItGoOn.id],
+        );
+      }),
+    ),
+  );
+
+  it.effect("is nothing an agent's mail can hold, whatever the reply to it claims", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { outbox, hears, mailbox, arrived } = yield* world.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: stopped });
+        yield* untilMailIs(mailbox, "open", id);
+        const claim = { origin: "t3", from: { origin: "t3", thread: { threadId } } };
+        yield* hears(id, "click", 2, goesOn(), claim);
+        yield* arrived(id);
+        assert.deepStrictEqual(world.clicks, [undefined]);
+        assert.deepStrictEqual(world.goOn.taken, []);
+        assert.strictEqual((yield* world.goOn.findMail(id))?.origin, "agent");
+        assert.isNull(yield* world.goOn.findMail("no mail's id"));
+      }),
+    ),
+  );
+
+  it.effect("stays plain words for a thread that moved to another machine", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendFromT3, reply, arrived } = yield* world.start;
+        const id = yield* sendFromT3;
+        yield* world.moveAway;
+        yield* reply(id, "click", goesOn());
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "moved_thread");
+        const message = String(world.calls[0]?.arguments.message);
+        assert.include(message, "a mail that T3 Code sent about this thread");
+        assert.notInclude(message, "wrote that mail, not you");
+        assert.deepStrictEqual(world.goOn.taken, []);
       }),
     ),
   );

@@ -12,8 +12,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildBundleReplyEntries,
+  type BundleCurrentRowLike,
   type BundleRowReplySource,
+  bundleSnapshotDrift,
   bundleYesAllPlan,
+  captureBundleSendSnapshot,
+  composeBundleRowText,
   findYesOptionValue,
   initialBundleComposerText,
   isSingleInlineRowQuestion,
@@ -21,8 +25,7 @@ import {
   mailQueueRows,
   nextMailAfterBundle,
   openBundleForMail,
-  rowCommentTarget,
-  withRowComment,
+  splitBundleDraftTexts,
 } from "./mailBundle.logic";
 
 const ENV_ID = EnvironmentId.make("bundle-logic-test-env");
@@ -222,14 +225,14 @@ describe("mailBundle.logic", () => {
     const r2 = makeSource("22222222-2222-4222-8222-222222222222");
     const r3 = makeSource("33333333-3333-4333-8333-333333333333");
 
-    const allPlan = bundleYesAllPlan([r1, r2, r3], "");
+    const allPlan = bundleYesAllPlan([r1, r2, r3]);
     expect(allPlan?.mode).toBe("all");
     expect(allPlan?.count).toBe(3);
 
     const r2No = makeSource("22222222-2222-4222-8222-222222222222", {
       draft: { answers: { proceed: { picked: ["no"] } } },
     });
-    const remPlan = bundleYesAllPlan([r1, r2No, r3], "");
+    const remPlan = bundleYesAllPlan([r1, r2No, r3]);
     expect(remPlan?.mode).toBe("remaining");
     expect(remPlan?.count).toBe(2);
     expect(remPlan?.answersByMailId.has(r2No.mail.id)).toBe(false);
@@ -237,11 +240,15 @@ describe("mailBundle.logic", () => {
     expect(remPlan?.answersByMailId.get(r3.mail.id)).toEqual({ proceed: { picked: ["yes"] } });
 
     const rNoQ = makeSource("44444444-4444-4444-8444-444444444444", { questions: [] });
-    expect(bundleYesAllPlan([r1, rNoQ], "")).toBeNull();
-    expect(bundleYesAllPlan([r1, rNoQ], "Looks good")?.mode).toBe("all");
+    expect(bundleYesAllPlan([r1, rNoQ])).toBeNull();
+    const rNoQWithText = makeSource("44444444-4444-4444-8444-444444444444", {
+      questions: [],
+      draft: { text: "Looks good" },
+    });
+    expect(bundleYesAllPlan([r1, rNoQWithText])?.mode).toBe("all");
   });
 
-  it("isolates per-row answers, comments, and files while broadcasting composer text to every row", () => {
+  it("isolates per-row answers, notes, comments, and files when building batch entries", () => {
     const fileForRow2 = {
       sha256: MailFileHash.make("b".repeat(64)),
       name: "logs.txt",
@@ -250,18 +257,30 @@ describe("mailBundle.logic", () => {
     };
     const r1 = makeSource("11111111-1111-4111-8111-111111111111", {
       questions: [yesNoQuestion("same-id", "Deploy API?")],
-      draft: { answers: { "same-id": { picked: ["yes"] } } },
+      draft: {
+        text: composeBundleRowText("Shared note", ""),
+        answers: { "same-id": { picked: ["yes"] } },
+      },
     });
     const r2 = makeSource("22222222-2222-4222-8222-222222222222", {
       questions: [yesNoQuestion("same-id", "Deploy Worker?")],
       draft: {
+        text: composeBundleRowText("Shared note", "Wait for smoke"),
         answers: { "same-id": { picked: ["no"] } },
         comments: [
           {
             id: "c-row2",
             seq: 1,
-            text: "Wait for smoke",
-            on: { what: "question", question: "same-id" },
+            text: "Highlight note",
+            on: {
+              what: "text",
+              file: null,
+              quote: "Body",
+              start: 0,
+              end: 4,
+              prefix: "",
+              suffix: " for",
+            },
           },
         ],
         files: [fileForRow2],
@@ -269,9 +288,12 @@ describe("mailBundle.logic", () => {
     });
     const r3 = makeSource("33333333-3333-4333-8333-333333333333", {
       questions: [],
+      draft: {
+        text: composeBundleRowText("Shared note", ""),
+      },
     });
 
-    const built = buildBundleReplyEntries([r1, r2, r3], "Shared note");
+    const built = buildBundleReplyEntries([r1, r2, r3]);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new Error("expected ok");
     expect(built.entries.map(({ mail }) => mail.id)).toEqual([r1.mail.id, r2.mail.id, r3.mail.id]);
@@ -282,14 +304,22 @@ describe("mailBundle.logic", () => {
       files: [],
     });
     expect(built.entries[1]!.reply).toEqual({
-      text: "Shared note",
+      text: "Wait for smoke\n\nShared note",
       answers: { "same-id": { picked: ["no"] } },
       comments: [
         {
           id: "c-row2",
           seq: 1,
-          text: "Wait for smoke",
-          on: { what: "question", question: "same-id" },
+          text: "Highlight note",
+          on: {
+            what: "text",
+            file: null,
+            quote: "Body",
+            start: 0,
+            end: 4,
+            prefix: "",
+            suffix: " for",
+          },
         },
       ],
       files: [fileForRow2],
@@ -308,7 +338,7 @@ describe("mailBundle.logic", () => {
     });
     const r2 = makeSource("22222222-2222-4222-8222-222222222222");
 
-    const built = buildBundleReplyEntries([r1, r2], "");
+    const built = buildBundleReplyEntries([r1, r2]);
     expect(built).toMatchObject({
       ok: false,
       reason: "empty_row",
@@ -317,17 +347,35 @@ describe("mailBundle.logic", () => {
     });
   });
 
-  it("targets question or title text comments and deduplicates initial composer text", () => {
-    const r1 = makeSource("11111111-1111-4111-8111-111111111111");
-    const target = rowCommentTarget(r1.mail, r1.shownMessages, r1.openQuestions);
-    expect(target).toEqual({ seq: 1, on: { what: "question", question: "proceed" } });
+  it("splits shared composer text and per-row notes reversibly from row drafts", () => {
+    expect(composeBundleRowText("Shared", "")).toBe("Shared");
+    expect(composeBundleRowText("", "Row note")).toBe("Row note");
+    expect(composeBundleRowText("Shared", "Row note")).toBe("Row note\n\nShared");
 
-    const added = withRowComment(r1.draft, target, "Only for row 1", "c1");
-    expect(added.comments).toHaveLength(1);
-    const updated = withRowComment(added, target, "Updated note", "c2");
-    expect(updated.comments).toEqual([{ id: "c1", seq: 1, text: "Updated note", on: target.on }]);
-    const cleared = withRowComment(updated, target, "   ", "c3");
-    expect(cleared.comments).toEqual([]);
+    expect(splitBundleDraftTexts(["Same note", "Same note"])).toEqual({
+      shared: "Same note",
+      notes: ["", ""],
+    });
+    expect(splitBundleDraftTexts(["From the phone\n\nFrom here", "From here"])).toEqual({
+      shared: "From here",
+      notes: ["From the phone", ""],
+    });
+    expect(splitBundleDraftTexts(["Row 1\n\nPara A\n\nPara B", "Para A\n\nPara B"])).toEqual({
+      shared: "Para A\n\nPara B",
+      notes: ["Row 1", ""],
+    });
+    expect(splitBundleDraftTexts(["Row 1\n\n", ""])).toEqual({
+      shared: "",
+      notes: ["Row 1\n\n", ""],
+    });
+    expect(splitBundleDraftTexts(["Same while typing", "Same while typing"], "")).toEqual({
+      shared: "",
+      notes: ["Same while typing", "Same while typing"],
+    });
+    expect(splitBundleDraftTexts(["A\n\nShared", "A\n\nShared"], "Shared")).toEqual({
+      shared: "Shared",
+      notes: ["A", "A"],
+    });
 
     expect(
       initialBundleComposerText([
@@ -335,5 +383,160 @@ describe("mailBundle.logic", () => {
         { text: "Same note", answers: {}, comments: [], files: [] },
       ]),
     ).toBe("Same note");
+  });
+
+  it("keeps single-row draft text out of the shared composer and preserves it on that row only", () => {
+    expect(
+      initialBundleComposerText([
+        { text: "Ship it, skip the migration", answers: {}, comments: [], files: [] },
+        { text: "", answers: {}, comments: [], files: [] },
+      ]),
+    ).toBe("");
+    expect(
+      initialBundleComposerText([
+        { text: "Note A", answers: {}, comments: [], files: [] },
+        { text: "Note B", answers: {}, comments: [], files: [] },
+      ]),
+    ).toBe("");
+
+    const r1 = makeSource("11111111-1111-4111-8111-111111111111", {
+      draft: {
+        text: "Ship it, skip the migration",
+        answers: { proceed: { picked: ["yes"] } },
+      },
+    });
+    const r2 = makeSource("22222222-2222-4222-8222-222222222222", {
+      draft: {
+        text: "",
+        answers: { proceed: { picked: ["yes"] } },
+      },
+    });
+
+    const built = buildBundleReplyEntries([r1, r2]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new Error("expected ok");
+    expect(built.entries[0]!.reply.text).toBe("Ship it, skip the migration");
+    expect(built.entries[1]!.reply.text).toBe("");
+  });
+
+  it("refuses Yes to all when any question is not a plain two-choice Yes/No", () => {
+    const threeChoice: OpenMailQuestion = {
+      id: "proceed",
+      header: "Deploy",
+      question: "Deploy now?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "No", value: "no" },
+        { label: "Only staging", value: "staging" },
+      ],
+    };
+    const customYesNo: OpenMailQuestion = {
+      ...yesNoQuestion("proceed", "Deploy now?"),
+      allowCustomAnswer: true,
+    };
+    const yesMaybe: OpenMailQuestion = {
+      id: "proceed",
+      header: "Deploy",
+      question: "Deploy now?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "Maybe", value: "maybe" },
+      ],
+    };
+    const duplicateYes: OpenMailQuestion = {
+      id: "proceed",
+      header: "Deploy",
+      question: "Deploy now?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "Yes", value: "yes2" },
+      ],
+    };
+    const multiYesNo: OpenMailQuestion = {
+      ...yesNoQuestion("proceed", "Deploy now?"),
+      multiSelect: true,
+    };
+    const policyYesNo: OpenMailQuestion = {
+      ...yesNoQuestion("policy-rule", "Always allow?"),
+      askedBy: "policy_agent",
+    };
+
+    expect(findYesOptionValue(threeChoice)).toBeNull();
+    expect(findYesOptionValue(customYesNo)).toBeNull();
+    expect(findYesOptionValue(yesMaybe)).toBeNull();
+    expect(findYesOptionValue(duplicateYes)).toBeNull();
+    expect(findYesOptionValue(multiYesNo)).toBeNull();
+    expect(findYesOptionValue(policyYesNo)).toBeNull();
+    expect(isSingleInlineRowQuestion([policyYesNo])).toBe(false);
+
+    const r1 = makeSource("11111111-1111-4111-8111-111111111111");
+    const rThree = makeSource("22222222-2222-4222-8222-222222222222", {
+      questions: [threeChoice],
+    });
+    const rCustom = makeSource("33333333-3333-4333-8333-333333333333", {
+      questions: [customYesNo],
+    });
+    const rPolicy = makeSource("44444444-4444-4444-8444-444444444444", {
+      questions: [yesNoQuestion("proceed", "Deploy API?"), policyYesNo],
+    });
+
+    expect(bundleYesAllPlan([r1, rThree])).toBeNull();
+    expect(bundleYesAllPlan([r1, rCustom])).toBeNull();
+    expect(bundleYesAllPlan([r1, rPolicy])).toBeNull();
+  });
+
+  it("detects joined, left, moved-on, and changed rows against a click-time send snapshot", () => {
+    const toRow = (source: BundleRowReplySource, usersTurn = true): BundleCurrentRowLike => ({
+      summary: { id: source.mail.id, title: source.mail.title },
+      detail: source.mail,
+      seen: source.lastSeen,
+      usersTurn,
+      openQuestions: source.openQuestions,
+    });
+
+    const r1 = toRow(makeSource("11111111-1111-4111-8111-111111111111", { title: "Deploy API" }));
+    const r2 = toRow(makeSource("22222222-2222-4222-8222-222222222222", { title: "Run CI" }));
+    const r3 = toRow(makeSource("33333333-3333-4333-8333-333333333333", { title: "Purge cache" }));
+    const snapshot = captureBundleSendSnapshot([r1, r2]);
+
+    expect(bundleSnapshotDrift(snapshot, [r1, r2])).toBeNull();
+    expect(bundleSnapshotDrift(snapshot, [r1, r2, r3])).toEqual({
+      kind: "joined",
+      mailId: r3.summary.id,
+      title: "Purge cache",
+    });
+    expect(bundleSnapshotDrift(snapshot, [r1])).toEqual({
+      kind: "left",
+      mailId: r2.summary.id,
+    });
+
+    const r2Moved = {
+      ...r2,
+      detail: {
+        ...r2.detail!,
+        messages: [
+          ...r2.detail!.messages,
+          {
+            id: MailMessageId.make("99999999-9999-4999-8999-999999999999"),
+            seq: 2,
+            at: "2026-12-26T10:05:00.000Z",
+            by: "agent" as const,
+            body: "New note",
+            files: [],
+          },
+        ],
+      },
+    };
+    expect(bundleSnapshotDrift(snapshot, [r1, r2Moved])).toEqual({
+      kind: "moved_on",
+      mailId: r2.summary.id,
+      newest: 2,
+    });
+
+    expect(bundleSnapshotDrift(snapshot, [r1, { ...r2, usersTurn: false }])).toEqual({
+      kind: "changed",
+      mailId: r2.summary.id,
+      title: "Run CI",
+    });
   });
 });

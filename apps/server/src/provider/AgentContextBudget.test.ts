@@ -1,4 +1,3 @@
-import * as Identity from "../identity/index.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -29,6 +28,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Identity from "../identity/index.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
@@ -230,6 +230,7 @@ const layerSecrets = Layer.mergeAll(
 
 const layerIdentityAndStores = Layer.mergeAll(
   ServerEnvironment.layer,
+  Identity.layerBase,
   AssetSigner.layer,
   AnalyticsService.layer,
   DocumentText.layer,
@@ -322,9 +323,11 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
 
 const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerVcsStatusAndTasks));
 
-const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
-  Layer.provideMerge(layerRuntime),
-);
+const layerPeerCore = Layer.mergeAll(
+  Identity.layerOrchestration,
+  PeerLinks.layer,
+  HandoffGit.layer,
+).pipe(Layer.provideMerge(layerRuntime));
 
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 

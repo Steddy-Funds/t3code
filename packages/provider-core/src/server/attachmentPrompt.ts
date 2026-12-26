@@ -1,4 +1,5 @@
 import {
+  breakSenderImitations,
   type ChatAttachment,
   type ChatImageAttachment,
   isProviderSendTurnSupportedImageMimeType,
@@ -194,7 +195,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
       path === null || !input.resolveExtractedTextPath
         ? undefined
         : yield* input.resolveExtractedTextPath(path);
-    const name = breakMentionsInName(attachment.name);
+    const name = breakSenderImitations(breakMentionsInName(attachment.name));
     const context =
       path === null
         ? `[Attached ${attachment.type} "${name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`

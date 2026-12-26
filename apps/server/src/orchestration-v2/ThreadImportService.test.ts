@@ -14,6 +14,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import { key, signed, text } from "../identity/signing.testkit.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
@@ -106,6 +109,13 @@ const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuat
   return Layer.mergeAll(
     baseRuntime,
     ThreadImportService.layer.pipe(
+      Layer.provideMerge(
+        SignatureCheck.layer.pipe(
+          Layer.provideMerge(SignatureCheck.layerAttachBridge),
+          Layer.provideMerge(IdentityRoster.layer),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
       Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
     ),
   );
@@ -189,4 +199,47 @@ it.effect("a continuation failure still confirms the imported thread", () =>
       assert.deepEqual(retried, { ...first, created: false });
     }).pipe(Effect.provide(layerFor(dispatched, true)));
   }),
+);
+
+it.effect(
+  "an import keeps the signed words but derives both verdicts from the receiving roster",
+  () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+      yield* Effect.gen(function* () {
+        const imports = yield* ThreadImportService.ThreadImportService;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const roster = yield* IdentityRoster.IdentityRoster;
+        const signer = yield* key("alice");
+        const signature = {
+          ...(yield* signed(signer, {
+            to: { environmentId: source.environmentId, threadId: source.threadId },
+          })),
+          verdict: { is: "valid" },
+          fingerprint: "foreign",
+        };
+        for (const expected of ["unknown_key", "valid", "bad"]) {
+          if (expected === "valid") yield* roster.pinFirst(signer);
+          const words = expected === "bad" ? text + "!" : text;
+          const { threadId } = yield* imports.importThread({
+            ...request,
+            source: { ...source, handoffId: expected },
+            messages: [{ role: "user", text: words, createdAt: history[0]!.createdAt, signature }],
+          });
+          const projection = yield* store.getThreadProjection(threadId);
+          const message = projection.messages.find((m) => m.runId === null)!;
+          assert.equal(message.text, words);
+          assert.equal(message.signature?.verdict.is, expected);
+          assert.notEqual(message.signature?.fingerprint, "foreign");
+          assert.isTrue(
+            projection.turnItems.some(
+              (item) =>
+                item.type === "user_message" &&
+                item.messageId === message.id &&
+                item.signature?.verdict.is === expected,
+            ),
+          );
+        }
+      }).pipe(Effect.provide(layerFor(dispatched)));
+    }),
 );

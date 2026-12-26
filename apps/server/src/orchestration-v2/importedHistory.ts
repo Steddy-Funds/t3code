@@ -1,6 +1,7 @@
 import {
   EventId,
   MessageId,
+  type MessageSignature,
   type ThreadId,
   TurnItemId,
   type OrchestrationV2ConversationMessage,
@@ -25,6 +26,7 @@ export function importedMessageEvents(input: {
   readonly threadId: ThreadId;
   readonly index: number;
   readonly message: ImportedHistoryMessage;
+  readonly signature?: MessageSignature | undefined;
 }): ReadonlyArray<OrchestrationV2DomainEvent> {
   const ordinal = input.index + 1;
   const suffix = String(input.index).padStart(6, "0");
@@ -67,6 +69,7 @@ export function importedMessageEvents(input: {
     runId: null,
     nodeId: null,
     role: input.message.role,
+    ...(input.signature ? { signature: input.signature } : {}),
     text: input.message.text,
     attachments: [],
     streaming: false,
@@ -80,6 +83,7 @@ export function importedMessageEvents(input: {
           createdBy: "user",
           creationSource: "server",
           type: "user_message",
+          ...(input.signature ? { signature: input.signature } : {}),
           messageId,
           inputIntent: "turn_start",
           text: input.message.text,

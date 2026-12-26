@@ -254,6 +254,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateThreadRecord(input),
         v2: v2.generateThreadRecord(input),
       }),
+    generateMailMessage: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateMailMessage(input),
+        v2: v2.generateMailMessage(input),
+      }),
     generateTranscriptionPostProcessing: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateTranscriptionPostProcessing(input),

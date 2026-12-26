@@ -2113,6 +2113,7 @@ function ScheduledTaskEditorForm({
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const submissionPending = useRef(false);
+  const pendingCreateIdRef = useRef<ScheduledTaskId | null>(null);
   const editingTaskMissing =
     draft.editingId !== null &&
     tasksQuery.data !== null &&
@@ -2284,8 +2285,18 @@ function ScheduledTaskEditorForm({
       draft.editingId !== null &&
       liveTask?.signature?.verdict.is === "valid" &&
       trimmedPrompt === liveTask.prompt;
+    const createId =
+      draft.editingId === null
+        ? (pendingCreateIdRef.current ??= ScheduledTaskId.make(
+            `scheduled-task:${crypto.randomUUID()}`,
+          ))
+        : null;
     const input: UpsertScheduledTaskCommandInput = {
-      ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
+      ...(draft.editingId
+        ? { id: draft.editingId as ScheduledTaskId, requireExisting: true }
+        : createId !== null
+          ? { id: createId }
+          : {}),
       title: draft.title.trim(),
       prompt: trimmedPrompt,
       enabled: draft.enabled,
@@ -2354,6 +2365,7 @@ function ScheduledTaskEditorForm({
               onValueChange={(id) => {
                 const next = connectedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
+                pendingCreateIdRef.current = null;
                 setEnvironmentId(next.environmentId);
                 const nextOffersLoad =
                   next.serverConfig?.environment.capabilities.loadSchedules === true;

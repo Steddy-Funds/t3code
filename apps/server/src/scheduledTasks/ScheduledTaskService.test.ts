@@ -5,6 +5,7 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
+  IdentityError,
   IsoDateTime,
   MessageId,
   ProjectId,
@@ -1740,11 +1741,18 @@ it.effect(
       } as const;
       const checkCalls = yield* Ref.make(0);
       const launchedMessages = yield* Ref.make<
-        ReadonlyArray<{ readonly text: string; readonly signature?: unknown }>
+        ReadonlyArray<{
+          readonly threadId?: ThreadId;
+          readonly commandId: CommandId;
+          readonly text: string;
+          readonly signature?: unknown;
+          readonly templateOnly?: true;
+        }>
       >([]);
       const sentMessages = yield* Ref.make<
         ReadonlyArray<{ readonly text: string; readonly signature?: unknown }>
       >([]);
+      const failNextCheck = yield* Ref.make(false);
 
       yield* TestClock.setTime(Date.parse("2026-01-05T09:00:00.000Z"));
       const rootKey = yield* Effect.promise(() =>
@@ -1764,8 +1772,19 @@ it.effect(
           Identity.SignatureCheck.SignatureCheck.of({
             ...real,
             check: (submission, text, options) =>
-              Ref.update(checkCalls, (n) => n + 1).pipe(
-                Effect.andThen(real.check(submission, text, options)),
+              Ref.getAndSet(failNextCheck, false).pipe(
+                Effect.flatMap((shouldFail) =>
+                  shouldFail
+                    ? Effect.fail(
+                        new IdentityError({
+                          code: "storage_error",
+                          message: "Injected check failure",
+                        }),
+                      )
+                    : Ref.update(checkCalls, (n) => n + 1).pipe(
+                        Effect.andThen(real.check(submission, text, options)),
+                      ),
+                ),
               ),
           }),
         ),
@@ -1790,11 +1809,17 @@ it.effect(
               yield* Ref.update(launchedMessages, (all) => [
                 ...all,
                 {
+                  ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                  commandId: input.commandId,
                   text: input.initialMessage?.text ?? "",
                   signature: verified?.signature,
+                  ...(verified?.templateOnly ? { templateOnly: true as const } : {}),
                 },
               ]);
-              return makeStubLaunchResult(ThreadId.make("thread:sched-new"), input);
+              return makeStubLaunchResult(
+                input.threadId ?? ThreadId.make("thread:sched-new"),
+                input,
+              );
             }),
         }),
         decorateThreadManagement: (real) => ({
@@ -1924,8 +1949,21 @@ it.effect(
 
         yield* TestClock.setTime(Date.parse("2026-01-05T15:30:00.000Z"));
         yield* roster.append(yield* rosterEntry(rootFixture, authorFixture, 15, "key-remove"));
-        yield* Effect.yieldNow;
-        yield* Effect.yieldNow;
+        const updatedAfterRoster = Option.getOrUndefined(
+          yield* service.subscribeList().pipe(
+            Stream.map(({ tasks }) => tasks.find((t) => t.id === taskId)),
+            Stream.filter(
+              (candidate) =>
+                candidate?.signature?.verdict.is === "bad" &&
+                candidate.signature.verdict.why === "key_removed",
+            ),
+            Stream.runHead,
+          ),
+        );
+        assert.deepEqual(updatedAfterRoster?.signature?.verdict, {
+          is: "bad",
+          why: "key_removed",
+        });
         yield* service.runNow({ id: taskId });
         const afterRemove = (yield* service.list()).tasks.find((t) => t.id === taskId);
         assert.deepEqual(afterRemove?.signature?.verdict, { is: "bad", why: "key_removed" });
@@ -2002,6 +2040,95 @@ it.effect(
           interactionMode: "default",
         })).task;
         assert.isUndefined(afterPromptEdit.signature);
+
+        const atomicId = ScheduledTaskId.make("task-signed-atomic");
+        const atomicSub = yield* signPrompt(atomicId, prompt, "2026-01-05T12:00:00.000Z");
+        yield* Ref.set(failNextCheck, true);
+        const atomicErr = yield* service
+          .upsert({
+            id: atomicId,
+            title: "Should not persist",
+            prompt,
+            enabled: true,
+            schedule: { type: "interval", everyMs: 60_000 },
+            projectId,
+            workspaceStrategy: { type: "root" },
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            signature: atomicSub,
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(isScheduledTaskError(atomicErr));
+        assert.isUndefined((yield* service.list()).tasks.find((t) => t.id === atomicId));
+
+        const webhookTaskId = ScheduledTaskId.make("task-signed-webhook");
+        const webhookTemplate = "Inspect event {{body.event}}";
+        const webhookSub = yield* Effect.promise(async () => {
+          const statement = {
+            version: 1 as const,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId, threadId: ThreadId.make(webhookTaskId) },
+            id: MessageId.make(webhookTaskId),
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind: "schedule" as const,
+            files: [] as const,
+          };
+          const armored = (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(statement, webhookTemplate),
+              rootKey.privateKey,
+              statement.date,
+            )
+          ).trim();
+          return { statement, armored };
+        });
+        const createdWebhook = (yield* service.upsert({
+          id: webhookTaskId,
+          title: "Signed webhook",
+          prompt: webhookTemplate,
+          enabled: true,
+          schedule: { type: "webhook" },
+          projectId,
+          workspaceStrategy: { type: "root" },
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          signature: webhookSub,
+        })).task;
+        assert.equal(createdWebhook.signature?.verdict.is, "valid");
+        const hookPath = createdWebhook.webhook!.path;
+        const [, , , rawHookId, hookToken] = hookPath.split("/");
+        const webhookResult = yield* service.triggerWebhook({
+          hookId: decodeURIComponent(rawHookId!),
+          token: decodeURIComponent(hookToken!),
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          query: {},
+          body: new TextEncoder().encode(JSON.stringify({ event: "deploy" })),
+        });
+        assert.equal(webhookResult._tag, "accepted");
+        const allLaunches = yield* Ref.get(launchedMessages);
+        const webhookLaunch = allLaunches.at(-1);
+        assert.isDefined(webhookLaunch?.threadId);
+        assert.isTrue(webhookLaunch?.threadId?.startsWith("thread:scheduled:"));
+        assert.isTrue(webhookLaunch?.templateOnly);
+        assert.equal(
+          (webhookLaunch?.signature as { verdict?: { is?: string } } | undefined)?.verdict?.is,
+          "valid",
+        );
+        const templateNote = withMessageSenderNote(
+          {
+            createdBy: "user",
+            creationSource: "web",
+            scheduledTaskId: webhookTaskId,
+            scheduledTaskTemplateSignature: webhookLaunch?.signature as never,
+          },
+          webhookLaunch?.text ?? "",
+          { keys: (yield* roster.current).keys, overrides: [] },
+        );
+        assert.include(templateNote, "Its prompt template was signed on 2026-01-05T12:00:00.000Z");
+        assert.include(templateNote, "the webhook payload data, schedule, timing, and thread");
       }).pipe(Effect.provide(schedLayer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

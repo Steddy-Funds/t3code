@@ -17655,5 +17655,11 @@
   "b673dea00adb5b7d": [
     "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt signiert von ", ["signer"], " am ", ["date"]],
+  "2c82068ffc542815": ["Prompt signiert von ", ["signer"], "; Schlüssel wurde entfernt"],
+  "a3df8c76afc75162": "Prompt mit einem Schlüssel signiert, der nicht im Verzeichnis dieser Umgebung steht",
+  "4f361da09f2cf468": "Prompt-Signatur ist ungültig",
+  "19020a22474bf864": "Das Speichern dieser Prompt-Änderung von diesem Client entfernt seine Signatur.",
+  "b36288d860ec4625": "Das Bearbeiten des Prompts von diesem Client entfernt seine Signatur."
 }

@@ -1423,9 +1423,11 @@ const make = Effect.gen(function* () {
     let approvalMessage: OrchestrationV2ConversationMessage | undefined;
     if (approvalRequestId !== undefined) {
       const requestRecords = yield* threads
-        .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
-          "runtimeRequests",
-        ])
+        .getProjectThreadRecords(
+          { projectId: shell.projectId, threadId: shell.id },
+          ["runtimeRequests"],
+          { runtimeRequestIds: [approvalRequestId] },
+        )
         .pipe(Effect.orElseSucceed(() => null));
       const approvalRequest = requestRecords?.runtimeRequests.find(
         (candidate) =>

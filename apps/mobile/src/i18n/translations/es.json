@@ -17600,5 +17600,11 @@
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
-  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
+  "a6595affbbfb0d68": ["Prompt firmado por ", ["signer"], " el ", ["date"]],
+  "2c82068ffc542815": ["Prompt firmado por ", ["signer"], "; la clave se eliminó"],
+  "a3df8c76afc75162": "Prompt firmado con una clave que no está en la lista de este entorno",
+  "4f361da09f2cf468": "La firma del prompt no es válida",
+  "19020a22474bf864": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
+  "b36288d860ec4625": "Editar el prompt desde este cliente eliminará su firma."
 }

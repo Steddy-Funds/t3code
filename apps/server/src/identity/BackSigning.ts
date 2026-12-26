@@ -70,6 +70,7 @@ function unsignedMessageWhereSql(alias = ""): string {
     `json_extract(${payload}, '$.text') <> '${ESCAPED_BOOTSTRAP_PROMPT}'`,
     `json_extract(${payload}, '$.text') NOT LIKE '${LEGACY_PLAN_PROMPT_PREFIX}%'`,
     `${col("message_id")} NOT LIKE 'async-answer:%'`,
+    `${col("message_id")} NOT LIKE 'approval:%'`,
     `${col("message_id")} NOT LIKE 'approval-feedback:%'`,
     `${col("message_id")} NOT LIKE 'mail-reply:%'`,
   ].join(" AND ");
@@ -127,6 +128,7 @@ function isEligibleUserUnsignedMessage(message: OrchestrationV2ConversationMessa
     message.text !== ATTACHMENT_ONLY_BOOTSTRAP_PROMPT &&
     !message.text.startsWith(LEGACY_PLAN_PROMPT_PREFIX) &&
     !message.id.startsWith("async-answer:") &&
+    !message.id.startsWith("approval:") &&
     !message.id.startsWith("approval-feedback:") &&
     !message.id.startsWith("mail-reply:")
   );
@@ -228,6 +230,7 @@ const make = Effect.gen(function* () {
         !idx.sql.includes("editedByAgent") ||
         !idx.sql.includes("quickAction") ||
         !idx.sql.includes(LEGACY_PLAN_PROMPT_PREFIX) ||
+        !idx.sql.includes("approval:") ||
         !idx.sql.includes("approval-feedback:")
       ) {
         yield* sql.unsafe(`DROP INDEX IF EXISTS ${idx.name}`);

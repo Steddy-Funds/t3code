@@ -40,6 +40,7 @@ import {
   approvalRequestAnswerValue,
   asyncAnswerMessageId,
   composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
@@ -2114,6 +2115,14 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
             sha256: userInputRequestAnswerValue(questions).sha256,
           },
         ]);
+        expect(questionCmd.signature?.statement.contextSha256).toBe(
+          computeUserInputAnswerContextSha256({
+            questions,
+            answers: { env: "Staging" },
+            attachmentsByQuestionId: { env: [imageAttachment] },
+            attachmentHashes: { [imageAttachment.id]: fileHash },
+          }),
+        );
         const liveComposed = composeUserInputAnswerText({
           answers: { env: "Staging" },
           questions,
@@ -2212,6 +2221,16 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         ...sig.statement,
         id: asyncAnswerMessageId(reqId),
         kind: "answer",
+        answers: [{ id: reqId, sha256: "0".repeat(64) }],
+      },
+    };
+    const editedReqId = RuntimeRequestId.make("req-helper-edited");
+    const editedAnswerSig: MessageSignature = {
+      ...sig,
+      statement: {
+        ...sig.statement,
+        id: asyncAnswerMessageId(editedReqId),
+        kind: "edit",
       },
     };
     const runtimeRequest: OrchestrationV2RuntimeRequest = {
@@ -2249,15 +2268,22 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
       text: "Staging",
       signature: answerSig,
     };
+    const editedAnswerMsg: OrchestrationV2ConversationMessage = {
+      ...feedbackMsg,
+      id: asyncAnswerMessageId(editedReqId),
+      text: "Edited queued text",
+      signature: editedAnswerSig,
+    };
     const projection: OrchestrationV2ThreadProjection = {
       ...v2Projection,
       runtimeRequests: [runtimeRequest],
-      messages: [feedbackMsg, answerMsg],
+      messages: [feedbackMsg, answerMsg, editedAnswerMsg],
     };
 
     expect(resolveMessageSignature(feedbackMsg, projection.runtimeRequests)).toBe(sig);
     expect(resolveMessageSignature(answerMsg, projection.runtimeRequests)).toBe(answerSig);
     expect(resolveQuestionAnswerSignature(reqId, projection.messages)).toBe(answerSig);
+    expect(resolveQuestionAnswerSignature(editedReqId, projection.messages)).toBeUndefined();
 
     expect(isOverridableMessageId(MessageId.make("msg-normal"))).toBe(true);
     expect(isOverridableMessageId(asyncAnswerMessageId(reqId))).toBe(false);

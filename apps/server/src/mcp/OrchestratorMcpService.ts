@@ -1632,11 +1632,22 @@ function timelineItem(input: {
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === asyncAnswerMessageId(item.requestId))
       : undefined;
+  const answerSignature =
+    item.type === "user_input_request"
+      ? (() => {
+          const candidate = answerMessage?.signature;
+          return candidate !== undefined &&
+            candidate.statement.kind === "answer" &&
+            candidate.statement.answers?.some((entry) => entry.id === item.requestId)
+            ? candidate
+            : undefined;
+        })()
+      : undefined;
   const effectiveSignature =
     message !== undefined
       ? (message.signature ?? approvalFeedbackRequest?.signature)
       : item.type === "user_input_request"
-        ? answerMessage?.signature
+        ? answerSignature
         : item.type === "approval_request"
           ? requestRuntimeRequest?.signature
           : undefined;
@@ -4940,17 +4951,22 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(threadManagementFailure));
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
-      const requestThreadIds = new Set<ThreadId>();
+      const requestIdsByThread = new Map<ThreadId, Array<RuntimeRequestId>>();
+      const addRequestId = (threadId: ThreadId, requestId: RuntimeRequestId) => {
+        const ids = requestIdsByThread.get(threadId) ?? [];
+        if (!ids.includes(requestId)) ids.push(requestId);
+        requestIdsByThread.set(threadId, ids);
+      };
       for (const row of timeline.items) {
         if (row.item.type === "user_message" || row.item.type === "assistant_message") {
           const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
           ids.push(row.item.messageId);
           messageIdsByThread.set(row.sourceThreadId, ids);
-          if (
-            row.item.type === "user_message" &&
-            approvalFeedbackRequestId(row.item.messageId) !== undefined
-          ) {
-            requestThreadIds.add(row.sourceThreadId);
+          if (row.item.type === "user_message") {
+            const feedbackReqId = approvalFeedbackRequestId(row.item.messageId);
+            if (feedbackReqId !== undefined) {
+              addRequestId(row.sourceThreadId, feedbackReqId);
+            }
           }
           continue;
         }
@@ -4958,9 +4974,9 @@ const make = Effect.gen(function* () {
           const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
           ids.push(asyncAnswerMessageId(row.item.requestId));
           messageIdsByThread.set(row.sourceThreadId, ids);
-          requestThreadIds.add(row.sourceThreadId);
+          addRequestId(row.sourceThreadId, row.item.requestId);
         } else if (row.item.type === "approval_request") {
-          requestThreadIds.add(row.sourceThreadId);
+          addRequestId(row.sourceThreadId, row.item.requestId);
         }
       }
       const sourceMessages = yield* Effect.forEach(
@@ -4974,12 +4990,14 @@ const make = Effect.gen(function* () {
       );
       const messagesByThreadId = new Map(sourceMessages);
       const sourceRuntimeRequests = yield* Effect.forEach(
-        [...requestThreadIds],
-        (threadId) =>
-          threadManagement.getThreadRecords(threadId, ["runtimeRequests"]).pipe(
-            Effect.map((records) => [threadId, records.runtimeRequests] as const),
-            Effect.mapError(threadManagementFailure),
-          ),
+        [...requestIdsByThread],
+        ([threadId, runtimeRequestIds]) =>
+          threadManagement
+            .getThreadRecords(threadId, ["runtimeRequests"], { runtimeRequestIds })
+            .pipe(
+              Effect.map((records) => [threadId, records.runtimeRequests] as const),
+              Effect.mapError(threadManagementFailure),
+            ),
         { concurrency: 1 },
       );
       const runtimeRequestsByThreadId = new Map(sourceRuntimeRequests);

@@ -6,6 +6,7 @@ import {
   type MessageSignature,
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
+  type ProviderApprovalFullAccessOverride,
   type ProviderApprovalOption,
   type ProviderApprovalPushHooks,
   type ProviderRequestKind,
@@ -212,7 +213,11 @@ export function userInputRequestAnswerValue(
   questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
 ): RequestAnswerValue {
   const lines = questions.map((question) => {
-    const opts = question.options.map((option) => `- ${option.label}: ${option.description}`);
+    const opts = question.options.map((option) =>
+      option.preview !== undefined
+        ? `- ${option.label}: ${option.description}\n${option.preview}`
+        : `- ${option.label}: ${option.description}`,
+    );
     return [question.header, question.question, ...opts].filter(Boolean).join("\n");
   });
   const hashValue = questions.map((question) => ({
@@ -220,12 +225,15 @@ export function userInputRequestAnswerValue(
     header: question.header,
     question: question.question,
     multiSelect: question.multiSelect === true,
+    ...(question.minSelections !== undefined ? { minSelections: question.minSelections } : {}),
     required: question.required !== false,
     allowCustomAnswer: question.allowCustomAnswer !== false,
+    ...(question.initialAnswer !== undefined ? { initialAnswer: question.initialAnswer } : {}),
     options: question.options.map((option) => ({
       label: option.label,
       description: option.description,
       ...(option.value !== undefined ? { value: option.value } : {}),
+      ...(option.preview !== undefined ? { preview: option.preview } : {}),
     })),
   }));
   return {
@@ -235,11 +243,86 @@ export function userInputRequestAnswerValue(
   };
 }
 
+export function computeUserInputAnswerContextSha256(input: {
+  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly answers?: ProviderUserInputAnswers | undefined;
+  readonly attachmentsByQuestionId?:
+    | Readonly<Record<string, ReadonlyArray<{ readonly id: string; readonly name: string }>>>
+    | undefined;
+  readonly attachmentHashes?:
+    | ReadonlyMap<string, Sha256Hex>
+    | Readonly<Record<string, Sha256Hex>>
+    | undefined;
+}): Sha256Hex | undefined {
+  const unwrapped = input.answers === undefined ? undefined : unwrapUserInputAnswers(input.answers);
+  const hashMap = input.attachmentHashes instanceof Map ? input.attachmentHashes : null;
+  const hashRecord =
+    hashMap === null && input.attachmentHashes !== undefined
+      ? (input.attachmentHashes as Readonly<Record<string, Sha256Hex>>)
+      : null;
+  const getHash = (id: string): Sha256Hex | undefined =>
+    hashMap !== null
+      ? hashMap.get(id)
+      : hashRecord !== null && Object.hasOwn(hashRecord, id)
+        ? hashRecord[id]
+        : undefined;
+
+  const questionOrder = input.questions.map((question) => question.id);
+  const seen = new Set(questionOrder);
+  const extraIds = [
+    ...Object.keys(unwrapped ?? {}),
+    ...Object.keys(input.attachmentsByQuestionId ?? {}),
+  ]
+    .filter((id) => !seen.has(id))
+    .toSorted();
+
+  const normalizedAnswers: Array<readonly [string, unknown]> = [];
+  const normalizedFiles: Array<
+    readonly [string, ReadonlyArray<{ readonly sha256: Sha256Hex; readonly name: string }>]
+  > = [];
+
+  for (const questionId of [...questionOrder, ...extraIds]) {
+    if (unwrapped !== undefined && Object.hasOwn(unwrapped, questionId)) {
+      const value = unwrapped[questionId];
+      if (value !== undefined) {
+        normalizedAnswers.push([questionId, value]);
+      }
+    }
+    const questionAttachments = input.attachmentsByQuestionId?.[questionId];
+    if (questionAttachments !== undefined && questionAttachments.length > 0) {
+      const refs: Array<{ readonly sha256: Sha256Hex; readonly name: string }> = [];
+      for (const attachment of questionAttachments) {
+        const sha256 = getHash(attachment.id);
+        if (sha256 === undefined) return undefined;
+        refs.push({ sha256, name: attachment.name });
+      }
+      refs.sort((left, right) =>
+        left.sha256 !== right.sha256
+          ? left.sha256 < right.sha256
+            ? -1
+            : 1
+          : left.name < right.name
+            ? -1
+            : left.name > right.name
+              ? 1
+              : 0,
+      );
+      normalizedFiles.push([questionId, refs]);
+    }
+  }
+
+  return canonicalAnswerSha256({
+    answers: normalizedAnswers,
+    filesByQuestion: normalizedFiles,
+  });
+}
+
 export function approvalRequestAnswerValue(input: {
   readonly requestKind: ProviderRequestKind;
   readonly prompt?: string | undefined;
   readonly title?: string | null | undefined;
   readonly reason?: string | undefined;
+  readonly fullAccessOverride?: ProviderApprovalFullAccessOverride | undefined;
   readonly appName?: string | undefined;
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
   readonly options?: ReadonlyArray<ProviderApprovalOption> | undefined;
@@ -250,7 +333,9 @@ export function approvalRequestAnswerValue(input: {
   const hashValue = {
     requestKind: input.requestKind,
     prompt: input.prompt ?? "",
+    ...(input.title ? { title: input.title } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
+    ...(input.fullAccessOverride ? { fullAccessOverride: input.fullAccessOverride } : {}),
     ...(input.appName ? { appName: input.appName } : {}),
     ...(input.pushHooks ? { pushHooks: input.pushHooks } : {}),
     ...(input.options !== undefined

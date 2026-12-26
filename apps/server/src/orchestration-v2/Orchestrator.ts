@@ -534,6 +534,7 @@ export const VerifiedMessageSignature = Context.Reference<
       readonly messageId: MessageId;
       readonly text: string;
       readonly signature: MessageSignature;
+      readonly templateOnly?: true | undefined;
       readonly previousSignature?: MessageSignature | undefined;
     }
   | undefined
@@ -542,9 +543,11 @@ export const VerifiedMessageSignature = Context.Reference<
 function messageMarks(
   signature: MessageSignature | undefined,
   clientSurface: ClientSurface | undefined,
+  scheduledTaskTemplateSignature?: MessageSignature | undefined,
 ) {
   return {
     ...(signature === undefined ? {} : { signature }),
+    ...(scheduledTaskTemplateSignature === undefined ? {} : { scheduledTaskTemplateSignature }),
     ...(clientSurface === undefined ? {} : { clientSurface }),
   };
 }
@@ -10151,16 +10154,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : projection.messages.find(
             (candidate) => candidate.id === command.messageId && candidate.text === dispatchText,
           );
-    const marks = messageMarks(
+    const matchedChecked =
       checked !== undefined &&
-        (checked.commandId === command.commandId ||
-          `${checked.commandId}:initial-message` === command.commandId) &&
-        checked.messageId === command.messageId &&
-        checked.threadId === command.threadId &&
-        checked.text === dispatchText
-        ? checked.signature
+      (checked.commandId === command.commandId ||
+        `${checked.commandId}:initial-message` === command.commandId) &&
+      checked.messageId === command.messageId &&
+      checked.threadId === command.threadId &&
+      checked.text === dispatchText
+        ? checked
+        : undefined;
+    const marks = messageMarks(
+      matchedChecked !== undefined && matchedChecked.templateOnly !== true
+        ? matchedChecked.signature
         : existingSteerMessage?.signature,
       command.clientSurface ?? existingSteerMessage?.clientSurface,
+      matchedChecked?.templateOnly === true
+        ? matchedChecked.signature
+        : existingSteerMessage?.scheduledTaskTemplateSignature,
     );
     const sourcePlanProjection =
       command.sourcePlanRef === undefined

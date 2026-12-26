@@ -16,6 +16,7 @@ import {
   approvalRequestAnswerValue,
   asyncAnswerMessageId,
   composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
@@ -1692,6 +1693,17 @@ it.effect(
         });
         expect(liveComposed.ok).toBe(true);
         const liveAnswerText = liveComposed.ok ? liveComposed.text : "";
+        const liveAttachments = {
+          q1: [
+            {
+              type: "image" as const,
+              id: pendingAttId,
+              name: "proof.png",
+              mimeType: "image/png",
+              sizeBytes: attBytes.byteLength,
+            },
+          ],
+        };
         const liveAnswerSig = yield* signWith(
           rootKey.privateKey,
           {
@@ -1708,6 +1720,12 @@ it.effect(
               },
             ],
             files: [{ name: "proof.png", sha256: sha256Hex(attBytes) }],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions,
+              answers: { q1: "Yes" },
+              attachmentsByQuestionId: liveAttachments,
+              attachmentHashes: { [pendingAttId]: sha256Hex(attBytes) },
+            }),
           },
           liveAnswerText,
         );
@@ -1717,17 +1735,7 @@ it.effect(
           threadId,
           requestId: qLiveReq,
           answers: { q1: "Yes" },
-          attachmentsByQuestionId: {
-            q1: [
-              {
-                type: "image",
-                id: pendingAttId,
-                name: "proof.png",
-                mimeType: "image/png",
-                sizeBytes: attBytes.byteLength,
-              },
-            ],
-          },
+          attachmentsByQuestionId: liveAttachments,
           signature: liveAnswerSig,
         });
         const afterLiveSigned = yield* projections.getThreadRecords(threadId, [
@@ -1802,6 +1810,10 @@ it.effect(
               },
             ],
             files: [],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions,
+              answers: { q1: "No" },
+            }),
           },
           msgAnswerText,
         );
@@ -2124,6 +2136,10 @@ it.effect(
               },
             ],
             files: [],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions,
+              answers: { q1: "Yes" },
+            }),
           },
           changedComposed.ok ? changedComposed.text : "",
         );
@@ -2139,6 +2155,303 @@ it.effect(
           "messages",
         ])).messages.find((m) => m.id === asyncAnswerMessageId(qChangedOff));
         expect(storedChangedAnswer?.signature?.verdict).toEqual({ is: "bad", why: "mismatch" });
+
+        const baseRichQuestions = [
+          {
+            id: "q1",
+            header: "Target",
+            question: "Pick target",
+            minSelections: 1,
+            initialAnswer: "staging",
+            options: [
+              { label: "Deploy", value: "staging", description: "Safe", preview: "staging-diff" },
+              { label: "Deploy", value: "prod", description: "Live", preview: "prod-diff" },
+            ],
+          },
+        ];
+        const baseRichHash = userInputRequestAnswerValue(baseRichQuestions).sha256;
+        expect(
+          userInputRequestAnswerValue([
+            {
+              ...baseRichQuestions[0]!,
+              options: [
+                { ...baseRichQuestions[0]!.options[0]!, preview: "altered-diff" },
+                baseRichQuestions[0]!.options[1]!,
+              ],
+            },
+          ]).sha256,
+        ).not.toBe(baseRichHash);
+        expect(
+          userInputRequestAnswerValue([{ ...baseRichQuestions[0]!, minSelections: 2 }]).sha256,
+        ).not.toBe(baseRichHash);
+        expect(
+          userInputRequestAnswerValue([{ ...baseRichQuestions[0]!, initialAnswer: "prod" }]).sha256,
+        ).not.toBe(baseRichHash);
+
+        const baseApprovalRich = {
+          requestKind: "command" as const,
+          title: "Run staging",
+          prompt: "pnpm staging",
+          fullAccessOverride: false,
+          options: approvalOptions,
+        };
+        expect(
+          approvalRequestAnswerValue({ ...baseApprovalRich, title: "Run prod" }).sha256,
+        ).not.toBe(approvalRequestAnswerValue(baseApprovalRich).sha256);
+        expect(
+          approvalRequestAnswerValue({ ...baseApprovalRich, fullAccessOverride: true }).sha256,
+        ).not.toBe(approvalRequestAnswerValue(baseApprovalRich).sha256);
+
+        const seedCustomQuestions = (
+          requestId: RuntimeRequestId,
+          customQuestions: ReadonlyArray<{
+            readonly id: string;
+            readonly header: string;
+            readonly question: string;
+            readonly multiSelect?: boolean;
+            readonly options: ReadonlyArray<{
+              readonly label: string;
+              readonly value?: string;
+              readonly description: string;
+            }>;
+          }>,
+        ) =>
+          sink.write({
+            events: [
+              {
+                id: EventId.make(`evt:req:${requestId}`),
+                type: "runtime-request.updated",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: requestId,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerTurnId: null,
+                  nativeRequestRef: null,
+                  kind: "user_input",
+                  status: "pending",
+                  responseCapability: liveCap,
+                  createdAt: now,
+                  resolvedAt: null,
+                },
+              },
+              {
+                id: EventId.make(`evt:item:${requestId}`),
+                type: "turn-item.updated",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`item:${requestId}`),
+                  type: "user_input_request",
+                  threadId,
+                  runId: null,
+                  nodeId: NodeId.make(`node:${requestId}`),
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "running",
+                  title: null,
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  requestId,
+                  questions: customQuestions,
+                },
+              },
+            ],
+          });
+
+        const qDupLabelReq = RuntimeRequestId.make("req-off-dup-label-value");
+        const dupLabelQuestions = [
+          {
+            id: "q1",
+            header: "Target",
+            question: "Pick target",
+            options: [
+              { label: "Deploy", value: "staging", description: "Safe" },
+              { label: "Deploy", value: "prod", description: "Live" },
+            ],
+          },
+        ];
+        yield* seedCustomQuestions(qDupLabelReq, dupLabelQuestions);
+        const dupComposed = composeUserInputAnswerText({
+          answers: { q1: "staging" },
+          questions: dupLabelQuestions,
+          mode: "live",
+        });
+        expect(dupComposed.ok).toBe(true);
+        const dupSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qDupLabelReq),
+            date: IsoDateTime.make("2026-01-05T12:15:10.000Z"),
+            kind: "answer",
+            answers: [
+              { id: qDupLabelReq, sha256: userInputRequestAnswerValue(dupLabelQuestions).sha256 },
+            ],
+            files: [],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions: dupLabelQuestions,
+              answers: { q1: "staging" },
+            }),
+          },
+          dupComposed.ok ? dupComposed.text : "",
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-off-dup-label-value"),
+          threadId,
+          requestId: qDupLabelReq,
+          answers: { q1: "prod" },
+          signature: dupSig,
+        });
+        expect(
+          (yield* projections.getThreadRecords(threadId, ["messages"])).messages.find(
+            (m) => m.id === asyncAnswerMessageId(qDupLabelReq),
+          )?.signature?.verdict,
+        ).toEqual({ is: "bad", why: "context_changed" });
+
+        const qMultiReq = RuntimeRequestId.make("req-off-multi-vs-string");
+        const multiQuestions = [
+          {
+            id: "q1",
+            header: "Items",
+            question: "Choose items",
+            multiSelect: true,
+            options: [
+              { label: "A", description: "First" },
+              { label: "B", description: "Second" },
+            ],
+          },
+        ];
+        yield* seedCustomQuestions(qMultiReq, multiQuestions);
+        const multiComposed = composeUserInputAnswerText({
+          answers: { q1: ["A", "B"] },
+          questions: multiQuestions,
+          mode: "live",
+        });
+        expect(multiComposed.ok).toBe(true);
+        const multiSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qMultiReq),
+            date: IsoDateTime.make("2026-01-05T12:15:20.000Z"),
+            kind: "answer",
+            answers: [
+              { id: qMultiReq, sha256: userInputRequestAnswerValue(multiQuestions).sha256 },
+            ],
+            files: [],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions: multiQuestions,
+              answers: { q1: ["A", "B"] },
+            }),
+          },
+          multiComposed.ok ? multiComposed.text : "",
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-off-multi-vs-string"),
+          threadId,
+          requestId: qMultiReq,
+          answers: { q1: "A, B" },
+          signature: multiSig,
+        });
+        expect(
+          (yield* projections.getThreadRecords(threadId, ["messages"])).messages.find(
+            (m) => m.id === asyncAnswerMessageId(qMultiReq),
+          )?.signature?.verdict,
+        ).toEqual({ is: "bad", why: "context_changed" });
+
+        const qSwapReq = RuntimeRequestId.make("req-off-att-swap");
+        const twoQuestions = [
+          {
+            id: "q1",
+            header: "First",
+            question: "First?",
+            options: [{ label: "Yes", description: "Yes" }],
+          },
+          {
+            id: "q2",
+            header: "Second",
+            question: "Second?",
+            options: [{ label: "Yes", description: "Yes" }],
+          },
+        ];
+        yield* seedCustomQuestions(qSwapReq, twoQuestions);
+        const swapAttAId = ChatAttachmentId.make(createPendingAttachmentId()!);
+        const swapAttBId = ChatAttachmentId.make(createPendingAttachmentId()!);
+        const swapBytesA = new Uint8Array([1, 2, 3, 4]);
+        const swapBytesB = new Uint8Array([5, 6, 7, 8]);
+        NodeFS.writeFileSync(NodePath.join(config.attachmentsDir, `${swapAttAId}.png`), swapBytesA);
+        NodeFS.writeFileSync(NodePath.join(config.attachmentsDir, `${swapAttBId}.png`), swapBytesB);
+        const attA = {
+          type: "image" as const,
+          id: swapAttAId,
+          name: "a.png",
+          mimeType: "image/png",
+          sizeBytes: swapBytesA.byteLength,
+        };
+        const attB = {
+          type: "image" as const,
+          id: swapAttBId,
+          name: "b.png",
+          mimeType: "image/png",
+          sizeBytes: swapBytesB.byteLength,
+        };
+        const swapComposed = composeUserInputAnswerText({
+          answers: { q1: "Yes", q2: "Yes" },
+          questions: twoQuestions,
+          mode: "live",
+        });
+        expect(swapComposed.ok).toBe(true);
+        const swapSig = yield* signWith(
+          rootKey.privateKey,
+          {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId: envId, threadId },
+            id: asyncAnswerMessageId(qSwapReq),
+            date: IsoDateTime.make("2026-01-05T12:15:30.000Z"),
+            kind: "answer",
+            answers: [{ id: qSwapReq, sha256: userInputRequestAnswerValue(twoQuestions).sha256 }],
+            files: [
+              { name: "a.png", sha256: sha256Hex(swapBytesA) },
+              { name: "b.png", sha256: sha256Hex(swapBytesB) },
+            ],
+            contextSha256: computeUserInputAnswerContextSha256({
+              questions: twoQuestions,
+              answers: { q1: "Yes", q2: "Yes" },
+              attachmentsByQuestionId: { q1: [attA], q2: [attB] },
+              attachmentHashes: {
+                [swapAttAId]: sha256Hex(swapBytesA),
+                [swapAttBId]: sha256Hex(swapBytesB),
+              },
+            }),
+          },
+          swapComposed.ok ? swapComposed.text : "",
+        );
+        yield* dispatchCommand({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("cmd-off-att-swap"),
+          threadId,
+          requestId: qSwapReq,
+          answers: { q1: "Yes", q2: "Yes" },
+          attachmentsByQuestionId: { q1: [attB], q2: [attA] },
+          signature: swapSig,
+        });
+        expect(
+          (yield* projections.getThreadRecords(threadId, ["messages"])).messages.find(
+            (m) => m.id === asyncAnswerMessageId(qSwapReq),
+          )?.signature?.verdict,
+        ).toEqual({ is: "bad", why: "context_changed" });
 
         const appAgentReq = RuntimeRequestId.make("req-app-agent");
         yield* seedApprovalRequest(appAgentReq);

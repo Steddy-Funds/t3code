@@ -5,6 +5,7 @@ import {
   approvalRequestAnswerValue,
   asyncAnswerMessageId,
   composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
@@ -337,10 +338,11 @@ const verifyRuntimeRequestSignature = Effect.fn(
     isUserInput && attachmentsByQuestionId !== undefined
       ? Object.values(attachmentsByQuestionId).flat()
       : [];
-  const { files } = yield* hashClaimedAttachments(attachments);
+  const { files, hashes } = yield* hashClaimedAttachments(attachments);
 
   let expectedText = "";
   let expectedAnswerSha256: Sha256Hex | undefined;
+  let expectedContextSha256: Sha256Hex | undefined;
   if (isUserInput) {
     if (requestItem?.type === "user_input_request") {
       const mode = pendingRequest.responseCapability.type === "message" ? "message" : "live";
@@ -352,6 +354,12 @@ const verifyRuntimeRequestSignature = Effect.fn(
       });
       expectedText = composed.ok ? composed.text : "";
       expectedAnswerSha256 = userInputRequestAnswerValue(requestItem.questions).sha256;
+      expectedContextSha256 = computeUserInputAnswerContextSha256({
+        questions: requestItem.questions,
+        answers: command.answers,
+        attachmentsByQuestionId,
+        attachmentHashes: hashes,
+      });
     }
   } else {
     if (command.decision !== undefined) {
@@ -393,6 +401,7 @@ const verifyRuntimeRequestSignature = Effect.fn(
     expectedTo: { environmentId, threadId: command.threadId },
     expectedMessageId,
     files,
+    contextSha256: expectedContextSha256,
     hasContextExpectation: true,
     checkReplay: extraProblem === undefined || !sameTarget,
   });
@@ -569,8 +578,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
       const records = yield* threads
         .getThreadRecords(sanitizedCommand.threadId, ["runtimeRequests", "turnItems"], {
+          runtimeRequestIds: [sanitizedCommand.requestId],
           runtimeRequestStatuses: ["pending"],
           turnItemTypes: ["user_input_request", "approval_request"],
+          turnItemRequestIds: [sanitizedCommand.requestId],
         })
         .pipe(
           Effect.mapError(

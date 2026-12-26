@@ -17365,5 +17365,11 @@
   "b673dea00adb5b7d": [
     "Stoppa de här först, här eller på maskinen som skapade dem: ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt signerad av ", ["signer"], " den ", ["date"]],
+  "2c82068ffc542815": ["Prompt signerad av ", ["signer"], "; nyckeln har tagits bort"],
+  "a3df8c76afc75162": "Prompt signerad med en nyckel som inte finns i den här miljöns lista",
+  "4f361da09f2cf468": "Promptens signatur är ogiltig",
+  "19020a22474bf864": "Att spara den här ändringen av prompten från den här klienten tar bort dess signatur.",
+  "b36288d860ec4625": "Att redigera prompten från den här klienten tar bort dess signatur."
 }

@@ -1199,7 +1199,54 @@ describe("withMessageSenderNote", () => {
       roster,
     );
     expect(validNote).toBe(
-      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt text was signed on 2026-01-05T12:00:00.000Z by Morgan Reed (GitHub mreed-acme); the schedule, timing, and thread are not covered by the signature. Message id "scheduled-task:sched:nightly".]\n\nCheck staging health',
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt text was signed on 2026-01-05T12:00:00.000Z by Morgan Reed (GitHub mreed-acme); the schedule, timing, and thread are not covered by the signature.]\n\nCheck staging health',
+    );
+
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "web",
+          scheduledTaskId: taskId,
+          signature: scheduleSig,
+        },
+        "Check staging health",
+        empty,
+      ),
+    ).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat.]\n\nCheck staging health',
+    );
+
+    const templateValidNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        scheduledTaskTemplateSignature: scheduleSig,
+      },
+      "Inspect PR 42",
+      roster,
+    );
+    expect(templateValidNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. Its prompt template was signed on 2026-01-05T12:00:00.000Z by Morgan Reed (GitHub mreed-acme); the webhook payload data, schedule, timing, and thread are not covered by the signature.]\n\nInspect PR 42',
+    );
+
+    const templateRemovedNote = withMessageSenderNote(
+      {
+        createdBy: "user",
+        creationSource: "web",
+        scheduledTaskId: taskId,
+        scheduledTaskTemplateSignature: {
+          ...scheduleSig,
+          fingerprint: removedFp,
+          verdict: { is: "bad", why: "key_removed" },
+        },
+      },
+      "Inspect PR 42",
+      roster,
+    );
+    expect(templateRemovedNote).toBe(
+      '[T3 Code: scheduled task "sched:nightly" sent this prompt, not the user typing in this chat. The key that signed this prompt template (Morgan Reed (GitHub mreed-old)) was removed on 2026-02-01T00:00:00.000Z.]\n\nInspect PR 42',
     );
 
     const removedNote = withMessageSenderNote(

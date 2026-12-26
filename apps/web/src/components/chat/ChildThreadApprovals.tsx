@@ -59,8 +59,12 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
         approval: {
           requestKind: approval.requestKind,
+          ...(approval.title === undefined ? {} : { title: approval.title }),
           ...(approval.detail === undefined ? {} : { prompt: approval.detail }),
           ...(approval.reason === undefined ? {} : { reason: approval.reason }),
+          ...(approval.fullAccessOverride === undefined
+            ? {}
+            : { fullAccessOverride: approval.fullAccessOverride }),
           ...(approval.appName === undefined ? {} : { appName: approval.appName }),
           ...(approval.pushHooks === undefined ? {} : { pushHooks: approval.pushHooks }),
           ...(approval.options === undefined ? {} : { options: approval.options }),

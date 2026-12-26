@@ -34,6 +34,7 @@ import {
   type ProjectScript,
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
+  type ProviderApprovalFullAccessOverride,
   type ProviderApprovalOption,
   type ProviderApprovalPushHooks,
   type ProviderInteractionMode,
@@ -63,6 +64,7 @@ import {
   approvalRequestAnswerValue,
   asyncAnswerMessageId,
   composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
@@ -353,6 +355,7 @@ export interface ApprovalSigningMetadata {
   readonly prompt?: string | undefined;
   readonly title?: string | null | undefined;
   readonly reason?: string | undefined;
+  readonly fullAccessOverride?: ProviderApprovalFullAccessOverride | undefined;
   readonly appName?: string | undefined;
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
   readonly options?: ReadonlyArray<ProviderApprovalOption> | undefined;
@@ -1131,6 +1134,9 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly persistedAttachments: ReadonlyArray<ChatAttachment>;
     readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+    readonly contextSha256Override?: (
+      hashMap: ReadonlyMap<string, Sha256Hex>,
+    ) => Sha256Hex | undefined;
     readonly sendUnsigned?: boolean | undefined;
   }) {
     if (input.sendUnsigned === true) {
@@ -1170,12 +1176,20 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     }
     const digest = yield* Effect.result(
       Effect.try({
-        try: () => computeContextSha256(input.context?.records ?? [], hashMap),
+        try: () =>
+          input.contextSha256Override !== undefined
+            ? input.contextSha256Override(hashMap)
+            : computeContextSha256(input.context?.records ?? [], hashMap),
         catch: () => "Could not hash message context for signing.",
       }),
     );
     if (Result.isFailure(digest))
       return yield* new MessageSigningFailedError({ message: digest.failure });
+    if (input.contextSha256Override !== undefined && digest.success === undefined) {
+      return yield* new MessageSigningFailedError({
+        message: "Could not compute file hash for signing.",
+      });
+    }
     const contextSha256 = digest.success;
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const statement: SignedStatement = {
@@ -1633,6 +1647,17 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       originalAttachments: flatAttachments,
       persistedAttachments: flatAttachments,
       attachmentHashes: input.attachmentHashes,
+      ...(input.questions !== undefined && input.questions.length > 0
+        ? {
+            contextSha256Override: (hashMap) =>
+              computeUserInputAnswerContextSha256({
+                questions: input.questions ?? [],
+                answers: input.answers,
+                attachmentsByQuestionId: input.attachmentsByQuestionId,
+                attachmentHashes: hashMap,
+              }),
+          }
+        : {}),
       sendUnsigned: input.sendUnsigned,
     });
     return yield* dispatch({

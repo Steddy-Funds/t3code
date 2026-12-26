@@ -17185,5 +17185,11 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "a6595affbbfb0d68": ["Prompt signed by ", ["signer"], " on ", ["date"]],
+  "2c82068ffc542815": ["Prompt signed by ", ["signer"], "; key was removed"],
+  "a3df8c76afc75162": "Prompt signed with a key not in this environment's roster",
+  "4f361da09f2cf468": "Prompt signature is invalid",
+  "19020a22474bf864": "Saving this prompt edit from this client will drop its signature.",
+  "b36288d860ec4625": "Editing the prompt from this client will drop its signature."
 }

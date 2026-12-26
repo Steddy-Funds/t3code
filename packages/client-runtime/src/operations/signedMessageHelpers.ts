@@ -38,7 +38,15 @@ export function resolveQuestionAnswerSignature(
   messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "signature">>,
 ): MessageSignature | undefined {
   const answerMessageId: MessageId = asyncAnswerMessageId(requestId);
-  return messages.find((message) => message.id === answerMessageId)?.signature;
+  const signature = messages.find((message) => message.id === answerMessageId)?.signature;
+  if (
+    signature === undefined ||
+    signature.statement.kind !== "answer" ||
+    !signature.statement.answers?.some((entry) => entry.id === requestId)
+  ) {
+    return undefined;
+  }
+  return signature;
 }
 
 export interface AnswerableMessage {

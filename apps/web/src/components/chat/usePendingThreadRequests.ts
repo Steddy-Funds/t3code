@@ -348,14 +348,13 @@ export function usePendingThreadRequests(input: {
         readonly kind: "approval";
         readonly requestId: RuntimeRequestId;
         readonly decision: ProviderApprovalDecision;
-        readonly feedback: string | undefined;
+        readonly hasFeedback: boolean;
         readonly message: string;
         readonly canSendUnsigned: boolean;
       }
     | {
         readonly kind: "user_input";
         readonly requestId: RuntimeRequestId;
-        readonly answers: Record<string, unknown>;
         readonly message: string;
         readonly canSendUnsigned: boolean;
       };
@@ -431,8 +430,12 @@ export function usePendingThreadRequests(input: {
           : { projectId: serverProjection.thread.projectId }),
         approval: {
           requestKind: pendingApproval.requestKind,
+          ...(pendingApproval.title === undefined ? {} : { title: pendingApproval.title }),
           ...(pendingApproval.detail === undefined ? {} : { prompt: pendingApproval.detail }),
           ...(pendingApproval.reason === undefined ? {} : { reason: pendingApproval.reason }),
+          ...(pendingApproval.fullAccessOverride === undefined
+            ? {}
+            : { fullAccessOverride: pendingApproval.fullAccessOverride }),
           ...(pendingApproval.appName === undefined ? {} : { appName: pendingApproval.appName }),
           ...(pendingApproval.pushHooks === undefined
             ? {}
@@ -457,7 +460,7 @@ export function usePendingThreadRequests(input: {
             kind: "approval",
             requestId,
             decision,
-            feedback,
+            hasFeedback: feedback !== undefined,
             message: error.message,
             canSendUnsigned: !signedMessagesOnly || isPlainStop,
           },
@@ -614,7 +617,6 @@ export function usePendingThreadRequests(input: {
             [requestId]: {
               kind: "user_input",
               requestId,
-              answers,
               message: error.message,
               canSendUnsigned: !signedMessagesOnly,
             },
@@ -635,6 +637,74 @@ export function usePendingThreadRequests(input: {
   };
   const onRespondToUserInputStable = useStableCallback(onRespondToUserInput);
 
+  const retryApprovalFromLiveDraft = async (
+    requestId: RuntimeRequestId,
+    decision: ProviderApprovalDecision,
+    hasFeedback: boolean,
+    options?: { readonly sendUnsigned?: boolean },
+  ) => {
+    if (!hasFeedback) {
+      await onRespondToApprovalStable(requestId, decision, undefined, options);
+      return;
+    }
+    if (!activeThreadId) return;
+    const draftStore = useComposerDraftStore.getState();
+    const draftBefore = draftStore.getComposerDraft(composerDraftTarget);
+    const liveFeedback = (draftBefore?.prompt ?? "").trim();
+    if (liveFeedback.length === 0) return;
+    if (
+      (draftBefore?.images.length ?? 0) > 0 ||
+      (draftBefore?.files.length ?? 0) > 0 ||
+      (draftBefore?.terminalContexts.length ?? 0) > 0 ||
+      (draftBefore?.previewAnnotations.length ?? 0) > 0 ||
+      (draftBefore?.reviewComments.length ?? 0) > 0 ||
+      (draftBefore?.threadContexts.length ?? 0) > 0 ||
+      (draftBefore?.environmentContexts.length ?? 0) > 0 ||
+      draftBefore?.replyTo != null
+    ) {
+      setThreadError(
+        activeThreadId,
+        m(msg("Send approval feedback without attachments or added context.")),
+      );
+      return;
+    }
+    const result = await onRespondToApprovalStable(requestId, decision, liveFeedback, options);
+    if (
+      result?._tag === "Success" &&
+      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) === draftBefore
+    ) {
+      promptRef.current = "";
+      useComposerDraftStore.getState().clearComposerContent(composerDraftTarget);
+      composerRef.current?.resetCursorState();
+    }
+  };
+  const retryApprovalFromLiveDraftStable = useStableCallback(retryApprovalFromLiveDraft);
+
+  const retryUserInputFromLiveDraft = (
+    requestId: RuntimeRequestId,
+    options?: { readonly sendUnsigned?: boolean },
+  ) => {
+    const targetInput =
+      pendingUserInputs.find((candidate) => candidate.requestId === requestId) ?? null;
+    if (targetInput === null) return;
+    const liveDraft = readPendingUserInputDraft({
+      environmentId,
+      activeThreadId,
+      activePendingUserInput: targetInput,
+      supportsQuestionAttachments,
+    });
+    if (
+      liveDraft.activePendingResolvedAnswers === null ||
+      Object.values(liveDraft.activePendingDraftAnswers).some(
+        (answer) => answer.attachmentsBlocked === true,
+      )
+    ) {
+      return;
+    }
+    void onRespondToUserInputStable(requestId, liveDraft.activePendingResolvedAnswers, options);
+  };
+  const retryUserInputFromLiveDraftStable = useStableCallback(retryUserInputFromLiveDraft);
+
   const signingFailures: Record<string, PendingRequestSigningFailure> = Object.fromEntries(
     Object.entries(signingFailureEntries).map(([requestId, entry]) => [
       requestId,
@@ -644,12 +714,19 @@ export function usePendingThreadRequests(input: {
             message: entry.message,
             canSendUnsigned: entry.canSendUnsigned,
             onRetry: () => {
-              void onRespondToApprovalStable(entry.requestId, entry.decision, entry.feedback);
+              void retryApprovalFromLiveDraftStable(
+                entry.requestId,
+                entry.decision,
+                entry.hasFeedback,
+              );
             },
             onSendUnsigned: () => {
-              void onRespondToApprovalStable(entry.requestId, entry.decision, entry.feedback, {
-                sendUnsigned: true,
-              });
+              void retryApprovalFromLiveDraftStable(
+                entry.requestId,
+                entry.decision,
+                entry.hasFeedback,
+                { sendUnsigned: true },
+              );
             },
           }
         : {
@@ -657,12 +734,10 @@ export function usePendingThreadRequests(input: {
             message: entry.message,
             canSendUnsigned: entry.canSendUnsigned,
             onRetry: () => {
-              void onRespondToUserInputStable(entry.requestId, entry.answers);
+              retryUserInputFromLiveDraftStable(entry.requestId);
             },
             onSendUnsigned: () => {
-              void onRespondToUserInputStable(entry.requestId, entry.answers, {
-                sendUnsigned: true,
-              });
+              retryUserInputFromLiveDraftStable(entry.requestId, { sendUnsigned: true });
             },
           },
     ]),

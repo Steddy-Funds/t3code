@@ -902,8 +902,10 @@ function scheduledTaskSignatureNote(
   scheduledTaskId: ScheduledTaskId,
   signature: MessageSignature,
   identity: MessageSenderIdentity | undefined,
+  templateOnly = false,
 ) {
   const base = `scheduled task ${JSON.stringify(scheduledTaskId)} sent this prompt, not the user typing in this chat.`;
+  const subject = templateOnly ? "prompt template" : "prompt";
   const { statement, verdict } = signature;
   const normalizedFingerprint = signature.fingerprint.trim().toUpperCase();
   const key =
@@ -920,23 +922,27 @@ function scheduledTaskSignatureNote(
     if (verdict.why === "key_removed") {
       notes.push(
         key?.removedAt !== undefined && signerLabel !== undefined
-          ? `The key that signed this prompt (${signerLabel}) was removed on ${key.removedAt}.`
-          : "The key that signed this prompt was removed.",
+          ? `The key that signed this ${subject} (${signerLabel}) was removed on ${key.removedAt}.`
+          : `The key that signed this ${subject} was removed.`,
       );
     } else {
-      notes.push(`Its prompt carries a signature that doesn't hold: ${verdict.why}.`);
+      notes.push(`Its ${subject} carries a signature that doesn't hold: ${verdict.why}.`);
     }
   } else if (verdict.is === "unknown_key" || !key) {
-    notes.push("Its prompt was signed with a key nobody here has added.");
+    notes.push(`Its ${subject} was signed with a key nobody here has added.`);
   } else if (key.removedAt !== undefined) {
-    notes.push(`The key that signed this prompt (${signerLabel}) was removed on ${key.removedAt}.`);
-  } else {
     notes.push(
-      `Its prompt text was signed on ${statement.date} by ${key.role === "person" ? "" : `${key.role} `}${signerLabel}; the schedule, timing, and thread are not covered by the signature.`,
+      `The key that signed this ${subject} (${signerLabel}) was removed on ${key.removedAt}.`,
+    );
+  } else {
+    const uncovered = templateOnly
+      ? "the webhook payload data, schedule, timing, and thread are not covered by the signature"
+      : "the schedule, timing, and thread are not covered by the signature";
+    notes.push(
+      `Its ${templateOnly ? "prompt template" : "prompt text"} was signed on ${statement.date} by ${key.role === "person" ? "" : `${key.role} `}${signerLabel}; ${uncovered}.`,
     );
     const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
     if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
-    notes.push(`Message id ${JSON.stringify(statement.id)}.`);
   }
   return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
 }
@@ -949,6 +955,7 @@ function scheduledTaskSignatureNote(
 export function withMessageSenderNote(
   message: {
     readonly signature?: MessageSignature | undefined;
+    readonly scheduledTaskTemplateSignature?: MessageSignature | undefined;
     readonly notification?: OrchestrationV2Notification | undefined;
     readonly delegatedCompletion?: unknown;
     readonly context?: OrchestrationMessageContext | undefined;
@@ -978,15 +985,23 @@ export function withMessageSenderNote(
   )
     return safeText;
   const agent = message.createdBy === "agent";
+  const hasRoster = (identity?.keys.length ?? 0) > 0;
   const existing =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? message.signature !== undefined
+          ? hasRoster && message.signature !== undefined
             ? scheduledTaskSignatureNote(message.scheduledTaskId, message.signature, identity)
-            : `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+            : hasRoster && message.scheduledTaskTemplateSignature !== undefined
+              ? scheduledTaskSignatureNote(
+                  message.scheduledTaskId,
+                  message.scheduledTaskTemplateSignature,
+                  identity,
+                  true,
+                )
+              : `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
@@ -2037,6 +2052,7 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
   signature: Schema.optional(MessageSignature),
+  scheduledTaskTemplateSignature: Schema.optional(MessageSignature),
   clientSurface: Schema.optional(ClientSurface),
   mediaSizes: Schema.optional(OrchestrationV2MessageMediaSizes),
   streaming: Schema.Boolean,

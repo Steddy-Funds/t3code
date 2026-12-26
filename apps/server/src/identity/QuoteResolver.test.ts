@@ -1928,7 +1928,7 @@ it.effect(
         type: "live",
         providerSessionId: ProviderSessionId.make("sess-quote"),
       },
-      decision: "accept",
+      decision: "decline",
       feedback: "Only staging",
       signature: approvalSig,
       createdAt: now,
@@ -1983,10 +1983,15 @@ it.effect(
                     (item) => "requestId" in item && wanted.has(item.requestId),
                   );
                 }
+                let filteredRuntimeRequests: OrchestrationV2RuntimeRequest[] = [approvalRequest];
+                if (filter?.runtimeRequestIds !== undefined) {
+                  const wanted = new Set(filter.runtimeRequestIds);
+                  filteredRuntimeRequests = filteredRuntimeRequests.filter((r) => wanted.has(r.id));
+                }
                 return Effect.succeed({
                   ...idleThreadProjection(shell),
                   messages: fieldSet.has("messages") ? filteredMessages : [],
-                  runtimeRequests: fieldSet.has("runtimeRequests") ? [approvalRequest] : [],
+                  runtimeRequests: fieldSet.has("runtimeRequests") ? filteredRuntimeRequests : [],
                   turnItems: fieldSet.has("turnItems") ? filteredTurnItems : [],
                 });
               },
@@ -2027,7 +2032,7 @@ it.effect(
       const approvalQuote = yield* quotes.resolveOne({ threadId, messageId: approvalId });
       expect(approvalQuote).toMatchObject({
         found: "original",
-        text: formatApprovalSignedText({ decision: "accept", feedback: "Only staging" }),
+        text: formatApprovalSignedText({ decision: "decline", feedback: "Only staging" }),
         signature: { statement: { id: approvalId, kind: "approval" }, verdict: { is: "valid" } },
         answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: true }],
       });
@@ -2035,7 +2040,7 @@ it.effect(
       const feedbackQuote = yield* quotes.resolveOne({ threadId, messageId: approvalFeedbackId });
       expect(feedbackQuote).toMatchObject({
         found: "original",
-        text: formatApprovalSignedText({ decision: "accept", feedback: "Only staging" }),
+        text: formatApprovalSignedText({ decision: "decline", feedback: "Only staging" }),
         signature: { statement: { id: approvalId, kind: "approval" }, verdict: { is: "valid" } },
         answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: true }],
       });
@@ -2045,6 +2050,13 @@ it.effect(
           (q) =>
             !q.fields.includes("turnItems") ||
             (typeof q.filter === "object" && q.filter !== null && "turnItemRequestIds" in q.filter),
+        ),
+      ).toBe(true);
+      expect(
+        queries.every(
+          (q) =>
+            !q.fields.includes("runtimeRequests") ||
+            (typeof q.filter === "object" && q.filter !== null && "runtimeRequestIds" in q.filter),
         ),
       ).toBe(true);
 

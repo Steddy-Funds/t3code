@@ -44,6 +44,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -902,7 +903,6 @@ export const layer = Layer.effect(
 
     if (Option.isSome(maybeIdentityRoster) && Option.isSome(maybeSignatureCheck)) {
       yield* maybeIdentityRoster.value.changes.pipe(
-        Stream.drop(1),
         Stream.runForEach(() => recheckStoredTaskSignatures()),
         Effect.ignore,
         Effect.forkIn(serviceScope),
@@ -1886,14 +1886,14 @@ export const layer = Layer.effect(
         const storedSignatureRow = yield* readTaskSignatureRow(active.id).pipe(
           Effect.orElseSucceed(() => null),
         );
-        if (storedSignatureRow !== null && storedSignatureRow.prompt === prompt) {
+        if (storedSignatureRow !== null && storedSignatureRow.prompt === active.prompt) {
           const decodedSubmission = yield* decodeSignedSubmissionJson(
             storedSignatureRow.submission_json,
           ).pipe(Effect.option);
           if (Option.isSome(decodedSubmission)) {
             const checked = yield* verifyScheduledTaskSignature(
               active.id,
-              prompt,
+              active.prompt,
               decodedSubmission.value,
             ).pipe(Effect.option);
             if (Option.isSome(checked) && checked.value !== undefined) {
@@ -1902,18 +1902,29 @@ export const layer = Layer.effect(
                 storedSignatureRow.signature_json,
               ).pipe(Effect.option);
               if (Option.isNone(previous) || !sameSignatureState(previous.value, checked.value)) {
-                yield* saveTaskSignature(
-                  active.id,
-                  prompt,
-                  decodedSubmission.value,
-                  checked.value,
-                  checked.value.checkedAt,
-                ).pipe(Effect.ignore);
-                yield* notifyChanged;
+                const signatureJson = yield* encodeMessageSignatureJson(checked.value).pipe(
+                  Effect.option,
+                );
+                if (Option.isSome(signatureJson)) {
+                  const updated = yield* sql<{ readonly task_id: string }>`
+                    UPDATE scheduled_task_signatures
+                    SET signature_json = ${signatureJson.value}, updated_at = ${checked.value.checkedAt}
+                    WHERE task_id = ${active.id}
+                      AND prompt = ${storedSignatureRow.prompt}
+                      AND submission_json = ${storedSignatureRow.submission_json}
+                    RETURNING task_id
+                  `.pipe(
+                    Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly task_id: string }>),
+                  );
+                  if (updated.length > 0) {
+                    yield* notifyChanged;
+                  }
+                }
               }
             }
           }
         }
+        const signatureTemplateOnly = prompt !== active.prompt;
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
         // The orchestrator queues a steer-or-start prompt that would not join the running turn as is.
@@ -1951,6 +1962,7 @@ export const layer = Layer.effect(
                       messageId,
                       text: prompt,
                       signature: verifiedRunSignature,
+                      ...(signatureTemplateOnly ? { templateOnly: true as const } : {}),
                     },
               ),
               Effect.catchTags({
@@ -2030,7 +2042,7 @@ export const layer = Layer.effect(
                             verifiedRunSignature === undefined
                               ? undefined
                               : ThreadId.make(
-                                  `thread:${yield* random.uuidV4().pipe(Effect.orDie)}`,
+                                  `thread:scheduled:${sha256Hex(fireKey).slice(0, 32)}`,
                                 );
                           return yield* threadLaunch
                             .launch({
@@ -2064,6 +2076,9 @@ export const layer = Layer.effect(
                                       messageId,
                                       text: prompt,
                                       signature: verifiedRunSignature,
+                                      ...(signatureTemplateOnly
+                                        ? { templateOnly: true as const }
+                                        : {}),
                                     },
                               ),
                             );
@@ -2690,27 +2705,62 @@ export const layer = Layer.effect(
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
       };
-      yield* saveTask(
-        task,
-        input.requireExisting === true,
-        input.sendMode,
-        scheduleUnchanged ? existingTask.schedule : null,
-        threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
-        webhook,
-      );
       const isAgentEdit = input.createdBy === "agent" || input.creationSource === "mcp";
-      if (isAgentEdit) {
-        yield* deleteTaskSignature(id);
-      } else if (input.signature !== undefined) {
-        const verified = yield* verifyScheduledTaskSignature(id, input.prompt, input.signature);
-        if (verified !== undefined) {
-          yield* saveTaskSignature(id, input.prompt, input.signature, verified, iso(now));
-        } else {
-          yield* deleteTaskSignature(id);
-        }
-      } else if (existingTask === null || existingTask.prompt !== input.prompt) {
-        yield* deleteTaskSignature(id);
-      }
+      const signatureAction:
+        | { readonly type: "keep" }
+        | { readonly type: "delete" }
+        | {
+            readonly type: "save";
+            readonly submission: SignedMessageSubmission;
+            readonly verified: MessageSignature;
+          } = isAgentEdit
+        ? { type: "delete" }
+        : input.signature !== undefined
+          ? yield* verifyScheduledTaskSignature(id, input.prompt, input.signature).pipe(
+              Effect.map((verified) =>
+                verified !== undefined
+                  ? ({
+                      type: "save" as const,
+                      submission: input.signature!,
+                      verified,
+                    } as const)
+                  : ({ type: "delete" as const } as const),
+              ),
+            )
+          : existingTask === null || existingTask.prompt !== input.prompt
+            ? { type: "delete" }
+            : { type: "keep" };
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* saveTask(
+              task,
+              input.requireExisting === true,
+              input.sendMode,
+              scheduleUnchanged ? existingTask.schedule : null,
+              threadId === null && input.unbindThread === true
+                ? (existingTask?.threadId ?? null)
+                : null,
+              webhook,
+            );
+            if (signatureAction.type === "delete") {
+              yield* deleteTaskSignature(id);
+            } else if (signatureAction.type === "save") {
+              yield* saveTaskSignature(
+                id,
+                input.prompt,
+                signatureAction.submission,
+                signatureAction.verified,
+                iso(now),
+              );
+            }
+          }),
+        )
+        .pipe(
+          Effect.catchTag("SqlError", (cause) =>
+            taskError("Could not save schedule task.", { taskId: id, cause }),
+          ),
+        );
       yield* notifyChanged;
       return { task: (yield* findTask(id)) ?? task };
     });

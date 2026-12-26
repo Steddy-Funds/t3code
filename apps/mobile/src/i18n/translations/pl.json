@@ -18946,5 +18946,11 @@
   "b673dea00adb5b7d": [
     "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt podpisany przez ", ["signer"], " dnia ", ["date"]],
+  "2c82068ffc542815": ["Prompt podpisany przez ", ["signer"], "; klucz został usunięty"],
+  "a3df8c76afc75162": "Prompt podpisany kluczem spoza listy tego środowiska",
+  "4f361da09f2cf468": "Podpis promptu jest nieprawidłowy",
+  "19020a22474bf864": "Zapisanie tej edycji promptu z tego klienta usunie jego podpis.",
+  "b36288d860ec4625": "Edycja promptu z tego klienta usunie jego podpis."
 }

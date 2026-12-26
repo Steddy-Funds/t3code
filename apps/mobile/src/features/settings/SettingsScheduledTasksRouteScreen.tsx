@@ -1035,6 +1035,19 @@ function TaskForm({
             onChange={(title) => setDraft((current) => ({ ...current, title }))}
           />
           {promptField}
+          {config?.environment.capabilities.signedMessages === true &&
+          (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)?.signature
+            ?.verdict.is === "valid" ? (
+            <Text className="border-t border-border-subtle px-4 py-2.5 text-sm text-warning-foreground">
+              {draft.prompt.trim() !==
+              (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)
+                ?.prompt ? (
+                <T>Saving this prompt edit from this client will drop its signature.</T>
+              ) : (
+                <T>Editing the prompt from this client will drop its signature.</T>
+              )}
+            </Text>
+          ) : null}
         </SettingsSection>
 
         <SettingsSection title={gt({ context: "section heading: project and model" })`Context`}>
@@ -1847,6 +1860,38 @@ function WebhookScheduleDetails({
   );
 }
 
+function taskPromptSignatureLine(
+  task: ScheduledTask,
+  supportsSignedMessages: boolean,
+  resolve: MessageResolver,
+): { readonly label: string; readonly warning: boolean } | null {
+  if (!supportsSignedMessages || task.signature === undefined) return null;
+  const signer = task.signature.statement.signers[0] ?? task.signature.fingerprint.slice(0, 12);
+  if (task.signature.verdict.is === "valid") {
+    const parsed = new Date(task.signature.statement.date);
+    const date = Number.isNaN(parsed.getTime())
+      ? task.signature.statement.date
+      : formatRunAtDate(parsed);
+    return {
+      label: resolve(msg`Prompt signed by ${{ signer }} on ${{ date }}`),
+      warning: false,
+    };
+  }
+  if (task.signature.verdict.is === "bad" && task.signature.verdict.why === "key_removed") {
+    return {
+      label: resolve(msg`Prompt signed by ${{ signer }}; key was removed`),
+      warning: true,
+    };
+  }
+  return {
+    label:
+      task.signature.verdict.is === "unknown_key"
+        ? resolve(msg("Prompt signed with a key not in this environment's roster"))
+        : resolve(msg("Prompt signature is invalid")),
+    warning: true,
+  };
+}
+
 function EnvironmentTasks({
   environment,
   now,
@@ -1988,6 +2033,25 @@ function EnvironmentTasks({
                     ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, now, m) }}`
                     : describeSchedule(task, tasks.data?.timeZone, m, locale)}
               </Text>
+              {(() => {
+                const sigLine = taskPromptSignatureLine(
+                  task,
+                  environment.serverConfig?.environment.capabilities.signedMessages === true,
+                  m,
+                );
+                return sigLine !== null ? (
+                  <Text
+                    className={
+                      sigLine.warning
+                        ? "text-sm text-warning-foreground"
+                        : "text-sm text-foreground-muted"
+                    }
+                    numberOfLines={1}
+                  >
+                    {sigLine.label}
+                  </Text>
+                ) : null;
+              })()}
               {task.blockedByPolicy ? (
                 <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                   {task.blockedByPolicy}

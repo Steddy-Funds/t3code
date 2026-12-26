@@ -2052,6 +2052,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         const projection = makeProjection(shell);
         const qReqId = RuntimeRequestId.make("req-read-q");
         const qMismatchReqId = RuntimeRequestId.make("req-read-q-mismatch");
+        const qEditedReqId = RuntimeRequestId.make("req-read-q-edited");
         const aReqId = RuntimeRequestId.make("req-read-a");
         const aMismatchReqId = RuntimeRequestId.make("req-read-a-mismatch");
 
@@ -2101,6 +2102,21 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           "answer",
           canonicalAnswerSha256("a completely different question"),
         );
+        const qEditedSig: MessageSignature = {
+          statement: {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId, threadId: parentThreadId },
+            id: asyncAnswerMessageId(qEditedReqId),
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind: "edit",
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+          fingerprint: keypair.fingerprint,
+          checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+          verdict: { is: "valid" },
+        };
         const aSig = makeSig(
           approvalMessageId(aReqId),
           aReqId,
@@ -2151,6 +2167,15 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           id: TurnItemId.make("item-q-mismatch"),
           ordinal: 2,
           requestId: qMismatchReqId,
+        };
+        const qEditedItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "user_input_request" }
+        > = {
+          ...qItem,
+          id: TurnItemId.make("item-q-edited"),
+          ordinal: 6,
+          requestId: qEditedReqId,
         };
         const aItem: Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }> = {
           id: TurnItemId.make("item-a-ok"),
@@ -2206,7 +2231,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           requestId: aMismatchReqId,
         };
 
-        const rows = [qItem, qMismatchItem, aItem, aFeedbackItem, aMismatchItem].map(
+        const rows = [qItem, qMismatchItem, aItem, aFeedbackItem, aMismatchItem, qEditedItem].map(
           (item, position) => ({
             position,
             visibility: "local" as const,
@@ -2242,6 +2267,21 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             text: "Target: Yes",
             attachments: [],
             signature: qMismatchSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: asyncAnswerMessageId(qEditedReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Edited queued text",
+            attachments: [],
+            signature: qEditedSig,
             streaming: false,
             createdAt: now,
             updatedAt: now,
@@ -2348,6 +2388,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           const byId = new Map(result.items.map((item) => [item.itemId, item]));
           const qOk = byId.get(qItem.id);
           const qBad = byId.get(qMismatchItem.id);
+          const qEdited = byId.get(qEditedItem.id);
           const aOk = byId.get(aItem.id);
           const aFeedback = byId.get(aFeedbackItem.id);
           const aBad = byId.get(aMismatchItem.id);
@@ -2358,6 +2399,9 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
 
           expect(qBad?.standing).toBe("person");
           expect(qBad?.text).toContain("[T3 Code: answered a different text than the one here.]");
+
+          expect(qEdited?.standing).toBe("unsigned");
+          expect(qEdited?.signers).toBeUndefined();
 
           expect(aOk?.standing).toBe("person");
           expect(aOk?.signers).toEqual(["github:mreed-acme"]);

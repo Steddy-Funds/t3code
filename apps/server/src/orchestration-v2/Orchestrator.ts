@@ -940,6 +940,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.budget.write":
     case "thread.budget-lines.write":
     case "thread.pause.add":
+    case "thread.pause.restate":
     case "thread.pause.drop":
     case "thread.quick-actions.set":
     case "review_note.record":
@@ -20530,6 +20531,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pause.add":
         cancelUnsettledEffects = yield* dispatchPauseAdd(command, events, effects);
         break;
+      case "thread.pause.restate": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        if (thread.pause == null) break;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            ...thread,
+            pause: ThreadPause.restateCause(thread.pause, command.causeId, command),
+          },
+        });
+        break;
+      }
       case "thread.pause.drop":
         yield* dispatchPauseDrop(command, events, effects);
         break;

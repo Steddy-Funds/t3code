@@ -55,6 +55,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import { pausedByBudget } from "../orchestration-v2/ThreadPause.ts";
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -841,6 +842,34 @@ describe("a budget over an agent on a linked machine", () => {
       assert.equal(
         notice?.type === "system_notice" && notice.message,
         'Stopped with "environment-laptop": it was due 7:20 PM America/New_York.',
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says all that holds it there, and what is left of that after a raise", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      const dueAt = DateTime.add(yield* DateTime.now, { minutes: 20 });
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: top, usd: 100, dueAt, hard: true },
+      );
+      yield* look(laptop, box);
+      yield* spend(box, child, 101);
+      yield* TestClock.adjust("21 minutes");
+      yield* look(box);
+      assert.include(
+        pausedByBudget(yield* threadOf(box, child), []),
+        "a budget above it is used up and a due date above it has passed",
+      );
+
+      yield* serverOf(laptop).budgets.set({ type: "user" }, { threadId: top, usd: 500 });
+      yield* look(laptop, box);
+      assert.include(
+        pausedByBudget(yield* threadOf(box, child), []),
+        "paused because a due date above it has passed.",
       );
     }).pipe(Effect.scoped),
   );

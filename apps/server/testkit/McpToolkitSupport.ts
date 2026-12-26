@@ -1,3 +1,4 @@
+import * as Identity from "../src/identity/index.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -171,6 +172,7 @@ const layerProjectOrchestration = Layer.mergeAll(
 const layerMcpToolkitSupportWith = (launch: typeof ThreadLaunch.layer) =>
   ScheduledTaskService.layer.pipe(
     Layer.provideMerge(launch.pipe(Layer.provideMerge(layerProjectOrchestration))),
+    Layer.provideMerge(Identity.layerWithQuotes),
     Layer.provideMerge(layerUnbound),
   );
 

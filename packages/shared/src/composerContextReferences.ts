@@ -12,6 +12,8 @@ import {
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -650,7 +652,24 @@ function formatComposerContextProviderPayload(
             );
           }
         } else if (signature.verdict.is === "bad") {
-          lines.push(`proof: bad signature (${signature.verdict.why})`);
+          if (signature.verdict.why === "key_removed") {
+            const removedAt =
+              quote.removedKey === undefined
+                ? Option.none()
+                : DateTime.make(quote.removedKey.removedAt);
+            if (quote.removedKey !== undefined && Option.isSome(removedAt)) {
+              const removedDate = DateTime.formatIsoDateUtc(removedAt.value);
+              lines.push(
+                `proof: bad signature: signed with a key of ${inlineField(quote.removedKey.person)}'s that was removed on ${removedDate}; this machine hadn't checked it before then`,
+              );
+            } else {
+              lines.push(
+                "proof: bad signature: signed with a key that was removed; this machine hadn't checked it before then",
+              );
+            }
+          } else {
+            lines.push(`proof: bad signature (${signature.verdict.why})`);
+          }
         } else {
           lines.push("proof: unsigned (signed with a key nobody here has added)");
         }

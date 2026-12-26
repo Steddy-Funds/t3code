@@ -4,9 +4,12 @@
  * any point neither loses a message nor delivers it twice.
  */
 import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
   CommandId,
+  managedCapabilityDenial,
   MessageId,
   type OrchestrationV2ThreadShell,
+  type QuoteContextRecord,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -22,6 +25,7 @@ import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as TalkToRegistrations from "../persistence/TalkToRegistrations.ts";
@@ -107,6 +111,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const settings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const arrived = yield* Queue.sliding<void>(1);
   const followed = yield* FiberMap.make<ThreadId>();
 
@@ -287,6 +292,7 @@ const make = Effect.gen(function* () {
         createdBy: "agent",
         creationSource: "server",
         text: delivery.text,
+        ...(delivery.context === undefined ? {} : { context: delivery.context }),
         attachments: [],
         notification: {
           source: { kind: "talkto", senders, count, ...(urgent ? { urgent: true as const } : {}) },
@@ -383,15 +389,43 @@ const make = Effect.gen(function* () {
     const now = yield* choose(threadId, waiting);
     if (now === null || now.messages.length === 0) return false;
     const { registration, messages, urgent } = now;
+    const baseText = deliveryText({
+      messages,
+      notes,
+      name: registration.name,
+      serverName: registration.serverName,
+    });
+    const threadShell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const linkedEnvironments =
+      managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments") === undefined;
+    const caller: QuoteResolver.QuoteCallerContext = {
+      threadId,
+      ...(threadShell?.linkOrigin === undefined
+        ? {}
+        : { linkOriginSessionId: threadShell.linkOrigin.sessionId }),
+      linkedEnvironments,
+      externalUntrusted: true,
+    };
+    const quoteRecords: QuoteContextRecord[] = [];
+    for (const message of messages) {
+      const remainingCapacity = COMPOSER_CONTEXT_MAX_RECORDS - quoteRecords.length;
+      if (remainingCapacity <= 0) break;
+      const scanned = yield* quoteResolver.fromText(message.body, caller).pipe(
+        Effect.orElseSucceed(() => ({
+          text: message.body,
+          records: [] as ReadonlyArray<QuoteContextRecord>,
+        })),
+      );
+      quoteRecords.push(...scanned.records.slice(0, remainingCapacity));
+    }
+    const quoted = QuoteResolver.appendQuoteReferences(baseText, quoteRecords);
     const delivery: TalkToRegistrations.Delivery = {
       id: yield* random.uuidV4(),
       threadId,
-      text: deliveryText({
-        messages,
-        notes,
-        name: registration.name,
-        serverName: registration.serverName,
-      }),
+      text: quoted.text,
+      ...(quoted.context === undefined ? {} : { context: quoted.context }),
       detail: deliveryDetail(messages),
       senders: sendersOf(messages),
       count: messages.length,

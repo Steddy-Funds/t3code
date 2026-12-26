@@ -388,6 +388,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.mailboxPushKey]: "mailbox",
   [WS_METHODS.mailboxPushSubscribe]: "mailbox",
   [WS_METHODS.mailboxPushUnsubscribe]: "mailbox",
+  [WS_METHODS.mailboxLogo]: "mailbox",
   [WS_METHODS.deviceConfigure]: "device",
   [WS_METHODS.deviceTestHost]: "device",
   [WS_METHODS.deviceEasAccount]: "device",

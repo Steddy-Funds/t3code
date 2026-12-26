@@ -128,7 +128,7 @@ function createHarness(
     },
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
-    [WS_METHODS.mailboxSaveDraft]: () => Effect.void,
+    [WS_METHODS.mailboxSaveDraft]: () => Effect.succeed({ outcome: "saved", draft: null }),
   };
 
   const session: RpcSession = {

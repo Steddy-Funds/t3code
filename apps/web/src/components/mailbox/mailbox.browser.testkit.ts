@@ -25,12 +25,14 @@ import {
   type MailDoneInput,
   type MailHeldResult,
   type MailInput,
+  type MailboxLogoInput,
   MailMessageId,
   type MailMessageView,
   type MailNotFoundError,
   type MailNotYourTurnError,
   type MailReplyDraft,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
@@ -127,6 +129,8 @@ export interface MailboxHarnessOptions {
     Record<string, readonly [MailMessageView, ...Array<MailMessageView>]>
   >;
   readonly assetUrls?: Readonly<Record<string, string>>;
+  readonly guidelines?: string | null;
+  readonly logos?: Readonly<Record<string, string | null>>;
 }
 
 export function createMailboxHarness(
@@ -181,9 +185,14 @@ export function createMailboxHarness(
       })),
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
+    [WS_METHODS.mailboxGuidelines]: () => Effect.succeed({ text: options.guidelines ?? null }),
+    [WS_METHODS.mailboxLogo]: ({ domain }: MailboxLogoInput) =>
+      Effect.succeed({ icon: options.logos?.[domain] ?? null }),
     [WS_METHODS.mailboxSaveDraft]: ({ mailId, reply }: MailSaveDraftInput) =>
       Effect.sync(() => {
-        savedDrafts.set(mailId, { reply, savedAt: currentSnapshot.now });
+        const draft = { reply, savedAt: currentSnapshot.now };
+        savedDrafts.set(mailId, draft);
+        return { outcome: "saved", draft } satisfies MailSaveDraftResult;
       }),
     [WS_METHODS.mailboxDone]: (_input: MailDoneInput) =>
       Effect.sync(
@@ -200,11 +209,24 @@ export function createMailboxHarness(
       Effect.sync(() => {
         const item = currentSnapshot.mails.find(({ id }) => id === mailId);
         if (!item) throw new Error(`Missing mail ${mailId}`);
+        const messages: readonly [MailMessageView, ...Array<MailMessageView>] = options.messages?.[
+          mailId
+        ] ?? [
+          {
+            by: "agent",
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000091"),
+            seq: 1,
+            at: item.sentAt,
+            body: "Check the release notes.",
+            files: [],
+          },
+        ];
+        const questions = messages[0].by === "agent" ? (messages[0].questions ?? []) : [];
         return {
           ...item,
           originalTitle: item.title,
           written: null,
-          questions: [],
+          questions,
           combined: [],
           actions: [],
           panel: null,
@@ -212,16 +234,7 @@ export function createMailboxHarness(
           draft: savedDrafts.get(mailId) ?? null,
           about: [],
           closing: null,
-          messages: options.messages?.[mailId] ?? [
-            {
-              by: "agent",
-              id: MailMessageId.make("00000000-0000-4000-8000-000000000091"),
-              seq: 1,
-              at: item.sentAt,
-              body: "Check the release notes.",
-              files: [],
-            },
-          ],
+          messages,
         } satisfies MailDetail;
       }),
     [WS_METHODS.mailboxDelay]: (input: MailDelayInput) => {

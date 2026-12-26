@@ -8,6 +8,7 @@ import { textDirection } from "~/textDirection";
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { useOpenMailComment } from "./cards/MailCardsContext";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
 import { useWaitingTextComment } from "./MailTextComments";
 
@@ -105,12 +106,12 @@ function HiddenComments({ hidden }: { readonly hidden: ReadonlyArray<MailComment
 
 function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const gt = useGT();
-  const { canComment, open, remove } = useMailPins();
+  const { canComment, remove } = useMailPins();
   const place = useMailCommentPlaceName(comment);
   const target = useWaitingTextComment(comment);
   const about = target?.label ?? place;
-  const { id, seq, text, on } = comment;
-  const onOpen = on.what === "picture" ? () => open(seq, on.file, id) : target?.open;
+  const { id, text } = comment;
+  const openTarget = useOpenMailComment(comment) ?? target?.open ?? null;
   const words = (
     <>
       <span className="flex max-w-3/5 shrink-0 font-medium">
@@ -131,11 +132,11 @@ function WaitingComment({ comment }: { readonly comment: MailComment }) {
     <ComposerBanner.Row>
       <ComposerBanner.Icon />
       <ComposerBanner.Content>
-        {onOpen ? (
+        {openTarget !== null ? (
           <button
             type="button"
             className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            onClick={onOpen}
+            onClick={openTarget}
           >
             {words}
           </button>

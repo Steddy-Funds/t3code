@@ -1077,7 +1077,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layer))),
+  Layer.provideMerge(
+    Identity.layerOrchestration.pipe(
+      Layer.provideMerge(
+        layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layerBase)),
+      ),
+    ),
+  ),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),

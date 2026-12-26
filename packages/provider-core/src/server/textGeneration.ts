@@ -1,6 +1,7 @@
 import type {
   BranchNamingOptions,
   ChatAttachment,
+  MailKind,
   ModelSelection,
   ProjectId,
   PullRequestReviewGuide,
@@ -137,10 +138,48 @@ export interface ThreadRecordGenerationInput {
   modelSelection: ModelSelection;
 }
 
+export interface MailCardPreviewInput {
+  readonly cardId: string;
+  readonly title: string;
+  readonly note?: string | undefined;
+  readonly badge?: string | undefined;
+  readonly bullets: ReadonlyArray<string>;
+}
+
+export interface MailQuestionSummaryInput {
+  readonly header: string;
+  readonly question: string;
+}
+
+export interface MailMessageGenerationInput {
+  readonly cwd: string;
+  readonly kind: MailKind;
+  readonly title: string;
+  readonly body: string;
+  readonly questions: ReadonlyArray<MailQuestionSummaryInput>;
+  readonly cardPreviews?: ReadonlyArray<MailCardPreviewInput> | undefined;
+  readonly modelSelection: ModelSelection;
+  readonly fallback?: boolean | undefined;
+  readonly excludedModelSelections?:
+    | ReadonlyArray<Pick<ModelSelection, "instanceId" | "model">>
+    | undefined;
+}
+
+export interface MailMessageGenerationResult {
+  readonly title: string;
+  readonly message: string;
+  readonly previews?: Readonly<Record<string, ReadonlyArray<string>>> | undefined;
+  readonly modelSelection?: ModelSelection | undefined;
+}
+
 export interface ProviderTextGeneration {
   readonly generateThreadRecord: (
     input: ThreadRecordGenerationInput,
   ) => Effect.Effect<ThreadRecordChanges, TextGenerationError>;
+
+  readonly generateMailMessage: (
+    input: MailMessageGenerationInput,
+  ) => Effect.Effect<MailMessageGenerationResult, TextGenerationError>;
 
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,

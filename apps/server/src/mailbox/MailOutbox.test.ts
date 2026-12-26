@@ -6,6 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  MAIL_DOCUMENT_MAX_BYTES,
   type MailFile,
   MailFileHash,
   MailFileName,
@@ -463,6 +464,47 @@ describe("what an agent sends", () => {
           assert.strictEqual(refused._tag, "MailFileUnreadableError");
         }
         assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+      }),
+    ),
+  );
+
+  it.effect("refuses a document over 2 MB, leaves nothing queued, and accepts one at 2 MB", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const here = yield* senderMachine();
+        const { outbox, until } = yield* here.start;
+        const huge = yield* here.file("huge.md", "a".repeat(MAIL_DOCUMENT_MAX_BYTES + 1));
+        const refused = yield* outbox
+          .send({
+            caller: agent,
+            draft: {
+              ...picksAColour,
+              files: [{ path: huge }],
+              documents: [{ title: "Huge spec", file: "huge.md" }],
+            },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.include(refused.message, "Huge spec");
+        assert.include(refused.message, "huge.md");
+        assert.include(refused.message, "2 MB");
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+        const copies = `${here.stateDir}/mailbox/outbox-files`;
+        assert.deepStrictEqual(
+          yield* here.fileSystem.readDirectory(copies).pipe(Effect.orElseSucceed(() => [])),
+          [],
+        );
+
+        const atLimit = yield* here.file("spec.markdown", "b".repeat(MAIL_DOCUMENT_MAX_BYTES));
+        const { id } = yield* outbox.send({
+          caller: agent,
+          draft: {
+            ...picksAColour,
+            files: [{ path: atLimit }],
+            documents: [{ title: "Exact spec", file: "spec.markdown" }],
+          },
+        });
+        yield* until(outbox.read({ caller: agent, mailId: id }), isState("open"));
       }),
     ),
   );

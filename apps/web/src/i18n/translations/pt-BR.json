@@ -23843,6 +23843,14 @@
   "8a87fc86137536a5": "Planilhas",
   "397d7cee615a9376": [["count"], "+ páginas"],
   "36e79f10e316305e": "Pré-visualização limitada a 1.000 páginas.",
+  "7cc4f7bad77f0a3f": "Sumário",
+  "c6861240108ac6e2": "Carregando documento",
+  "0308991226fe08fa": "Sumário",
+  "4e6c567c255f6701": "Este documento não chegou.",
+  "3eaf38d94535fd6d": "Este documento ainda está chegando.",
+  "0b22ae1a228f0ad3": "Não foi possível carregar este documento.",
+  "956528642a762444": "Mostrando a primeira parte de um documento longo.",
+  "405bccce26475b79": "Mostrar o restante",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28323,5 +28331,57 @@
   "a77a0bb59800869a": "Individual",
   "f69f2ecee1f8801b": "Lado a lado",
   "3b5027192f9a223a": "Desktop",
-  "8d9ff8d11ae284b7": "Celular"
+  "8d9ff8d11ae284b7": "Celular",
+  "9e801c5f82e44a35": "Não foi possível ativar as notificações.",
+  "825fdb2eb6a54a4b": "Não foi possível desativar as notificações.",
+  "e0dc36d8a28d0ef3": "Esta conexão não pode alterar as notificações nesta máquina.",
+  "0c59ed9d7549eefc": "Notificar-me",
+  "264d9717048d29e1": "Abra o T3 Code por HTTPS para ativar as notificações.",
+  "ada4511cb935fa89": "Adicione o T3 Code à tela de início e abra-o por lá.",
+  "07ee43e174cda6dd": "As notificações estão bloqueadas. Permita-as nas configurações do navegador ou do sistema.",
+  "59e0af057f2849c8": "Este navegador não oferece suporte a notificações push.",
+  "359ff224b44b0637": ["Linha: ", ["row"]],
+  "b1e5351adc95a635": ["Comentar em ", ["label"]],
+  "d5d93ddde8c5c21a": "A seleção é longa demais para comentar",
+  "153421f623c848b2": "Comentar",
+  "eaf015ff5fdf4932": "Comentar na linha da tabela",
+  "8f836df9bf16df0b": "Comentar na seção",
+  "75c60f9bec8d5b56": "Comentar em uma seção ou linha da tabela",
+  "9deafbf3c01aebeb": [
+    "Linha ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Seção ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Linha da tabela (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Seção (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
+  "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Você pode anexar até ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentários por resposta."
+  ]
 }
